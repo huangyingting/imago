@@ -20,6 +20,24 @@ param monitoredVmScopes array
 @description('Six-field NCRONTAB schedule. The default runs every five minutes.')
 param monitorSchedule string = '0 */5 * * * *'
 
+@description('Name of the dedicated VNet used for Flex outbound integration and Storage private endpoints.')
+param virtualNetworkName string = 'vnet-krea2-${take(environmentName, 12)}-${take(toLower(uniqueString(subscription().id, resourceGroup().id, environmentName)), 8)}'
+
+@description('Address space for the dedicated Function VNet.')
+param virtualNetworkAddressPrefix string = '10.43.0.0/16'
+
+@description('Address prefix for the Flex Consumption integration subnet.')
+param functionIntegrationSubnetAddressPrefix string = '10.43.0.0/26'
+
+@description('Address prefix for the Storage private endpoint subnet.')
+param privateEndpointSubnetAddressPrefix string = '10.43.1.0/24'
+
+@description('Tags applied to the dedicated VNet and Storage private endpoints.')
+param networkResourceTags object = {
+  project: 'krea2-monitor'
+  environment: environmentName
+}
+
 @description('Maximum number of Flex Consumption instances.')
 @minValue(40)
 @maxValue(1000)
@@ -36,10 +54,66 @@ var resourceToken = toLower(uniqueString(subscription().id, resourceGroup().id, 
 var storageAccountName = 'stkrea2${take(resourceToken, 17)}'
 var deploymentContainerName = 'function-releases'
 var stateContainerName = 'monitor-state'
+var functionIntegrationSubnetName = 'snet-flex-integration'
+var privateEndpointSubnetName = 'snet-private-endpoints'
+var functionIntegrationSubnetId = resourceId('Microsoft.Network/virtualNetworks/subnets', virtualNetworkName, functionIntegrationSubnetName)
+var privateEndpointSubnetId = resourceId('Microsoft.Network/virtualNetworks/subnets', virtualNetworkName, privateEndpointSubnetName)
+var storagePrivateLinkServices = [
+  {
+    name: 'blob'
+    privateDnsZoneName: 'privatelink.blob.${environment().suffixes.storage}'
+  }
+  {
+    name: 'queue'
+    privateDnsZoneName: 'privatelink.queue.${environment().suffixes.storage}'
+  }
+  {
+    name: 'table'
+    privateDnsZoneName: 'privatelink.table.${environment().suffixes.storage}'
+  }
+]
 
-// Storage Blob Data Owner is the minimum host-storage role documented for
-// identity-backed AzureWebJobsStorage and is also used for state and deploys.
+// Identity-backed host storage needs data-plane access to its Blob, Queue,
+// and Table services. Blob Owner also covers deployment and monitor state.
 var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
+var storageQueueDataContributorRoleId = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
+var storageTableDataContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
+
+resource virtualNetwork 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: virtualNetworkName
+  location: location
+  tags: networkResourceTags
+  properties: {
+    addressSpace: {
+      addressPrefixes: [
+        virtualNetworkAddressPrefix
+      ]
+    }
+    subnets: [
+      {
+        name: functionIntegrationSubnetName
+        properties: {
+          addressPrefix: functionIntegrationSubnetAddressPrefix
+          delegations: [
+            {
+              name: 'flexConsumption'
+              properties: {
+                serviceName: 'Microsoft.App/environments'
+              }
+            }
+          ]
+        }
+      }
+      {
+        name: privateEndpointSubnetName
+        properties: {
+          addressPrefix: privateEndpointSubnetAddressPrefix
+          privateEndpointNetworkPolicies: 'Disabled'
+        }
+      }
+    ]
+  }
+}
 
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: storageAccountName
@@ -56,9 +130,9 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     minimumTlsVersion: 'TLS1_2'
     networkAcls: {
       bypass: 'AzureServices'
-      defaultAction: 'Allow'
+      defaultAction: 'Deny'
     }
-    publicNetworkAccess: 'Enabled'
+    publicNetworkAccess: 'Disabled'
     supportsHttpsTrafficOnly: true
   }
 }
@@ -90,6 +164,64 @@ resource stateContainer 'Microsoft.Storage/storageAccounts/blobServices/containe
   }
 }
 
+resource storagePrivateDnsZones 'Microsoft.Network/privateDnsZones@2024-06-01' = [for privateLinkService in storagePrivateLinkServices: {
+  name: privateLinkService.privateDnsZoneName
+  location: 'global'
+}]
+
+resource storagePrivateDnsZoneLinks 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = [for (privateLinkService, index) in storagePrivateLinkServices: {
+  parent: storagePrivateDnsZones[index]
+  name: 'link-${privateLinkService.name}'
+  location: 'global'
+  properties: {
+    registrationEnabled: false
+    resolutionPolicy: 'Default'
+    virtualNetwork: {
+      id: virtualNetwork.id
+    }
+  }
+}]
+
+resource storagePrivateEndpoints 'Microsoft.Network/privateEndpoints@2024-05-01' = [for privateLinkService in storagePrivateLinkServices: {
+  name: 'pe-${storageAccountName}-${privateLinkService.name}'
+  location: location
+  tags: networkResourceTags
+  properties: {
+    subnet: {
+      id: privateEndpointSubnetId
+    }
+    privateLinkServiceConnections: [
+      {
+        name: 'psc-${storageAccountName}-${privateLinkService.name}'
+        properties: {
+          privateLinkServiceId: storage.id
+          groupIds: [
+            privateLinkService.name
+          ]
+        }
+      }
+    ]
+  }
+  dependsOn: [
+    virtualNetwork
+  ]
+}]
+
+resource storagePrivateDnsZoneGroups 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = [for (privateLinkService, index) in storagePrivateLinkServices: {
+  parent: storagePrivateEndpoints[index]
+  name: 'default'
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: privateLinkService.name
+        properties: {
+          privateDnsZoneId: storagePrivateDnsZones[index].id
+        }
+      }
+    ]
+  }
+}]
+
 resource appServicePlan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: 'plan-krea2-${take(resourceToken, 8)}'
   location: location
@@ -113,10 +245,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   properties: {
     serverFarmId: appServicePlan.id
     httpsOnly: true
-    virtualNetworkSubnetId: null
+    virtualNetworkSubnetId: functionIntegrationSubnetId
     siteConfig: {
       minTlsVersion: '1.2'
-      vnetRouteAllEnabled: false
+      vnetRouteAllEnabled: true
     }
     functionAppConfig: {
       deployment: {
@@ -141,6 +273,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   dependsOn: [
     deploymentContainer
     stateContainer
+    storagePrivateDnsZoneGroups
   ]
 
   resource appSettings 'config' = {
@@ -148,8 +281,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
     properties: {
       FUNCTIONS_EXTENSION_VERSION: '~4'
       AzureWebJobsFeatureFlags: 'EnableWorkerIndexing'
-      AzureWebJobsStorage__accountName: storage.name
       AzureWebJobsStorage__credential: 'managedidentity'
+      AzureWebJobsStorage__blobServiceUri: storage.properties.primaryEndpoints.blob
+      AzureWebJobsStorage__queueServiceUri: storage.properties.primaryEndpoints.queue
+      AzureWebJobsStorage__tableServiceUri: storage.properties.primaryEndpoints.table
       KREA2_MONITOR_CONFIG_JSON: string(monitorConfig)
       KREA2_MONITOR_SCHEDULE: monitorSchedule
       KREA2_STATE_ACCOUNT_URL: storage.properties.primaryEndpoints.blob
@@ -164,6 +299,26 @@ resource storageBlobOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' =
   scope: storage
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageBlobDataOwnerRoleId)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource storageQueueContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storage.id, functionApp.id, storageQueueDataContributorRoleId)
+  scope: storage
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageQueueDataContributorRoleId)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource storageTableContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storage.id, functionApp.id, storageTableDataContributorRoleId)
+  scope: storage
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageTableDataContributorRoleId)
     principalId: functionApp.identity.principalId
     principalType: 'ServicePrincipal'
   }
@@ -185,3 +340,4 @@ output storageAccountName string = storage.name
 output deploymentContainer string = deploymentContainer.name
 output stateAccountUrl string = storage.properties.primaryEndpoints.blob
 output stateContainer string = stateContainer.name
+output virtualNetworkName string = virtualNetwork.name

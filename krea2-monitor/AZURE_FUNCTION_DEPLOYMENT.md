@@ -14,25 +14,25 @@ directly cross tenant boundaries.
 - Python 3.11 Function App with a system-assigned managed identity
 - Storage account with shared-key and anonymous Blob access disabled
 - Deployment and monitor-state Blob containers
-- Storage Blob Data Owner for the Function host, deployment package, timer
-  lock, and state blob
+- Dedicated VNet with separate Flex integration and private-endpoint subnets
+- Blob, Queue, and Table private endpoints and private DNS zones
+- Storage Blob Data Owner plus Queue and Table Data Contributor for the
+  Function host, deployment package, timer lock, and state blob
 - Virtual Machine Contributor on only the configured VM resource groups
 
 The timer uses Azure Functions' storage-backed schedule monitor, and the Blob
 state store uses ETags to reject concurrent state changes.
 
-This is intentionally a minimal deployment. It does **not** create a VNet,
-private endpoints, private DNS zones, Log Analytics, or Application Insights.
-Storage uses its public Azure service endpoint, but every data operation still
-requires Microsoft Entra authorization through the Function's managed
-identity; shared keys and anonymous Blob access remain disabled. The timer
-function has no application HTTP trigger.
+This is a governance-compatible deployment for subscriptions that require
+Storage public network access to be disabled. The Function routes outbound
+traffic through its delegated subnet and resolves Storage through private DNS.
+Every data operation also requires Microsoft Entra authorization through the
+Function's managed identity; shared keys and anonymous Blob access remain
+disabled. The timer function has no application HTTP trigger.
 
-Use private endpoints only when an organizational policy or threat model
-requires Storage to have no public network endpoint. Add Application Insights
-only when retained invocation logs, traces, and code-level diagnostics justify
-the extra resource and ingestion cost. Neither feature is required for this
-monitor to run.
+The template intentionally does **not** create Log Analytics or Application
+Insights. Add Application Insights only when retained invocation logs, traces,
+and code-level diagnostics justify the extra resource and ingestion cost.
 
 ## Prerequisites
 
@@ -131,9 +131,10 @@ Assign every VM to that credential. The checked-in example contains two VMs:
 ```
 
 Set `"observe_only": true` on a VM while commissioning it. Observation-only
-mode can read power and service status, but suppresses VM start/stop/deallocate
-and systemd restart actions. Remove the setting or set it to `false` only after
-the monitored service and the real `job_check`/`work_check` are ready.
+mode can read power and service status and may start a stopped VM when its
+`job_check` reports pending work. It suppresses systemd restarts, VM
+stop/deallocate actions, and permanent-disable changes. Remove the setting or
+set it to `false` only after the monitored service and `work_check` are ready.
 
 The deployment script derives unique subscription/resource-group scopes from
 the complete VM inventory and grants the Function identity access to those
@@ -237,10 +238,11 @@ The script:
 
 Both `infra/deploy.ps1` and `infra/deploy.sh` perform the same deployment.
 
-Role assignments can take several minutes to propagate. On a brand-new
-deployment, retry the same deployment command if One Deploy reports
-`StorageAccessibleCheck` with HTTP 403. Rerunning is idempotent and refreshes
-the identity-backed Storage binding after RBAC propagation.
+Role assignments and private DNS records can take several minutes to
+propagate. On a brand-new deployment, retry the same deployment command if One
+Deploy reports `StorageAccessibleCheck` with HTTP 403 after confirming the
+private endpoints are approved and the DNS zone groups contain records.
+Rerunning is idempotent and refreshes the identity-backed Storage binding.
 
 ## 3. Verify the deployment
 
@@ -255,9 +257,11 @@ az functionapp list \
 
 Confirm:
 
-- Storage public network access is enabled
+- Storage public network access is disabled
 - Storage shared-key and anonymous Blob access are disabled
-- the Function has no VNet integration
+- the Function is integrated with `snet-flex-integration`
+- Blob, Queue, and Table private endpoints are approved
+- each Storage private DNS zone is linked to the VNet and has an A record
 - the resource group has no Application Insights or Log Analytics resource
 - the timer starts one monitor cycle
 - the Function can read each VM power state
@@ -282,13 +286,9 @@ scopes; the script refreshes deployment storage and then publishes the current
 code.
 
 Azure resource-group deployments use incremental mode. If this resource group
-was deployed with an older version of the template that created a VNet, private
-endpoints, private DNS zones, Log Analytics, or Application Insights, rerunning
-the new template disconnects the Function from the VNet and opens the Storage
-network endpoint, but it does not delete those now-unreferenced resources.
-Delete those legacy resources explicitly after confirming no other workload
-uses them. A fresh resource group contains only the minimal resource set listed
-above.
+was deployed with an older template, rerunning does not delete resources that
+the current template no longer declares. Delete legacy resources explicitly
+only after confirming no other workload uses them.
 
 Removing a VM resource group from the configuration does not automatically
 delete an old role assignment created by a previous deployment. Remove stale
@@ -306,5 +306,8 @@ page.
   resource identifiers and hooks, but should not contain secrets.
 - Application-level logs are not retained unless you add a telemetry sink such
   as Application Insights.
+- The dedicated VNet defaults to `10.43.0.0/16`. Override the Bicep networking
+  parameters if that range conflicts with connected networks or organizational
+  IP address management.
 - Corrupt, unavailable, or concurrently changed Blob state fails the
   invocation instead of allowing unsafe VM actions.
