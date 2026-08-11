@@ -513,6 +513,108 @@ class FunctionAppTests(unittest.TestCase):
 
 
 class DeploymentParameterTests(unittest.TestCase):
+    @staticmethod
+    def _read_project_file(*parts):
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(project_root, *parts)
+        with open(path, encoding="utf-8") as source_file:
+            return source_file.read()
+
+    def test_flex_template_omits_legacy_worker_runtime_setting(self):
+        template = self._read_project_file("infra", "main.bicep")
+
+        self.assertNotIn("FUNCTIONS_WORKER_RUNTIME:", template)
+        self.assertIn("name: 'python'", template)
+
+    def test_flex_template_uses_private_storage_networking(self):
+        template = self._read_project_file("infra", "main.bicep")
+
+        self.assertIn("publicNetworkAccess: 'Disabled'", template)
+        self.assertIn("defaultAction: 'Deny'", template)
+        self.assertIn("serviceName: 'Microsoft.App/environments'", template)
+        self.assertIn("virtualNetworkSubnetId: functionIntegrationSubnetId", template)
+        self.assertIn("vnetRouteAllEnabled: true", template)
+        self.assertIn("Microsoft.Network/privateEndpoints@", template)
+        self.assertIn("Microsoft.Network/privateDnsZones@", template)
+        for service in ("blob", "queue", "table"):
+            self.assertIn(
+                "privateDnsZoneName: "
+                f"'privatelink.{service}.${{environment().suffixes.storage}}'",
+                template,
+            )
+
+    def test_deployment_refreshes_private_storage_binding(self):
+        deploy_script = self._read_project_file("infra", "deploy.sh")
+
+        refresh = deploy_script.index("functionapp deployment config set")
+        restart = deploy_script.index("functionapp restart")
+        publish = deploy_script.index("func azure functionapp publish")
+        self.assertLess(refresh, restart)
+        self.assertLess(restart, publish)
+        self.assertIn(
+            "--deployment-storage-auth-type SystemAssignedIdentity",
+            deploy_script,
+        )
+
+    def test_powershell_deployment_refreshes_private_storage_binding(self):
+        deploy_script = self._read_project_file("infra", "deploy.ps1")
+
+        refresh = deploy_script.index("'functionapp', 'deployment', 'config', 'set'")
+        restart = deploy_script.index("'functionapp', 'restart'")
+        publish = deploy_script.index("'azure', 'functionapp', 'publish'")
+        self.assertLess(refresh, restart)
+        self.assertLess(restart, publish)
+        self.assertIn(
+            "'--deployment-storage-auth-type', 'SystemAssignedIdentity'",
+            deploy_script,
+        )
+
+    def test_function_example_configures_two_unique_vms(self):
+        config = json.loads(
+            self._read_project_file("function.config.example.json")
+        )
+
+        self.assertEqual(len(config["vms"]), 2)
+        self.assertEqual(
+            len({vm["name"] for vm in config["vms"]}),
+            len(config["vms"]),
+        )
+        self.assertIs(monitor.validate_config(config), config)
+
+    def test_parameter_generator_defaults_to_five_minutes(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {
+            "auth_type": "managed_identity"
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = os.path.join(directory, "config.json")
+            output_path = os.path.join(directory, "parameters.json")
+            with open(config_path, "w", encoding="utf-8") as config_file:
+                json.dump(config, config_file)
+
+            argv = [
+                "prepare_parameters.py",
+                "--config",
+                config_path,
+                "--output",
+                output_path,
+                "--environment-name",
+                "test",
+                "--location",
+                "southeastasia",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(prepare_parameters.main(), 0)
+
+            with open(output_path, encoding="utf-8") as output_file:
+                parameters = json.load(output_file)
+
+        self.assertEqual(
+            parameters["parameters"]["monitorSchedule"]["value"],
+            "0 */5 * * * *",
+        )
+
     def test_builds_unique_cross_subscription_vm_scopes(self):
         config = valid_config()
         duplicate = dict(config["vms"][0])

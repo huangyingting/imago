@@ -20,7 +20,8 @@ def main() -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--environment-name", required=True)
     parser.add_argument("--location", required=True)
-    parser.add_argument("--schedule", default="0 */1 * * * *")
+    parser.add_argument("--schedule", default="0 */5 * * * *")
+    parser.add_argument("--virtual-network-name")
     args = parser.parse_args()
 
     if not re.fullmatch(
@@ -30,6 +31,15 @@ def main() -> int:
         raise ValueError(
             "environment-name must contain 2-20 lowercase letters, numbers, "
             "or hyphens and cannot start or end with a hyphen"
+        )
+
+    if args.virtual_network_name and not re.fullmatch(
+        r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?",
+        args.virtual_network_name,
+    ):
+        raise ValueError(
+            "virtual-network-name must contain 1-64 letters, numbers, "
+            "periods, underscores, or hyphens"
         )
 
     with open(args.config, "r", encoding="utf-8") as config_file:
@@ -74,6 +84,10 @@ def main() -> int:
             },
         },
     }
+    if args.virtual_network_name:
+        parameters["parameters"]["virtualNetworkName"] = {
+            "value": args.virtual_network_name
+        }
 
     with open(args.output, "w", encoding="utf-8") as output_file:
         json.dump(parameters, output_file, indent=2)
