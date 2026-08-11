@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
@@ -234,20 +235,28 @@ class TenantCredentialCache:
     def __init__(self):
         self._credentials: Dict[str, TokenCredential] = {}
         self._clients: Dict[Tuple[str, str], ComputeManagementClient] = {}
+        self._lock = threading.Lock()
 
     def credential_for(self, cred_name: str, cred_cfg: dict) -> TokenCredential:
-        if cred_name not in self._credentials:
-            self._credentials[cred_name] = build_credential(cred_name, cred_cfg)
-        return self._credentials[cred_name]
+        with self._lock:
+            if cred_name not in self._credentials:
+                self._credentials[cred_name] = build_credential(cred_name, cred_cfg)
+            return self._credentials[cred_name]
 
     def compute_client(
         self, cred_name: str, cred_cfg: dict, subscription_id: str
     ) -> ComputeManagementClient:
         key = (cred_name, subscription_id)
-        if key not in self._clients:
-            credential = self.credential_for(cred_name, cred_cfg)
-            self._clients[key] = ComputeManagementClient(credential, subscription_id)
-        return self._clients[key]
+        with self._lock:
+            if key not in self._clients:
+                credential = self._credentials.get(cred_name)
+                if credential is None:
+                    credential = build_credential(cred_name, cred_cfg)
+                    self._credentials[cred_name] = credential
+                self._clients[key] = ComputeManagementClient(
+                    credential, subscription_id
+                )
+            return self._clients[key]
 
 
 class VmController:
