@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -482,6 +484,31 @@ class RuntimeSafetyTests(unittest.TestCase):
             monitor.run_once(config, Mock(), Mock())
 
         self.assertEqual(process_vm.call_count, 2)
+
+    def test_vms_are_processed_concurrently(self):
+        config = valid_config()
+        config["global"]["max_concurrent_vms"] = 2
+        second_vm = dict(config["vms"][0])
+        second_vm["name"] = "vm-two"
+        second_vm["vm_name"] = "vm-two"
+        config["vms"].append(second_vm)
+        lock = threading.Lock()
+        active = 0
+        peak_active = 0
+
+        def process_concurrently(*_args):
+            nonlocal active, peak_active
+            with lock:
+                active += 1
+                peak_active = max(peak_active, active)
+            time.sleep(0.05)
+            with lock:
+                active -= 1
+
+        with patch("monitor.process_vm", side_effect=process_concurrently):
+            monitor.run_once(config, Mock(), Mock())
+
+        self.assertEqual(peak_active, 2)
 
 
 class FunctionAppTests(unittest.TestCase):
