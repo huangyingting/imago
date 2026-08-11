@@ -113,6 +113,19 @@ class ConfigValidationTests(unittest.TestCase):
 
         monitor.validate_config(config)
 
+    def test_accepts_observation_only_vm(self):
+        config = valid_config()
+        config["vms"][0]["observe_only"] = True
+
+        self.assertIs(monitor.validate_config(config), config)
+
+    def test_rejects_non_boolean_observation_only_value(self):
+        config = valid_config()
+        config["vms"][0]["observe_only"] = "true"
+
+        with self.assertRaisesRegex(monitor.ConfigError, "observe_only"):
+            monitor.validate_config(config)
+
     def test_load_config_wraps_invalid_yaml(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as config_file:
             config_file.write("global: [")
@@ -390,6 +403,76 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.stop.assert_not_called()
         self.assertFalse(state.data["permanently_disabled"])
 
+    def test_observation_only_does_not_start_stopped_vm(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        state = FakeState()
+        vm_config = dict(self.vm_config, observe_only=True)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job") as has_pending_job,
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        has_pending_job.assert_not_called()
+        controller.start.assert_not_called()
+        controller.stop.assert_not_called()
+
+    def test_observation_only_does_not_restart_failed_service(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
+        vm_config = dict(self.vm_config, observe_only=True)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+            patch("monitor.restart_service") as restart_service,
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        restart_service.assert_not_called()
+        controller.start.assert_not_called()
+        controller.stop.assert_not_called()
+
+    def test_observation_only_does_not_stop_idle_service(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
+        vm_config = dict(self.vm_config, observe_only=True)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=False),
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_not_called()
+        controller.stop.assert_not_called()
+        self.assertFalse(state.data["permanently_disabled"])
+
     def test_failed_restart_request_does_not_consume_attempt(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
@@ -582,6 +665,11 @@ class DeploymentParameterTests(unittest.TestCase):
             "--deployment-storage-auth-type SystemAssignedIdentity",
             deploy_script,
         )
+        self.assertIn('--function-app-name "$FUNCTION_APP_NAME"', deploy_script)
+        self.assertLess(
+            deploy_script.index("az account show"),
+            deploy_script.index("az group create"),
+        )
 
     def test_powershell_deployment_refreshes_identity_storage_binding(self):
         deploy_script = self._read_project_file("infra", "deploy.ps1")
@@ -594,6 +682,11 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertIn(
             "'--deployment-storage-auth-type', 'SystemAssignedIdentity'",
             deploy_script,
+        )
+        self.assertIn("'--function-app-name', $FunctionAppName", deploy_script)
+        self.assertLess(
+            deploy_script.index("'account', 'show'"),
+            deploy_script.index("'group', 'create'"),
         )
 
     def test_function_example_configures_two_unique_vms(self):
@@ -628,6 +721,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 output_path,
                 "--environment-name",
                 "test",
+                "--function-app-name",
+                "krea2-monitor-test",
                 "--location",
                 "southeastasia",
             ]
@@ -640,6 +735,10 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertEqual(
             parameters["parameters"]["monitorSchedule"]["value"],
             "0 */5 * * * *",
+        )
+        self.assertEqual(
+            parameters["parameters"]["functionAppName"]["value"],
+            "krea2-monitor-test",
         )
 
     def test_builds_unique_cross_subscription_vm_scopes(self):
@@ -664,6 +763,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 output_path,
                 "--environment-name",
                 "test",
+                "--function-app-name",
+                "krea2-monitor-test",
                 "--location",
                 "eastus",
             ]
@@ -701,6 +802,8 @@ class DeploymentParameterTests(unittest.TestCase):
                 output_path,
                 "--environment-name",
                 "test",
+                "--function-app-name",
+                "krea2-monitor-test",
                 "--location",
                 "eastus",
             ]
@@ -726,11 +829,40 @@ class DeploymentParameterTests(unittest.TestCase):
                 output_path,
                 "--environment-name",
                 "Invalid Name",
+                "--function-app-name",
+                "krea2-monitor-test",
                 "--location",
                 "eastus",
             ]
             with patch("sys.argv", argv):
                 with self.assertRaisesRegex(ValueError, "environment-name"):
+                    prepare_parameters.main()
+
+    def test_rejects_invalid_function_app_name(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {"auth_type": "managed_identity"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = os.path.join(directory, "config.json")
+            output_path = os.path.join(directory, "parameters.json")
+            with open(config_path, "w", encoding="utf-8") as config_file:
+                json.dump(config, config_file)
+
+            argv = [
+                "prepare_parameters.py",
+                "--config",
+                config_path,
+                "--output",
+                output_path,
+                "--environment-name",
+                "test",
+                "--function-app-name",
+                "Invalid_Name",
+                "--location",
+                "eastus",
+            ]
+            with patch("sys.argv", argv):
+                with self.assertRaisesRegex(ValueError, "function-app-name"):
                     prepare_parameters.main()
 
 

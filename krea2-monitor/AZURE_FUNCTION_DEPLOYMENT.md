@@ -130,6 +130,11 @@ Assign every VM to that credential. The checked-in example contains two VMs:
 ]
 ```
 
+Set `"observe_only": true` on a VM while commissioning it. Observation-only
+mode can read power and service status, but suppresses VM start/stop/deallocate
+and systemd restart actions. Remove the setting or set it to `false` only after
+the monitored service and the real `job_check`/`work_check` are ready.
+
 The deployment script derives unique subscription/resource-group scopes from
 the complete VM inventory and grants the Function identity access to those
 scopes. The VMs may be in different Azure regions, resource groups, and
@@ -160,9 +165,11 @@ From an activated Python environment with the requirements installed, run:
 ```powershell
 .\infra\deploy.ps1 `
   -SubscriptionId HOST-SUBSCRIPTION-ID `
+  -TenantId TENANT-ID `
   -ResourceGroup rg-krea2-monitor `
   -Location southeastasia `
   -EnvironmentName restricted-tenant `
+  -FunctionAppName krea2-monitor `
   -ConfigFile .\function.config.json
 ```
 
@@ -173,9 +180,11 @@ Run:
 ```bash
 ./infra/deploy.sh \
   --subscription HOST-SUBSCRIPTION-ID \
+  --tenant-id TENANT-ID \
   --resource-group rg-krea2-monitor \
   --location southeastasia \
   --environment-name restricted-tenant \
+  --function-app-name krea2-monitor \
   --config ./function.config.json
 ```
 
@@ -192,9 +201,11 @@ PowerShell:
 ```powershell
 .\infra\deploy.ps1 `
   -SubscriptionId HOST-SUBSCRIPTION-ID `
+  -TenantId TENANT-ID `
   -ResourceGroup rg-krea2-monitor `
   -Location southeastasia `
   -EnvironmentName restricted-tenant `
+  -FunctionAppName krea2-monitor `
   -ConfigFile .\function.config.json `
   -Schedule "0 */5 * * * *"
 ```
@@ -204,9 +215,11 @@ Bash:
 ```bash
 ./infra/deploy.sh \
   --subscription HOST-SUBSCRIPTION-ID \
+  --tenant-id TENANT-ID \
   --resource-group rg-krea2-monitor \
   --location southeastasia \
   --environment-name restricted-tenant \
+  --function-app-name krea2-monitor \
   --config ./function.config.json \
   --schedule "0 */5 * * * *"
 ```
@@ -214,12 +227,13 @@ Bash:
 The script:
 
 1. validates the monitor configuration
-2. creates or updates Azure resources with Bicep
-3. assigns the Function identity its storage and VM roles
-4. refreshes the Flex deployment-storage binding to use that identity
-5. restarts the Function host so the binding is current
-6. builds a minimal Function package
-7. publishes it through One Deploy with Azure Functions Core Tools remote build
+2. verifies that the selected subscription belongs to `TenantId`
+3. creates or updates Azure resources with Bicep
+4. assigns the Function identity its storage and VM roles
+5. refreshes the Flex deployment-storage binding to use that identity
+6. restarts the Function host so the binding is current
+7. builds a minimal Function package
+8. publishes it through One Deploy with Azure Functions Core Tools remote build
 
 Both `infra/deploy.ps1` and `infra/deploy.sh` perform the same deployment.
 

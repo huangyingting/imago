@@ -17,6 +17,7 @@
       "subscription_id": "11111111-1111-1111-1111-111111111111",
       "resource_group": "rg-krea2-workers",
       "vm_name": "worker-one",
+      "observe_only": false,
       "job_check": {
         "type": "always"
       },
@@ -30,6 +31,7 @@
       "subscription_id": "11111111-1111-1111-1111-111111111111",
       "resource_group": "rg-krea2-workers",
       "vm_name": "worker-two",
+      "observe_only": false,
       "job_check": {
         "type": "always"
       },
