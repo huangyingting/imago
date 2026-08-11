@@ -403,17 +403,18 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.stop.assert_not_called()
         self.assertFalse(state.data["permanently_disabled"])
 
-    def test_observation_only_does_not_start_stopped_vm(self):
+    def test_observation_only_starts_stopped_vm_with_pending_work(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState(
             "PowerState/deallocated"
         )
+        controller.start.return_value = True
         state = FakeState()
         vm_config = dict(self.vm_config, observe_only=True)
 
         with (
             patch("monitor.VmController", return_value=controller),
-            patch("monitor.has_pending_job") as has_pending_job,
+            patch("monitor.has_pending_job", return_value=True) as has_pending_job,
         ):
             monitor.process_vm(
                 vm_config,
@@ -423,9 +424,34 @@ class RuntimeSafetyTests(unittest.TestCase):
                 state,
             )
 
-        has_pending_job.assert_not_called()
+        has_pending_job.assert_called_once_with(controller, vm_config["job_check"])
+        controller.start.assert_called_once_with()
+        controller.stop.assert_not_called()
+        self.assertEqual(state.data["last_power_state"], "PowerState/running")
+
+    def test_observation_only_leaves_stopped_vm_without_pending_work(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        state = FakeState()
+        vm_config = dict(self.vm_config, observe_only=True)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=False),
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
         controller.start.assert_not_called()
         controller.stop.assert_not_called()
+        self.assertEqual(state.data["last_power_state"], "PowerState/deallocated")
 
     def test_observation_only_does_not_restart_failed_service(self):
         controller = Mock()
@@ -636,19 +662,42 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertNotIn("FUNCTIONS_WORKER_RUNTIME:", template)
         self.assertIn("name: 'python'", template)
 
-    def test_flex_template_uses_minimal_identity_secured_storage(self):
+    def test_flex_template_uses_governance_compliant_private_storage(self):
         template = self._read_project_file("infra", "main.bicep")
 
-        self.assertIn("publicNetworkAccess: 'Enabled'", template)
-        self.assertIn("defaultAction: 'Allow'", template)
+        self.assertIn("publicNetworkAccess: 'Disabled'", template)
+        self.assertIn("defaultAction: 'Deny'", template)
         self.assertIn("allowSharedKeyAccess: false", template)
         self.assertIn("allowBlobPublicAccess: false", template)
-        self.assertIn("AzureWebJobsStorage__accountName: storage.name", template)
         self.assertIn("AzureWebJobsStorage__credential: 'managedidentity'", template)
-        self.assertIn("Storage Blob Data Owner", template)
-        self.assertIn("virtualNetworkSubnetId: null", template)
-        self.assertIn("vnetRouteAllEnabled: false", template)
-        self.assertNotIn("Microsoft.Network/", template)
+        self.assertIn("AzureWebJobsStorage__blobServiceUri:", template)
+        self.assertIn("AzureWebJobsStorage__queueServiceUri:", template)
+        self.assertIn("AzureWebJobsStorage__tableServiceUri:", template)
+        self.assertIn(
+            "storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'",
+            template,
+        )
+        self.assertIn(
+            "storageQueueDataContributorRoleId = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'",
+            template,
+        )
+        self.assertIn(
+            "storageTableDataContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'",
+            template,
+        )
+        self.assertIn("resource storageBlobOwner", template)
+        self.assertIn("resource storageQueueContributor", template)
+        self.assertIn("resource storageTableContributor", template)
+        self.assertIn("Microsoft.Network/virtualNetworks", template)
+        self.assertIn("Microsoft.Network/privateEndpoints", template)
+        self.assertIn("Microsoft.Network/privateDnsZones", template)
+        self.assertIn("serviceName: 'Microsoft.App/environments'", template)
+        self.assertIn("virtualNetworkSubnetId: functionIntegrationSubnetId", template)
+        self.assertIn("vnetRouteAllEnabled: true", template)
+        self.assertIn("privateEndpointNetworkPolicies: 'Disabled'", template)
+        self.assertIn("name: 'blob'", template)
+        self.assertIn("name: 'queue'", template)
+        self.assertIn("name: 'table'", template)
         self.assertNotIn("Microsoft.Insights/", template)
         self.assertNotIn("Microsoft.OperationalInsights/", template)
         self.assertNotIn("APPLICATIONINSIGHTS_", template)

@@ -347,14 +347,6 @@ def process_vm(
         return
 
     if power_state.is_stopped_or_deallocated:
-        if observe_only:
-            log.info(
-                "[%s] Observation-only mode; leaving stopped VM unchanged",
-                name,
-            )
-            state.update_vm_state(name, last_power_state=power_state.code)
-            return
-
         if vm_state["permanently_disabled"]:
             log.info(
                 "[%s] VM stopped and permanently disabled (reason=%s); leaving stopped",

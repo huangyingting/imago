@@ -87,8 +87,8 @@ vms:
     subscription_id: "11111111-1111-1111-1111-111111111111"
     resource_group: "rg-example"
     vm_name: "vm1"
-    # Set true while commissioning: status checks are allowed, but service
-    # restart and VM start/stop/deallocate actions are suppressed.
+    # Set true while commissioning: status checks and job-gated VM starts are
+    # allowed, but service restart and VM stop/deallocate actions are suppressed.
     observe_only: false
 
     # How to decide whether it's OK to start this VM (from a stopped state).
