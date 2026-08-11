@@ -33,6 +33,7 @@ any process supervisor.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import logging
 import logging.handlers
 import os
@@ -158,6 +159,10 @@ def validate_config(config: Any) -> Dict[str, Any]:
     _positive_int(
         global_cfg.get("max_restart_attempts", 5),
         "global.max_restart_attempts",
+    )
+    _positive_int(
+        global_cfg.get("max_concurrent_vms", 4),
+        "global.max_concurrent_vms",
     )
     for key, default in (
         ("state_file", "/var/lib/krea2-monitor/state.json"),
@@ -464,13 +469,33 @@ def process_vm(
 def run_once(config: Dict[str, Any], cred_cache: TenantCredentialCache, state: StateStore) -> None:
     global_cfg = config.get("global", {})
     credentials_cfg = config.get("credentials", {})
-    for vm_cfg in config.get("vms", []):
-        try:
-            process_vm(vm_cfg, global_cfg, cred_cache, credentials_cfg, state)
-        except StateStoreError:
-            raise
-        except Exception:  # noqa: BLE001 - keep the loop alive across VM failures
-            log.exception("Unhandled error while processing VM %s", vm_cfg.get("name"))
+    vms = config.get("vms", [])
+    max_workers = min(int(global_cfg.get("max_concurrent_vms", 4)), len(vms))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [
+            (
+                vm_cfg,
+                executor.submit(
+                    process_vm,
+                    vm_cfg,
+                    global_cfg,
+                    cred_cache,
+                    credentials_cfg,
+                    state,
+                ),
+            )
+            for vm_cfg in vms
+        ]
+        for vm_cfg, future in futures:
+            try:
+                future.result()
+            except StateStoreError:
+                raise
+            except Exception:  # noqa: BLE001 - keep the cycle alive across VM failures
+                log.exception(
+                    "Unhandled error while processing VM %s", vm_cfg.get("name")
+                )
 
 
 def main() -> int:
