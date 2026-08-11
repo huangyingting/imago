@@ -63,6 +63,7 @@ user accounts, each tenant's `credentials:` entry picks its own `auth_type`:
 | `certificate`   | Same as above but using a client certificate instead of a secret. |
 | `device_code`   | You only have a personal/work (e.g. guest/B2B) user login for that tenant and can't create app registrations. Sign in once interactively via the printed device-code URL; the token is cached locally and silently refreshed afterwards. |
 | `azure_cli`     | You already manage that tenant via `az login --tenant <id>` on this host; the monitor reuses that session. |
+| `managed_identity` | The monitor runs on an Azure resource in the same tenant. This is the preferred secret-free option when user/device authentication is blocked. |
 
 Whichever mode you use, the signed-in identity (service principal or user)
 needs **Virtual Machine Contributor** (or equivalent: start/stop/deallocate
@@ -85,6 +86,47 @@ secrets to the YAML file.
 ```bash
 export KREA2_TENANT_A_SECRET="..."
 ```
+
+### Managed identity deployment
+
+Managed identities are tenant-bound. Run a separate monitor instance in each
+tenant whose VMs it manages; one identity cannot directly manage VMs in
+several unrelated tenants.
+
+The smallest change to the current daemon is an Azure Linux VM in the target
+tenant:
+
+1. Enable its system-assigned managed identity.
+2. Grant that identity **Virtual Machine Contributor** on only the resource
+   groups containing monitored VMs.
+3. Install this monitor on the VM and use:
+
+   ```yaml
+   credentials:
+     local-tenant:
+       auth_type: managed_identity
+   ```
+
+4. Reference `local-tenant` from each VM in that tenant.
+
+For a user-assigned managed identity, attach it to the compute host and select
+it explicitly:
+
+```yaml
+credentials:
+  local-tenant:
+    auth_type: managed_identity
+    client_id: "USER-ASSIGNED-MANAGED-IDENTITY-CLIENT-ID"
+```
+
+An unmanaged Linux VM is acceptable here: managed identity obtains workload
+tokens from Azure without device code, user MFA, or Intune enrollment.
+
+Azure Container Apps can also host the daemon with managed identity, but mount
+persistent storage for `global.state_file` and keep one replica to avoid
+concurrent state writers. Azure Automation or scheduled Container Apps Jobs
+require adapting state storage and execution cadence, so they are not
+drop-in replacements for the current long-running daemon.
 
 ### Run
 

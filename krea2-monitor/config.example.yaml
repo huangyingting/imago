@@ -61,6 +61,12 @@ credentials:
     # on this host for the account that manages tenant-c.
     auth_type: azure_cli
     tenant_id: "00000000-0000-0000-0000-000000000003"
+  tenant-managed:
+    # Use the system-assigned managed identity of an Azure VM, Container App,
+    # Automation worker, or other supported Azure host. For a user-assigned
+    # managed identity, set client_id to that identity's client ID.
+    auth_type: managed_identity
+    # client_id: "00000000-0000-0000-0000-000000000004"
 
 # ---------------------------------------------------------------------------
 # VM inventory. Add one block per VM you want monitored, each can live in a

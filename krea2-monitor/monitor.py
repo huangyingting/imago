@@ -190,6 +190,7 @@ def validate_config(config: Any) -> Dict[str, Any]:
         "certificate": ("tenant_id", "client_id", "certificate_path"),
         "device_code": ("tenant_id",),
         "azure_cli": (),
+        "managed_identity": (),
     }
     for name, credential_cfg in credentials.items():
         context = f"credentials.{name}"
@@ -210,6 +211,11 @@ def validate_config(config: Any) -> Dict[str, Any]:
             _required_string(credential_cfg, key, context)
         if auth_type == "azure_cli" and credential_cfg.get("tenant_id") is not None:
             _required_string(credential_cfg, "tenant_id", context)
+        if (
+            auth_type == "managed_identity"
+            and credential_cfg.get("client_id") is not None
+        ):
+            _required_string(credential_cfg, "client_id", context)
 
     vms = config.get("vms")
     if not isinstance(vms, list) or not vms:
