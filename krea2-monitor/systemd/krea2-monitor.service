@@ -1,0 +1,26 @@
+[Unit]
+Description=krea2 multi-tenant Azure VM monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust the working directory / user to match your deployment.
+WorkingDirectory=/opt/krea2-monitor
+ExecStart=/opt/krea2-monitor/venv/bin/python /opt/krea2-monitor/monitor.py --config /opt/krea2-monitor/config.yaml
+Restart=always
+RestartSec=10
+User=krea2monitor
+Group=krea2monitor
+
+# Secrets for each tenant's service principal — set these via an
+# EnvironmentFile so they never live in the unit file or config.yaml.
+EnvironmentFile=/etc/krea2-monitor/secrets.env
+
+# Hardening (optional, relax if it breaks your run-command / network needs)
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

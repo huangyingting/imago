@@ -1,0 +1,4 @@
+azure-identity>=1.16.0
+azure-mgmt-compute>=32.0.0
+azure-mgmt-resource>=23.0.0
+PyYAML>=6.0

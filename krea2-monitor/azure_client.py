@@ -1,0 +1,240 @@
+"""Azure control-plane helpers: multi-tenant credentials, power state,
+start/stop, and remote command execution via Azure VM RunCommand (works
+without SSH / open network ports, across tenants and subscriptions).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+from dataclasses import dataclass
+from typing import Dict, Optional, Tuple
+
+from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
+from azure.identity import (
+    AzureCliCredential,
+    CertificateCredential,
+    ClientSecretCredential,
+    DeviceCodeCredential,
+    TokenCachePersistenceOptions,
+)
+from azure.mgmt.compute import ComputeManagementClient
+from azure.core.credentials import TokenCredential
+
+log = logging.getLogger("krea2monitor.azure")
+
+_ENV_VAR_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+
+
+def resolve_secret(value: str) -> str:
+    """Resolve `${ENV_VAR}` style references to actual environment values.
+
+    Keeping secrets out of the YAML config and in the process environment
+    (or a secret manager that injects env vars) avoids storing credentials
+    in source-controlled files.
+    """
+    if not value:
+        return value
+    m = _ENV_VAR_RE.match(value.strip())
+    if m:
+        env_name = m.group(1)
+        resolved = os.environ.get(env_name)
+        if resolved is None:
+            raise RuntimeError(
+                f"Environment variable {env_name} referenced in config is not set"
+            )
+        return resolved
+    return value
+
+
+@dataclass
+class PowerState:
+    code: str  # e.g. "PowerState/running", "PowerState/deallocated"
+
+    @property
+    def is_running(self) -> bool:
+        return self.code == "PowerState/running"
+
+    @property
+    def is_stopped_or_deallocated(self) -> bool:
+        return self.code in ("PowerState/stopped", "PowerState/deallocated")
+
+    @property
+    def is_transitioning(self) -> bool:
+        return self.code in (
+            "PowerState/starting",
+            "PowerState/stopping",
+            "PowerState/deallocating",
+        )
+
+
+def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
+    """Build a credential for one tenant, supporting several auth modes.
+
+    Different tenants are often managed by different user accounts / access
+    models (some allow creating an App Registration + service principal,
+    others only permit interactive user sign-in as a guest). `auth_type`
+    lets each tenant in config.yaml pick whichever mode matches its access:
+
+      - client_secret (default if client_secret present): unattended,
+        recommended whenever you can create an App Registration.
+      - certificate: unattended, using a client certificate instead of a
+        shared secret.
+      - device_code: interactive one-time sign-in with a persistent local
+        token cache (~/.krea2-monitor/token_cache by default) so the daemon
+        can silently refresh tokens afterwards without re-prompting on
+        every run, for tenants where only a personal/work user login is
+        available and no app registration can be created.
+      - azure_cli: delegates to an existing `az login` session (optionally
+        for a specific --tenant), useful if you already manage multiple
+        tenants via the Azure CLI on this host.
+    """
+    auth_type = cred_cfg.get(
+        "auth_type", "client_secret" if "client_secret" in cred_cfg else "device_code"
+    )
+
+    if auth_type == "client_secret":
+        return ClientSecretCredential(
+            tenant_id=cred_cfg["tenant_id"],
+            client_id=cred_cfg["client_id"],
+            client_secret=resolve_secret(cred_cfg["client_secret"]),
+        )
+
+    if auth_type == "certificate":
+        return CertificateCredential(
+            tenant_id=cred_cfg["tenant_id"],
+            client_id=cred_cfg["client_id"],
+            certificate_path=cred_cfg["certificate_path"],
+            password=resolve_secret(cred_cfg["certificate_password"])
+            if cred_cfg.get("certificate_password")
+            else None,
+        )
+
+    if auth_type == "device_code":
+        cache_name = f"krea2-monitor-{cred_name}"
+        return DeviceCodeCredential(
+            tenant_id=cred_cfg["tenant_id"],
+            client_id=cred_cfg.get(
+                "client_id", "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
+            ),  # Azure CLI's public client ID, usable for device-code sign-in
+            cache_persistence_options=TokenCachePersistenceOptions(name=cache_name),
+        )
+
+    if auth_type == "azure_cli":
+        return AzureCliCredential(tenant_id=cred_cfg.get("tenant_id"))
+
+    raise RuntimeError(f"Unknown auth_type {auth_type!r} for credential {cred_name!r}")
+
+
+class TenantCredentialCache:
+    """Caches credentials + ComputeManagementClient per tenant/subscription."""
+
+    def __init__(self):
+        self._credentials: Dict[str, TokenCredential] = {}
+        self._clients: Dict[Tuple[str, str], ComputeManagementClient] = {}
+
+    def credential_for(self, cred_name: str, cred_cfg: dict) -> TokenCredential:
+        if cred_name not in self._credentials:
+            self._credentials[cred_name] = build_credential(cred_name, cred_cfg)
+        return self._credentials[cred_name]
+
+    def compute_client(
+        self, cred_name: str, cred_cfg: dict, subscription_id: str
+    ) -> ComputeManagementClient:
+        key = (cred_name, subscription_id)
+        if key not in self._clients:
+            credential = self.credential_for(cred_name, cred_cfg)
+            self._clients[key] = ComputeManagementClient(credential, subscription_id)
+        return self._clients[key]
+
+
+class VmController:
+    """Operations against a single Azure VM."""
+
+    def __init__(
+        self,
+        client: ComputeManagementClient,
+        resource_group: str,
+        vm_name: str,
+    ):
+        self.client = client
+        self.resource_group = resource_group
+        self.vm_name = vm_name
+
+    def get_power_state(self) -> Optional[PowerState]:
+        try:
+            iv = self.client.virtual_machines.instance_view(
+                self.resource_group, self.vm_name
+            )
+        except ResourceNotFoundError:
+            log.error("VM %s/%s not found", self.resource_group, self.vm_name)
+            return None
+        except HttpResponseError as exc:
+            log.error("Failed to get instance view for %s: %s", self.vm_name, exc)
+            return None
+
+        for status in iv.statuses or []:
+            if status.code and status.code.startswith("PowerState/"):
+                return PowerState(code=status.code)
+        return None
+
+    def start(self) -> bool:
+        log.info("Starting VM %s/%s", self.resource_group, self.vm_name)
+        try:
+            poller = self.client.virtual_machines.begin_start(
+                self.resource_group, self.vm_name
+            )
+            poller.result()
+            return True
+        except HttpResponseError as exc:
+            log.error("Failed to start VM %s: %s", self.vm_name, exc)
+            return False
+
+    def stop(self, deallocate: bool = True) -> bool:
+        action = "Deallocating" if deallocate else "Powering off"
+        log.info("%s VM %s/%s", action, self.resource_group, self.vm_name)
+        try:
+            if deallocate:
+                poller = self.client.virtual_machines.begin_deallocate(
+                    self.resource_group, self.vm_name
+                )
+            else:
+                poller = self.client.virtual_machines.begin_power_off(
+                    self.resource_group, self.vm_name
+                )
+            poller.result()
+            return True
+        except HttpResponseError as exc:
+            log.error("Failed to stop VM %s: %s", self.vm_name, exc)
+            return False
+
+    def run_command(self, script_lines: list, timeout_seconds: int = 60) -> Tuple[bool, str]:
+        """Execute a shell script on the VM via Azure RunCommand.
+
+        Works for both Linux ("RunShellScript") VMs without needing SSH
+        access or open network ports; only requires the VM agent to be
+        running and the credential to have RunCommand permission.
+        Returns (success, combined_stdout_stderr).
+        """
+        try:
+            poller = self.client.virtual_machines.begin_run_command(
+                self.resource_group,
+                self.vm_name,
+                {
+                    "command_id": "RunShellScript",
+                    "script": script_lines,
+                },
+            )
+            result = poller.result(timeout=timeout_seconds)
+            output_parts = []
+            for status in result.value or []:
+                if status.message:
+                    output_parts.append(status.message)
+            combined = "\n".join(output_parts)
+            return True, combined
+        except HttpResponseError as exc:
+            log.error("RunCommand failed on VM %s: %s", self.vm_name, exc)
+            return False, str(exc)
+        except Exception as exc:  # noqa: BLE001 - surface any poller/timeout error
+            log.error("RunCommand error on VM %s: %s", self.vm_name, exc)
+            return False, str(exc)

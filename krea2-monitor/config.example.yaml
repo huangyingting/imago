@@ -1,0 +1,113 @@
+# krea2-monitor configuration
+# ---------------------------------------------------------------------------
+# Global settings for the monitor daemon itself.
+# ---------------------------------------------------------------------------
+global:
+  poll_interval_seconds: 60        # how often to check every VM
+  state_file: /var/lib/krea2-monitor/state.json
+  log_file: /var/log/krea2-monitor/monitor.log
+  log_level: INFO
+  max_restart_attempts: 5          # times to try `systemctl restart krea2` before stopping the VM
+  service_name: krea2              # systemd unit name to watch on each VM
+  # Command used to talk to a VM without SSH / opening network ports.
+  # "run-command" uses Azure VM RunCommand (via the VM agent) which works
+  # across tenants/subscriptions as long as the credential below has the
+  # "Virtual Machine Contributor" (or equivalent) role.
+  remote_exec_method: run-command
+
+# ---------------------------------------------------------------------------
+# Credentials — one entry per Azure AD tenant. Each VM below references one
+# of these by name. Different tenants are often managed by different user
+# accounts / access levels, so each credential picks its own `auth_type`:
+#
+#   client_secret  - App Registration + secret (recommended, unattended).
+#                     Requires being able to create an app registration in
+#                     that tenant and grant it "Virtual Machine Contributor".
+#   certificate    - Like client_secret but using a cert instead of a
+#                     shared secret.
+#   device_code    - No app registration needed. You (or whichever user
+#                     account manages that tenant) sign in once
+#                     interactively via a device-code URL; the token is
+#                     cached locally (~/.azure/msal_token_cache or wherever
+#                     TokenCachePersistenceOptions points) and silently
+#                     refreshed afterwards, so the unattended daemon doesn't
+#                     need to re-prompt on every restart. Use this for
+#                     tenants where you only have a personal/work user
+#                     login (e.g. a B2B guest account) and can't create
+#                     app registrations.
+#   azure_cli      - Reuses an existing `az login` session on this host
+#                     (optionally scoped to a specific tenant_id). Handy if
+#                     you already manage several tenants via `az login
+#                     --tenant <id>` / `az account set` on the same box.
+#
+# For device_code / azure_cli you must run the monitor manually once (or
+# use `az login --tenant <id>` beforehand) to complete interactive sign-in
+# before starting it as an unattended systemd service.
+# ---------------------------------------------------------------------------
+credentials:
+  tenant-a:
+    auth_type: client_secret
+    tenant_id: "00000000-0000-0000-0000-000000000001"
+    client_id: "00000000-0000-0000-0000-0000000000AA"
+    client_secret: "${KREA2_TENANT_A_SECRET}"
+  tenant-b:
+    # Example: this tenant is managed by a different user account that has
+    # no app-registration rights, only guest sign-in.
+    auth_type: device_code
+    tenant_id: "00000000-0000-0000-0000-000000000002"
+    # client_id omitted -> defaults to Azure CLI's public client ID
+  tenant-c:
+    # Example: relies on an `az login --tenant <id>` session already done
+    # on this host for the account that manages tenant-c.
+    auth_type: azure_cli
+    tenant_id: "00000000-0000-0000-0000-000000000003"
+
+# ---------------------------------------------------------------------------
+# VM inventory. Add one block per VM you want monitored, each can live in a
+# different tenant/subscription/resource group.
+#
+# job_check / work_check are PLUGGABLE HOOKS (see hooks/README.md). They let
+# you plug in the *real* business logic for:
+#   - job_check: "does this VM still have pending work, i.e. should it ever
+#                 be auto-started again?"
+#   - work_check: "is krea2 actually doing useful work right now, or just
+#                 sitting `active` without making progress?"
+# Both default to permissive/systemd-only behavior until you customize them.
+# ---------------------------------------------------------------------------
+vms:
+  - name: vm1
+    credential: tenant-a
+    subscription_id: "11111111-1111-1111-1111-111111111111"
+    resource_group: "rg-krea2"
+    vm_name: "vm1"
+
+    # How to decide whether it's OK to start this VM (from a stopped state).
+    # type: always | command | http | file
+    job_check:
+      type: always
+      # command: "/opt/krea2/scripts/has_pending_job.sh"   # exit 0 = has job
+      # http: "http://internal-queue/api/vm1/has-job"        # 200 = has job
+      # file: "/var/lib/krea2/vm1.pending"                   # file exists = has job
+
+    # How to decide whether krea2 is *really* working (beyond systemd "active").
+    # type: systemd_only | command | log_activity
+    work_check:
+      type: systemd_only
+      # command: "krea2-healthcheck --quiet"     # run on the VM via run-command; exit 0 = healthy/working
+      # log_activity:
+      #   path: /var/log/krea2/worker.log
+      #   max_idle_seconds: 900                  # no new lines within this window => not working
+
+  - name: vm2
+    credential: tenant-b
+    subscription_id: "22222222-2222-2222-2222-222222222222"
+    resource_group: "rg-krea2"
+    vm_name: "vm2"
+    job_check:
+      type: file
+      file: /var/lib/krea2/vm2.pending
+    work_check:
+      type: log_activity
+      log_activity:
+        path: /var/log/krea2/worker.log
+        max_idle_seconds: 900
