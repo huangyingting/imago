@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 # Adjust the working directory / user to match your deployment.
 WorkingDirectory=/opt/krea2-monitor
-ExecStart=/opt/krea2-monitor/venv/bin/python /opt/krea2-monitor/monitor.py --config /opt/krea2-monitor/config.yaml
+ExecStart=/opt/krea2-monitor/venv/bin/python /opt/krea2-monitor/monitor.py --config /etc/krea2-monitor/config.yaml
 Restart=always
 RestartSec=10
 User=krea2monitor
@@ -15,7 +15,7 @@ Group=krea2monitor
 
 # Secrets for each tenant's service principal — set these via an
 # EnvironmentFile so they never live in the unit file or config.yaml.
-EnvironmentFile=/etc/krea2-monitor/secrets.env
+EnvironmentFile=-/etc/krea2-monitor/secrets.env
 
 # Hardening (optional, relax if it breaks your run-command / network needs)
 NoNewPrivileges=true

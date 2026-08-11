@@ -74,6 +74,10 @@ once (run `python monitor.py --once` manually, or `az login --tenant <id>`)
 before enabling the systemd service, since the daemon itself has no
 terminal to prompt on.
 
+For several device-code accounts, follow
+[Multi-account device-code setup](DEVICE_CODE_SETUP.md). It includes a safe
+authentication-only command that does not process or change any VM.
+
 Store `client_secret` / `certificate_password` values as environment
 variables referenced from `config.yaml` via `${VAR_NAME}` — never commit
 secrets to the YAML file.
@@ -97,12 +101,15 @@ python monitor.py --config config.yaml
 ```bash
 sudo mkdir -p /opt/krea2-monitor /etc/krea2-monitor /var/lib/krea2-monitor /var/log/krea2-monitor
 sudo cp -r . /opt/krea2-monitor
-sudo useradd -r -s /usr/sbin/nologin krea2monitor || true
+sudo useradd --system --home-dir /var/lib/krea2-monitor --shell /usr/sbin/nologin krea2monitor || true
 sudo chown -R krea2monitor:krea2monitor /opt/krea2-monitor /var/lib/krea2-monitor /var/log/krea2-monitor
+sudo install -m 640 -o root -g krea2monitor config.yaml /etc/krea2-monitor/config.yaml
 
 # put secrets in /etc/krea2-monitor/secrets.env, e.g.:
 #   KREA2_TENANT_A_SECRET=xxxx
 #   KREA2_TENANT_B_SECRET=yyyy
+# This file is optional for device-code-only configurations.
+sudo touch /etc/krea2-monitor/secrets.env
 sudo chmod 600 /etc/krea2-monitor/secrets.env
 
 sudo cp systemd/krea2-monitor.service /etc/systemd/system/
