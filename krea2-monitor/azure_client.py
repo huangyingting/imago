@@ -16,6 +16,7 @@ from azure.identity import (
     CertificateCredential,
     ClientSecretCredential,
     DeviceCodeCredential,
+    ManagedIdentityCredential,
     TokenCachePersistenceOptions,
 )
 from azure.mgmt.compute import ComputeManagementClient
@@ -108,6 +109,8 @@ def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
       - azure_cli: delegates to an existing `az login` session (optionally
         for a specific --tenant), useful if you already manage multiple
         tenants via the Azure CLI on this host.
+      - managed_identity: uses the identity assigned to the Azure host. No
+        secret or interactive login is required.
     """
     auth_type = cred_cfg.get(
         "auth_type", "client_secret" if "client_secret" in cred_cfg else "device_code"
@@ -142,6 +145,14 @@ def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
 
     if auth_type == "azure_cli":
         return AzureCliCredential(tenant_id=cred_cfg.get("tenant_id"))
+
+    if auth_type == "managed_identity":
+        client_id = cred_cfg.get("client_id")
+        return (
+            ManagedIdentityCredential(client_id=client_id)
+            if client_id
+            else ManagedIdentityCredential()
+        )
 
     raise RuntimeError(f"Unknown auth_type {auth_type!r} for credential {cred_name!r}")
 
