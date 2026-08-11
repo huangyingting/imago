@@ -5,6 +5,10 @@ param(
     [string]$SubscriptionId,
 
     [Parameter(Mandatory)]
+    [ValidatePattern('^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')]
+    [string]$TenantId,
+
+    [Parameter(Mandatory)]
     [ValidateNotNullOrEmpty()]
     [string]$ResourceGroup,
 
@@ -17,13 +21,14 @@ param(
     [string]$EnvironmentName,
 
     [Parameter(Mandatory)]
+    [ValidatePattern('^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$')]
+    [string]$FunctionAppName,
+
+    [Parameter(Mandatory)]
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$ConfigFile,
 
-    [string]$Schedule = '0 */5 * * * *',
-
-    [ValidatePattern('^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$')]
-    [string]$VirtualNetworkName
+    [string]$Schedule = '0 */5 * * * *'
 )
 
 Set-StrictMode -Version Latest
@@ -123,12 +128,10 @@ try {
         '--config', $resolvedConfigFile,
         '--output', $parametersFile,
         '--environment-name', $EnvironmentName,
+        '--function-app-name', $FunctionAppName,
         '--location', $Location,
         '--schedule', $Schedule
     )
-    if ($VirtualNetworkName) {
-        $prepareArguments += @('--virtual-network-name', $VirtualNetworkName)
-    }
     Invoke-CheckedCommand `
         -Executable $python `
         -Arguments $prepareArguments `
@@ -139,6 +142,19 @@ try {
         '--subscription', $SubscriptionId,
         '--only-show-errors'
     )
+
+    $actualTenantId = (
+        Invoke-AzureCli -Arguments @(
+            'account', 'show',
+            '--subscription', $SubscriptionId,
+            '--query', 'tenantId',
+            '--output', 'tsv',
+            '--only-show-errors'
+        ) | Out-String
+    ).Trim()
+    if ($actualTenantId -ine $TenantId) {
+        throw "Subscription $SubscriptionId belongs to tenant $actualTenantId, not $TenantId"
+    }
 
     $flexLocationCount = (
         Invoke-AzureCli -Arguments @(
@@ -205,9 +221,9 @@ try {
         throw 'The ARM deployment did not return all required outputs.'
     }
 
-    # Refresh this after the Function identity and Blob role exist. Without
-    # it, One Deploy can retain an unauthenticated private-storage binding.
-    Write-Host 'Refreshing private deployment storage binding...'
+    # Refresh this after the Function identity and Blob role exist so One
+    # Deploy uses the identity instead of an unauthenticated storage binding.
+    Write-Host 'Refreshing identity-based deployment storage binding...'
     Invoke-AzureCli -Arguments @(
         'functionapp', 'deployment', 'config', 'set',
         '--subscription', $SubscriptionId,

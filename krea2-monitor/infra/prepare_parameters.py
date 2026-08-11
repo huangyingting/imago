@@ -19,9 +19,9 @@ def main() -> int:
     parser.add_argument("--config", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--environment-name", required=True)
+    parser.add_argument("--function-app-name", required=True)
     parser.add_argument("--location", required=True)
     parser.add_argument("--schedule", default="0 */5 * * * *")
-    parser.add_argument("--virtual-network-name")
     args = parser.parse_args()
 
     if not re.fullmatch(
@@ -33,13 +33,13 @@ def main() -> int:
             "or hyphens and cannot start or end with a hyphen"
         )
 
-    if args.virtual_network_name and not re.fullmatch(
-        r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?",
-        args.virtual_network_name,
+    if not re.fullmatch(
+        r"[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?",
+        args.function_app_name,
     ):
         raise ValueError(
-            "virtual-network-name must contain 1-64 letters, numbers, "
-            "periods, underscores, or hyphens"
+            "function-app-name must contain 2-60 lowercase letters, numbers, "
+            "or hyphens and cannot start or end with a hyphen"
         )
 
     with open(args.config, "r", encoding="utf-8") as config_file:
@@ -70,6 +70,7 @@ def main() -> int:
         "contentVersion": "1.0.0.0",
         "parameters": {
             "environmentName": {"value": args.environment_name},
+            "functionAppName": {"value": args.function_app_name},
             "location": {"value": args.location},
             "monitorConfig": {"value": config},
             "monitorSchedule": {"value": args.schedule},
@@ -84,11 +85,6 @@ def main() -> int:
             },
         },
     }
-    if args.virtual_network_name:
-        parameters["parameters"]["virtualNetworkName"] = {
-            "value": args.virtual_network_name
-        }
-
     with open(args.output, "w", encoding="utf-8") as output_file:
         json.dump(parameters, output_file, indent=2)
         output_file.write("\n")

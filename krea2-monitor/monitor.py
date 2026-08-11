@@ -244,6 +244,10 @@ def validate_config(config: Any) -> Dict[str, Any]:
         for key in ("subscription_id", "resource_group", "vm_name"):
             _required_string(vm_cfg, key, context)
 
+        observe_only = vm_cfg.get("observe_only", False)
+        if not isinstance(observe_only, bool):
+            raise ConfigError(f"{context}.observe_only must be true or false")
+
         vm_service_name = vm_cfg.get("service_name", service_name)
         if (
             not isinstance(vm_service_name, str)
@@ -329,6 +333,7 @@ def process_vm(
     vm_state = state.get_vm_state(name)
     service_name = vm_cfg.get("service_name", global_cfg.get("service_name", "krea2"))
     max_attempts = int(global_cfg.get("max_restart_attempts", 5))
+    observe_only = vm_cfg.get("observe_only", False)
 
     power_state = vm_ctrl.get_power_state()
     if power_state is None:
@@ -342,6 +347,14 @@ def process_vm(
         return
 
     if power_state.is_stopped_or_deallocated:
+        if observe_only:
+            log.info(
+                "[%s] Observation-only mode; leaving stopped VM unchanged",
+                name,
+            )
+            state.update_vm_state(name, last_power_state=power_state.code)
+            return
+
         if vm_state["permanently_disabled"]:
             log.info(
                 "[%s] VM stopped and permanently disabled (reason=%s); leaving stopped",
@@ -384,6 +397,15 @@ def process_vm(
     log.info("[%s] %s systemd state=%s", name, service_name, service_state)
 
     if service_state == "failed":
+        if observe_only:
+            log.warning(
+                "[%s] %s is failed, but observation-only mode suppresses "
+                "service restart and VM power actions",
+                name,
+                service_name,
+            )
+            return
+
         attempts = vm_state["restart_attempts"] + 1
         log.warning(
             "[%s] %s is in failed state; restart attempt %d/%d",
@@ -445,20 +467,28 @@ def process_vm(
                 service_name,
             )
         elif not working:
-            log.error(
-                "[%s] %s is active but not doing real work; stopping VM and "
-                "permanently disabling auto-start",
-                name,
-                service_name,
-            )
-            if vm_ctrl.stop(deallocate=True):
-                state.update_vm_state(
+            if observe_only:
+                log.warning(
+                    "[%s] %s is active but not doing real work; "
+                    "observation-only mode suppresses VM power actions",
                     name,
-                    permanently_disabled=True,
-                    disabled_reason="krea2 active but not performing work",
-                    stopped_by_monitor=True,
-                    last_power_state="PowerState/deallocated",
+                    service_name,
                 )
+            else:
+                log.error(
+                    "[%s] %s is active but not doing real work; stopping VM and "
+                    "permanently disabling auto-start",
+                    name,
+                    service_name,
+                )
+                if vm_ctrl.stop(deallocate=True):
+                    state.update_vm_state(
+                        name,
+                        permanently_disabled=True,
+                        disabled_reason="krea2 active but not performing work",
+                        stopped_by_monitor=True,
+                        last_power_state="PowerState/deallocated",
+                    )
         else:
             log.info("[%s] %s is healthy and working", name, service_name)
         return
