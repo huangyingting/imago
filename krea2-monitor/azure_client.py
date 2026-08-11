@@ -19,6 +19,7 @@ from azure.identity import (
     TokenCachePersistenceOptions,
 )
 from azure.mgmt.compute import ComputeManagementClient
+from azure.mgmt.compute.models import RunCommandInput
 from azure.core.credentials import TokenCredential
 
 log = logging.getLogger("krea2monitor.azure")
@@ -220,16 +221,26 @@ class VmController:
             poller = self.client.virtual_machines.begin_run_command(
                 self.resource_group,
                 self.vm_name,
-                {
-                    "command_id": "RunShellScript",
-                    "script": script_lines,
-                },
+                RunCommandInput(
+                    command_id="RunShellScript",
+                    script=script_lines,
+                ),
             )
             result = poller.result(timeout=timeout_seconds)
             output_parts = []
             for status in result.value or []:
                 if status.message:
-                    output_parts.append(status.message)
+                    message = status.message
+                    if "[stdout]" in message:
+                        _, _, streams = message.partition("[stdout]")
+                        stdout, separator, stderr = streams.partition("[stderr]")
+                        output_parts.extend(
+                            part.strip()
+                            for part in (stdout, stderr if separator else "")
+                            if part.strip()
+                        )
+                    else:
+                        output_parts.append(message.strip())
             combined = "\n".join(output_parts)
             return True, combined
         except HttpResponseError as exc:
