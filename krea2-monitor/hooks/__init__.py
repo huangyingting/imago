@@ -20,9 +20,11 @@ otherwise (http/file checks run from the monitor host itself).
 from __future__ import annotations
 
 import logging
-import time
+import os
+import shlex
+import urllib.error
 import urllib.request
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from azure_client import VmController
 
@@ -39,36 +41,34 @@ def has_pending_job(vm_ctrl: VmController, cfg: Dict[str, Any]) -> bool:
     if check_type == "file":
         path = cfg.get("file")
         if not path:
-            log.warning("job_check type=file but no 'file' configured; defaulting to True")
-            return True
+            log.error("job_check type=file but no 'file' configured; assuming no job")
+            return False
         # Checked on the monitor host (shared/mounted path), not on the VM.
-        import os
-
         return os.path.exists(path)
 
     if check_type == "http":
         url = cfg.get("http")
         if not url:
-            log.warning("job_check type=http but no 'http' configured; defaulting to True")
-            return True
+            log.error("job_check type=http but no 'http' configured; assuming no job")
+            return False
         try:
             with urllib.request.urlopen(url, timeout=10) as resp:
                 return 200 <= resp.status < 300
-        except Exception as exc:  # noqa: BLE001
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             log.error("job_check http request failed (%s); assuming no job", exc)
             return False
 
     if check_type == "command":
         command = cfg.get("command")
         if not command:
-            log.warning("job_check type=command but no 'command' configured; defaulting to True")
-            return True
+            log.error("job_check type=command but no 'command' configured; assuming no job")
+            return False
         ok, output = vm_ctrl.run_command([command])
         log.debug("job_check command output: %s", output)
         return ok
 
-    log.warning("Unknown job_check type %r; defaulting to True", check_type)
-    return True
+    log.error("Unknown job_check type %r; assuming no job", check_type)
+    return False
 
 
 def is_krea2_working(
@@ -76,7 +76,7 @@ def is_krea2_working(
     cfg: Dict[str, Any],
     service_name: str,
     systemd_state: str,
-) -> bool:
+) -> Optional[bool]:
     """Return True if krea2 is genuinely doing work (not just 'active').
 
     `systemd_state` is the already-fetched `systemctl is-active` result so
@@ -93,41 +93,42 @@ def is_krea2_working(
     if check_type == "command":
         command = cfg.get("command")
         if not command:
-            log.warning(
-                "work_check type=command but no 'command' configured; falling back to systemd state"
-            )
-            return systemd_state == "active"
+            log.error("work_check type=command but no 'command' configured")
+            return None
         ok, output = vm_ctrl.run_command([command])
         log.debug("work_check command output: %s", output)
-        return ok
+        return True if ok else None
 
     if check_type == "log_activity":
         la = cfg.get("log_activity", {})
         path = la.get("path")
         max_idle = int(la.get("max_idle_seconds", 900))
         if not path:
-            log.warning(
-                "work_check type=log_activity but no 'log_activity.path' configured; "
-                "falling back to systemd state"
-            )
-            return systemd_state == "active"
+            log.error("work_check type=log_activity but no 'log_activity.path' configured")
+            return None
         # Ask the VM for the log file's mtime relative to now.
+        quoted_path = shlex.quote(path)
         script = [
-            f"if [ -f '{path}' ]; then "
-            f"echo $(( $(date +%s) - $(stat -c %Y '{path}') )); "
+            f"if [ -f {quoted_path} ]; then "
+            f"echo $(( $(date +%s) - $(stat -c %Y {quoted_path}) )); "
             f"else echo NA; fi"
         ]
         ok, output = vm_ctrl.run_command(script)
-        output = (output or "").strip().splitlines()[-1] if output else ""
-        if not ok or output in ("", "NA"):
+        value = ""
+        for line in (output or "").splitlines():
+            candidate = line.strip()
+            if candidate == "NA" or candidate.lstrip("-").isdigit():
+                value = candidate
+                break
+        if not ok or value in ("", "NA"):
             log.warning("Could not determine log activity for %s (output=%r)", path, output)
-            return False
+            return None
         try:
-            idle_seconds = int(output)
+            idle_seconds = int(value)
         except ValueError:
-            log.warning("Unexpected log_activity output %r", output)
-            return False
+            log.warning("Unexpected log_activity output %r", value)
+            return None
         return idle_seconds <= max_idle
 
-    log.warning("Unknown work_check type %r; falling back to systemd state", check_type)
-    return systemd_state == "active"
+    log.error("Unknown work_check type %r", check_type)
+    return None

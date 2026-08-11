@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import hooks
+import monitor
+from azure_client import PowerState, VmController, _format_run_command_output
+from state_store import StateStore, StateStoreError
+
+
+def valid_config():
+    return {
+        "global": {
+            "poll_interval_seconds": 60,
+            "max_restart_attempts": 5,
+            "service_name": "krea2",
+        },
+        "credentials": {
+            "account-one": {
+                "auth_type": "device_code",
+                "tenant_id": "tenant-one",
+            }
+        },
+        "vms": [
+            {
+                "name": "vm-one",
+                "credential": "account-one",
+                "subscription_id": "subscription-one",
+                "resource_group": "rg-one",
+                "vm_name": "vm-one",
+                "job_check": {"type": "always"},
+                "work_check": {"type": "systemd_only"},
+            }
+        ],
+    }
+
+
+class ConfigValidationTests(unittest.TestCase):
+    def test_accepts_valid_config(self):
+        config = valid_config()
+        self.assertIs(monitor.validate_config(config), config)
+
+    def test_rejects_unknown_credential_reference(self):
+        config = valid_config()
+        config["vms"][0]["credential"] = "missing"
+
+        with self.assertRaisesRegex(monitor.ConfigError, "unknown credential"):
+            monitor.validate_config(config)
+
+    def test_rejects_duplicate_vm_names(self):
+        config = valid_config()
+        config["vms"].append(dict(config["vms"][0]))
+
+        with self.assertRaisesRegex(monitor.ConfigError, "Duplicate VM name"):
+            monitor.validate_config(config)
+
+    def test_rejects_incomplete_hook(self):
+        config = valid_config()
+        config["vms"][0]["work_check"] = {"type": "log_activity"}
+
+        with self.assertRaisesRegex(
+            monitor.ConfigError, "log_activity must be a mapping"
+        ):
+            monitor.validate_config(config)
+
+    def test_rejects_unsafe_service_name(self):
+        config = valid_config()
+        config["global"]["service_name"] = "krea2; shutdown now"
+
+        with self.assertRaisesRegex(monitor.ConfigError, "invalid systemd"):
+            monitor.validate_config(config)
+
+    def test_rejects_invalid_http_hook_url(self):
+        config = valid_config()
+        config["vms"][0]["job_check"] = {
+            "type": "http",
+            "http": "https:///missing-host",
+        }
+
+        with self.assertRaisesRegex(monitor.ConfigError, "valid HTTP"):
+            monitor.validate_config(config)
+
+    def test_load_config_wraps_invalid_yaml(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as config_file:
+            config_file.write("global: [")
+            config_path = config_file.name
+        self.addCleanup(os.unlink, config_path)
+
+        with self.assertRaisesRegex(monitor.ConfigError, "Invalid YAML"):
+            monitor.load_config(config_path)
+
+
+class StateStoreTests(unittest.TestCase):
+    def test_rejects_corrupt_state_instead_of_resetting_it(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as state_file:
+            state_file.write("{not-json")
+            state_path = state_file.name
+        self.addCleanup(os.unlink, state_path)
+
+        with self.assertRaisesRegex(StateStoreError, "Cannot load state file"):
+            StateStore(state_path)
+
+    def test_rejects_non_mapping_vm_state(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as state_file:
+            json.dump({"vm-one": "invalid"}, state_file)
+            state_path = state_file.name
+        self.addCleanup(os.unlink, state_path)
+
+        with self.assertRaisesRegex(StateStoreError, "invalid VM state entry"):
+            StateStore(state_path)
+
+    def test_wraps_atomic_save_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = StateStore(os.path.join(directory, "state.json"))
+            with patch("state_store.os.replace", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(StateStoreError, "Cannot save state"):
+                    store.update_vm_state("vm-one", restart_attempts=1)
+
+
+class AzureClientTests(unittest.TestCase):
+    def test_formats_run_command_stream_wrappers(self):
+        output = _format_run_command_output(
+            ["Enable succeeded:\n[stdout]\nactive\n\n[stderr]\nwarning\n"]
+        )
+
+        self.assertEqual(output, "active\nwarning")
+
+    def test_run_command_uses_typed_request_and_clean_output(self):
+        result = SimpleNamespace(
+            value=[
+                SimpleNamespace(
+                    message="Enable succeeded:\n[stdout]\ninactive\n\n[stderr]\n"
+                )
+            ]
+        )
+        poller = Mock()
+        poller.result.return_value = result
+        operations = Mock()
+        operations.begin_run_command.return_value = poller
+        client = SimpleNamespace(virtual_machines=operations)
+
+        ok, output = VmController(client, "rg-one", "vm-one").run_command(
+            ["systemctl is-active krea2 || true"]
+        )
+
+        self.assertTrue(ok)
+        self.assertEqual(output, "inactive")
+        request = operations.begin_run_command.call_args.args[2]
+        self.assertEqual(request.command_id, "RunShellScript")
+
+    def test_run_command_timeout_is_reported_as_failure(self):
+        poller = Mock()
+        poller.result.side_effect = TimeoutError("timed out")
+        operations = Mock()
+        operations.begin_run_command.return_value = poller
+        client = SimpleNamespace(virtual_machines=operations)
+
+        ok, output = VmController(client, "rg-one", "vm-one").run_command(
+            ["true"]
+        )
+
+        self.assertFalse(ok)
+        self.assertIn("timed out", output)
+
+
+class HookFailureTests(unittest.TestCase):
+    def test_unknown_job_hook_fails_closed(self):
+        self.assertFalse(
+            hooks.has_pending_job(Mock(), {"type": "not-a-real-hook"})
+        )
+
+    def test_failed_work_command_is_indeterminate(self):
+        vm_controller = Mock()
+        vm_controller.run_command.return_value = (False, "Azure unavailable")
+
+        result = hooks.is_krea2_working(
+            vm_controller,
+            {"type": "command", "command": "check-work"},
+            "krea2",
+            "active",
+        )
+
+        self.assertIsNone(result)
+
+    def test_unavailable_log_activity_is_indeterminate(self):
+        vm_controller = Mock()
+        vm_controller.run_command.return_value = (False, "timeout")
+
+        result = hooks.is_krea2_working(
+            vm_controller,
+            {
+                "type": "log_activity",
+                "log_activity": {
+                    "path": "/var/log/krea2 worker.log",
+                    "max_idle_seconds": 60,
+                },
+            },
+            "krea2",
+            "active",
+        )
+
+        self.assertIsNone(result)
+        script = vm_controller.run_command.call_args.args[0][0]
+        self.assertIn("'/var/log/krea2 worker.log'", script)
+
+    def test_log_activity_ignores_stderr_after_numeric_output(self):
+        vm_controller = Mock()
+        vm_controller.run_command.return_value = (True, "12\nwarning from shell")
+
+        result = hooks.is_krea2_working(
+            vm_controller,
+            {
+                "type": "log_activity",
+                "log_activity": {
+                    "path": "/var/log/krea2.log",
+                    "max_idle_seconds": 60,
+                },
+            },
+            "krea2",
+            "active",
+        )
+
+        self.assertTrue(result)
+
+
+class FakeState:
+    def __init__(self, initial=None):
+        self.data = {
+            "restart_attempts": 0,
+            "permanently_disabled": False,
+            "disabled_reason": None,
+            "last_power_state": None,
+            "stopped_by_monitor": False,
+        }
+        self.data.update(initial or {})
+        self.updates = []
+
+    def get_vm_state(self, _name):
+        return dict(self.data)
+
+    def update_vm_state(self, _name, **kwargs):
+        self.data.update(kwargs)
+        self.updates.append(kwargs)
+
+
+class RuntimeSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.vm_config = valid_config()["vms"][0]
+        self.global_config = valid_config()["global"]
+        self.credentials = valid_config()["credentials"]
+        self.credential_cache = Mock()
+        self.credential_cache.compute_client.return_value = Mock()
+
+    def test_indeterminate_work_check_does_not_stop_vm(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=None),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_not_called()
+        self.assertFalse(state.data["permanently_disabled"])
+
+    def test_failed_restart_request_does_not_consume_attempt(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState({"restart_attempts": 4})
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+            patch("monitor.restart_service", return_value=False),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_not_called()
+        self.assertEqual(state.data["restart_attempts"], 4)
+
+    def test_unknown_restart_result_does_not_consume_attempt(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState({"restart_attempts": 4})
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", side_effect=["failed", "unknown"]),
+            patch("monitor.restart_service", return_value=True),
+            patch("monitor.time.sleep"),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_not_called()
+        self.assertEqual(state.data["restart_attempts"], 4)
+
+    def test_service_state_ignores_stderr_text(self):
+        controller = Mock()
+        controller.run_command.return_value = (
+            True,
+            "active\nwarning written to stderr",
+        )
+
+        self.assertEqual(monitor.check_service_state(controller, "krea2"), "active")
+
+    def test_unknown_power_state_does_not_run_commands(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/unknown")
+        state = FakeState()
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state") as check_service_state,
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        check_service_state.assert_not_called()
+        controller.start.assert_not_called()
+        controller.stop.assert_not_called()
+
+    def test_state_store_error_stops_cycle(self):
+        with patch(
+            "monitor.process_vm", side_effect=StateStoreError("disk full")
+        ):
+            with self.assertRaisesRegex(StateStoreError, "disk full"):
+                monitor.run_once(valid_config(), Mock(), Mock())
+
+    def test_vm_failure_does_not_skip_other_vms(self):
+        config = valid_config()
+        second_vm = dict(config["vms"][0])
+        second_vm["name"] = "vm-two"
+        second_vm["vm_name"] = "vm-two"
+        config["vms"].append(second_vm)
+
+        with patch(
+            "monitor.process_vm",
+            side_effect=[RuntimeError("first VM failed"), None],
+        ) as process_vm:
+            monitor.run_once(config, Mock(), Mock())
+
+        self.assertEqual(process_vm.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
