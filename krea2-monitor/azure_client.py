@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
-from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
+from azure.core.exceptions import AzureError, ResourceNotFoundError
 from azure.identity import (
     AzureCliCredential,
     CertificateCredential,
@@ -46,6 +46,25 @@ def resolve_secret(value: str) -> str:
             )
         return resolved
     return value
+
+
+def _format_run_command_output(messages: list[str]) -> str:
+    """Remove Azure RunCommand stream wrappers while preserving both streams."""
+    output_parts = []
+    for message in messages:
+        if "[stdout]" not in message:
+            if message.strip():
+                output_parts.append(message.strip())
+            continue
+
+        _, _, streams = message.partition("[stdout]")
+        stdout, separator, stderr = streams.partition("[stderr]")
+        output_parts.extend(
+            part.strip()
+            for part in (stdout, stderr if separator else "")
+            if part.strip()
+        )
+    return "\n".join(output_parts)
 
 
 @dataclass
@@ -170,7 +189,7 @@ class VmController:
         except ResourceNotFoundError:
             log.error("VM %s/%s not found", self.resource_group, self.vm_name)
             return None
-        except HttpResponseError as exc:
+        except AzureError as exc:
             log.error("Failed to get instance view for %s: %s", self.vm_name, exc)
             return None
 
@@ -187,7 +206,7 @@ class VmController:
             )
             poller.result()
             return True
-        except HttpResponseError as exc:
+        except (AzureError, TimeoutError) as exc:
             log.error("Failed to start VM %s: %s", self.vm_name, exc)
             return False
 
@@ -205,7 +224,7 @@ class VmController:
                 )
             poller.result()
             return True
-        except HttpResponseError as exc:
+        except (AzureError, TimeoutError) as exc:
             log.error("Failed to stop VM %s: %s", self.vm_name, exc)
             return False
 
@@ -227,25 +246,10 @@ class VmController:
                 ),
             )
             result = poller.result(timeout=timeout_seconds)
-            output_parts = []
-            for status in result.value or []:
-                if status.message:
-                    message = status.message
-                    if "[stdout]" in message:
-                        _, _, streams = message.partition("[stdout]")
-                        stdout, separator, stderr = streams.partition("[stderr]")
-                        output_parts.extend(
-                            part.strip()
-                            for part in (stdout, stderr if separator else "")
-                            if part.strip()
-                        )
-                    else:
-                        output_parts.append(message.strip())
-            combined = "\n".join(output_parts)
+            combined = _format_run_command_output(
+                [status.message for status in result.value or [] if status.message]
+            )
             return True, combined
-        except HttpResponseError as exc:
-            log.error("RunCommand failed on VM %s: %s", self.vm_name, exc)
-            return False, str(exc)
-        except Exception as exc:  # noqa: BLE001 - surface any poller/timeout error
+        except (AzureError, TimeoutError) as exc:
             log.error("RunCommand error on VM %s: %s", self.vm_name, exc)
             return False, str(exc)

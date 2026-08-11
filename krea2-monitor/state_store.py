@@ -20,6 +20,11 @@ import tempfile
 import threading
 from typing import Any, Dict
 
+
+class StateStoreError(RuntimeError):
+    """Raised when durable monitor state cannot be loaded or saved."""
+
+
 _DEFAULT_VM_STATE: Dict[str, Any] = {
     "restart_attempts": 0,
     "permanently_disabled": False,
@@ -35,26 +40,62 @@ class StateStore:
     def __init__(self, path: str):
         self.path = path
         self._lock = threading.Lock()
-        os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+        directory = os.path.dirname(os.path.abspath(path)) or "."
+        try:
+            os.makedirs(directory, exist_ok=True)
+        except OSError as exc:
+            raise StateStoreError(
+                f"Cannot create state directory {directory!r}: {exc}"
+            ) from exc
+
         if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as fh:
-                try:
+            try:
+                with open(path, "r", encoding="utf-8") as fh:
                     self._data: Dict[str, Any] = json.load(fh)
-                except json.JSONDecodeError:
-                    self._data = {}
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise StateStoreError(
+                    f"Cannot load state file {path!r}: {exc}"
+                ) from exc
+            if not isinstance(self._data, dict):
+                raise StateStoreError(
+                    f"State file {path!r} must contain a JSON object"
+                )
+            if any(
+                not isinstance(vm_key, str) or not isinstance(vm_state, dict)
+                for vm_key, vm_state in self._data.items()
+            ):
+                raise StateStoreError(
+                    f"State file {path!r} contains an invalid VM state entry"
+                )
         else:
             self._data = {}
 
     def _save(self) -> None:
         directory = os.path.dirname(os.path.abspath(self.path)) or "."
-        fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".state-", suffix=".tmp")
+        try:
+            fd, tmp_path = tempfile.mkstemp(
+                dir=directory, prefix=".state-", suffix=".tmp"
+            )
+        except OSError as exc:
+            raise StateStoreError(
+                f"Cannot create temporary state file in {directory!r}: {exc}"
+            ) from exc
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(self._data, fh, indent=2, sort_keys=True)
+                fh.flush()
+                os.fsync(fh.fileno())
             os.replace(tmp_path, self.path)
+        except (OSError, TypeError) as exc:
+            raise StateStoreError(
+                f"Cannot save state file {self.path!r}: {exc}"
+            ) from exc
         finally:
             if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock:
