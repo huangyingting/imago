@@ -74,7 +74,9 @@ ACTUAL_TENANT_ID="$(
     --query tenantId \
     --output tsv
 )"
-if [[ "${ACTUAL_TENANT_ID,,}" != "${TENANT_ID,,}" ]]; then
+ACTUAL_TENANT_ID_NORMALIZED="$(printf '%s' "$ACTUAL_TENANT_ID" | tr '[:upper:]' '[:lower:]')"
+TENANT_ID_NORMALIZED="$(printf '%s' "$TENANT_ID" | tr '[:upper:]' '[:lower:]')"
+if [[ "$ACTUAL_TENANT_ID_NORMALIZED" != "$TENANT_ID_NORMALIZED" ]]; then
   echo "Subscription $SUBSCRIPTION_ID belongs to tenant $ACTUAL_TENANT_ID, not $TENANT_ID" >&2
   exit 2
 fi

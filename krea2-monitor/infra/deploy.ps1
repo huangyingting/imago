@@ -21,7 +21,7 @@ param(
     [string]$EnvironmentName,
 
     [Parameter(Mandatory)]
-    [ValidatePattern('^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$')]
+    [ValidatePattern('^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])$')]
     [string]$FunctionAppName,
 
     [Parameter(Mandatory)]

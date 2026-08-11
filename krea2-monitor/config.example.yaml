@@ -7,7 +7,7 @@ global:
   state_file: /var/lib/krea2-monitor/state.json
   log_file: /var/log/krea2-monitor/monitor.log
   log_level: INFO
-  max_restart_attempts: 5          # times to try `systemctl restart krea2` before stopping the VM
+  max_restart_attempts: 5          # times to try restarting the monitored service before stopping the VM
   max_concurrent_vms: 4            # monitor independent VMs in parallel
   service_name: krea2              # systemd unit name to watch on each VM
   # Command used to talk to a VM without SSH / opening network ports.
@@ -87,6 +87,9 @@ vms:
     subscription_id: "11111111-1111-1111-1111-111111111111"
     resource_group: "rg-krea2"
     vm_name: "vm1"
+    # Set true while commissioning: status checks are allowed, but service
+    # restart and VM start/stop/deallocate actions are suppressed.
+    observe_only: false
 
     # How to decide whether it's OK to start this VM (from a stopped state).
     # type: always | command | http | file

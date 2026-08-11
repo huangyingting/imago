@@ -34,7 +34,7 @@ def main() -> int:
         )
 
     if not re.fullmatch(
-        r"[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?",
+        r"[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])",
         args.function_app_name,
     ):
         raise ValueError(

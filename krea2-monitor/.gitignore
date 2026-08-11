@@ -5,6 +5,7 @@ __pycache__/
 venv/
 config.yaml
 function.config.json
+deploy.local.ps1
 local.settings.json
 state.json
 *.env
