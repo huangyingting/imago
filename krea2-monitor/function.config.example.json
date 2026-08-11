@@ -12,11 +12,24 @@
   },
   "vms": [
     {
-      "name": "vm-one",
+      "name": "worker-one",
       "credential": "local-tenant",
       "subscription_id": "11111111-1111-1111-1111-111111111111",
-      "resource_group": "rg-example",
-      "vm_name": "vm-one",
+      "resource_group": "rg-example-workers",
+      "vm_name": "worker-one",
+      "job_check": {
+        "type": "always"
+      },
+      "work_check": {
+        "type": "systemd_only"
+      }
+    },
+    {
+      "name": "worker-two",
+      "credential": "local-tenant",
+      "subscription_id": "11111111-1111-1111-1111-111111111111",
+      "resource_group": "rg-example-workers",
+      "vm_name": "worker-two",
       "job_check": {
         "type": "always"
       },

@@ -3,7 +3,8 @@ set -euo pipefail
 
 usage() {
   echo "Usage: $0 --subscription ID --resource-group NAME --location REGION \\"
-  echo "          --environment-name NAME --config function-config.json [--schedule NCRONTAB]"
+  echo "          --environment-name NAME --config function-config.json [--schedule NCRONTAB] \\"
+  echo "          [--virtual-network-name NAME]"
 }
 
 SUBSCRIPTION_ID=""
@@ -11,7 +12,8 @@ RESOURCE_GROUP=""
 LOCATION=""
 ENVIRONMENT_NAME=""
 CONFIG_FILE=""
-SCHEDULE="0 */1 * * * *"
+SCHEDULE="0 */5 * * * *"
+VIRTUAL_NETWORK_NAME=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -21,6 +23,7 @@ while [[ $# -gt 0 ]]; do
     --environment-name) ENVIRONMENT_NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
     --schedule) SCHEDULE="$2"; shift 2 ;;
+    --virtual-network-name) VIRTUAL_NETWORK_NAME="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -50,12 +53,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-python3 "$SCRIPT_DIR/prepare_parameters.py" \
-  --config "$CONFIG_FILE" \
-  --output "$PARAMETERS_FILE" \
-  --environment-name "$ENVIRONMENT_NAME" \
-  --location "$LOCATION" \
+PREPARE_ARGS=(
+  --config "$CONFIG_FILE"
+  --output "$PARAMETERS_FILE"
+  --environment-name "$ENVIRONMENT_NAME"
+  --location "$LOCATION"
   --schedule "$SCHEDULE"
+)
+if [[ -n "$VIRTUAL_NETWORK_NAME" ]]; then
+  PREPARE_ARGS+=(--virtual-network-name "$VIRTUAL_NETWORK_NAME")
+fi
+python3 "$SCRIPT_DIR/prepare_parameters.py" "${PREPARE_ARGS[@]}"
 
 az account set --subscription "$SUBSCRIPTION_ID"
 
@@ -74,14 +82,54 @@ az group create \
   --location "$LOCATION" \
   --output none
 
+DEPLOYMENT_NAME="krea2-${ENVIRONMENT_NAME}"
+az deployment group create \
+  --name "$DEPLOYMENT_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --template-file "$SCRIPT_DIR/main.bicep" \
+  --parameters "@$PARAMETERS_FILE" \
+  --output none
+
 FUNCTION_APP_NAME="$(
-  az deployment group create \
+  az deployment group show \
+    --name "$DEPLOYMENT_NAME" \
     --resource-group "$RESOURCE_GROUP" \
-    --template-file "$SCRIPT_DIR/main.bicep" \
-    --parameters "@$PARAMETERS_FILE" \
     --query "properties.outputs.functionAppName.value" \
     --output tsv
 )"
+STORAGE_ACCOUNT_NAME="$(
+  az deployment group show \
+    --name "$DEPLOYMENT_NAME" \
+    --resource-group "$RESOURCE_GROUP" \
+    --query "properties.outputs.storageAccountName.value" \
+    --output tsv
+)"
+DEPLOYMENT_CONTAINER_NAME="$(
+  az deployment group show \
+    --name "$DEPLOYMENT_NAME" \
+    --resource-group "$RESOURCE_GROUP" \
+    --query "properties.outputs.deploymentContainer.value" \
+    --output tsv
+)"
+
+# Refresh this binding after the system identity and its Blob role exist.
+# Without the refresh, One Deploy can retain an unauthenticated storage
+# binding and fail StorageAccessibleCheck against private storage with 403.
+echo "Refreshing private deployment storage binding..."
+az functionapp deployment config set \
+  --subscription "$SUBSCRIPTION_ID" \
+  --resource-group "$RESOURCE_GROUP" \
+  --name "$FUNCTION_APP_NAME" \
+  --deployment-storage-name "$STORAGE_ACCOUNT_NAME" \
+  --deployment-storage-container-name "$DEPLOYMENT_CONTAINER_NAME" \
+  --deployment-storage-auth-type SystemAssignedIdentity \
+  --output none
+
+az functionapp restart \
+  --subscription "$SUBSCRIPTION_ID" \
+  --resource-group "$RESOURCE_GROUP" \
+  --name "$FUNCTION_APP_NAME" \
+  --output none
 
 mkdir -p "$PACKAGE_DIR/hooks"
 cp \
