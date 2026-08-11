@@ -553,24 +553,24 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertNotIn("FUNCTIONS_WORKER_RUNTIME:", template)
         self.assertIn("name: 'python'", template)
 
-    def test_flex_template_uses_private_storage_networking(self):
+    def test_flex_template_uses_minimal_identity_secured_storage(self):
         template = self._read_project_file("infra", "main.bicep")
 
-        self.assertIn("publicNetworkAccess: 'Disabled'", template)
-        self.assertIn("defaultAction: 'Deny'", template)
-        self.assertIn("serviceName: 'Microsoft.App/environments'", template)
-        self.assertIn("virtualNetworkSubnetId: functionIntegrationSubnetId", template)
-        self.assertIn("vnetRouteAllEnabled: true", template)
-        self.assertIn("Microsoft.Network/privateEndpoints@", template)
-        self.assertIn("Microsoft.Network/privateDnsZones@", template)
-        for service in ("blob", "queue", "table"):
-            self.assertIn(
-                "privateDnsZoneName: "
-                f"'privatelink.{service}.${{environment().suffixes.storage}}'",
-                template,
-            )
+        self.assertIn("publicNetworkAccess: 'Enabled'", template)
+        self.assertIn("defaultAction: 'Allow'", template)
+        self.assertIn("allowSharedKeyAccess: false", template)
+        self.assertIn("allowBlobPublicAccess: false", template)
+        self.assertIn("AzureWebJobsStorage__accountName: storage.name", template)
+        self.assertIn("AzureWebJobsStorage__credential: 'managedidentity'", template)
+        self.assertIn("Storage Blob Data Owner", template)
+        self.assertIn("virtualNetworkSubnetId: null", template)
+        self.assertIn("vnetRouteAllEnabled: false", template)
+        self.assertNotIn("Microsoft.Network/", template)
+        self.assertNotIn("Microsoft.Insights/", template)
+        self.assertNotIn("Microsoft.OperationalInsights/", template)
+        self.assertNotIn("APPLICATIONINSIGHTS_", template)
 
-    def test_deployment_refreshes_private_storage_binding(self):
+    def test_deployment_refreshes_identity_storage_binding(self):
         deploy_script = self._read_project_file("infra", "deploy.sh")
 
         refresh = deploy_script.index("functionapp deployment config set")
@@ -583,7 +583,7 @@ class DeploymentParameterTests(unittest.TestCase):
             deploy_script,
         )
 
-    def test_powershell_deployment_refreshes_private_storage_binding(self):
+    def test_powershell_deployment_refreshes_identity_storage_binding(self):
         deploy_script = self._read_project_file("infra", "deploy.ps1")
 
         refresh = deploy_script.index("'functionapp', 'deployment', 'config', 'set'")
