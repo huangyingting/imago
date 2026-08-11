@@ -12,6 +12,7 @@ from typing import Dict, Optional, Tuple
 
 from azure.core.exceptions import AzureError, ResourceNotFoundError
 from azure.identity import (
+    AuthenticationRecord,
     AzureCliCredential,
     CertificateCredential,
     ClientSecretCredential,
@@ -26,6 +27,77 @@ from azure.core.credentials import TokenCredential
 log = logging.getLogger("krea2monitor.azure")
 
 _ENV_VAR_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+
+
+class PersistentDeviceCodeCredential:
+    """Persist both the token cache and selected account for headless reuse."""
+
+    def __init__(self, cred_name: str, tenant_id: str, client_id: str):
+        self._tenant_id = tenant_id
+        self._client_id = client_id
+        self._cache_options = TokenCachePersistenceOptions(
+            name=f"krea2-monitor-{cred_name}",
+            # Headless Linux services typically have no Secret Service.
+            # The cache remains protected by the service user's home permissions.
+            allow_unencrypted_storage=True,
+        )
+        record_dir = os.path.join(os.path.expanduser("~"), ".krea2-monitor")
+        self._record_path = os.path.join(
+            record_dir, f"{cred_name}-authentication-record.json"
+        )
+        self._record = self._load_record()
+        self._credential = self._build_credential()
+
+    def _load_record(self) -> Optional[AuthenticationRecord]:
+        try:
+            with open(self._record_path, encoding="utf-8") as record_file:
+                return AuthenticationRecord.deserialize(record_file.read())
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(
+                f"Cannot load device-code authentication record "
+                f"{self._record_path}: {exc}"
+            ) from exc
+
+    def _build_credential(self) -> DeviceCodeCredential:
+        return DeviceCodeCredential(
+            tenant_id=self._tenant_id,
+            client_id=self._client_id,
+            authentication_record=self._record,
+            cache_persistence_options=self._cache_options,
+        )
+
+    def _ensure_record(self, scopes: tuple[str, ...]) -> None:
+        if self._record is not None:
+            return
+
+        self._record = self._credential.authenticate(scopes=scopes)
+        record_dir = os.path.dirname(self._record_path)
+        os.makedirs(record_dir, mode=0o700, exist_ok=True)
+        temp_path = f"{self._record_path}.tmp"
+        try:
+            with open(temp_path, "w", encoding="utf-8") as record_file:
+                record_file.write(self._record.serialize())
+            os.chmod(temp_path, 0o600)
+            os.replace(temp_path, self._record_path)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Cannot persist device-code authentication record "
+                f"{self._record_path}: {exc}"
+            ) from exc
+        self._credential = self._build_credential()
+
+    def get_token(self, *scopes: str, **kwargs):
+        self._ensure_record(scopes)
+        return self._credential.get_token(*scopes, **kwargs)
+
+    def get_token_info(self, *scopes: str, **kwargs):
+        self._ensure_record(scopes)
+        return self._credential.get_token_info(*scopes, **kwargs)
+
+    def close(self) -> None:
+        self._credential.close()
 
 
 def resolve_secret(value: str) -> str:
@@ -134,13 +206,12 @@ def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
         )
 
     if auth_type == "device_code":
-        cache_name = f"krea2-monitor-{cred_name}"
-        return DeviceCodeCredential(
+        return PersistentDeviceCodeCredential(
+            cred_name=cred_name,
             tenant_id=cred_cfg["tenant_id"],
             client_id=cred_cfg.get(
                 "client_id", "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
             ),  # Azure CLI's public client ID, usable for device-code sign-in
-            cache_persistence_options=TokenCachePersistenceOptions(name=cache_name),
         )
 
     if auth_type == "azure_cli":
