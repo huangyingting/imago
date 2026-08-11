@@ -8,6 +8,7 @@ global:
   log_file: /var/log/krea2-monitor/monitor.log
   log_level: INFO
   max_restart_attempts: 5          # times to try `systemctl restart krea2` before stopping the VM
+  max_concurrent_vms: 4            # monitor independent VMs in parallel
   service_name: krea2              # systemd unit name to watch on each VM
   # Command used to talk to a VM without SSH / opening network ports.
   # "run-command" uses Azure VM RunCommand (via the VM agent) which works
