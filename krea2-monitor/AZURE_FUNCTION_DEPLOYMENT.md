@@ -12,21 +12,27 @@ directly cross tenant boundaries.
 
 - Azure Functions Flex Consumption plan
 - Python 3.11 Function App with a system-assigned managed identity
-- Dedicated VNet with a delegated Flex integration subnet
-- Storage account with shared-key and public-network access disabled
-- Blob, Queue, and Table private endpoints and private DNS zones
+- Storage account with shared-key and anonymous Blob access disabled
 - Deployment and monitor-state Blob containers
-- Log Analytics workspace and Application Insights
-- Storage data-plane roles for the Function host and state blob
+- Storage Blob Data Owner for the Function host, deployment package, timer
+  lock, and state blob
 - Virtual Machine Contributor on only the configured VM resource groups
 
 The timer uses Azure Functions' storage-backed schedule monitor, and the Blob
 state store uses ETags to reject concurrent state changes.
 
-The Function app itself retains its normal HTTPS endpoint, but all Function
-host, deployment-package, and monitor-state access to Storage is routed from
-the integration subnet to private endpoints. The timer function has no HTTP
-trigger.
+This is intentionally a minimal deployment. It does **not** create a VNet,
+private endpoints, private DNS zones, Log Analytics, or Application Insights.
+Storage uses its public Azure service endpoint, but every data operation still
+requires Microsoft Entra authorization through the Function's managed
+identity; shared keys and anonymous Blob access remain disabled. The timer
+function has no application HTTP trigger.
+
+Use private endpoints only when an organizational policy or threat model
+requires Storage to have no public network endpoint. Add Application Insights
+only when retained invocation logs, traces, and code-level diagnostics justify
+the extra resource and ingestion cost. Neither feature is required for this
+monitor to run.
 
 ## Prerequisites
 
@@ -48,7 +54,6 @@ The deploying identity needs:
 
 - permission to create resources and role assignments in the Function resource
   group
-- permission to create VNets, private endpoints, and private DNS zones
 - permission to create role assignments on every monitored VM resource group
 - access to every subscription named in the monitor configuration
 
@@ -206,45 +211,13 @@ Bash:
   --schedule "0 */5 * * * *"
 ```
 
-By default, the template creates a dedicated `10.43.0.0/16` VNet with a
-`10.43.0.0/26` Flex integration subnet and a `10.43.1.0/24` private endpoint
-subnet. To adopt an existing dedicated VNet whose address space and subnets
-match the template, pass its name:
-
-PowerShell:
-
-```powershell
-.\infra\deploy.ps1 `
-  -SubscriptionId HOST-SUBSCRIPTION-ID `
-  -ResourceGroup rg-krea2-monitor `
-  -Location southeastasia `
-  -EnvironmentName restricted-tenant `
-  -ConfigFile .\function.config.json `
-  -VirtualNetworkName vnet-krea2-function-test
-```
-
-Bash:
-
-```bash
-./infra/deploy.sh \
-  --subscription HOST-SUBSCRIPTION-ID \
-  --resource-group rg-krea2-monitor \
-  --location southeastasia \
-  --environment-name restricted-tenant \
-  --config ./function.config.json \
-  --virtual-network-name vnet-krea2-function-test
-```
-
-Do not point this option at a shared VNet: the template declaratively owns the
-VNet address space and both subnet definitions.
-
 The script:
 
 1. validates the monitor configuration
 2. creates or updates Azure resources with Bicep
 3. assigns the Function identity its storage and VM roles
 4. refreshes the Flex deployment-storage binding to use that identity
-5. restarts the Function host so private DNS and the binding are current
+5. restarts the Function host so the binding is current
 6. builds a minimal Function package
 7. publishes it through One Deploy with Azure Functions Core Tools remote build
 
@@ -252,8 +225,8 @@ Both `infra/deploy.ps1` and `infra/deploy.sh` perform the same deployment.
 
 Role assignments can take several minutes to propagate. On a brand-new
 deployment, retry the same deployment command if One Deploy reports
-`StorageAccessibleCheck` with HTTP 403; rerunning is idempotent and refreshes
-the identity-backed storage binding after RBAC propagation.
+`StorageAccessibleCheck` with HTTP 403. Rerunning is idempotent and refreshes
+the identity-backed Storage binding after RBAC propagation.
 
 ## 3. Verify the deployment
 
@@ -266,20 +239,12 @@ az functionapp list \
   --output table
 ```
 
-Stream logs:
-
-```bash
-func azure functionapp logstream FUNCTION-APP-NAME
-```
-
-Or open **Function App > Application Insights > Live Metrics** in the Azure
-portal.
-
 Confirm:
 
-- Storage public network access is disabled
-- the Function is integrated with `snet-flex-integration`
-- Blob, Queue, and Table private endpoints are approved
+- Storage public network access is enabled
+- Storage shared-key and anonymous Blob access are disabled
+- the Function has no VNet integration
+- the resource group has no Application Insights or Log Analytics resource
 - the timer starts one monitor cycle
 - the Function can read each VM power state
 - RunCommand can query the configured systemd service
@@ -290,11 +255,26 @@ For two VMs, the invocation logs should contain separate entries prefixed with
 `[worker-one]` and `[worker-two]`. The state blob should contain one top-level
 object for each configured `name`.
 
+The minimal deployment exposes Azure platform metrics but does not retain
+application traces. Use **Function App > Monitoring > Metrics** for execution,
+instance, CPU, and memory metrics. If deeper troubleshooting is needed, attach
+Application Insights later or temporarily redeploy with a telemetry-enabled
+template.
+
 ## Updating configuration or code
 
-Rerun the same deployment command. Bicep updates networking, Function settings,
-and RBAC scopes; the script refreshes deployment storage and then publishes the
-current code.
+Rerun the same deployment command. Bicep updates Function settings and RBAC
+scopes; the script refreshes deployment storage and then publishes the current
+code.
+
+Azure resource-group deployments use incremental mode. If this resource group
+was deployed with an older version of the template that created a VNet, private
+endpoints, private DNS zones, Log Analytics, or Application Insights, rerunning
+the new template disconnects the Function from the VNet and opens the Storage
+network endpoint, but it does not delete those now-unreferenced resources.
+Delete those legacy resources explicitly after confirming no other workload
+uses them. A fresh resource group contains only the minimal resource set listed
+above.
 
 Removing a VM resource group from the configuration does not automatically
 delete an old role assignment created by a previous deployment. Remove stale
@@ -304,10 +284,13 @@ page.
 ## Operational limits
 
 - `host.json` sets a 30-minute execution timeout. Increase it, up to the Flex
-  Consumption limit, if many sequential RunCommand operations need more time.
-- VM processing is sequential, so divide large inventories across more than
-  one Function App if a cycle approaches the timeout.
+  Consumption limit, if many RunCommand operations need more time.
+- Independent VMs are processed concurrently, bounded by
+  `global.max_concurrent_vms` (default 4). Divide large inventories across more
+  than one Function App if a cycle still approaches the timeout.
 - The monitor configuration is stored as a Function App setting. It contains
   resource identifiers and hooks, but should not contain secrets.
+- Application-level logs are not retained unless you add a telemetry sink such
+  as Application Insights.
 - Corrupt, unavailable, or concurrently changed Blob state fails the
   invocation instead of allowing unsafe VM actions.

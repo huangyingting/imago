@@ -129,12 +129,15 @@ require adapting state storage and execution cadence, so they are not
 drop-in replacements for the current long-running daemon.
 
 For a serverless timer-triggered deployment with Blob-backed state, follow
-[Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md). That template uses
-Flex Consumption VNet integration and Blob/Queue/Table private endpoints, with
-public Storage access and shared-key authentication disabled. Its default
-monitor cadence is five minutes. Native deployment scripts are provided for
-PowerShell (`infra/deploy.ps1`) and Bash (`infra/deploy.sh`), and the Function
-configuration example includes two VMs.
+[Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md). The minimal
+template creates only a Flex Consumption Function, its required Storage account
+and containers, managed-identity RBAC, and VM resource-group RBAC. It does not
+create private networking, Log Analytics, or Application Insights. Shared-key
+and anonymous Blob access remain disabled, while Storage is reached through its
+public Azure service endpoint. The default monitor cadence is five minutes.
+Native deployment scripts are provided for PowerShell (`infra/deploy.ps1`) and
+Bash (`infra/deploy.sh`), and the Function configuration example includes two
+VMs.
 
 ### Run
 

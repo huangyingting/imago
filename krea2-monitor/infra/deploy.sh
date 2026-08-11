@@ -2,35 +2,38 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 --subscription ID --resource-group NAME --location REGION \\"
-  echo "          --environment-name NAME --config function-config.json [--schedule NCRONTAB] \\"
-  echo "          [--virtual-network-name NAME]"
+  echo "Usage: $0 --subscription ID --tenant-id ID --resource-group NAME --location REGION \\"
+  echo "          --environment-name NAME --function-app-name NAME \\"
+  echo "          --config function-config.json [--schedule NCRONTAB]"
 }
 
 SUBSCRIPTION_ID=""
+TENANT_ID=""
 RESOURCE_GROUP=""
 LOCATION=""
 ENVIRONMENT_NAME=""
+FUNCTION_APP_NAME=""
 CONFIG_FILE=""
 SCHEDULE="0 */5 * * * *"
-VIRTUAL_NETWORK_NAME=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --subscription) SUBSCRIPTION_ID="$2"; shift 2 ;;
+    --tenant-id) TENANT_ID="$2"; shift 2 ;;
     --resource-group) RESOURCE_GROUP="$2"; shift 2 ;;
     --location) LOCATION="$2"; shift 2 ;;
     --environment-name) ENVIRONMENT_NAME="$2"; shift 2 ;;
+    --function-app-name) FUNCTION_APP_NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
     --schedule) SCHEDULE="$2"; shift 2 ;;
-    --virtual-network-name) VIRTUAL_NETWORK_NAME="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
-if [[ -z "$SUBSCRIPTION_ID" || -z "$RESOURCE_GROUP" || -z "$LOCATION" ||
-      -z "$ENVIRONMENT_NAME" || -z "$CONFIG_FILE" ]]; then
+if [[ -z "$SUBSCRIPTION_ID" || -z "$TENANT_ID" || -z "$RESOURCE_GROUP" ||
+  -z "$LOCATION" || -z "$ENVIRONMENT_NAME" ||
+  -z "$FUNCTION_APP_NAME" || -z "$CONFIG_FILE" ]]; then
   usage >&2
   exit 2
 fi
@@ -57,15 +60,24 @@ PREPARE_ARGS=(
   --config "$CONFIG_FILE"
   --output "$PARAMETERS_FILE"
   --environment-name "$ENVIRONMENT_NAME"
+  --function-app-name "$FUNCTION_APP_NAME"
   --location "$LOCATION"
   --schedule "$SCHEDULE"
 )
-if [[ -n "$VIRTUAL_NETWORK_NAME" ]]; then
-  PREPARE_ARGS+=(--virtual-network-name "$VIRTUAL_NETWORK_NAME")
-fi
 python3 "$SCRIPT_DIR/prepare_parameters.py" "${PREPARE_ARGS[@]}"
 
 az account set --subscription "$SUBSCRIPTION_ID"
+
+ACTUAL_TENANT_ID="$(
+  az account show \
+    --subscription "$SUBSCRIPTION_ID" \
+    --query tenantId \
+    --output tsv
+)"
+if [[ "${ACTUAL_TENANT_ID,,}" != "${TENANT_ID,,}" ]]; then
+  echo "Subscription $SUBSCRIPTION_ID belongs to tenant $ACTUAL_TENANT_ID, not $TENANT_ID" >&2
+  exit 2
+fi
 
 FLEX_LOCATION_COUNT="$(
   az functionapp list-flexconsumption-locations \
@@ -112,10 +124,9 @@ DEPLOYMENT_CONTAINER_NAME="$(
     --output tsv
 )"
 
-# Refresh this binding after the system identity and its Blob role exist.
-# Without the refresh, One Deploy can retain an unauthenticated storage
-# binding and fail StorageAccessibleCheck against private storage with 403.
-echo "Refreshing private deployment storage binding..."
+# Refresh this binding after the system identity and its Blob role exist so
+# One Deploy uses the identity instead of an unauthenticated storage binding.
+echo "Refreshing identity-based deployment storage binding..."
 az functionapp deployment config set \
   --subscription "$SUBSCRIPTION_ID" \
   --resource-group "$RESOURCE_GROUP" \
