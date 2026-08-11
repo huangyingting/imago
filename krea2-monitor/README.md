@@ -128,6 +128,9 @@ concurrent state writers. Azure Automation or scheduled Container Apps Jobs
 require adapting state storage and execution cadence, so they are not
 drop-in replacements for the current long-running daemon.
 
+For a serverless timer-triggered deployment with Blob-backed state, follow
+[Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md).
+
 ### Run
 
 ```bash

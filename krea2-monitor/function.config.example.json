@@ -1,0 +1,28 @@
+{
+  "global": {
+    "poll_interval_seconds": 60,
+    "max_restart_attempts": 5,
+    "service_name": "krea2",
+    "log_level": "INFO"
+  },
+  "credentials": {
+    "local-tenant": {
+      "auth_type": "managed_identity"
+    }
+  },
+  "vms": [
+    {
+      "name": "vm-one",
+      "credential": "local-tenant",
+      "subscription_id": "11111111-1111-1111-1111-111111111111",
+      "resource_group": "rg-example",
+      "vm_name": "vm-one",
+      "job_check": {
+        "type": "always"
+      },
+      "work_check": {
+        "type": "systemd_only"
+      }
+    }
+  ]
+}

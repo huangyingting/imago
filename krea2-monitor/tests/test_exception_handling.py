@@ -9,12 +9,16 @@ from unittest.mock import Mock, patch
 
 import hooks
 import monitor
+from azure.core.exceptions import ResourceModifiedError, ResourceNotFoundError
 from azure_client import (
     PowerState,
     VmController,
     _format_run_command_output,
     build_credential,
 )
+from blob_state_store import BlobStateStore
+from function_app import load_function_config, monitor_timer
+from infra import prepare_parameters
 from state_store import StateStore, StateStoreError
 
 
@@ -142,6 +146,69 @@ class StateStoreTests(unittest.TestCase):
             with patch("state_store.os.replace", side_effect=OSError("disk full")):
                 with self.assertRaisesRegex(StateStoreError, "Cannot save state"):
                     store.update_vm_state("vm-one", restart_attempts=1)
+
+
+class BlobStateStoreTests(unittest.TestCase):
+    def test_creates_missing_state_blob(self):
+        blob_client = Mock()
+        blob_client.download_blob.side_effect = ResourceNotFoundError("missing")
+        blob_client.get_blob_properties.return_value = SimpleNamespace(
+            etag='"new-etag"'
+        )
+
+        with patch("blob_state_store.BlobClient", return_value=blob_client):
+            store = BlobStateStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "state.json",
+                Mock(),
+            )
+            store.update_vm_state("vm-one", restart_attempts=1)
+
+        upload_call = blob_client.upload_blob.call_args
+        self.assertFalse(upload_call.kwargs["overwrite"])
+        self.assertIn(b'"restart_attempts": 1', upload_call.args[0])
+
+    def test_updates_existing_blob_with_etag(self):
+        downloader = Mock()
+        downloader.readall.return_value = b'{"vm-one": {"restart_attempts": 1}}'
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+        blob_client.get_blob_properties.return_value = SimpleNamespace(
+            etag='"new-etag"'
+        )
+
+        with patch("blob_state_store.BlobClient", return_value=blob_client):
+            store = BlobStateStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "state.json",
+                Mock(),
+            )
+            store.update_vm_state("vm-one", restart_attempts=2)
+
+        upload_call = blob_client.upload_blob.call_args
+        self.assertTrue(upload_call.kwargs["overwrite"])
+        self.assertEqual(upload_call.kwargs["etag"], '"old-etag"')
+
+    def test_rejects_concurrent_blob_update(self):
+        downloader = Mock()
+        downloader.readall.return_value = b"{}"
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+        blob_client.upload_blob.side_effect = ResourceModifiedError("changed")
+
+        with patch("blob_state_store.BlobClient", return_value=blob_client):
+            store = BlobStateStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "state.json",
+                Mock(),
+            )
+            with self.assertRaisesRegex(StateStoreError, "changed concurrently"):
+                store.update_vm_state("vm-one", restart_attempts=1)
 
 
 class AzureClientTests(unittest.TestCase):
@@ -415,6 +482,127 @@ class RuntimeSafetyTests(unittest.TestCase):
             monitor.run_once(config, Mock(), Mock())
 
         self.assertEqual(process_vm.call_count, 2)
+
+
+class FunctionAppTests(unittest.TestCase):
+    def test_loads_function_config_from_json_setting(self):
+        with patch.dict(
+            os.environ,
+            {"KREA2_MONITOR_CONFIG_JSON": json.dumps(valid_config())},
+            clear=False,
+        ):
+            config = load_function_config()
+
+        self.assertEqual(config["vms"][0]["name"], "vm-one")
+
+    def test_timer_runs_one_monitor_cycle(self):
+        timer = SimpleNamespace(past_due=False)
+        state = Mock()
+        config = valid_config()
+
+        with (
+            patch("function_app.load_function_config", return_value=config),
+            patch("function_app.build_blob_state_store", return_value=state),
+            patch("function_app.run_once") as run_once,
+        ):
+            monitor_timer(timer)
+
+        run_once.assert_called_once()
+        self.assertIs(run_once.call_args.args[0], config)
+        self.assertIs(run_once.call_args.args[2], state)
+
+
+class DeploymentParameterTests(unittest.TestCase):
+    def test_builds_unique_cross_subscription_vm_scopes(self):
+        config = valid_config()
+        duplicate = dict(config["vms"][0])
+        duplicate["name"] = "vm-two"
+        duplicate["vm_name"] = "vm-two"
+        config["vms"].append(duplicate)
+        config["credentials"]["account-one"] = {"auth_type": "managed_identity"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = os.path.join(directory, "config.json")
+            output_path = os.path.join(directory, "parameters.json")
+            with open(config_path, "w", encoding="utf-8") as config_file:
+                json.dump(config, config_file)
+
+            argv = [
+                "prepare_parameters.py",
+                "--config",
+                config_path,
+                "--output",
+                output_path,
+                "--environment-name",
+                "test",
+                "--location",
+                "eastus",
+            ]
+            with patch("sys.argv", argv):
+                self.assertEqual(prepare_parameters.main(), 0)
+
+            with open(output_path, encoding="utf-8") as output_file:
+                parameters = json.load(output_file)
+
+        scopes = parameters["parameters"]["monitoredVmScopes"]["value"]
+        self.assertEqual(
+            scopes,
+            [
+                {
+                    "subscriptionId": "subscription-one",
+                    "resourceGroup": "rg-one",
+                }
+            ],
+        )
+
+    def test_rejects_non_managed_identity_function_config(self):
+        config = valid_config()
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = os.path.join(directory, "config.json")
+            output_path = os.path.join(directory, "parameters.json")
+            with open(config_path, "w", encoding="utf-8") as config_file:
+                json.dump(config, config_file)
+
+            argv = [
+                "prepare_parameters.py",
+                "--config",
+                config_path,
+                "--output",
+                output_path,
+                "--environment-name",
+                "test",
+                "--location",
+                "eastus",
+            ]
+            with patch("sys.argv", argv):
+                with self.assertRaisesRegex(ValueError, "managed_identity"):
+                    prepare_parameters.main()
+
+    def test_rejects_invalid_environment_name(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {"auth_type": "managed_identity"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = os.path.join(directory, "config.json")
+            output_path = os.path.join(directory, "parameters.json")
+            with open(config_path, "w", encoding="utf-8") as config_file:
+                json.dump(config, config_file)
+
+            argv = [
+                "prepare_parameters.py",
+                "--config",
+                config_path,
+                "--output",
+                output_path,
+                "--environment-name",
+                "Invalid Name",
+                "--location",
+                "eastus",
+            ]
+            with patch("sys.argv", argv):
+                with self.assertRaisesRegex(ValueError, "environment-name"):
+                    prepare_parameters.main()
 
 
 if __name__ == "__main__":
