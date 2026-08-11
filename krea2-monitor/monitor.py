@@ -36,20 +36,27 @@ import argparse
 import logging
 import logging.handlers
 import os
+import re
 import signal
 import sys
 import time
 from typing import Any, Dict
+from urllib.parse import urlparse
 
 import yaml
 
 from azure_client import TenantCredentialCache, VmController
 from hooks import has_pending_job, is_krea2_working
-from state_store import StateStore
+from state_store import StateStore, StateStoreError
 
 log = logging.getLogger("krea2monitor")
 
 _SHOULD_STOP = False
+_SYSTEMD_UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]+$")
+
+
+class ConfigError(ValueError):
+    """Raised when monitor configuration is missing or unsafe."""
 
 
 def _handle_signal(signum, _frame):
@@ -59,26 +66,205 @@ def _handle_signal(signum, _frame):
 
 
 def setup_logging(log_file: str, level: str) -> None:
-    os.makedirs(os.path.dirname(os.path.abspath(log_file)) or ".", exist_ok=True)
-    handler = logging.handlers.RotatingFileHandler(
-        log_file, maxBytes=10 * 1024 * 1024, backupCount=5
-    )
     formatter = logging.Formatter(
         "%(asctime)s %(levelname)s [%(name)s] %(message)s"
     )
-    handler.setFormatter(formatter)
     stream_handler = logging.StreamHandler(sys.stdout)
     stream_handler.setFormatter(formatter)
 
     root = logging.getLogger()
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
-    root.addHandler(handler)
     root.addHandler(stream_handler)
+
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(log_file)) or ".", exist_ok=True)
+        handler = logging.handlers.RotatingFileHandler(
+            log_file, maxBytes=10 * 1024 * 1024, backupCount=5
+        )
+    except OSError as exc:
+        log.warning("Cannot open log file %s; using console only: %s", log_file, exc)
+        return
+    handler.setFormatter(formatter)
+    root.addHandler(handler)
+
+
+def _required_string(cfg: Dict[str, Any], key: str, context: str) -> str:
+    value = cfg.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"{context}.{key} must be a non-empty string")
+    return value
+
+
+def _positive_int(value: Any, context: str) -> int:
+    if isinstance(value, bool):
+        raise ConfigError(f"{context} must be a positive integer")
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"{context} must be a positive integer") from exc
+    if parsed <= 0:
+        raise ConfigError(f"{context} must be a positive integer")
+    return parsed
+
+
+def _validate_hook(
+    hook: Any,
+    context: str,
+    allowed_types: set[str],
+    default_type: str,
+) -> None:
+    if hook is None:
+        return
+    if not isinstance(hook, dict):
+        raise ConfigError(f"{context} must be a mapping")
+
+    hook_type = hook.get("type", default_type)
+    if hook_type not in allowed_types:
+        raise ConfigError(
+            f"{context}.type must be one of {', '.join(sorted(allowed_types))}"
+        )
+
+    if hook_type == "file":
+        _required_string(hook, "file", context)
+    elif hook_type == "http":
+        url = _required_string(hook, "http", context)
+        parsed_url = urlparse(url)
+        if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+            raise ConfigError(f"{context}.http must be a valid HTTP(S) URL")
+    elif hook_type == "command":
+        _required_string(hook, "command", context)
+    elif hook_type == "log_activity":
+        log_activity = hook.get("log_activity")
+        if not isinstance(log_activity, dict):
+            raise ConfigError(f"{context}.log_activity must be a mapping")
+        _required_string(log_activity, "path", f"{context}.log_activity")
+        _positive_int(
+            log_activity.get("max_idle_seconds", 900),
+            f"{context}.log_activity.max_idle_seconds",
+        )
+
+
+def validate_config(config: Any) -> Dict[str, Any]:
+    if not isinstance(config, dict):
+        raise ConfigError("Configuration root must be a mapping")
+
+    global_cfg = config.get("global", {})
+    if not isinstance(global_cfg, dict):
+        raise ConfigError("global must be a mapping")
+    _positive_int(
+        global_cfg.get("poll_interval_seconds", 60),
+        "global.poll_interval_seconds",
+    )
+    _positive_int(
+        global_cfg.get("max_restart_attempts", 5),
+        "global.max_restart_attempts",
+    )
+    for key, default in (
+        ("state_file", "/var/lib/krea2-monitor/state.json"),
+        ("log_file", "/var/log/krea2-monitor/monitor.log"),
+    ):
+        value = global_cfg.get(key, default)
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"global.{key} must be a non-empty string")
+    log_level = global_cfg.get("log_level", "INFO")
+    if not isinstance(log_level, str) or log_level.upper() not in {
+        "CRITICAL",
+        "ERROR",
+        "WARNING",
+        "INFO",
+        "DEBUG",
+    }:
+        raise ConfigError(
+            "global.log_level must be CRITICAL, ERROR, WARNING, INFO, or DEBUG"
+        )
+    service_name = global_cfg.get("service_name", "krea2")
+    if not isinstance(service_name, str) or not _SYSTEMD_UNIT_RE.fullmatch(service_name):
+        raise ConfigError("global.service_name contains invalid systemd unit characters")
+
+    credentials = config.get("credentials")
+    if not isinstance(credentials, dict) or not credentials:
+        raise ConfigError("credentials must be a non-empty mapping")
+
+    required_by_auth_type = {
+        "client_secret": ("tenant_id", "client_id", "client_secret"),
+        "certificate": ("tenant_id", "client_id", "certificate_path"),
+        "device_code": ("tenant_id",),
+        "azure_cli": (),
+    }
+    for name, credential_cfg in credentials.items():
+        context = f"credentials.{name}"
+        if not isinstance(name, str) or not name.strip():
+            raise ConfigError("Credential names must be non-empty strings")
+        if not isinstance(credential_cfg, dict):
+            raise ConfigError(f"{context} must be a mapping")
+        auth_type = credential_cfg.get(
+            "auth_type",
+            "client_secret" if "client_secret" in credential_cfg else "device_code",
+        )
+        if auth_type not in required_by_auth_type:
+            raise ConfigError(
+                f"{context}.auth_type must be one of "
+                f"{', '.join(sorted(required_by_auth_type))}"
+            )
+        for key in required_by_auth_type[auth_type]:
+            _required_string(credential_cfg, key, context)
+        if auth_type == "azure_cli" and credential_cfg.get("tenant_id") is not None:
+            _required_string(credential_cfg, "tenant_id", context)
+
+    vms = config.get("vms")
+    if not isinstance(vms, list) or not vms:
+        raise ConfigError("vms must be a non-empty list")
+
+    vm_names = set()
+    for index, vm_cfg in enumerate(vms):
+        context = f"vms[{index}]"
+        if not isinstance(vm_cfg, dict):
+            raise ConfigError(f"{context} must be a mapping")
+        name = _required_string(vm_cfg, "name", context)
+        if name in vm_names:
+            raise ConfigError(f"Duplicate VM name {name!r}")
+        vm_names.add(name)
+        credential_name = _required_string(vm_cfg, "credential", context)
+        if credential_name not in credentials:
+            raise ConfigError(
+                f"{context}.credential references unknown credential "
+                f"{credential_name!r}"
+            )
+        for key in ("subscription_id", "resource_group", "vm_name"):
+            _required_string(vm_cfg, key, context)
+
+        vm_service_name = vm_cfg.get("service_name", service_name)
+        if (
+            not isinstance(vm_service_name, str)
+            or not _SYSTEMD_UNIT_RE.fullmatch(vm_service_name)
+        ):
+            raise ConfigError(f"{context}.service_name is invalid")
+
+        _validate_hook(
+            vm_cfg.get("job_check"),
+            f"{context}.job_check",
+            {"always", "command", "file", "http"},
+            "always",
+        )
+        _validate_hook(
+            vm_cfg.get("work_check"),
+            f"{context}.work_check",
+            {"command", "log_activity", "systemd_only"},
+            "systemd_only",
+        )
+
+    return config
 
 
 def load_config(path: str) -> Dict[str, Any]:
-    with open(path, "r", encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            config = yaml.safe_load(fh)
+    except OSError as exc:
+        raise ConfigError(f"Cannot read configuration {path!r}: {exc}") from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Invalid YAML in configuration {path!r}: {exc}") from exc
+    return validate_config(config)
 
 
 def check_service_state(vm_ctrl: VmController, service_name: str) -> str:
@@ -88,8 +274,20 @@ def check_service_state(vm_ctrl: VmController, service_name: str) -> str:
     )
     if not ok:
         return "unknown"
-    state = (output or "").strip().splitlines()[-1].strip() if output else "unknown"
-    return state or "unknown"
+    known_states = {
+        "active",
+        "activating",
+        "deactivating",
+        "failed",
+        "inactive",
+        "maintenance",
+        "reloading",
+    }
+    for line in (output or "").splitlines():
+        state = line.strip()
+        if state in known_states:
+            return state
+    return "unknown"
 
 
 def restart_service(vm_ctrl: VmController, service_name: str) -> bool:
@@ -160,6 +358,14 @@ def process_vm(
             state.update_vm_state(name, last_power_state=power_state.code)
         return
 
+    if not power_state.is_running:
+        log.warning(
+            "[%s] Unsupported power state %s; skipping this cycle",
+            name,
+            power_state.code,
+        )
+        return
+
     # VM is running.
     state.update_vm_state(name, last_power_state=power_state.code, stopped_by_monitor=False)
 
@@ -175,13 +381,25 @@ def process_vm(
             attempts,
             max_attempts,
         )
-        restart_service(vm_ctrl, service_name)
+        if not restart_service(vm_ctrl, service_name):
+            log.error(
+                "[%s] Could not issue restart for %s; retry counter unchanged",
+                name,
+                service_name,
+            )
+            return
         time.sleep(5)  # brief grace period before re-checking
         new_state = check_service_state(vm_ctrl, service_name)
 
         if new_state == "active":
             log.info("[%s] %s recovered after restart", name, service_name)
             state.update_vm_state(name, restart_attempts=0)
+        elif new_state == "unknown":
+            log.warning(
+                "[%s] Could not verify %s after restart; retry counter unchanged",
+                name,
+                service_name,
+            )
         else:
             state.update_vm_state(name, restart_attempts=attempts)
             if attempts >= max_attempts:
@@ -208,7 +426,14 @@ def process_vm(
         working = is_krea2_working(
             vm_ctrl, vm_cfg.get("work_check"), service_name, service_state
         )
-        if not working:
+        if working is None:
+            log.warning(
+                "[%s] Could not determine whether %s is doing work; "
+                "leaving VM unchanged",
+                name,
+                service_name,
+            )
+        elif not working:
             log.error(
                 "[%s] %s is active but not doing real work; stopping VM and "
                 "permanently disabling auto-start",
@@ -236,6 +461,8 @@ def run_once(config: Dict[str, Any], cred_cache: TenantCredentialCache, state: S
     for vm_cfg in config.get("vms", []):
         try:
             process_vm(vm_cfg, global_cfg, cred_cache, credentials_cfg, state)
+        except StateStoreError:
+            raise
         except Exception:  # noqa: BLE001 - keep the loop alive across VM failures
             log.exception("Unhandled error while processing VM %s", vm_cfg.get("name"))
 
@@ -250,7 +477,12 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    config = load_config(args.config)
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 2
+
     global_cfg = config.get("global", {})
     setup_logging(
         global_cfg.get("log_file", "/var/log/krea2-monitor/monitor.log"),
@@ -259,7 +491,13 @@ def main() -> int:
 
     log.info("krea2-monitor starting, config=%s", args.config)
 
-    state = StateStore(global_cfg.get("state_file", "/var/lib/krea2-monitor/state.json"))
+    try:
+        state = StateStore(
+            global_cfg.get("state_file", "/var/lib/krea2-monitor/state.json")
+        )
+    except StateStoreError as exc:
+        log.critical("%s", exc)
+        return 2
     cred_cache = TenantCredentialCache()
 
     signal.signal(signal.SIGTERM, _handle_signal)
@@ -268,12 +506,20 @@ def main() -> int:
     poll_interval = int(global_cfg.get("poll_interval_seconds", 60))
 
     if args.once:
-        run_once(config, cred_cache, state)
+        try:
+            run_once(config, cred_cache, state)
+        except StateStoreError as exc:
+            log.critical("%s", exc)
+            return 2
         return 0
 
     while not _SHOULD_STOP:
         cycle_start = time.monotonic()
-        run_once(config, cred_cache, state)
+        try:
+            run_once(config, cred_cache, state)
+        except StateStoreError as exc:
+            log.critical("%s; stopping monitor to avoid unsafe actions", exc)
+            return 2
         elapsed = time.monotonic() - cycle_start
         sleep_for = max(0.0, poll_interval - elapsed)
         for _ in range(int(sleep_for)):

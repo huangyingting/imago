@@ -138,6 +138,28 @@ python admin_cli.py reset-attempts vm1
 `last_power_state`, `stopped_by_monitor`. This survives monitor restarts so
 counters and disabled flags aren't lost.
 
+## Failure safety
+
+- Configuration is validated before Azure clients are created. Missing
+  credentials, duplicate VM names, invalid hooks, unsafe service names, and
+  invalid numeric settings stop startup with a clear error.
+- Authentication, Azure API, RunCommand, HTTP, and timeout failures are logged
+  without being interpreted as proof that a healthy VM should be stopped.
+- An unavailable `work_check` is treated as indeterminate, so the monitor
+  leaves the VM unchanged instead of permanently disabling it.
+- Restart attempts are counted only after Azure accepts the restart and the
+  service can be checked again.
+- Corrupt or unwritable state stops the monitor rather than silently discarding
+  safety flags or continuing without durable state.
+- Unknown and transitional VM power states do not trigger service or power
+  operations.
+
+Run the exception-path regression tests with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
 ## Notes / assumptions made
 
 - VMs are assumed Linux (uses `RunShellScript` / `systemctl`). For Windows
