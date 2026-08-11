@@ -9,7 +9,12 @@ from unittest.mock import Mock, patch
 
 import hooks
 import monitor
-from azure_client import PowerState, VmController, _format_run_command_output
+from azure_client import (
+    PowerState,
+    VmController,
+    _format_run_command_output,
+    build_credential,
+)
 from state_store import StateStore, StateStoreError
 
 
@@ -85,6 +90,23 @@ class ConfigValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(monitor.ConfigError, "valid HTTP"):
             monitor.validate_config(config)
 
+    def test_accepts_system_assigned_managed_identity(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {
+            "auth_type": "managed_identity"
+        }
+
+        monitor.validate_config(config)
+
+    def test_accepts_user_assigned_managed_identity(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {
+            "auth_type": "managed_identity",
+            "client_id": "managed-identity-client-id",
+        }
+
+        monitor.validate_config(config)
+
     def test_load_config_wraps_invalid_yaml(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as config_file:
             config_file.write("global: [")
@@ -123,6 +145,28 @@ class StateStoreTests(unittest.TestCase):
 
 
 class AzureClientTests(unittest.TestCase):
+    def test_builds_system_assigned_managed_identity_credential(self):
+        with patch("azure_client.ManagedIdentityCredential") as credential_type:
+            credential = build_credential(
+                "managed", {"auth_type": "managed_identity"}
+            )
+
+        self.assertIs(credential, credential_type.return_value)
+        credential_type.assert_called_once_with()
+
+    def test_builds_user_assigned_managed_identity_credential(self):
+        with patch("azure_client.ManagedIdentityCredential") as credential_type:
+            credential = build_credential(
+                "managed",
+                {
+                    "auth_type": "managed_identity",
+                    "client_id": "managed-client-id",
+                },
+            )
+
+        self.assertIs(credential, credential_type.return_value)
+        credential_type.assert_called_once_with(client_id="managed-client-id")
+
     def test_formats_run_command_stream_wrappers(self):
         output = _format_run_command_output(
             ["Enable succeeded:\n[stdout]\nactive\n\n[stderr]\nwarning\n"]
