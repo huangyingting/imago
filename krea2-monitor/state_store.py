@@ -25,7 +25,7 @@ class StateStoreError(RuntimeError):
     """Raised when durable monitor state cannot be loaded or saved."""
 
 
-_DEFAULT_VM_STATE: Dict[str, Any] = {
+DEFAULT_VM_STATE: Dict[str, Any] = {
     "restart_attempts": 0,
     "permanently_disabled": False,
     "disabled_reason": None,
@@ -34,12 +34,50 @@ _DEFAULT_VM_STATE: Dict[str, Any] = {
 }
 
 
-class StateStore:
-    """Thread-safe JSON state store, one process at a time (single monitor)."""
+def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
+    if not isinstance(data, dict):
+        raise StateStoreError(f"{source} must contain a JSON object")
+    if any(
+        not isinstance(vm_key, str) or not isinstance(vm_state, dict)
+        for vm_key, vm_state in data.items()
+    ):
+        raise StateStoreError(f"{source} contains an invalid VM state entry")
+    return data
+
+
+class BaseStateStore:
+    """Shared thread-safe behavior for durable state backends."""
+
+    def __init__(self, data: Dict[str, Any]):
+        self._data = data
+        self._lock = threading.Lock()
+
+    def _save(self) -> None:
+        raise NotImplementedError
+
+    def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
+        with self._lock:
+            state = self._data.setdefault(vm_key, dict(DEFAULT_VM_STATE))
+            for key, value in DEFAULT_VM_STATE.items():
+                state.setdefault(key, value)
+            return dict(state)
+
+    def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
+        with self._lock:
+            state = self._data.setdefault(vm_key, dict(DEFAULT_VM_STATE))
+            state.update(kwargs)
+            self._save()
+
+    def all(self) -> Dict[str, Any]:
+        with self._lock:
+            return {vm_key: dict(vm_state) for vm_key, vm_state in self._data.items()}
+
+
+class StateStore(BaseStateStore):
+    """Thread-safe local JSON state store, one monitor process at a time."""
 
     def __init__(self, path: str):
         self.path = path
-        self._lock = threading.Lock()
         directory = os.path.dirname(os.path.abspath(path)) or "."
         try:
             os.makedirs(directory, exist_ok=True)
@@ -51,24 +89,15 @@ class StateStore:
         if os.path.exists(path):
             try:
                 with open(path, "r", encoding="utf-8") as fh:
-                    self._data: Dict[str, Any] = json.load(fh)
+                    data = json.load(fh)
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
                 raise StateStoreError(
                     f"Cannot load state file {path!r}: {exc}"
                 ) from exc
-            if not isinstance(self._data, dict):
-                raise StateStoreError(
-                    f"State file {path!r} must contain a JSON object"
-                )
-            if any(
-                not isinstance(vm_key, str) or not isinstance(vm_state, dict)
-                for vm_key, vm_state in self._data.items()
-            ):
-                raise StateStoreError(
-                    f"State file {path!r} contains an invalid VM state entry"
-                )
+            data = validate_state_data(data, f"State file {path!r}")
         else:
-            self._data = {}
+            data = {}
+        super().__init__(data)
 
     def _save(self) -> None:
         directory = os.path.dirname(os.path.abspath(self.path)) or "."
@@ -96,21 +125,3 @@ class StateStore:
                     os.remove(tmp_path)
                 except OSError:
                     pass
-
-    def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
-        with self._lock:
-            state = self._data.setdefault(vm_key, dict(_DEFAULT_VM_STATE))
-            # Backfill any keys added in newer versions.
-            for k, v in _DEFAULT_VM_STATE.items():
-                state.setdefault(k, v)
-            return dict(state)
-
-    def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
-        with self._lock:
-            state = self._data.setdefault(vm_key, dict(_DEFAULT_VM_STATE))
-            state.update(kwargs)
-            self._save()
-
-    def all(self) -> Dict[str, Any]:
-        with self._lock:
-            return dict(self._data)

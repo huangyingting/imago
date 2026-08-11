@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo "Usage: $0 --subscription ID --resource-group NAME --location REGION \\"
+  echo "          --environment-name NAME --config function-config.json [--schedule NCRONTAB]"
+}
+
+SUBSCRIPTION_ID=""
+RESOURCE_GROUP=""
+LOCATION=""
+ENVIRONMENT_NAME=""
+CONFIG_FILE=""
+SCHEDULE="0 */1 * * * *"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --subscription) SUBSCRIPTION_ID="$2"; shift 2 ;;
+    --resource-group) RESOURCE_GROUP="$2"; shift 2 ;;
+    --location) LOCATION="$2"; shift 2 ;;
+    --environment-name) ENVIRONMENT_NAME="$2"; shift 2 ;;
+    --config) CONFIG_FILE="$2"; shift 2 ;;
+    --schedule) SCHEDULE="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ -z "$SUBSCRIPTION_ID" || -z "$RESOURCE_GROUP" || -z "$LOCATION" ||
+      -z "$ENVIRONMENT_NAME" || -z "$CONFIG_FILE" ]]; then
+  usage >&2
+  exit 2
+fi
+
+for command in az func python3; do
+  if ! command -v "$command" >/dev/null 2>&1; then
+    echo "Required command not found: $command" >&2
+    exit 2
+  fi
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+WORK_DIR="$(mktemp -d)"
+PARAMETERS_FILE="$WORK_DIR/parameters.json"
+PACKAGE_DIR="$WORK_DIR/function-package"
+
+cleanup() {
+  rm -rf -- "$WORK_DIR"
+}
+trap cleanup EXIT
+
+python3 "$SCRIPT_DIR/prepare_parameters.py" \
+  --config "$CONFIG_FILE" \
+  --output "$PARAMETERS_FILE" \
+  --environment-name "$ENVIRONMENT_NAME" \
+  --location "$LOCATION" \
+  --schedule "$SCHEDULE"
+
+az account set --subscription "$SUBSCRIPTION_ID"
+
+FLEX_LOCATION_COUNT="$(
+  az functionapp list-flexconsumption-locations \
+    --query "[?name=='$LOCATION'] | length(@)" \
+    --output tsv
+)"
+if [[ "$FLEX_LOCATION_COUNT" == "0" ]]; then
+  echo "Flex Consumption is not available in region: $LOCATION" >&2
+  exit 2
+fi
+
+az group create \
+  --name "$RESOURCE_GROUP" \
+  --location "$LOCATION" \
+  --output none
+
+FUNCTION_APP_NAME="$(
+  az deployment group create \
+    --resource-group "$RESOURCE_GROUP" \
+    --template-file "$SCRIPT_DIR/main.bicep" \
+    --parameters "@$PARAMETERS_FILE" \
+    --query "properties.outputs.functionAppName.value" \
+    --output tsv
+)"
+
+mkdir -p "$PACKAGE_DIR/hooks"
+cp \
+  "$PROJECT_ROOT/azure_client.py" \
+  "$PROJECT_ROOT/blob_state_store.py" \
+  "$PROJECT_ROOT/function_app.py" \
+  "$PROJECT_ROOT/host.json" \
+  "$PROJECT_ROOT/monitor.py" \
+  "$PROJECT_ROOT/requirements.txt" \
+  "$PROJECT_ROOT/state_store.py" \
+  "$PACKAGE_DIR/"
+cp "$PROJECT_ROOT/hooks/__init__.py" "$PACKAGE_DIR/hooks/"
+
+echo "Publishing Function App $FUNCTION_APP_NAME..."
+(
+  cd "$PACKAGE_DIR"
+  func azure functionapp publish "$FUNCTION_APP_NAME" --python --build remote
+)
+
+echo "Deployment completed: $FUNCTION_APP_NAME"
+echo "Managed identity RBAC can take several minutes to propagate."

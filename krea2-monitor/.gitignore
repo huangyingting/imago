@@ -1,6 +1,9 @@
 __pycache__/
 *.pyc
+.python_packages/
 venv/
 config.yaml
+function.config.json
+local.settings.json
 state.json
 *.env
