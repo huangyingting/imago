@@ -32,6 +32,8 @@ param(
     [ValidateSet('azureuser')]
     [string]$AdminUsername = 'azureuser',
 
+    [hashtable]$VmTags = @{},
+
     [Parameter(Mandatory)]
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$SshPublicKeyFile,
@@ -98,7 +100,7 @@ function ConvertTo-WslPath {
     )
 
     $converted = (
-        & $script:Wsl.Source wslpath -a $Path | Out-String
+        & $script:Wsl.Source --exec wslpath -a $Path | Out-String
     ).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $converted) {
         throw "Could not convert path for WSL: $Path"
@@ -197,12 +199,13 @@ if (-not $SkipGuestConfiguration) {
     }
 
     $script:AnsibleExecutable = (
-        & $script:Wsl.Source sh -lc 'command -v ansible-playbook' | Out-String
+        & $script:Wsl.Source --exec sh -lc 'command -v ansible-playbook' |
+            Out-String
     ).Trim()
     $script:AnsiblePrefix = @()
     if ($LASTEXITCODE -ne 0 -or -not $script:AnsibleExecutable) {
         $script:AnsibleExecutable = (
-            & $script:Wsl.Source sh -lc 'command -v uvx' | Out-String
+            & $script:Wsl.Source --exec sh -lc 'command -v uvx' | Out-String
         ).Trim()
         if ($LASTEXITCODE -ne 0 -or -not $script:AnsibleExecutable) {
             throw 'Neither ansible-playbook nor uvx is installed in WSL. Install Ansible/uv or use -SkipGuestConfiguration.'
@@ -231,29 +234,53 @@ $isNewVm = -not (
 $applyStandardSecurityType = $isNewVm
 $applyBootstrapCustomData = $isNewVm
 
-$deploymentOutput = (
-    Invoke-AzureCli -Arguments @(
-        'deployment', 'group', 'create',
-        '--name', "worker-$VmName",
-        '--resource-group', $ResourceGroup,
-        '--template-file', $templateFile,
-        '--parameters',
-        "location=$Location",
-        "vmName=$VmName",
-        "vmSize=$VmSize",
-        "vmPriority=$VmPriority",
-        "dataDiskSizeGB=$DataDiskSizeGB",
-        "dataDiskStorageAccountType=$DataDiskStorageAccountType",
-        "applyStandardSecurityType=$($applyStandardSecurityType.ToString().ToLowerInvariant())",
-        "applyBootstrapCustomData=$($applyBootstrapCustomData.ToString().ToLowerInvariant())",
-        "adminUsername=$AdminUsername",
-        "sshPublicKey=$sshPublicKey",
-        "sshSourceAddressPrefix=$SshSourceAddressPrefix",
-        '--query', 'properties.outputs',
-        '--output', 'json',
-        '--only-show-errors'
-    ) | Out-String
-).Trim()
+$deploymentParameterFile = Join-Path (
+    [System.IO.Path]::GetTempPath()
+) "krea2-worker-parameters-$([guid]::NewGuid()).json"
+$deploymentParameters = [ordered]@{
+    '$schema' = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'
+    contentVersion = '1.0.0.0'
+    parameters = [ordered]@{
+        location = @{ value = $Location }
+        vmName = @{ value = $VmName }
+        vmSize = @{ value = $VmSize }
+        vmPriority = @{ value = $VmPriority }
+        dataDiskSizeGB = @{ value = $DataDiskSizeGB }
+        dataDiskStorageAccountType = @{
+            value = $DataDiskStorageAccountType
+        }
+        applyStandardSecurityType = @{ value = $applyStandardSecurityType }
+        applyBootstrapCustomData = @{ value = $applyBootstrapCustomData }
+        adminUsername = @{ value = $AdminUsername }
+        vmTags = @{ value = $VmTags }
+        sshPublicKey = @{ value = $sshPublicKey }
+        sshSourceAddressPrefix = @{ value = $SshSourceAddressPrefix }
+    }
+}
+try {
+    [System.IO.File]::WriteAllText(
+        $deploymentParameterFile,
+        ($deploymentParameters | ConvertTo-Json -Depth 10),
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    $deploymentOutput = (
+        Invoke-AzureCli -Arguments @(
+            'deployment', 'group', 'create',
+            '--name', "worker-$VmName",
+            '--resource-group', $ResourceGroup,
+            '--template-file', $templateFile,
+            '--parameters', "@$deploymentParameterFile",
+            '--query', 'properties.outputs',
+            '--output', 'json',
+            '--only-show-errors'
+        ) | Out-String
+    ).Trim()
+}
+finally {
+    if (Test-Path -LiteralPath $deploymentParameterFile) {
+        Remove-Item -LiteralPath $deploymentParameterFile -Force
+    }
+}
 if (-not $deploymentOutput) {
     throw 'Azure deployment did not return outputs.'
 }
@@ -284,18 +311,18 @@ if (-not $SkipGuestConfiguration) {
         [System.IO.Path]::GetTempPath()
     ) "krea2-worker-$([guid]::NewGuid()).json"
     $wslCredentialDirectory = (
-        & $script:Wsl.Source mktemp -d | Out-String
+        & $script:Wsl.Source --exec mktemp -d | Out-String
     ).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $wslCredentialDirectory) {
         throw 'Could not create a temporary SSH credential directory in WSL.'
     }
     try {
         $privateKeyWsl = "$wslCredentialDirectory/private-key"
-        & $script:Wsl.Source cp -- $privateKeySourceWsl $privateKeyWsl
+        & $script:Wsl.Source --exec cp -- $privateKeySourceWsl $privateKeyWsl
         if ($LASTEXITCODE -ne 0) {
             throw 'Could not stage the SSH private key in WSL.'
         }
-        & $script:Wsl.Source chmod 0600 $privateKeyWsl
+        & $script:Wsl.Source --exec chmod 0600 $privateKeyWsl
         if ($LASTEXITCODE -ne 0) {
             throw 'Could not restrict the staged SSH private key permissions.'
         }
@@ -305,7 +332,7 @@ if (-not $SkipGuestConfiguration) {
             $civitaiTokenWsl = "$wslCredentialDirectory/civitai-token"
             $civitaiTokenPlaintext = ConvertFrom-ProtectedString -Value $CivitaiToken
             try {
-                $civitaiTokenPlaintext | & $script:Wsl.Source sh -c `
+                $civitaiTokenPlaintext | & $script:Wsl.Source --exec sh -c `
                     'umask 077; cat > "$1"' sh $civitaiTokenWsl
                 if ($LASTEXITCODE -ne 0) {
                     throw 'Could not stage the Civitai token in WSL.'
@@ -323,11 +350,12 @@ if (-not $SkipGuestConfiguration) {
         if ($resolvedCertificateFile) {
             $certificateSourceWsl = ConvertTo-WslPath -Path $resolvedCertificateFile
             $certificateWsl = "$wslCredentialDirectory/certificate.pub"
-            & $script:Wsl.Source cp -- $certificateSourceWsl $certificateWsl
+            & $script:Wsl.Source --exec cp -- `
+                $certificateSourceWsl $certificateWsl
             if ($LASTEXITCODE -ne 0) {
                 throw 'Could not stage the SSH certificate in WSL.'
             }
-            & $script:Wsl.Source chmod 0644 $certificateWsl
+            & $script:Wsl.Source --exec chmod 0644 $certificateWsl
             if ($LASTEXITCODE -ne 0) {
                 throw 'Could not set the staged SSH certificate permissions.'
             }
@@ -366,7 +394,7 @@ if (-not $SkipGuestConfiguration) {
         $inventoryWsl = ConvertTo-WslPath -Path $inventoryFile
 
         Write-Host "Configuring worker guest on $VmName ($publicIpAddress`:$sshPort)..."
-        & $script:Wsl.Source $script:AnsibleExecutable `
+        & $script:Wsl.Source --exec $script:AnsibleExecutable `
             @script:AnsiblePrefix `
             '--inventory' $inventoryWsl `
             $playbookWsl
@@ -378,7 +406,7 @@ if (-not $SkipGuestConfiguration) {
         if (Test-Path -LiteralPath $inventoryFile) {
             Remove-Item -LiteralPath $inventoryFile -Force
         }
-        & $script:Wsl.Source rm -rf -- $wslCredentialDirectory
+        & $script:Wsl.Source --exec rm -rf -- $wslCredentialDirectory
         if ($LASTEXITCODE -ne 0) {
             Write-Warning 'Could not remove the temporary WSL SSH credential directory.'
         }

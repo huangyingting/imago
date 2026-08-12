@@ -2,10 +2,10 @@
 - name: Require the supported Go architecture
   ansible.builtin.assert:
     that:
-      - ansible_architecture == 'x86_64'
+      - ansible_facts.architecture == 'x86_64'
     fail_msg: >-
       The pinned Go archive supports x86-64 Linux workers, but Ansible detected
-      {{ ansible_architecture }}.
+      {{ ansible_facts.architecture }}.
     quiet: true
 
 - name: Inspect the installed Go version
