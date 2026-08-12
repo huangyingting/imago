@@ -8,7 +8,7 @@ testable and deployable:
 |---|---|
 | `krea2/` | GPU application, Python environment, runtime configuration, guest systemd unit, and guest deployment |
 | `krea2-monitor/` | Azure Function monitor, durable incident state, Azure infrastructure, VM recovery lockout, and deallocation |
-| `worker-provisioning/` | Worker VM infrastructure and repeatable guest setup: RAID, ComfyUI, models, LoRAs, and installation of the krea2 service |
+| `worker-provisioning/` | Worker VM infrastructure and repeatable guest setup: CUDA, RAID, Node.js tooling, ComfyUI, and later model/service installation |
 
 The recovery contract has one owner at each layer:
 
@@ -56,8 +56,11 @@ only the index and coordinated rollout guide.
 | Monitor Azure Function (PowerShell) | `krea2-monitor/infra/deploy.ps1` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
 | Monitor Azure Function (Bash) | `krea2-monitor/infra/deploy.sh` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
 
-The worker playbook currently configures the four-disk RAID 0 volume. ComfyUI,
-asset, and service-install tasks will be added there as they are implemented.
+The worker playbook configures build dependencies, the NVIDIA CUDA stack, the
+four-disk RAID 0 volume, NVM with Node.js 24 and GitHub Copilot CLI, and pinned
+ComfyUI under `/data`. It uses cloud-init only for first-boot SSH port setup and
+deploys no Azure VM extensions. Asset and krea2 service-install tasks remain
+future additions.
 
 ## Imported krea2 history
 
