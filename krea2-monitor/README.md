@@ -8,22 +8,55 @@ subscriptions** and the `krea2` systemd service running on each of them.
 1. **VM power monitoring** — if a monitored VM is stopped/deallocated
    (whether by Azure itself, a spot eviction, or manually), the monitor
    starts it again automatically — *but only if it still has pending work*
-   (see `job_check` hook below). VMs with no pending work are simply left
-   stopped.
-2. **krea2 health monitoring** — on every running VM, the monitor uses
-   Azure **RunCommand** (no SSH needed) to run `systemctl is-active krea2`.
-   - If **failed**: it immediately clears systemd's failed/start-limit state
-     and queues a non-blocking service restart, up to `max_restart_attempts`
-     (default 5) consecutive polls. It does not wait or issue a second
-     RunCommand in the same cycle; recovery is verified on the next poll. If a
-     later poll still finds the service failed after that many accepted restart
-     commands, the **VM is stopped** (deallocated). This is a transient-fault
-     path — the VM remains eligible for future auto-start.
+   (see `job_check` below). VMs with no pending work are left stopped. A VM
+   under **recovery lockout** is never auto-started, even when `job_check` is
+   `always`.
+2. **Two-layer service recovery** — on every running VM, the monitor uses
+   Azure **RunCommand** (no SSH needed) to run `systemctl is-active` for the
+   configured service.
+   - Guest systemd owns fast local recovery. The supplied drop-in retries a
+     failed service up to five starts in five minutes, with 30 seconds between
+     starts.
+   - When Azure later observes terminal **failed**, it durably reserves the
+     incident's single cloud recovery, clears systemd's start limiter, and
+     queues one non-blocking restart. Recovery is verified on later polls.
+   - **active** clears the incident. A second terminal **failed**, or remaining
+     in another known non-active state for `recovery_timeout_seconds`, creates
+     a durable lockout **before** the VM is deallocated.
+   - **unknown** service status is never treated as application failure and
+     never causes restart, lockout, or deallocation.
    - If **active**: the monitor additionally runs the `work_check` hook to
-     confirm krea2 is *really* doing useful work, not just sitting idle in
+     confirm the service is *really* doing useful work, not just sitting idle in
      an "active" state. If it is **not** actually working, the VM is
      stopped **and permanently disabled** — it will never be auto-started
      again until an operator clears the flag (see `admin_cli.py`).
+
+The cloud recovery is deliberately **at most once per incident**. The grant is
+saved before RunCommand is issued. If the process exits or Azure cannot confirm
+the command outcome, the grant remains consumed rather than risking a duplicate
+restart. This is the fail-safe choice for a distributed side effect.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy: service active; incident clear
+    Healthy --> LocalRetries: service exits unsuccessfully
+    LocalRetries: systemd retries locally\n5 starts / 5 minutes
+    LocalRetries --> Healthy: local retry succeeds
+    LocalRetries --> TerminalFailed: start limit exhausted
+    TerminalFailed --> CloudRecovery: persist one-recovery grant\nreset-failed + non-blocking restart
+    CloudRecovery --> Healthy: active
+    CloudRecovery --> Waiting: known non-active state
+    Waiting --> Healthy: active
+    Waiting --> Locked: recovery timeout
+    CloudRecovery --> Locked: failed again
+    CloudRecovery --> CloudRecovery: unknown / no destructive action
+    Waiting --> Waiting: unknown / no destructive action
+    Locked: durable recovery lockout
+    Locked --> Deallocated: persist lockout, then deallocate
+    Deallocated --> Deallocated: job_check bypassed
+    Deallocated --> Healthy: operator reset and subsequent recovery/start
+```
 
 ## Why hooks instead of hard-coded logic?
 
@@ -53,6 +86,31 @@ pip install -r requirements.txt
 cp config.example.yaml config.yaml
 # edit config.yaml: add your tenants (credentials:) and VMs (vms:)
 ```
+
+### Install the guest service recovery policy
+
+The Azure state machine assumes guest retries are bounded. Install
+`systemd/krea2pipe-recovery.conf` as a drop-in for the monitored service on
+every VM. Adjust the unit path if `global.service_name` is not `krea2pipe`.
+
+```bash
+sudo install -d -m 0755 /etc/systemd/system/krea2pipe.service.d
+sudo install -m 0644 systemd/krea2pipe-recovery.conf \
+  /etc/systemd/system/krea2pipe.service.d/10-recovery-policy.conf
+sudo systemctl daemon-reload
+sudo systemctl show krea2pipe.service \
+  -p Restart -p RestartUSec -p StartLimitIntervalUSec \
+  -p StartLimitBurst -p OnFailure
+```
+
+Expected effective values are `Restart=on-failure`, `RestartUSec=30s`,
+`StartLimitIntervalUSec=5min`, `StartLimitBurst=5`, and an empty `OnFailure`.
+`daemon-reload` applies the policy for future failures; do not restart a healthy
+service merely to install the drop-in.
+
+The rate limit is intentionally a systemd policy, not an Azure counter. Azure
+polling is slower and more expensive, and resetting systemd repeatedly from the
+cloud would create a new local retry burst each time.
 
 ### Azure permissions & authentication (multi-tenant, multi-user)
 
@@ -175,23 +233,56 @@ sudo journalctl -u krea2-monitor -f
 
 ## Operator CLI
 
+`admin_cli.py` operates on the local JSON state backend. For an Azure Function
+using Blob state, use the configuration generation procedure below instead.
+
 ```bash
-# Show current per-VM state (restart attempts, permanently_disabled, etc.)
+# Show current per-VM recovery, lockout, and disable state
 python admin_cli.py list
 
-# Re-enable auto-start for a VM you've fixed after it was permanently disabled
+# Clear only the service-recovery incident and lockout
+python admin_cli.py unlock-recovery vm1
+
+# Clear permanently_disabled and the service-recovery lockout
 python admin_cli.py enable vm1
 
-# Reset the restart-attempt counter without touching permanently_disabled
+# Deprecated compatibility alias for unlock-recovery
 python admin_cli.py reset-attempts vm1
 ```
 
+For Blob-backed production state, fix the underlying service first, then add or
+change `recovery_reset_token` on only the affected VM and redeploy:
+
+```yaml
+vms:
+  - name: vm1
+    recovery_reset_token: "generation-2"
+```
+
+A token is an operator-controlled generation, not a secret. The monitor stores
+its SHA-256 hash. A changed value atomically clears the incident and lockout
+before power decisions; reusing the same value cannot clear a later incident.
+Use a new generation for every deliberate reset. If `job_check` reports work,
+a stopped VM may be started in the same poll that applies the changed token.
+
 ## State file
 
-`state.json` (path from `global.state_file`) persists, per VM:
-`restart_attempts`, `permanently_disabled`, `disabled_reason`,
-`last_power_state`, `stopped_by_monitor`. This survives monitor restarts so
-counters and disabled flags aren't lost.
+The configured local JSON file, or the Function's Blob state, persists these
+per-VM fields:
+
+- `cloud_recovery_issued` — the incident's single cloud recovery is consumed.
+- `recovery_started_at` — Unix timestamp used for recovery timeout evaluation.
+- `recovery_lockout` and `recovery_lockout_reason` — block auto-start and record
+  why containment occurred.
+- `recovery_reset_token_hash` — last operator reset generation applied.
+- `permanently_disabled` and `disabled_reason` — active-but-idle containment.
+- `last_power_state` and `stopped_by_monitor` — power-state bookkeeping.
+- `restart_attempts` — retained only to conservatively migrate old state. A
+  non-zero legacy value is treated as an already-consumed cloud recovery.
+
+Incident fields survive monitor and Function restarts. `active` clears the
+incident fields but deliberately preserves `recovery_reset_token_hash` so one
+token cannot be replayed against a future lockout.
 
 ## Failure safety
 
@@ -202,11 +293,20 @@ counters and disabled flags aren't lost.
   without being interpreted as proof that a healthy VM should be stopped.
 - An unavailable `work_check` is treated as indeterminate, so the monitor
   leaves the VM unchanged instead of permanently disabling it.
-- Restart attempts are counted only when RunCommand confirms that systemd
-  accepted the reset-and-restart command. Recovery is checked on the next
-  poll, avoiding an artificial cooldown and a second same-cycle RunCommand.
+- The one cloud-recovery grant is durably saved before RunCommand. If that save
+  fails, no restart command is sent. An unconfirmed RunCommand leaves the grant
+  consumed so a later invocation cannot duplicate the side effect.
+- Recovery lockout is durably saved before deallocation. If the save fails, no
+  stop call is made. If deallocation fails after the save, each later poll
+  retries deallocation while preserving the lockout.
+- A stopped, locked VM bypasses `job_check`; `job_check: always` therefore
+  cannot create a start/deallocate loop.
+- `unknown` service state and unavailable Azure control-plane data never cause
+  destructive action. Known transitional states are allowed until
+  `recovery_timeout_seconds` after the cloud recovery grant.
 - Corrupt or unwritable state stops the monitor rather than silently discarding
   safety flags or continuing without durable state.
+- Blob state updates use ETags and fail closed on concurrent modification.
 - Unknown and transitional VM power states do not trigger service or power
   operations.
 

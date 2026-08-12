@@ -23,6 +23,30 @@ directly cross tenant boundaries.
 The timer uses Azure Functions' storage-backed schedule monitor, and the Blob
 state store uses ETags to reject concurrent state changes.
 
+## Recovery contract
+
+Recovery is intentionally split between the guest and Azure:
+
+1. The guest's systemd unit retries local process failures quickly and within
+  a fixed limit: five starts in five minutes, 30 seconds apart.
+2. After that limit leaves the unit in terminal `failed`, the Function durably
+  reserves exactly one incident-level cloud recovery, runs `reset-failed`, and
+  queues one non-blocking restart.
+3. A later `active` observation clears the incident. A second `failed`
+  observation, or another known non-active state lasting at least
+  `global.recovery_timeout_seconds`, creates a durable recovery lockout before
+  the VM is deallocated.
+4. A locked VM bypasses `job_check` and cannot be auto-started until an operator
+  reset. If deallocation fails, later polls retry it while preserving lockout.
+5. An `unknown` service state is indeterminate and never causes restart,
+  lockout, or deallocation.
+
+The single recovery grant is written to Blob state before RunCommand. If the
+Function exits or Azure cannot confirm the command result, that grant remains
+consumed rather than risking a duplicate external side effect. Likewise,
+lockout is written before deallocation; failure to persist lockout prevents the
+power action.
+
 This is a governance-compatible deployment for subscriptions that require
 Storage public network access to be disabled. The Function routes outbound
 traffic through its delegated subnet and resolves Storage through private DNS.
@@ -41,6 +65,10 @@ Install:
 - Azure CLI 2.60 or later
 - Azure Functions Core Tools 4
 - Python 3.11 or later
+
+The monitored Linux service must use bounded systemd retry policy. This
+repository supplies `systemd/krea2pipe-recovery.conf`; the rollout procedure is
+in [Install the guest recovery policy](#install-the-guest-recovery-policy).
 
 Authenticate to the tenant and select the subscription where the Function App
 will be deployed:
@@ -105,6 +133,24 @@ Use only managed-identity credentials:
 }
 ```
 
+Configure the recovery timeout in `global`. The previous
+`max_restart_attempts` setting is deprecated and ignored because Azure now
+grants one recovery per incident:
+
+```json
+"global": {
+  "poll_interval_seconds": 300,
+  "recovery_timeout_seconds": 900,
+  "max_concurrent_vms": 1,
+  "service_name": "krea2pipe"
+}
+```
+
+`recovery_timeout_seconds` must be a positive integer. It starts when the
+Function reserves the cloud recovery and applies only to known non-active
+states such as `activating`, `inactive`, or `deactivating`. Time spent with an
+`unknown` result never triggers containment.
+
 Assign every VM to that credential. The checked-in example contains two VMs:
 
 ```json
@@ -133,8 +179,25 @@ Assign every VM to that credential. The checked-in example contains two VMs:
 Set `"observe_only": true` on a VM while commissioning it. Observation-only
 mode can read power and service status and may start a stopped VM when its
 `job_check` reports pending work. It suppresses systemd restarts, VM
-stop/deallocate actions, and permanent-disable changes. Remove the setting or
-set it to `false` only after the monitored service and `work_check` are ready.
+stop/deallocate actions, automatic recovery-lockout creation, and
+permanent-disable changes. An explicit changed reset token is still honored. A
+running VM that is already locked is not deallocated while observation-only
+mode is active. Remove the setting or set it to `false` only after the
+monitored service and `work_check` are ready.
+
+Each VM may also contain an optional `recovery_reset_token`. Do not set or
+change it during normal deployment; it is an operator-controlled generation
+used to clear that VM's Blob-backed recovery incident and lockout after repair:
+
+```json
+{
+  "name": "worker-one",
+  "recovery_reset_token": "generation-2"
+}
+```
+
+The token is not a credential. The state Blob stores its SHA-256 hash. One
+generation is applied once, and reusing it cannot unlock a later incident.
 
 The deployment script derives unique subscription/resource-group scopes from
 the complete VM inventory and grants the Function identity access to those
@@ -244,6 +307,45 @@ Deploy reports `StorageAccessibleCheck` with HTTP 403 after confirming the
 private endpoints are approved and the DNS zone groups contain records.
 Rerunning is idempotent and refreshes the identity-backed Storage binding.
 
+## Install the guest recovery policy
+
+For an existing deployment, use this order to avoid exposing bounded guest
+failure to an older cloud policy:
+
+1. Deploy and verify the new Function code and configuration.
+2. Install the guest drop-in on every monitored VM.
+3. Run `systemctl daemon-reload` and inspect effective unit properties.
+4. Confirm the next Function invocation completes normally.
+
+Install the drop-in locally on each VM, or run equivalent commands through
+Azure RunCommand:
+
+```bash
+sudo install -d -m 0755 /etc/systemd/system/krea2pipe.service.d
+sudo install -m 0644 systemd/krea2pipe-recovery.conf \
+  /etc/systemd/system/krea2pipe.service.d/10-recovery-policy.conf
+sudo systemctl daemon-reload
+sudo systemctl show krea2pipe.service \
+  -p Restart -p RestartUSec -p StartLimitIntervalUSec \
+  -p StartLimitBurst -p OnFailure
+```
+
+Expected values:
+
+```text
+Restart=on-failure
+RestartUSec=30s
+StartLimitIntervalUSec=5min
+StartLimitBurst=5
+OnFailure=
+```
+
+The empty `OnFailure` clears any legacy restart-capable helper. Do not restart a
+healthy service merely to apply this policy; `daemon-reload` is sufficient for
+future starts and failures. If the timer can overlap guest RunCommand work,
+temporarily disable the timer during installation and always restore it after
+verification.
+
 ## 3. Verify the deployment
 
 Find the generated Function App:
@@ -266,7 +368,11 @@ Confirm:
 - the timer starts one monitor cycle
 - the Function can read each VM power state
 - RunCommand can query the configured systemd service
+- each guest reports the bounded restart values above and no `OnFailure` helper
 - the `monitor-state/state.json` blob is created
+- the state contains the new incident fields (`cloud_recovery_issued`,
+  `recovery_started_at`, `recovery_lockout`, `recovery_lockout_reason`, and
+  `recovery_reset_token_hash`) after each VM is first processed
 - no VM is changed unexpectedly by the configured hooks
 
 For two VMs, the invocation logs should contain separate entries prefixed with
@@ -295,6 +401,28 @@ delete an old role assignment created by a previous deployment. Remove stale
 assignments explicitly from that resource group's **Access control (IAM)**
 page.
 
+## Clear a production recovery lockout
+
+The local `admin_cli.py` edits a file-backed state store and therefore does not
+modify the Function's production Blob. To unlock one production VM:
+
+1. Diagnose and repair the service or VM first.
+2. In `function.config.json`, add or change `recovery_reset_token` for only the
+  affected VM. Use a new value such as `generation-3`.
+3. Rerun the normal deployment command.
+4. Confirm the logs report that the changed token cleared the incident and
+  lockout, then inspect the VM and state Blob.
+
+The reset is evaluated before power-state decisions. If the VM is stopped and
+`job_check` reports pending work, it may be started in the same invocation. Set
+`observe_only: true` first when you want to inspect a repaired VM without
+allowing recovery lockout or deallocation actions; note that observation mode
+still permits a job-gated start by design.
+
+Do not reuse an old token. `active` service recovery clears incident state but
+preserves the applied token hash specifically to prevent replay against a
+future lockout.
+
 ## Operational limits
 
 - `host.json` sets a 30-minute execution timeout. Increase it, up to the Flex
@@ -311,3 +439,8 @@ page.
   IP address management.
 - Corrupt, unavailable, or concurrently changed Blob state fails the
   invocation instead of allowing unsafe VM actions.
+- A stopped recovery-locked VM never runs `job_check`, including when its hook
+  is `always`, so containment cannot become an automatic start/deallocate loop.
+- With a five-minute timer and serial VM processing, detection and verification
+  happen on later invocations; `recovery_timeout_seconds` is elapsed wall-clock
+  time, not a poll count.

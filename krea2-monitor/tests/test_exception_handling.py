@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 import hooks
 import monitor
+import admin_cli
 from azure.core.exceptions import AzureError, ResourceModifiedError, ResourceNotFoundError
 from azure_client import (
     PowerState,
@@ -28,7 +29,7 @@ def valid_config():
     return {
         "global": {
             "poll_interval_seconds": 60,
-            "max_restart_attempts": 5,
+            "recovery_timeout_seconds": 900,
             "service_name": "krea2",
         },
         "credentials": {
@@ -126,6 +127,27 @@ class ConfigValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(monitor.ConfigError, "observe_only"):
             monitor.validate_config(config)
 
+    def test_rejects_invalid_recovery_timeout(self):
+        config = valid_config()
+        config["global"]["recovery_timeout_seconds"] = 0
+
+        with self.assertRaisesRegex(monitor.ConfigError, "recovery_timeout_seconds"):
+            monitor.validate_config(config)
+
+    def test_validates_deprecated_restart_attempt_setting(self):
+        config = valid_config()
+        config["global"]["max_restart_attempts"] = 0
+
+        with self.assertRaisesRegex(monitor.ConfigError, "max_restart_attempts"):
+            monitor.validate_config(config)
+
+    def test_rejects_empty_recovery_reset_token(self):
+        config = valid_config()
+        config["vms"][0]["recovery_reset_token"] = "  "
+
+        with self.assertRaisesRegex(monitor.ConfigError, "recovery_reset_token"):
+            monitor.validate_config(config)
+
     def test_load_config_wraps_invalid_yaml(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as config_file:
             config_file.write("global: [")
@@ -161,6 +183,63 @@ class StateStoreTests(unittest.TestCase):
             with patch("state_store.os.replace", side_effect=OSError("disk full")):
                 with self.assertRaisesRegex(StateStoreError, "Cannot save state"):
                     store.update_vm_state("vm-one", restart_attempts=1)
+
+
+class AdminCliTests(unittest.TestCase):
+    def test_unlock_recovery_clears_incident_and_lockout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+            store.update_vm_state(
+                "vm-one",
+                cloud_recovery_issued=True,
+                recovery_started_at=1000,
+                recovery_lockout=True,
+                recovery_lockout_reason="failed twice",
+            )
+            argv = [
+                "admin_cli.py",
+                "--state-file",
+                state_path,
+                "unlock-recovery",
+                "vm-one",
+            ]
+
+            with patch("sys.argv", argv):
+                self.assertEqual(admin_cli.main(), 0)
+
+            vm_state = StateStore(state_path).get_vm_state("vm-one")
+
+        self.assertFalse(vm_state["cloud_recovery_issued"])
+        self.assertFalse(vm_state["recovery_lockout"])
+        self.assertIsNone(vm_state["recovery_started_at"])
+
+    def test_enable_clears_idle_disable_and_recovery_lockout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+            store.update_vm_state(
+                "vm-one",
+                permanently_disabled=True,
+                disabled_reason="idle",
+                recovery_lockout=True,
+                recovery_lockout_reason="failed twice",
+            )
+            argv = [
+                "admin_cli.py",
+                "--state-file",
+                state_path,
+                "enable",
+                "vm-one",
+            ]
+
+            with patch("sys.argv", argv):
+                self.assertEqual(admin_cli.main(), 0)
+
+            vm_state = StateStore(state_path).get_vm_state("vm-one")
+
+        self.assertFalse(vm_state["permanently_disabled"])
+        self.assertFalse(vm_state["recovery_lockout"])
 
 
 class BlobStateStoreTests(unittest.TestCase):
@@ -420,6 +499,11 @@ class FakeState:
     def __init__(self, initial=None):
         self.data = {
             "restart_attempts": 0,
+            "cloud_recovery_issued": False,
+            "recovery_started_at": None,
+            "recovery_lockout": False,
+            "recovery_lockout_reason": None,
+            "recovery_reset_token_hash": None,
             "permanently_disabled": False,
             "disabled_reason": None,
             "last_power_state": None,
@@ -561,15 +645,16 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.stop.assert_not_called()
         self.assertFalse(state.data["permanently_disabled"])
 
-    def test_failed_restart_request_does_not_consume_attempt(self):
+    def test_unconfirmed_restart_still_consumes_single_recovery_grant(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState({"restart_attempts": 4})
+        state = FakeState()
 
         with (
             patch("monitor.VmController", return_value=controller),
             patch("monitor.check_service_state", return_value="failed"),
             patch("monitor.restart_service", return_value=False),
+            patch("monitor.time.time", return_value=1000),
         ):
             monitor.process_vm(
                 self.vm_config,
@@ -580,12 +665,69 @@ class RuntimeSafetyTests(unittest.TestCase):
             )
 
         controller.stop.assert_not_called()
-        self.assertEqual(state.data["restart_attempts"], 4)
+        self.assertTrue(state.data["cloud_recovery_issued"])
+        self.assertEqual(state.data["recovery_started_at"], 1000)
 
-    def test_failed_service_restarts_immediately_and_verifies_next_poll(self):
+    def test_recovery_grant_is_persisted_before_restart_command(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState({"restart_attempts": 2})
+        state = FakeState()
+
+        def assert_grant_is_durable(_controller, _service_name):
+            self.assertTrue(state.data["cloud_recovery_issued"])
+            self.assertEqual(state.data["recovery_started_at"], 1234)
+            return True
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+            patch("monitor.restart_service", side_effect=assert_grant_is_durable),
+            patch("monitor.time.time", return_value=1234),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_not_called()
+
+    def test_recovery_grant_save_failure_prevents_restart_command(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
+        original_update = state.update_vm_state
+
+        def fail_recovery_grant(_name, **kwargs):
+            if kwargs.get("cloud_recovery_issued"):
+                raise StateStoreError("cannot reserve recovery")
+            original_update(_name, **kwargs)
+
+        state.update_vm_state = Mock(side_effect=fail_recovery_grant)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+            patch("monitor.restart_service") as restart,
+            patch("monitor.time.time", return_value=1234),
+        ):
+            with self.assertRaisesRegex(StateStoreError, "cannot reserve recovery"):
+                monitor.process_vm(
+                    self.vm_config,
+                    self.global_config,
+                    self.credential_cache,
+                    self.credentials,
+                    state,
+                )
+
+        restart.assert_not_called()
+
+    def test_first_failed_service_gets_one_cloud_recovery(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -593,6 +735,7 @@ class RuntimeSafetyTests(unittest.TestCase):
                 "monitor.check_service_state", return_value="failed"
             ) as check_service_state,
             patch("monitor.restart_service", return_value=True) as restart_service,
+            patch("monitor.time.time", return_value=1000),
         ):
             monitor.process_vm(
                 self.vm_config,
@@ -605,40 +748,22 @@ class RuntimeSafetyTests(unittest.TestCase):
         check_service_state.assert_called_once_with(controller, "krea2")
         restart_service.assert_called_once_with(controller, "krea2")
         controller.stop.assert_not_called()
-        self.assertEqual(state.data["restart_attempts"], 3)
+        self.assertTrue(state.data["cloud_recovery_issued"])
+        self.assertEqual(state.data["recovery_started_at"], 1000)
 
-    def test_fifth_restart_is_accepted_before_later_failed_poll_stops_vm(self):
-        controller = Mock()
-        controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState({"restart_attempts": 4})
-
-        with (
-            patch("monitor.VmController", return_value=controller),
-            patch("monitor.check_service_state", return_value="failed"),
-            patch("monitor.restart_service", return_value=True) as restart_service,
-        ):
-            monitor.process_vm(
-                self.vm_config,
-                self.global_config,
-                self.credential_cache,
-                self.credentials,
-                state,
-            )
-
-        restart_service.assert_called_once_with(controller, "krea2")
-        controller.stop.assert_not_called()
-        self.assertEqual(state.data["restart_attempts"], 5)
-
-    def test_failed_service_at_restart_limit_stops_without_sixth_restart(self):
+    def test_second_failed_state_locks_out_before_deallocation(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
         controller.stop.return_value = True
-        state = FakeState({"restart_attempts": 5})
+        state = FakeState(
+            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
+        )
 
         with (
             patch("monitor.VmController", return_value=controller),
             patch("monitor.check_service_state", return_value="failed"),
             patch("monitor.restart_service") as restart_service,
+            patch("monitor.time.time", return_value=1200),
         ):
             monitor.process_vm(
                 self.vm_config,
@@ -650,9 +775,362 @@ class RuntimeSafetyTests(unittest.TestCase):
 
         restart_service.assert_not_called()
         controller.stop.assert_called_once_with(deallocate=True)
+        lockout_update = next(
+            update for update in state.updates if update.get("recovery_lockout")
+        )
+        stop_update = next(
+            update
+            for update in state.updates
+            if update.get("last_power_state") == "PowerState/deallocated"
+        )
+        self.assertLess(
+            state.updates.index(lockout_update), state.updates.index(stop_update)
+        )
+        self.assertTrue(state.data["recovery_lockout"])
+
+    def test_lockout_persistence_failure_prevents_deallocation(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
+        )
+        original_update = state.update_vm_state
+
+        def fail_lockout(_name, **kwargs):
+            if kwargs.get("recovery_lockout"):
+                raise StateStoreError("cannot persist lockout")
+            original_update(_name, **kwargs)
+
+        state.update_vm_state = Mock(side_effect=fail_lockout)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+            patch("monitor.time.time", return_value=1200),
+        ):
+            with self.assertRaisesRegex(StateStoreError, "cannot persist lockout"):
+                monitor.process_vm(
+                    self.vm_config,
+                    self.global_config,
+                    self.credential_cache,
+                    self.credentials,
+                    state,
+                )
+
+        controller.stop.assert_not_called()
+
+    def test_running_locked_vm_retries_failed_deallocation_next_poll(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = False
+        state = FakeState(
+            {
+                "cloud_recovery_issued": True,
+                "recovery_lockout": True,
+                "recovery_lockout_reason": "still failed",
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state") as check_service_state,
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        check_service_state.assert_not_called()
+        controller.stop.assert_called_once_with(deallocate=True)
+        self.assertTrue(state.data["recovery_lockout"])
+
+    def test_observation_only_does_not_deallocate_running_locked_vm(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {
+                "cloud_recovery_issued": True,
+                "recovery_lockout": True,
+                "recovery_lockout_reason": "still failed",
+            }
+        )
+        vm_config = dict(self.vm_config, observe_only=True)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state") as check_service_state,
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        check_service_state.assert_not_called()
+        controller.stop.assert_not_called()
+        self.assertTrue(state.data["recovery_lockout"])
+
+    def test_stopped_locked_vm_never_runs_job_check_or_starts(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        state = FakeState(
+            {
+                "recovery_lockout": True,
+                "recovery_lockout_reason": "service failed twice",
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job") as has_pending_job,
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        has_pending_job.assert_not_called()
+        controller.start.assert_not_called()
+
+    def test_active_service_clears_recovery_incident(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=True),
+            patch("monitor.time.time", return_value=1100),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        self.assertFalse(state.data["cloud_recovery_issued"])
+        self.assertIsNone(state.data["recovery_started_at"])
+
+    def test_active_recovery_preserves_applied_reset_token_hash(self):
+        token_hash = monitor.hashlib.sha256(b"generation-2").hexdigest()
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {
+                "cloud_recovery_issued": True,
+                "recovery_started_at": 1000,
+                "recovery_reset_token_hash": token_hash,
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=True),
+            patch("monitor.time.time", return_value=1100),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        self.assertFalse(state.data["cloud_recovery_issued"])
+        self.assertEqual(state.data["recovery_reset_token_hash"], token_hash)
+
+    def test_unknown_service_state_never_locks_or_deallocates(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {"cloud_recovery_issued": True, "recovery_started_at": 0}
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="unknown"),
+            patch("monitor.time.time", return_value=5000),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_not_called()
+        self.assertFalse(state.data["recovery_lockout"])
+
+    def test_transitional_recovery_waits_before_timeout(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="activating"),
+            patch("monitor.time.time", return_value=1800),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_not_called()
+        self.assertFalse(state.data["recovery_lockout"])
+
+    def test_transitional_recovery_timeout_locks_before_deallocation(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = True
+        state = FakeState(
+            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="activating"),
+            patch("monitor.time.time", return_value=1900),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_called_once_with(deallocate=True)
+        self.assertTrue(state.data["recovery_lockout"])
+
+    def test_observation_only_suppresses_recovery_timeout_lockout(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
+        )
+        vm_config = dict(self.vm_config, observe_only=True)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="activating"),
+            patch("monitor.time.time", return_value=2000),
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_not_called()
+        self.assertFalse(state.data["recovery_lockout"])
+
+    def test_changed_recovery_reset_token_clears_lockout(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        controller.start.return_value = True
+        state = FakeState(
+            {
+                "cloud_recovery_issued": True,
+                "recovery_lockout": True,
+                "recovery_lockout_reason": "failed",
+            }
+        )
+        vm_config = dict(self.vm_config, recovery_reset_token="generation-2")
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=True),
+            patch("monitor.time.time", return_value=2000),
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        self.assertFalse(state.data["recovery_lockout"])
+        self.assertFalse(state.data["cloud_recovery_issued"])
+        self.assertIsNotNone(state.data["recovery_reset_token_hash"])
+        controller.start.assert_called_once_with()
+
+    def test_same_recovery_reset_token_does_not_clear_lockout_again(self):
+        token_hash = monitor.hashlib.sha256(b"generation-2").hexdigest()
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        state = FakeState(
+            {
+                "recovery_lockout": True,
+                "recovery_lockout_reason": "failed again",
+                "recovery_reset_token_hash": token_hash,
+            }
+        )
+        vm_config = dict(self.vm_config, recovery_reset_token="generation-2")
+
+        with patch("monitor.VmController", return_value=controller):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        self.assertTrue(state.data["recovery_lockout"])
+        controller.start.assert_not_called()
+
+    def test_legacy_restart_attempts_migrate_to_used_cloud_recovery(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = True
+        state = FakeState({"restart_attempts": 2})
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=True),
+            patch("monitor.time.time", return_value=2000),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
         self.assertEqual(state.data["restart_attempts"], 0)
-        self.assertTrue(state.data["stopped_by_monitor"])
-        self.assertEqual(state.data["last_power_state"], "PowerState/deallocated")
+        self.assertFalse(state.data["cloud_recovery_issued"])
 
     def test_restart_service_clears_limiter_and_queues_nonblocking_restart(self):
         controller = Mock()
@@ -833,6 +1311,15 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertNotIn("Microsoft.Insights/", template)
         self.assertNotIn("Microsoft.OperationalInsights/", template)
         self.assertNotIn("APPLICATIONINSIGHTS_", template)
+
+    def test_guest_recovery_drop_in_bounds_local_restart_burst(self):
+        drop_in = self._read_project_file("systemd", "krea2pipe-recovery.conf")
+
+        self.assertIn("StartLimitIntervalSec=300", drop_in)
+        self.assertIn("StartLimitBurst=5", drop_in)
+        self.assertIn("Restart=on-failure", drop_in)
+        self.assertIn("RestartSec=30", drop_in)
+        self.assertIn("OnFailure=", drop_in)
 
     def test_deployment_refreshes_identity_storage_binding(self):
         deploy_script = self._read_project_file("infra", "deploy.sh")
