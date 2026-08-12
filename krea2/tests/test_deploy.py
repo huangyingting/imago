@@ -69,6 +69,11 @@ def test_generated_systemd_unit_has_one_restart_path():
 
     assert "User=azureuser" in unit
     assert "Group=azureuser" in unit
+    assert (
+        "After=cloud-init.service data.mount local-fs.target "
+        "nvidia-persistenced.service"
+    ) in unit
+    assert "Wants=data.mount nvidia-persistenced.service" in unit
     assert "ExecStartPre=+/usr/local/libexec/krea2pipe-service --service-preflight" in unit
     assert "ExecStart=/usr/local/libexec/krea2pipe-service --service-run" in unit
     assert "ReadOnlyPaths=-/data/ComfyUI/models" in unit
@@ -87,8 +92,27 @@ def test_preflight_consolidates_mount_and_cuda_readiness():
     script = INSTALLER.read_text()
     preflight = script[script.index("service_preflight()") : script.index("service_run()")]
 
+    assert "findmnt \\" in script
+    assert "--fstab \\" in script
+    assert "--evaluate \\" in script
+    assert 'udevadm info \\' in script
+    assert 'udevadm trigger \\' in script
+    assert "--action=change \\" in script
+    assert 'timeout "${PROBE_TIMEOUT}" udevadm settle' in script
     assert 'mountpoint --quiet "${DATA_MOUNT}"' in preflight
+    assert "refresh_data_mount_device" in preflight
+    assert "systemctl daemon-reload" in preflight
+    assert "systemctl reset-failed data.mount" in preflight
     assert "systemctl start data.mount" in preflight
+    mount_recovery_steps = (
+        "refresh_data_mount_device",
+        "systemctl daemon-reload",
+        "systemctl reset-failed data.mount",
+        "systemctl start data.mount",
+    )
+    assert list(map(preflight.index, mount_recovery_steps)) == sorted(
+        map(preflight.index, mount_recovery_steps)
+    )
     assert 'timeout "${PROBE_TIMEOUT}" nvidia-modprobe' in preflight
     assert 'timeout "${PROBE_TIMEOUT}" nvidia-smi' in preflight
     assert 'timeout "${PROBE_TIMEOUT}" nvidia-modprobe -u' in preflight

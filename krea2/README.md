@@ -405,7 +405,12 @@ exist.
 The installer is also the service launcher, so deployment, readiness handling,
 and runtime paths stay in one versioned file. Its privileged preflight retries
 the `/data` mount and GPU initialization every 30 seconds without creating a
-service restart storm. It initializes headless GPUs with `nvidia-smi`, loads
+service restart storm. A soft `Wants=`/`After=` dependency lets systemd finish
+the initial `data.mount` attempt before preflight runs, without preventing
+recovery when the disk appears late. Preflight waits for cloud-init to finish
+editing `fstab`; after a mount failure it re-probes the configured block device
+to restore missing udev filesystem links, reloads generated mount units, and
+retries `data.mount`. It initializes headless GPUs with `nvidia-smi`, loads
 NVIDIA Unified Virtual Memory, and verifies CUDA through the installed PyTorch.
 The renderer then starts as `azureuser` with `NoNewPrivileges=true`; systemd's
 single native restart policy handles later process failures.
