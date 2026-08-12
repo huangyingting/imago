@@ -1,7 +1,7 @@
 {
   "global": {
     "poll_interval_seconds": 60,
-    "max_restart_attempts": 5,
+    "recovery_timeout_seconds": 900,
     "service_name": "krea2",
     "log_level": "INFO"
   },

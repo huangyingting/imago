@@ -2,7 +2,13 @@
 
 Tracks per-VM mutable state that must survive restarts of the monitor
 process itself:
-  - restart_attempts: consecutive failed `systemctl restart krea2` attempts
+    - cloud_recovery_issued: whether Azure already granted the current service
+        incident its one reset-and-restart attempt.
+    - recovery_started_at: Unix timestamp for timeout evaluation after that
+        cloud recovery was reserved.
+    - recovery_lockout: blocks auto-start after the recovery also fails.
+    - recovery_lockout_reason: operator-facing explanation for the lockout.
+    - recovery_reset_token_hash: last applied config reset generation.
   - permanently_disabled: True once krea2 is confirmed to not be doing real
     work; such a VM is never auto-started again until an operator clears
     the flag.
@@ -26,12 +32,30 @@ class StateStoreError(RuntimeError):
 
 
 DEFAULT_VM_STATE: Dict[str, Any] = {
+    # Retained only to migrate state written by monitor versions before the
+    # one-cloud-recovery incident policy.
     "restart_attempts": 0,
+    "cloud_recovery_issued": False,
+    "recovery_started_at": None,
+    "recovery_lockout": False,
+    "recovery_lockout_reason": None,
+    "recovery_reset_token_hash": None,
     "permanently_disabled": False,
     "disabled_reason": None,
     "last_power_state": None,
     "stopped_by_monitor": False,
 }
+
+
+def cleared_recovery_state() -> Dict[str, Any]:
+    """Return fields that clear a service-recovery incident atomically."""
+    return {
+        "restart_attempts": 0,
+        "cloud_recovery_issued": False,
+        "recovery_started_at": None,
+        "recovery_lockout": False,
+        "recovery_lockout_reason": None,
+    }
 
 
 def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
