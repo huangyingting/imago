@@ -22,21 +22,26 @@ accepted, and no conversion or external workflow runtime is required.
 
 ## Quick start
 
+From the monorepo root, run `setup-dev.ps1` once and activate the root `.venv`.
+Then:
+
 ```bash
-uv sync                     # creates .venv and installs everything
-uv run krea2pipe --help
+krea2pipe --help
 
 # generate, edit, and use a complete TOML configuration
-uv run krea2pipe --generate-config
+krea2pipe --generate-config
 # $EDITOR krea2pipe.toml
 
 # run the source or theme queue configured in TOML
-uv run krea2pipe --config krea2pipe.toml
+krea2pipe --config krea2pipe.toml
 
 # one-time prompt using the same TOML generation settings
-uv run krea2pipe --config krea2pipe.toml --prompt \
+krea2pipe --config krea2pipe.toml --prompt \
   "a red fox in a misty pine forest at dawn"
 ```
+
+For a standalone checkout of `krea2`, `uv sync` and `uv run` continue to work
+normally with a project-local environment.
 
 Python API:
 
@@ -51,7 +56,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 
 ### Requirements
 
-* Python ≥ 3.12, CUDA GPU. Developed and tested on an **NVIDIA A100 80 GB**
+* Python ≥ 3.12 and < 3.13, CUDA GPU. Developed and tested on an **NVIDIA A100 80 GB**
   (the full 4096² run peaks at **55 GB**; set `seedvr2-resolution = 2048` or
   `run-seedvr2 = false` in TOML on smaller cards).
 * A model library containing these category directories. Set its absolute path
@@ -135,10 +140,13 @@ difference, which is why the base image sits at ~4/255 while a single step is at
 ### Running the tests
 
 ```bash
-uv run pytest                       # CPU + real-model GPU tests
-uv run pytest -m gpu                # just the 16 opt-in GPU tests
-KREA2_PARITY=1 uv run pytest -m gpu # include development reference checks
+pytest                       # CPU + real-model GPU tests
+pytest -m gpu                # just the 16 opt-in GPU tests
+KREA2_PARITY=1 pytest -m gpu # include development reference checks
 ```
+
+These commands assume the monorepo root `.venv` is active. In a standalone
+`krea2` checkout, prefix them with `uv run`.
 
 GPU tests are skipped automatically when CUDA or `KREA2_MODEL_ROOT` is absent.
 
@@ -371,7 +379,7 @@ active prompt remains pending and is safely retried. To consume the selected
 source or theme again, clear only its completion state:
 
 ```bash
-uv run krea2pipe --config krea2pipe.toml --reset-status
+krea2pipe --config krea2pipe.toml --reset-status
 ```
 
 Resetting status does not delete existing images.
