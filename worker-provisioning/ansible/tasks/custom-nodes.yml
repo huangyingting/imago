@@ -1,0 +1,58 @@
+---
+- name: Require the supported custom-node manifest
+  ansible.builtin.assert:
+    that:
+      - custom_node_manifest_version | int == 1
+      - comfyui_custom_nodes is sequence
+      - comfyui_custom_nodes | length == 21
+      - >-
+        (comfyui_custom_nodes
+         | map(attribute='destination')
+         | unique
+         | list
+         | length) == (comfyui_custom_nodes | length)
+    fail_msg: >-
+      worker-provisioning/custom-nodes.yml must contain 21 uniquely named custom
+      node destinations in the supported manifest format.
+
+- name: Validate custom-node manifest entries
+  ansible.builtin.assert:
+    that:
+      - custom_node.name | length > 0
+      - custom_node.repository is match('^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+      - custom_node.version is match('^[0-9a-f]{40}$')
+      - custom_node.destination is match('^[A-Za-z0-9][A-Za-z0-9_.-]*$')
+    fail_msg: >-
+      Invalid custom-node manifest entry:
+      {{ custom_node.name | default('unnamed') }}.
+    quiet: true
+  loop: "{{ comfyui_custom_nodes }}"
+  loop_control:
+    loop_var: custom_node
+    label: "{{ custom_node.name | default('unnamed') }}"
+
+- name: Create the ComfyUI custom-node root
+  ansible.builtin.file:
+    path: "{{ comfyui_path }}/custom_nodes"
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_user }}"
+    mode: '0755'
+
+- name: Install pinned ComfyUI custom-node repositories
+  ansible.builtin.include_tasks: install-custom-node.yml
+  loop: "{{ comfyui_custom_nodes }}"
+  loop_control:
+    loop_var: custom_node
+    label: "{{ custom_node.name }}"
+
+- name: Verify the combined ComfyUI Python environment
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ comfyui_path }}/.venv/bin/python"
+      - -m
+      - pip
+      - check
+  changed_when: false

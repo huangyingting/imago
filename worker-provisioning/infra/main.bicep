@@ -21,13 +21,13 @@ param vmPriority string = 'Spot'
 @maxValue(32767)
 param dataDiskSizeGB int = 128
 
-@description('Managed disk SKU for each RAID member. Standard_LRS is economical HDD storage.')
+@description('Managed disk SKU for each RAID member. Defaults to Standard SSD LRS.')
 @allowed([
   'Standard_LRS'
   'StandardSSD_LRS'
   'Premium_LRS'
 ])
-param dataDiskStorageAccountType string = 'Standard_LRS'
+param dataDiskStorageAccountType string = 'StandardSSD_LRS'
 
 @description('Set Standard security type when creating the VM; omit it on updates because Azure treats the property as immutable.')
 param applyStandardSecurityType bool = true
@@ -51,7 +51,7 @@ var dataDiskCount = 4
 var sshPort = 2222
 var networkName = '${vmName}-vnet'
 var subnetName = 'worker'
-var sshSecurityRules = [
+var networkSecurityRules = [
   {
     name: 'AllowSshFromProvisioner'
     properties: {
@@ -63,6 +63,32 @@ var sshSecurityRules = [
       sourcePortRange: '*'
       destinationAddressPrefix: '*'
       destinationPortRange: string(sshPort)
+    }
+  }
+  {
+    name: 'AllowHttpFromInternet'
+    properties: {
+      access: 'Allow'
+      direction: 'Inbound'
+      priority: 110
+      protocol: 'Tcp'
+      sourceAddressPrefix: 'Internet'
+      sourcePortRange: '*'
+      destinationAddressPrefix: '*'
+      destinationPortRange: '80'
+    }
+  }
+  {
+    name: 'AllowHttpsFromInternet'
+    properties: {
+      access: 'Allow'
+      direction: 'Inbound'
+      priority: 120
+      protocol: 'Tcp'
+      sourceAddressPrefix: 'Internet'
+      sourcePortRange: '*'
+      destinationAddressPrefix: '*'
+      destinationPortRange: '443'
     }
   }
 ]
@@ -111,7 +137,7 @@ resource subnetNetworkSecurityGroup 'Microsoft.Network/networkSecurityGroups@202
   name: '${vmName}-subnet-nsg'
   location: location
   properties: {
-    securityRules: sshSecurityRules
+    securityRules: networkSecurityRules
   }
 }
 
@@ -119,7 +145,7 @@ resource nicNetworkSecurityGroup 'Microsoft.Network/networkSecurityGroups@2024-0
   name: '${vmName}-nsg'
   location: location
   properties: {
-    securityRules: sshSecurityRules
+    securityRules: networkSecurityRules
   }
 }
 
