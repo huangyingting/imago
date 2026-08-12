@@ -23,28 +23,66 @@ param sshSourceAddressPrefix string
 
 var dataDiskCount = 4
 var dataDiskSizeGB = 128
+var sshPort = 22222
 var networkName = '${vmName}-vnet'
 var subnetName = 'worker'
+var sshSecurityRules = [
+  {
+    name: 'AllowSshFromProvisioner'
+    properties: {
+      access: 'Allow'
+      direction: 'Inbound'
+      priority: 100
+      protocol: 'Tcp'
+      sourceAddressPrefix: sshSourceAddressPrefix
+      sourcePortRange: '*'
+      destinationAddressPrefix: '*'
+      destinationPortRange: string(sshPort)
+    }
+  }
+]
+var configureSshScript = '''
+#!/usr/bin/env bash
+set -euo pipefail
 
-resource networkSecurityGroup 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
+port_file=/etc/ssh/sshd_config.d/90-krea2-port.conf
+install -d -m 0755 /etc/ssh/sshd_config.d
+printf '%s\n' 'Port ${sshPort}' > "$port_file"
+chmod 0644 "$port_file"
+/usr/sbin/sshd -t
+
+ports=$(/usr/sbin/sshd -T | awk '$1 == "port" { print $2 }')
+if [[ "$ports" != "${sshPort}" ]]; then
+  echo "Expected only SSH port ${sshPort}, got: $ports" >&2
+  exit 1
+fi
+
+if systemctl list-unit-files ssh.socket --no-legend 2>/dev/null | grep -q '^ssh.socket'; then
+  systemctl disable --now ssh.socket
+fi
+systemctl enable ssh.service
+systemctl restart ssh.service
+systemctl is-active --quiet ssh.service
+ss -H -ltn 'sport = :${sshPort}' | grep -q .
+if ss -H -ltn 'sport = :22' | grep -q .; then
+  echo 'SSH is still listening on port 22' >&2
+  exit 1
+fi
+'''
+
+resource subnetNetworkSecurityGroup 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
+  name: '${vmName}-subnet-nsg'
+  location: location
+  properties: {
+    securityRules: sshSecurityRules
+  }
+}
+
+resource nicNetworkSecurityGroup 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
   name: '${vmName}-nsg'
   location: location
   properties: {
-    securityRules: [
-      {
-        name: 'AllowSshFromProvisioner'
-        properties: {
-          access: 'Allow'
-          direction: 'Inbound'
-          priority: 100
-          protocol: 'Tcp'
-          sourceAddressPrefix: sshSourceAddressPrefix
-          sourcePortRange: '*'
-          destinationAddressPrefix: '*'
-          destinationPortRange: '22'
-        }
-      }
-    ]
+    securityRules: sshSecurityRules
   }
 }
 
@@ -62,6 +100,9 @@ resource virtualNetwork 'Microsoft.Network/virtualNetworks@2024-05-01' = {
         name: subnetName
         properties: {
           addressPrefix: '10.44.0.0/24'
+          networkSecurityGroup: {
+            id: subnetNetworkSecurityGroup.id
+          }
         }
       }
     ]
@@ -84,7 +125,7 @@ resource networkInterface 'Microsoft.Network/networkInterfaces@2024-05-01' = {
   location: location
   properties: {
     networkSecurityGroup: {
-      id: networkSecurityGroup.id
+      id: nicNetworkSecurityGroup.id
     }
     ipConfigurations: [
       {
@@ -196,9 +237,25 @@ resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
   }
 }
 
+resource configureSshPort 'Microsoft.Compute/virtualMachines/extensions@2024-11-01' = {
+  parent: workerVm
+  name: 'configure-ssh-port'
+  location: location
+  properties: {
+    publisher: 'Microsoft.Azure.Extensions'
+    type: 'CustomScript'
+    typeHandlerVersion: '2.1'
+    autoUpgradeMinorVersion: true
+    settings: {
+      commandToExecute: 'echo ${base64(configureSshScript)} | base64 --decode | bash'
+    }
+  }
+}
+
 output vmId string = workerVm.id
 output vmName string = workerVm.name
 output principalId string = workerVm.identity.principalId
 output publicIpAddress string = publicIpAddress.properties.ipAddress
 output adminUsername string = adminUsername
+output sshPort int = sshPort
 output dataDiskLuns array = range(0, dataDiskCount)

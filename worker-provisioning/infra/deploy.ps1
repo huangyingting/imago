@@ -173,6 +173,10 @@ $publicIpAddress = $outputs.publicIpAddress.value
 if (-not $publicIpAddress) {
     throw 'Azure deployment did not return the worker public IP address.'
 }
+$sshPort = [int]$outputs.sshPort.value
+if ($sshPort -ne 22222) {
+    throw "Azure deployment returned unexpected SSH port: $sshPort"
+}
 
 Write-Host $deploymentOutput
 
@@ -232,6 +236,7 @@ if (-not $SkipRaidConfiguration) {
                         hosts = @{
                             $VmName = @{
                                 ansible_host = $publicIpAddress
+                                ansible_port = $sshPort
                                 ansible_user = $AdminUsername
                                 ansible_ssh_private_key_file = $privateKeyWsl
                                 ansible_ssh_common_args = $sshCommonArgs -join ' '
@@ -249,7 +254,7 @@ if (-not $SkipRaidConfiguration) {
         )
         $inventoryWsl = ConvertTo-WslPath -Path $inventoryFile
 
-        Write-Host "Configuring RAID on $VmName ($publicIpAddress)..."
+        Write-Host "Configuring RAID on $VmName ($publicIpAddress`:$sshPort)..."
         & $script:Wsl.Source $script:AnsiblePlaybook `
             '--inventory' $inventoryWsl `
             $playbookWsl
