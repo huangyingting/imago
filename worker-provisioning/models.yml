@@ -1,0 +1,7 @@
+---
+version: 1
+
+# Add source URL or Azure Blob identity, destination relative to
+# /data/ComfyUI/models, expected size, and SHA-256 before provisioning assets.
+models: []
+loras: []
