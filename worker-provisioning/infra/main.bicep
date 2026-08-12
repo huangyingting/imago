@@ -21,8 +21,19 @@ param vmPriority string = 'Spot'
 @maxValue(32767)
 param dataDiskSizeGB int = 128
 
+@description('Managed disk SKU for each RAID member. Standard_LRS is economical HDD storage.')
+@allowed([
+  'Standard_LRS'
+  'StandardSSD_LRS'
+  'Premium_LRS'
+])
+param dataDiskStorageAccountType string = 'Standard_LRS'
+
 @description('Set Standard security type when creating the VM; omit it on updates because Azure treats the property as immutable.')
 param applyStandardSecurityType bool = true
+
+@description('Set first-boot cloud-init when creating the VM; omit it on updates because Azure customData is create-only.')
+param applyBootstrapCustomData bool = true
 
 @description('Linux administrator account used by Ansible.')
 @minLength(1)
@@ -55,7 +66,7 @@ var sshSecurityRules = [
     }
   }
 ]
-var configureSshScript = '''
+var configureSshScript = replace(replace('''
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -83,7 +94,18 @@ if ss -H -ltn 'sport = :22' | grep -q .; then
   echo 'SSH is still listening on port 22' >&2
   exit 1
 fi
-'''
+''', '\r\n', '\n'), '__SSH_PORT__', string(sshPort))
+var configureSshCloudInit = replace('''
+#cloud-config
+write_files:
+  - path: /usr/local/sbin/configure-krea2-ssh
+    owner: root:root
+    permissions: '0755'
+    encoding: b64
+    content: __SSH_SCRIPT_BASE64__
+runcmd:
+  - [bash, /usr/local/sbin/configure-krea2-ssh]
+''', '__SSH_SCRIPT_BASE64__', base64(configureSshScript))
 
 resource subnetNetworkSecurityGroup 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
   name: '${vmName}-subnet-nsg'
@@ -164,7 +186,7 @@ resource dataDisks 'Microsoft.Compute/disks@2024-03-02' = [for index in range(0,
   name: '${vmName}-data-${index}'
   location: location
   sku: {
-    name: 'Premium_LRS'
+    name: dataDiskStorageAccountType
   }
   properties: {
     creationData: {
@@ -194,7 +216,7 @@ resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
     securityProfile: applyStandardSecurityType ? {
       securityType: 'Standard'
     } : null
-    osProfile: {
+    osProfile: union({
       computerName: vmName
       adminUsername: adminUsername
       linuxConfiguration: {
@@ -209,7 +231,9 @@ resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
           ]
         }
       }
-    }
+    }, applyBootstrapCustomData ? {
+      customData: base64(configureSshCloudInit)
+    } : {})
     storageProfile: {
       diskControllerType: 'SCSI'
       imageReference: {
@@ -252,21 +276,6 @@ resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
   }
 }
 
-resource configureSshPort 'Microsoft.Compute/virtualMachines/extensions@2024-11-01' = {
-  parent: workerVm
-  name: 'configure-ssh-port'
-  location: location
-  properties: {
-    publisher: 'Microsoft.Azure.Extensions'
-    type: 'CustomScript'
-    typeHandlerVersion: '2.1'
-    autoUpgradeMinorVersion: true
-    settings: {
-      commandToExecute: 'echo ${base64(replace(replace(configureSshScript, '\r\n', '\n'), '__SSH_PORT__', string(sshPort)))} | base64 --decode | bash'
-    }
-  }
-}
-
 output vmId string = workerVm.id
 output vmName string = workerVm.name
 output principalId string = workerVm.identity.principalId
@@ -275,4 +284,5 @@ output adminUsername string = adminUsername
 output sshPort int = sshPort
 output vmPriority string = vmPriority
 output dataDiskSizeGB int = dataDiskSizeGB
+output dataDiskStorageAccountType string = dataDiskStorageAccountType
 output dataDiskLuns array = range(0, dataDiskCount)

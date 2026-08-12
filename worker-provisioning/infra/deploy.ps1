@@ -26,6 +26,9 @@ param(
     [ValidateRange(4, 32767)]
     [int]$DataDiskSizeGB = 128,
 
+    [ValidateSet('Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS')]
+    [string]$DataDiskStorageAccountType = 'Standard_LRS',
+
     [string]$AdminUsername = 'azadmin',
 
     [Parameter(Mandatory)]
@@ -41,7 +44,8 @@ param(
     [ValidatePattern('^(?:[0-9]{1,3}\.){3}[0-9]{1,3}/(?:[0-9]|[12][0-9]|3[0-2])$')]
     [string]$SshSourceAddressPrefix,
 
-    [switch]$SkipRaidConfiguration
+    [Alias('SkipRaidConfiguration')]
+    [switch]$SkipGuestConfiguration
 )
 
 Set-StrictMode -Version Latest
@@ -141,10 +145,10 @@ if ($sshPublicKey -notmatch '^ssh-(?:ed25519|rsa)\s+') {
     throw 'SshPublicKeyFile must contain an OpenSSH or RFC4716 Ed25519/RSA public key.'
 }
 
-if (-not $SkipRaidConfiguration) {
+if (-not $SkipGuestConfiguration) {
     $script:Wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
     if ($null -eq $script:Wsl) {
-        throw 'WSL is required to run Ansible. Install WSL or use -SkipRaidConfiguration.'
+        throw 'WSL is required to run Ansible. Install WSL or use -SkipGuestConfiguration.'
     }
 
     if (-not $SshPrivateKeyFile) {
@@ -175,7 +179,7 @@ if (-not $SkipRaidConfiguration) {
             & $script:Wsl.Source sh -lc 'command -v uvx' | Out-String
         ).Trim()
         if ($LASTEXITCODE -ne 0 -or -not $script:AnsibleExecutable) {
-            throw 'Neither ansible-playbook nor uvx is installed in WSL. Install Ansible/uv or use -SkipRaidConfiguration.'
+            throw 'Neither ansible-playbook nor uvx is installed in WSL. Install Ansible/uv or use -SkipGuestConfiguration.'
         }
         $script:AnsiblePrefix = @('--from', 'ansible-core', 'ansible-playbook')
     }
@@ -195,9 +199,11 @@ Invoke-AzureCli -Arguments @(
     '--only-show-errors'
 )
 
-$applyStandardSecurityType = -not (
+$isNewVm = -not (
     Test-AzureVmExists -ResourceGroupName $ResourceGroup -Name $VmName
 )
+$applyStandardSecurityType = $isNewVm
+$applyBootstrapCustomData = $isNewVm
 
 $deploymentOutput = (
     Invoke-AzureCli -Arguments @(
@@ -211,7 +217,9 @@ $deploymentOutput = (
         "vmSize=$VmSize",
         "vmPriority=$VmPriority",
         "dataDiskSizeGB=$DataDiskSizeGB",
+        "dataDiskStorageAccountType=$DataDiskStorageAccountType",
         "applyStandardSecurityType=$($applyStandardSecurityType.ToString().ToLowerInvariant())",
+        "applyBootstrapCustomData=$($applyBootstrapCustomData.ToString().ToLowerInvariant())",
         "adminUsername=$AdminUsername",
         "sshPublicKey=$sshPublicKey",
         "sshSourceAddressPrefix=$SshSourceAddressPrefix",
@@ -235,7 +243,7 @@ if ($sshPort -ne 22222) {
 
 Write-Host $deploymentOutput
 
-if (-not $SkipRaidConfiguration) {
+if (-not $SkipGuestConfiguration) {
     $ansibleDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) 'ansible'
     $playbookFile = Join-Path $ansibleDirectory 'worker.yml'
     $knownHostsFile = Join-Path $ansibleDirectory 'known_hosts'
@@ -309,13 +317,13 @@ if (-not $SkipRaidConfiguration) {
         )
         $inventoryWsl = ConvertTo-WslPath -Path $inventoryFile
 
-        Write-Host "Configuring RAID on $VmName ($publicIpAddress`:$sshPort)..."
+        Write-Host "Configuring worker guest on $VmName ($publicIpAddress`:$sshPort)..."
         & $script:Wsl.Source $script:AnsibleExecutable `
             @script:AnsiblePrefix `
             '--inventory' $inventoryWsl `
             $playbookWsl
         if ($LASTEXITCODE -ne 0) {
-            throw "Ansible RAID configuration failed with exit code $LASTEXITCODE."
+            throw "Ansible guest configuration failed with exit code $LASTEXITCODE."
         }
     }
     finally {

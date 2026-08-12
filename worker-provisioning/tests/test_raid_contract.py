@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PLAYBOOK = (ROOT / "ansible" / "worker.yml").read_text()
 INVENTORY = (ROOT / "ansible" / "inventory.example.yml").read_text()
 RAID_TASKS = (ROOT / "ansible" / "tasks" / "raid.yml").read_text()
+SYSTEM_TASKS = (ROOT / "ansible" / "tasks" / "system.yml").read_text()
+NVIDIA_TASKS = (ROOT / "ansible" / "tasks" / "nvidia.yml").read_text()
+DEVELOPER_TASKS = (
+    ROOT / "ansible" / "tasks" / "developer-tools.yml"
+).read_text()
+COMFYUI_TASKS = (ROOT / "ansible" / "tasks" / "comfyui.yml").read_text()
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 
@@ -15,6 +21,7 @@ DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 class RaidContractTests(unittest.TestCase):
     def test_worker_imports_raid_tasks_for_four_luns(self):
         self.assertIn("ansible.builtin.import_tasks: tasks/raid.yml", PLAYBOOK)
+        self.assertIn("force_handlers: true", PLAYBOOK)
         self.assertIn("raid_device: /dev/md/krea2-data", PLAYBOOK)
         for lun in range(4):
             self.assertIn(f"      - {lun}", PLAYBOOK)
@@ -24,6 +31,10 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("diskControllerType: 'SCSI'", BICEP)
         self.assertIn("var dataDiskCount = 4", BICEP)
         self.assertIn("param dataDiskSizeGB int = 128", BICEP)
+        self.assertIn(
+            "param dataDiskStorageAccountType string = 'Standard_LRS'", BICEP
+        )
+        self.assertIn("name: dataDiskStorageAccountType", BICEP)
         self.assertIn("deleteOption: 'Detach'", BICEP)
 
     def test_regular_priority_and_small_disks_can_be_overridden(self):
@@ -32,14 +43,29 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("priority: vmPriority", BICEP)
         self.assertIn("[string]$VmPriority = 'Spot'", DEPLOY)
         self.assertIn("[int]$DataDiskSizeGB = 128", DEPLOY)
+        self.assertIn(
+            "[string]$DataDiskStorageAccountType = 'Standard_LRS'", DEPLOY
+        )
         self.assertIn('"vmPriority=$VmPriority"', DEPLOY)
         self.assertIn('"dataDiskSizeGB=$DataDiskSizeGB"', DEPLOY)
+        self.assertIn(
+            '"dataDiskStorageAccountType=$DataDiskStorageAccountType"', DEPLOY
+        )
 
     def test_standard_security_type_is_applied_only_at_vm_creation(self):
         self.assertIn("param applyStandardSecurityType bool = true", BICEP)
         self.assertIn("securityProfile: applyStandardSecurityType ?", BICEP)
         self.assertIn("function Test-AzureVmExists", DEPLOY)
         self.assertIn("applyStandardSecurityType=$(", DEPLOY)
+
+    def test_cloud_init_is_applied_only_at_vm_creation_without_extensions(self):
+        self.assertIn("param applyBootstrapCustomData bool = true", BICEP)
+        self.assertIn("customData: base64(configureSshCloudInit)", BICEP)
+        self.assertIn("applyBootstrapCustomData ?", BICEP)
+        self.assertIn("applyBootstrapCustomData=$(", DEPLOY)
+        self.assertNotIn("virtualMachines/extensions", BICEP)
+        self.assertNotIn("Microsoft.Azure.Extensions", BICEP)
+        self.assertNotIn("CustomScript", BICEP)
 
     def test_deployment_accepts_rfc4716_public_keys(self):
         self.assertIn("BEGIN SSH2 PUBLIC KEY", DEPLOY)
@@ -54,7 +80,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("id: nicNetworkSecurityGroup.id", BICEP)
         self.assertIn("destinationPortRange: string(sshPort)", BICEP)
         self.assertNotIn("destinationPortRange: '22'", BICEP)
-        self.assertIn("name: 'configure-ssh-port'", BICEP)
+        self.assertIn("#cloud-config", BICEP)
         self.assertIn("'__SSH_PORT__', string(sshPort)", BICEP)
         self.assertIn("Port __SSH_PORT__", BICEP)
         self.assertIn("install -d -m 0755 /run/sshd", BICEP)
@@ -87,7 +113,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("name: data.mount", RAID_TASKS)
 
     def test_deployment_runs_raid_automation_after_azure(self):
-        self.assertIn("[switch]$SkipRaidConfiguration", DEPLOY)
+        self.assertIn("[Alias('SkipRaidConfiguration')]", DEPLOY)
+        self.assertIn("[switch]$SkipGuestConfiguration", DEPLOY)
         self.assertIn("$outputs.publicIpAddress.value", DEPLOY)
         self.assertIn("raid_allow_create = $true", DEPLOY)
         self.assertIn("$script:Wsl.Source chmod 0600", DEPLOY)
@@ -99,6 +126,50 @@ class RaidContractTests(unittest.TestCase):
             DEPLOY.index("'deployment', 'group', 'create'"),
             DEPLOY.index("& $script:Wsl.Source $script:AnsibleExecutable"),
         )
+
+    def test_playbook_orders_raid_before_comfyui(self):
+        imports = [
+            "tasks/system.yml",
+            "tasks/nvidia.yml",
+            "tasks/raid.yml",
+            "tasks/developer-tools.yml",
+            "tasks/comfyui.yml",
+        ]
+        for task_file in imports:
+            self.assertIn(f"ansible.builtin.import_tasks: {task_file}", PLAYBOOK)
+        self.assertLess(
+            PLAYBOOK.index("tasks/raid.yml"),
+            PLAYBOOK.index("tasks/comfyui.yml"),
+        )
+
+    def test_system_dependencies_include_requested_build_tools(self):
+        self.assertIn("build-essential", SYSTEM_TASKS)
+        self.assertIn("python3-dev", SYSTEM_TASKS)
+        self.assertIn("linux-headers-{{ ansible_kernel }}", SYSTEM_TASKS)
+
+    def test_nvidia_uses_the_cuda_repository_without_an_extension(self):
+        self.assertIn("cuda-keyring_1.1-1_all.deb", PLAYBOOK)
+        self.assertIn("- '10de:'", NVIDIA_TASKS)
+        self.assertIn("name: cuda", NVIDIA_TASKS)
+        self.assertIn("nvidia-smi", NVIDIA_TASKS)
+        self.assertIn("ansible.builtin.reboot", NVIDIA_TASKS)
+        self.assertIn("nvidia_manage_reboot | default(true) | bool", NVIDIA_TASKS)
+        self.assertIn("ansible.builtin.meta: end_play", NVIDIA_TASKS)
+
+    def test_node_24_and_copilot_cli_are_installed_for_admin(self):
+        self.assertIn("nvm_version: v0.40.6", PLAYBOOK)
+        self.assertIn("node_major_version: '24'", PLAYBOOK)
+        self.assertIn("nvm install", DEVELOPER_TASKS)
+        self.assertIn("nvm version {{ node_major_version | quote }} || true", DEVELOPER_TASKS)
+        self.assertIn("npm install -g @github/copilot", DEVELOPER_TASKS)
+        self.assertIn("become_user: \"{{ worker_admin_user }}\"", DEVELOPER_TASKS)
+
+    def test_comfyui_is_pinned_under_data_with_cuda_pytorch(self):
+        self.assertIn("comfyui_version: v0.32.0", PLAYBOOK)
+        self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
+        self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
+        self.assertIn("https://download.pytorch.org/whl/cu130", COMFYUI_TASKS)
+        self.assertIn("torch.cuda.is_available()", COMFYUI_TASKS)
 
 
 if __name__ == "__main__":

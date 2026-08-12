@@ -1,0 +1,21 @@
+---
+- name: Install worker build and runtime dependencies
+  ansible.builtin.apt:
+    name:
+      - acl
+      - build-essential
+      - ca-certificates
+      - curl
+      - git
+      - libssl-dev
+      - "linux-headers-{{ ansible_kernel }}"
+      - pciutils
+      - pkg-config
+      - python3-dev
+      - python3-pip
+      - python3-venv
+      - wget
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+...
