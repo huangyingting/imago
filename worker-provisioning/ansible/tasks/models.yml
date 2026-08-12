@@ -4,7 +4,8 @@
     that:
       - model_manifest_version | int == 1
       - comfyui_model_assets is sequence
-      - comfyui_model_assets | length > 0
+      - comfyui_lora_assets is sequence
+      - (comfyui_model_assets + comfyui_lora_assets) | length > 0
     fail_msg: >-
       worker-provisioning/models.yml must contain a supported, non-empty model
       manifest.
@@ -16,13 +17,13 @@
       - model_asset.url is match('^https://')
       - not model_asset.destination.startswith('/')
       - "'..' not in model_asset.destination.split('/')"
-      - model_asset.destination is match('^[A-Za-z0-9._/-]+$')
+      - model_asset.destination is match('^[A-Za-z0-9._ /-]+$')
       - model_asset.size_bytes | int > 0
       - model_asset.sha256 is match('^[0-9a-f]{64}$')
       - model_asset.authentication | default('') in ['', 'civitai']
     fail_msg: "Invalid model manifest entry: {{ model_asset.name | default('unnamed') }}"
     quiet: true
-  loop: "{{ comfyui_model_assets }}"
+  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name | default('unnamed') }}"
@@ -38,7 +39,7 @@
       inventory.
     quiet: true
   when: >-
-    comfyui_model_assets
+    (comfyui_model_assets + comfyui_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
     | list
@@ -52,7 +53,7 @@
   delegate_to: localhost
   register: civitai_token_file_status
   when: >-
-    comfyui_model_assets
+    (comfyui_model_assets + comfyui_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
     | list
@@ -81,7 +82,7 @@
 
 - name: Install pinned ComfyUI model assets
   ansible.builtin.include_tasks: download-model.yml
-  loop: "{{ comfyui_model_assets }}"
+  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name }}"

@@ -2,7 +2,7 @@
 - name: Require a supported Caddy build architecture
   ansible.builtin.assert:
     that:
-      - ansible_architecture == 'x86_64'
+      - ansible_facts.architecture == 'x86_64'
     fail_msg: >-
       The pinned Caddy build currently supports x86-64 workers only.
     quiet: true

@@ -8,7 +8,7 @@
       - curl
       - git
       - libssl-dev
-      - "linux-headers-{{ ansible_kernel }}"
+      - "linux-headers-{{ ansible_facts.kernel }}"
       - pciutils
       - pkg-config
       - python3-dev
@@ -16,6 +16,7 @@
       - python3-venv
       - rsync
       - wget
+      - zsh
     state: present
     update_cache: true
     cache_valid_time: 3600

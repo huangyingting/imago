@@ -95,5 +95,14 @@ comfyui_model_assets:
     size_bytes: 9016074
     sha256: a4cd3a25b00e0be949d4302fc774eb4d7f2ed5f47cdb51551e2d75fa6562e51e
 
-comfyui_lora_assets: []
+comfyui_lora_assets:
+  - name: Atmospheric Photography Krea 2 LoRA
+    source: civitai
+    model_version_id: 3125499
+    file_id: 3005951
+    url: https://civitai.com/api/download/models/3125499?fileId=3005951
+    destination: loras/atmospheric photography.safetensors
+    size_bytes: 161062624
+    sha256: d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a1b4a8e242c26591
+    authentication: civitai
 ...

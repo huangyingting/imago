@@ -135,3 +135,13 @@ def test_installer_removes_legacy_monitor_recovery_dropin():
         '${SERVICE_NAME}.service.d/10-recovery-policy.conf"'
     ) in script
     assert '"${LEGACY_RECOVERY_DROPIN}"' in script
+
+
+def test_installer_resets_only_an_existing_failed_service():
+    script = INSTALLER.read_text()
+
+    failed_check = 'if systemctl is-failed --quiet "${SERVICE_NAME}.service"; then'
+    reset = 'systemctl reset-failed "${SERVICE_NAME}.service"'
+    assert failed_check in script
+    assert reset in script
+    assert script.index(failed_check) < script.index(reset)

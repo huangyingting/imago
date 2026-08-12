@@ -1,4 +1,27 @@
 ---
+- name: "Inspect existing custom node checkout | {{ custom_node.name }}"
+  ansible.builtin.stat:
+    path: "{{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}/.git"
+  register: custom_node_git_metadata
+
+- name: "Ignore existing untracked submodule artifacts | {{ custom_node.name }}"
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}"
+      - submodule
+      - foreach
+      - --quiet
+      - --recursive
+      - >-
+        git -C "$toplevel" config --local
+        "submodule.$name.ignore" untracked
+  changed_when: false
+  when: custom_node_git_metadata.stat.exists
+
 - name: "Check out custom node | {{ custom_node.name }}"
   become: true
   become_user: "{{ worker_admin_user }}"
@@ -14,6 +37,23 @@
   retries: 3
   delay: 10
   until: custom_node_checkout is succeeded
+
+- name: "Ignore future untracked submodule artifacts | {{ custom_node.name }}"
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}"
+      - submodule
+      - foreach
+      - --quiet
+      - --recursive
+      - >-
+        git -C "$toplevel" config --local
+        "submodule.$name.ignore" untracked
+  changed_when: false
 
 - name: "Read custom node origin | {{ custom_node.name }}"
   become: true

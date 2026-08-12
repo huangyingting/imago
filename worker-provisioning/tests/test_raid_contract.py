@@ -14,6 +14,7 @@ NVIDIA_TASKS = (ROOT / "ansible" / "tasks" / "nvidia.yml").read_text()
 DEVELOPER_TASKS = (
     ROOT / "ansible" / "tasks" / "developer-tools.yml"
 ).read_text()
+SHELL_TASKS = (ROOT / "ansible" / "tasks" / "shell.yml").read_text()
 COMFYUI_TASKS = (ROOT / "ansible" / "tasks" / "comfyui.yml").read_text()
 CADDY_TASKS = (ROOT / "ansible" / "tasks" / "caddy.yml").read_text()
 CADDY_SERVICE = (
@@ -46,6 +47,8 @@ MODEL_DOWNLOAD_TASKS = (
 MODEL_MANIFEST = (ROOT / "models.yml").read_text()
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
+VM01_DEPLOY = (ROOT / "infra" / "deploy-vm01.ps1").read_text()
+GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
 class RaidContractTests(unittest.TestCase):
@@ -76,23 +79,64 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn(
             "[string]$DataDiskStorageAccountType = 'StandardSSD_LRS'", DEPLOY
         )
-        self.assertIn('"vmPriority=$VmPriority"', DEPLOY)
-        self.assertIn('"dataDiskSizeGB=$DataDiskSizeGB"', DEPLOY)
+        self.assertIn("vmPriority = @{ value = $VmPriority }", DEPLOY)
+        self.assertIn("dataDiskSizeGB = @{ value = $DataDiskSizeGB }", DEPLOY)
         self.assertIn(
-            '"dataDiskStorageAccountType=$DataDiskStorageAccountType"', DEPLOY
+            "value = $DataDiskStorageAccountType", DEPLOY
         )
+
+    def test_vm01_deployment_profile_pins_requested_infrastructure(self):
+        expected_values = (
+            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
+            "ResourceGroup = 'VM01'",
+            "Location = 'indonesiacentral'",
+            "VmName = 'VM01'",
+            "VmSize = 'Standard_NC40ads_H100_v5'",
+            "VmPriority = 'Spot'",
+            "DataDiskSizeGB = 128",
+            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
+            "AdminUsername = 'azureuser'",
+            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
+            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
+            "SshSourceAddressPrefix = '0.0.0.0/0'",
+        )
+        for expected_value in expected_values:
+            self.assertIn(expected_value, VM01_DEPLOY)
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM01_DEPLOY)
+        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM01_DEPLOY)
+        self.assertIn("CostControl = 'Ignore'", VM01_DEPLOY)
+        self.assertIn("SecurityControl = 'Ignore'", VM01_DEPLOY)
+
+    def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
+        self.assertIn("param vmTags object = {}", BICEP)
+        self.assertIn("tags: vmTags", BICEP)
+        self.assertIn("[hashtable]$VmTags = @{}", DEPLOY)
+        self.assertIn("vmTags = @{ value = $VmTags }", DEPLOY)
+        self.assertIn('"@$deploymentParameterFile"', DEPLOY)
+
+    def test_deployment_uses_and_removes_an_arm_parameter_file(self):
+        self.assertIn("deploymentParameters.json#", DEPLOY)
+        self.assertIn("$deploymentParameters | ConvertTo-Json -Depth 10", DEPLOY)
+        self.assertIn("[System.Text.UTF8Encoding]::new($false)", DEPLOY)
+        self.assertIn("Remove-Item -LiteralPath $deploymentParameterFile", DEPLOY)
 
     def test_standard_security_type_is_applied_only_at_vm_creation(self):
         self.assertIn("param applyStandardSecurityType bool = true", BICEP)
         self.assertIn("securityProfile: applyStandardSecurityType ?", BICEP)
         self.assertIn("function Test-AzureVmExists", DEPLOY)
-        self.assertIn("applyStandardSecurityType=$(", DEPLOY)
+        self.assertIn(
+            "applyStandardSecurityType = @{ value = $applyStandardSecurityType }",
+            DEPLOY,
+        )
 
     def test_cloud_init_is_applied_only_at_vm_creation_without_extensions(self):
         self.assertIn("param applyBootstrapCustomData bool = true", BICEP)
         self.assertIn("customData: base64(configureSshCloudInit)", BICEP)
         self.assertIn("applyBootstrapCustomData ?", BICEP)
-        self.assertIn("applyBootstrapCustomData=$(", DEPLOY)
+        self.assertIn(
+            "applyBootstrapCustomData = @{ value = $applyBootstrapCustomData }",
+            DEPLOY,
+        )
         self.assertNotIn("virtualMachines/extensions", BICEP)
         self.assertNotIn("Microsoft.Azure.Extensions", BICEP)
         self.assertNotIn("CustomScript", BICEP)
@@ -100,6 +144,23 @@ class RaidContractTests(unittest.TestCase):
     def test_deployment_accepts_rfc4716_public_keys(self):
         self.assertIn("BEGIN SSH2 PUBLIC KEY", DEPLOY)
         self.assertIn("-i -m RFC4716", DEPLOY)
+
+    def test_windows_paths_are_converted_without_shell_backslash_loss(self):
+        self.assertIn(
+            "& $script:Wsl.Source --exec wslpath -a $Path",
+            DEPLOY,
+        )
+        self.assertIn(
+            "$script:Wsl.Source --exec sh -c",
+            DEPLOY,
+        )
+        self.assertIn(
+            "$script:Wsl.Source --exec $script:AnsibleExecutable",
+            DEPLOY,
+        )
+        self.assertNotIn("& $script:Wsl.Source cp --", DEPLOY)
+        self.assertNotIn("& $script:Wsl.Source chmod ", DEPLOY)
+        self.assertNotIn("& $script:Wsl.Source rm ", DEPLOY)
 
     def test_ssh_uses_port_2222_at_guest_subnet_and_nic(self):
         self.assertIn("var sshPort = 2222", BICEP)
@@ -160,14 +221,19 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("[ValidateSet('azureuser')]", DEPLOY)
         self.assertIn("$outputs.publicIpAddress.value", DEPLOY)
         self.assertIn("raid_allow_create = $true", DEPLOY)
-        self.assertIn("$script:Wsl.Source chmod 0600", DEPLOY)
-        self.assertIn("$script:Wsl.Source rm -rf", DEPLOY)
+        self.assertIn("$script:Wsl.Source --exec chmod 0600", DEPLOY)
+        self.assertIn("$script:Wsl.Source --exec rm -rf", DEPLOY)
         self.assertIn("command -v ansible-playbook", DEPLOY)
         self.assertIn("command -v uvx", DEPLOY)
-        self.assertIn("& $script:Wsl.Source $script:AnsibleExecutable", DEPLOY)
+        self.assertIn(
+            "& $script:Wsl.Source --exec $script:AnsibleExecutable",
+            DEPLOY,
+        )
         self.assertLess(
             DEPLOY.index("'deployment', 'group', 'create'"),
-            DEPLOY.index("& $script:Wsl.Source $script:AnsibleExecutable"),
+            DEPLOY.index(
+                "& $script:Wsl.Source --exec $script:AnsibleExecutable"
+            ),
         )
 
     def test_playbook_orders_raid_comfyui_custom_nodes_and_models(self):
@@ -176,6 +242,7 @@ class RaidContractTests(unittest.TestCase):
             "tasks/nvidia.yml",
             "tasks/raid.yml",
             "tasks/developer-tools.yml",
+            "tasks/shell.yml",
             "tasks/caddy.yml",
             "tasks/comfyui.yml",
             "tasks/custom-nodes.yml",
@@ -191,6 +258,10 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertLess(
             PLAYBOOK.index("tasks/developer-tools.yml"),
+            PLAYBOOK.index("tasks/shell.yml"),
+        )
+        self.assertLess(
+            PLAYBOOK.index("tasks/shell.yml"),
             PLAYBOOK.index("tasks/caddy.yml"),
         )
         self.assertLess(
@@ -222,7 +293,24 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("build-essential", SYSTEM_TASKS)
         self.assertIn("python3-dev", SYSTEM_TASKS)
         self.assertIn("rsync", SYSTEM_TASKS)
-        self.assertIn("linux-headers-{{ ansible_kernel }}", SYSTEM_TASKS)
+        self.assertIn("zsh", SYSTEM_TASKS)
+        self.assertIn("linux-headers-{{ ansible_facts.kernel }}", SYSTEM_TASKS)
+
+    def test_playbook_uses_namespaced_ansible_facts(self):
+        self.assertIn('ansible_facts.system == "Linux"', PLAYBOOK)
+        self.assertIn('ansible_facts.os_family == "Debian"', PLAYBOOK)
+        self.assertIn("ansible_facts.architecture == 'x86_64'", DEVELOPER_TASKS)
+        self.assertIn("ansible_facts.architecture == 'x86_64'", CADDY_TASKS)
+        for deprecated_fact in (
+            "ansible_system",
+            "ansible_os_family",
+            "ansible_kernel",
+            "ansible_architecture",
+        ):
+            self.assertNotIn(deprecated_fact, PLAYBOOK)
+            self.assertNotIn(deprecated_fact, SYSTEM_TASKS)
+            self.assertNotIn(deprecated_fact, DEVELOPER_TASKS)
+            self.assertNotIn(deprecated_fact, CADDY_TASKS)
 
     def test_nvidia_uses_the_cuda_repository_without_an_extension(self):
         self.assertIn("cuda-keyring_1.1-1_all.deb", PLAYBOOK)
@@ -259,6 +347,38 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("nvm version {{ node_major_version | quote }} || true", DEVELOPER_TASKS)
         self.assertIn("npm install -g @github/copilot", DEVELOPER_TASKS)
         self.assertIn("become_user: \"{{ worker_admin_user }}\"", DEVELOPER_TASKS)
+
+    def test_zsh_oh_my_zsh_and_plugins_are_pinned_and_managed(self):
+        expected_pins = (
+            "b54a71977574cfcf659cc2f15a5e6422f17a8da7",
+            "85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5",
+            "c4d95591843d49838b7ad30081e7aba3135a6703",
+        )
+        for expected_pin in expected_pins:
+            self.assertIn(expected_pin, PLAYBOOK)
+        self.assertIn("https://github.com/ohmyzsh/ohmyzsh.git", PLAYBOOK)
+        self.assertIn("zsh-users/zsh-autosuggestions.git", PLAYBOOK)
+        self.assertIn("zsh-users/zsh-syntax-highlighting.git", PLAYBOOK)
+        self.assertIn("ansible.builtin.git:", SHELL_TASKS)
+        self.assertIn('dest: "{{ worker_admin_home }}/.oh-my-zsh"', SHELL_TASKS)
+        self.assertIn("force: false", SHELL_TASKS)
+        self.assertIn("ansible.builtin.copy:", SHELL_TASKS)
+        self.assertIn("content: |", SHELL_TASKS)
+        self.assertIn("*.j2 text eol=lf", GITATTRIBUTES)
+        self.assertIn("shell: /usr/bin/zsh", SHELL_TASKS)
+        self.assertIn("/usr/bin/zsh\n      - -n", SHELL_TASKS)
+        self.assertIn('export ZSH="$HOME/.oh-my-zsh"', SHELL_TASKS)
+        self.assertIn('ZSH_THEME="agnoster"', SHELL_TASKS)
+        self.assertIn("zstyle ':omz:update' mode disabled", SHELL_TASKS)
+        self.assertIn("git\n        kubectl\n        zsh-autosuggestions", SHELL_TASKS)
+        self.assertLess(
+            SHELL_TASKS.index("zsh-autosuggestions"),
+            SHELL_TASKS.index("zsh-syntax-highlighting"),
+        )
+        self.assertIn('export HF_HOME="/data/hf/cache"', SHELL_TASKS)
+        self.assertIn('export NVM_DIR="$HOME/.nvm"', SHELL_TASKS)
+        self.assertIn('source "$NVM_DIR/nvm.sh"', SHELL_TASKS)
+        self.assertNotIn("bash_completion", SHELL_TASKS)
 
     def test_comfyui_is_pinned_under_data_with_cuda_pytorch(self):
         self.assertIn("comfyui_version: v0.32.0", PLAYBOOK)
@@ -358,6 +478,22 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Verify the combined ComfyUI Python environment", CUSTOM_NODE_TASKS)
         self.assertIn("- check", CUSTOM_NODE_TASKS)
 
+    def test_custom_node_submodules_ignore_only_untracked_runtime_artifacts(self):
+        self.assertEqual(
+            CUSTOM_NODE_INSTALL_TASKS.count('"submodule.$name.ignore" untracked'),
+            2,
+        )
+        checkout_task = 'name: "Check out custom node | {{ custom_node.name }}"'
+        first_ignore = CUSTOM_NODE_INSTALL_TASKS.find(
+            '"submodule.$name.ignore" untracked'
+        )
+        second_ignore = CUSTOM_NODE_INSTALL_TASKS.rfind(
+            '"submodule.$name.ignore" untracked'
+        )
+        self.assertLess(first_ignore, CUSTOM_NODE_INSTALL_TASKS.index(checkout_task))
+        self.assertGreater(second_ignore, CUSTOM_NODE_INSTALL_TASKS.index(checkout_task))
+        self.assertNotIn('"submodule.$name.ignore" all', CUSTOM_NODE_INSTALL_TASKS)
+
     def test_model_manifest_pins_requested_assets_and_integrity(self):
         requested_destinations = (
             "diffusion_models/moodyKrea2Mix_v50BF16.safetensors",
@@ -371,14 +507,25 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/4xNomosWebPhoto_RealPLKSR.pth",
             "upscale_models/1xSkinContrast-High-SuperUltraCompact.pth",
             "upscale_models/4x-ClearRealityV1.pth",
+            "loras/atmospheric photography.safetensors",
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
         self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 11)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 11)
+        self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
+        self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
+        self.assertIn(
+            "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a1b4a8e242c26591",
+            MODEL_MANIFEST,
+        )
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 12)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 12)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
+        self.assertIn(
+            'loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"',
+            MODEL_TASKS,
+        )
 
     def test_model_downloads_are_resumable_verified_and_atomic(self):
         self.assertIn("ansible.builtin.include_tasks: download-model.yml", MODEL_TASKS)
