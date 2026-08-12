@@ -76,6 +76,7 @@ def setup_logging(log_file: str, level: str) -> None:
     root = logging.getLogger()
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     root.addHandler(stream_handler)
+    logging.getLogger("azure").setLevel(logging.WARNING)
 
     try:
         os.makedirs(os.path.dirname(os.path.abspath(log_file)) or ".", exist_ok=True)
