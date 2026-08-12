@@ -56,9 +56,8 @@ only the index and coordinated rollout guide.
 | Monitor Azure Function (PowerShell) | `krea2-monitor/infra/deploy.ps1` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
 | Monitor Azure Function (Bash) | `krea2-monitor/infra/deploy.sh` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
 
-The worker playbook is currently an SSH and privilege-escalation preflight;
-RAID, ComfyUI, asset, and service-install tasks will be added there as they are
-implemented.
+The worker playbook currently configures the four-disk RAID 0 volume. ComfyUI,
+asset, and service-install tasks will be added there as they are implemented.
 
 ## Imported krea2 history
 
