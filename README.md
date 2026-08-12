@@ -17,9 +17,9 @@ The recovery contract has one owner at each layer:
 2. `krea2-monitor/` observes terminal guest failure and grants at most one
    Azure recovery per incident before durable lockout and containment.
 
-Keeping both components in one repository prevents their shared recovery
+Keeping the components in one repository prevents their shared recovery
 contract from drifting while preserving separate deployment lifecycles. A
-change under one subproject does not require deploying the other unless the
+change under one component does not require deploying the others unless a
 cross-component contract changes.
 
 ## Development
@@ -42,6 +42,22 @@ production artifacts.
 - Monitor setup, tests, and Azure deployment: see `krea2-monitor/README.md` and
   `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md`.
 - Worker setup: see `worker-provisioning/README.md`.
+
+## Deployment entry points
+
+Deployment implementations stay with the component they deploy. The root is
+only the index and coordinated rollout guide.
+
+| Target | Entry point | Guide |
+|---|---|---|
+| Worker VM | `worker-provisioning/ansible/worker.yml` | `worker-provisioning/README.md` |
+| Krea2 guest service | `krea2/deploy/install-krea2pipe-service.sh` | `krea2/README.md` |
+| Monitor Azure Function (PowerShell) | `krea2-monitor/infra/deploy.ps1` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
+| Monitor Azure Function (Bash) | `krea2-monitor/infra/deploy.sh` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
+
+The worker playbook is currently an SSH and privilege-escalation preflight;
+RAID, ComfyUI, asset, and service-install tasks will be added there as they are
+implemented.
 
 ## Imported krea2 history
 
