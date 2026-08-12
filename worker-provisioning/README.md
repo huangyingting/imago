@@ -20,10 +20,39 @@ installer rather than copy or recreate its service definition.
 
 ## Current scaffold
 
-The initial Ansible playbook only verifies SSH, privilege escalation, and the
+`infra/main.bicep` creates a regional, non-zonal worker with:
+
+- Spot priority, `Deallocate` eviction policy, and no maximum-price cap beyond
+  the pay-as-you-go price.
+- Ubuntu 24.04 LTS x64 Gen2 (`Canonical:ubuntu-24_04-lts:server:latest`).
+- Explicit Standard security type, with no availability zone or availability
+  set (Azure portal: no infrastructure redundancy required).
+- Four 128 GiB Premium SSD LRS data disks on LUNs 0 through 3. Data disks use
+  `Detach` on VM deletion so accidental VM replacement does not delete data.
+- A system-assigned managed identity and a public IP with SSH restricted to a
+  caller-provided CIDR.
+
+Deploy from PowerShell, choosing the region and VM size:
+
+```powershell
+.\worker-provisioning\infra\deploy.ps1 `
+  -SubscriptionId '<subscription-id>' `
+  -ResourceGroup 'rg-example-worker' `
+  -Location 'southeastasia' `
+  -VmName 'krea2-worker-01' `
+  -VmSize 'Standard_NC24ads_A100_v4' `
+  -SshPublicKeyFile "$HOME\.ssh\id_ed25519.pub" `
+  -SshSourceAddressPrefix '<your-public-ip>/32'
+```
+
+Spot capacity and the selected VM size must be available in the chosen region.
+The template does not create RAID or format the data disks.
+
+The initial Ansible playbook verifies SSH, privilege escalation, and the
 supported guest operating system. Copy `ansible/inventory.example.yml` to the
-ignored `ansible/inventory.yml`, update the connection values, and run it from
-WSL or another Linux environment with Ansible installed:
+ignored `ansible/inventory.yml`, update the connection values with the public
+IP returned by the deployment, and run it from WSL or another Linux environment
+with Ansible installed:
 
 ```bash
 cd worker-provisioning/ansible
@@ -38,7 +67,7 @@ repository.
 
 Guest automation will be added in this order:
 
-1. Create the worker VM and attach data disks with Bicep.
+1. Create the worker VM and attach data disks with `infra/deploy.ps1`.
 2. Connect with Ansible over SSH.
 3. Safely create or assemble RAID and mount it at `/data`.
 4. Install pinned ComfyUI and its dependencies.
