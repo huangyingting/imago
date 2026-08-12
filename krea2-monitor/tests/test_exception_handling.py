@@ -582,16 +582,17 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.stop.assert_not_called()
         self.assertEqual(state.data["restart_attempts"], 4)
 
-    def test_unknown_restart_result_does_not_consume_attempt(self):
+    def test_failed_service_restarts_immediately_and_verifies_next_poll(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState({"restart_attempts": 4})
+        state = FakeState({"restart_attempts": 2})
 
         with (
             patch("monitor.VmController", return_value=controller),
-            patch("monitor.check_service_state", side_effect=["failed", "unknown"]),
-            patch("monitor.restart_service", return_value=True),
-            patch("monitor.time.sleep"),
+            patch(
+                "monitor.check_service_state", return_value="failed"
+            ) as check_service_state,
+            patch("monitor.restart_service", return_value=True) as restart_service,
         ):
             monitor.process_vm(
                 self.vm_config,
@@ -601,8 +602,77 @@ class RuntimeSafetyTests(unittest.TestCase):
                 state,
             )
 
+        check_service_state.assert_called_once_with(controller, "krea2")
+        restart_service.assert_called_once_with(controller, "krea2")
         controller.stop.assert_not_called()
-        self.assertEqual(state.data["restart_attempts"], 4)
+        self.assertEqual(state.data["restart_attempts"], 3)
+
+    def test_fifth_restart_is_accepted_before_later_failed_poll_stops_vm(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState({"restart_attempts": 4})
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+            patch("monitor.restart_service", return_value=True) as restart_service,
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        restart_service.assert_called_once_with(controller, "krea2")
+        controller.stop.assert_not_called()
+        self.assertEqual(state.data["restart_attempts"], 5)
+
+    def test_failed_service_at_restart_limit_stops_without_sixth_restart(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = True
+        state = FakeState({"restart_attempts": 5})
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+            patch("monitor.restart_service") as restart_service,
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        restart_service.assert_not_called()
+        controller.stop.assert_called_once_with(deallocate=True)
+        self.assertEqual(state.data["restart_attempts"], 0)
+        self.assertTrue(state.data["stopped_by_monitor"])
+        self.assertEqual(state.data["last_power_state"], "PowerState/deallocated")
+
+    def test_restart_service_clears_limiter_and_queues_nonblocking_restart(self):
+        controller = Mock()
+        controller.run_command.return_value = (
+            True,
+            "KREA2_MONITOR_RESTART_ACCEPTED",
+        )
+
+        self.assertTrue(monitor.restart_service(controller, "krea2"))
+
+        script = controller.run_command.call_args.args[0][0]
+        self.assertIn("systemctl reset-failed krea2", script)
+        self.assertIn("systemctl --no-block restart krea2", script)
+        self.assertLess(
+            script.index("systemctl reset-failed"),
+            script.index("systemctl --no-block restart"),
+        )
+
+        controller.run_command.return_value = (True, "restart rejected")
+        self.assertFalse(monitor.restart_service(controller, "krea2"))
 
     def test_service_state_ignores_stderr_text(self):
         controller = Mock()

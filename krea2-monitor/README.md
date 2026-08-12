@@ -12,11 +12,13 @@ subscriptions** and the `krea2` systemd service running on each of them.
    stopped.
 2. **krea2 health monitoring** — on every running VM, the monitor uses
    Azure **RunCommand** (no SSH needed) to run `systemctl is-active krea2`.
-   - If **failed**: it runs `systemctl restart krea2`, up to
-     `max_restart_attempts` (default 5) consecutive times. If it still
-     hasn't recovered after that many attempts, the **VM is stopped**
-     (deallocated). This is a transient-fault path — the VM remains
-     eligible for future auto-start.
+   - If **failed**: it immediately clears systemd's failed/start-limit state
+     and queues a non-blocking service restart, up to `max_restart_attempts`
+     (default 5) consecutive polls. It does not wait or issue a second
+     RunCommand in the same cycle; recovery is verified on the next poll. If a
+     later poll still finds the service failed after that many accepted restart
+     commands, the **VM is stopped** (deallocated). This is a transient-fault
+     path — the VM remains eligible for future auto-start.
    - If **active**: the monitor additionally runs the `work_check` hook to
      confirm krea2 is *really* doing useful work, not just sitting idle in
      an "active" state. If it is **not** actually working, the VM is
@@ -200,8 +202,9 @@ counters and disabled flags aren't lost.
   without being interpreted as proof that a healthy VM should be stopped.
 - An unavailable `work_check` is treated as indeterminate, so the monitor
   leaves the VM unchanged instead of permanently disabling it.
-- Restart attempts are counted only after Azure accepts the restart and the
-  service can be checked again.
+- Restart attempts are counted only when RunCommand confirms that systemd
+  accepted the reset-and-restart command. Recovery is checked on the next
+  poll, avoiding an artificial cooldown and a second same-cycle RunCommand.
 - Corrupt or unwritable state stops the monitor rather than silently discarding
   safety flags or continuing without durable state.
 - Unknown and transitional VM power states do not trigger service or power
