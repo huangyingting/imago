@@ -1,0 +1,104 @@
+---
+- name: Ensure the administrator Bash profile exists
+  ansible.builtin.file:
+    path: "{{ worker_admin_home }}/.bashrc"
+    state: touch
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_user }}"
+    mode: '0644'
+    modification_time: preserve
+    access_time: preserve
+
+- name: Install NVM for the administrator
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -o- \
+      https://raw.githubusercontent.com/nvm-sh/nvm/{{ nvm_version }}/install.sh \
+      | bash
+  args:
+    executable: /bin/bash
+    creates: "{{ worker_admin_home }}/.nvm/nvm.sh"
+  environment:
+    HOME: "{{ worker_admin_home }}"
+    PROFILE: "{{ worker_admin_home }}/.bashrc"
+
+- name: Install Node.js 24 through NVM
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export NVM_DIR={{ (worker_admin_home ~ '/.nvm') | quote }}
+    source "$NVM_DIR/nvm.sh"
+    installed="$(nvm version {{ node_major_version | quote }} || true)"
+    remote="$(nvm version-remote {{ node_major_version | quote }})"
+    changed=0
+    if [[ "$installed" != "$remote" ]]; then
+      nvm install {{ node_major_version | quote }}
+      changed=1
+    fi
+    if [[ "$(nvm version default)" != "$remote" ]]; then
+      nvm alias default {{ node_major_version | quote }}
+      changed=1
+    fi
+    if [[ "$changed" -eq 1 ]]; then
+      echo NODE_CHANGED
+    fi
+  args:
+    executable: /bin/bash
+  environment:
+    HOME: "{{ worker_admin_home }}"
+  register: node_install
+  changed_when: "'NODE_CHANGED' in node_install.stdout"
+
+- name: Check whether GitHub Copilot CLI is installed
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export NVM_DIR={{ (worker_admin_home ~ '/.nvm') | quote }}
+    source "$NVM_DIR/nvm.sh"
+    nvm use {{ node_major_version | quote }} >/dev/null
+    npm list -g --depth=0 @github/copilot
+  args:
+    executable: /bin/bash
+  environment:
+    HOME: "{{ worker_admin_home }}"
+  register: copilot_cli_check
+  changed_when: false
+  failed_when: false
+
+- name: Install GitHub Copilot CLI with npm
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export NVM_DIR={{ (worker_admin_home ~ '/.nvm') | quote }}
+    source "$NVM_DIR/nvm.sh"
+    nvm use {{ node_major_version | quote }} >/dev/null
+    npm install -g @github/copilot
+  args:
+    executable: /bin/bash
+  environment:
+    HOME: "{{ worker_admin_home }}"
+  when: copilot_cli_check.rc != 0
+  changed_when: true
+
+- name: Verify Node.js, npm, and GitHub Copilot CLI
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export NVM_DIR={{ (worker_admin_home ~ '/.nvm') | quote }}
+    source "$NVM_DIR/nvm.sh"
+    nvm use {{ node_major_version | quote }} >/dev/null
+    [[ "$(node --version)" == v{{ node_major_version }}.* ]]
+    npm --version
+    copilot --version
+  args:
+    executable: /bin/bash
+  environment:
+    HOME: "{{ worker_admin_home }}"
+  changed_when: false
+...

@@ -1,0 +1,71 @@
+---
+- name: Require the RAID-backed data mount
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ raid_mount_point }}"
+  changed_when: false
+
+- name: Create the ComfyUI directory
+  ansible.builtin.file:
+    path: "{{ comfyui_path }}"
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_user }}"
+    mode: '0755'
+
+- name: Check out the pinned ComfyUI release
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.git:
+    repo: "{{ comfyui_repository }}"
+    dest: "{{ comfyui_path }}"
+    version: "{{ comfyui_version }}"
+    update: true
+
+- name: Create the ComfyUI Python virtual environment
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -m
+      - venv
+      - "{{ comfyui_path }}/.venv"
+    creates: "{{ comfyui_path }}/.venv/bin/python"
+
+- name: Install CUDA-enabled PyTorch for ComfyUI
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.pip:
+    name:
+      - torch
+      - torchvision
+      - torchaudio
+    state: present
+    virtualenv: "{{ comfyui_path }}/.venv"
+    extra_args: >-
+      --extra-index-url https://download.pytorch.org/whl/cu130
+
+- name: Install ComfyUI Python requirements
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.pip:
+    requirements: "{{ comfyui_path }}/requirements.txt"
+    state: present
+    virtualenv: "{{ comfyui_path }}/.venv"
+
+- name: Verify ComfyUI can use CUDA
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ comfyui_path }}/.venv/bin/python"
+      - -c
+      - >-
+        import torch;
+        assert torch.cuda.is_available(), 'PyTorch cannot access CUDA';
+        print(torch.cuda.get_device_name(0))
+  changed_when: false
+...

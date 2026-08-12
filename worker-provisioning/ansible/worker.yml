@@ -3,6 +3,7 @@
   hosts: workers
   gather_facts: false
   become: true
+  force_handlers: true
   vars:
     raid_device: /dev/md/krea2-data
     raid_mount_point: /data
@@ -14,6 +15,13 @@
       - 1
       - 2
       - 3
+    nvidia_cuda_keyring_url: >-
+      https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+    nvm_version: v0.40.6
+    node_major_version: '24'
+    comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
+    comfyui_version: v0.32.0
+    comfyui_path: /data/ComfyUI
 
   pre_tasks:
     - name: Wait for SSH after Azure provisioning
@@ -42,15 +50,47 @@
         fail_msg: >-
           Worker provisioning currently supports Debian-family Linux guests.
 
+    - name: Read the administrator account
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ ansible_user }}"
+
+    - name: Record administrator paths
+      ansible.builtin.set_fact:
+        worker_admin_user: "{{ ansible_user }}"
+        worker_admin_home: >-
+          {{ ansible_facts.getent_passwd[ansible_user][4] }}
+
+    - name: Install worker system dependencies
+      ansible.builtin.import_tasks: tasks/system.yml
+      tags:
+        - system
+
+    - name: Install the NVIDIA CUDA driver and toolkit
+      ansible.builtin.import_tasks: tasks/nvidia.yml
+      tags:
+        - nvidia
+
     - name: Configure the worker data RAID
       ansible.builtin.import_tasks: tasks/raid.yml
       tags:
         - raid
 
+    - name: Install NVM, Node.js, and GitHub Copilot CLI
+      ansible.builtin.import_tasks: tasks/developer-tools.yml
+      tags:
+        - developer-tools
+
+    - name: Install ComfyUI on the data volume
+      ansible.builtin.import_tasks: tasks/comfyui.yml
+      tags:
+        - comfyui
+
     - name: Report successful provisioning access
       ansible.builtin.debug:
         msg: >-
-          Worker storage is ready on {{ inventory_hostname }}.
+          Worker storage, GPU, developer tools, and ComfyUI are ready on
+          {{ inventory_hostname }}.
 
   handlers:
     - name: Refresh initramfs
