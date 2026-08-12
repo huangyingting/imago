@@ -4,6 +4,8 @@
   gather_facts: false
   become: true
   force_handlers: true
+  vars_files:
+    - ../models.yml
   vars:
     raid_device: /dev/md/krea2-data
     raid_mount_point: /data
@@ -86,11 +88,17 @@
       tags:
         - comfyui
 
+    - name: Download pinned ComfyUI model assets
+      ansible.builtin.import_tasks: tasks/models.yml
+      when: model_downloads_enabled | default(true) | bool
+      tags:
+        - models
+
     - name: Report successful provisioning access
       ansible.builtin.debug:
         msg: >-
-          Worker storage, GPU, developer tools, and ComfyUI are ready on
-          {{ inventory_hostname }}.
+          Worker storage, GPU, developer tools, ComfyUI, and model assets are
+          ready on {{ inventory_hostname }}.
 
   handlers:
     - name: Refresh initramfs
