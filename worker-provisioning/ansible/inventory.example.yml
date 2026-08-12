@@ -1,0 +1,13 @@
+---
+all:
+  children:
+    workers:
+      hosts:
+        example-worker:
+          ansible_host: 203.0.113.10
+          ansible_user: azureuser
+          ansible_ssh_private_key_file: ~/.ssh/krea2-provisioner
+          # Remove this setting when using a regular SSH key without a
+          # certificate. Keep certificates short-lived and outside Git.
+          ansible_ssh_common_args: >-
+            -o CertificateFile=~/.ssh/krea2-provisioner-cert.pub

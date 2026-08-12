@@ -1,2 +1,8 @@
 .azure-test/
 .venv/
+
+# Worker provisioning: commit examples, not local access details or downloads.
+worker-provisioning/ansible/inventory.yml
+worker-provisioning/infra/parameters.local.json
+worker-provisioning/**/*.retry
+worker-provisioning/**/*.part
