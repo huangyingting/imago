@@ -597,7 +597,7 @@ addition to the embedded settings.
 
 The supplied unit keeps the `torch.compile` cache under
 `/var/cache/krea2pipe`, so it survives a reboot. It restarts after transient
-failures but stops after three failures in five minutes instead of looping on
+failures but stops after five starts in five minutes instead of looping on
 a bad configuration. Adjust its `User`, paths and config before installing it
 on another account. Producers can atomically add prompt files to any configured
 source directory; the event-driven consumer indexes them without rescanning

@@ -10,6 +10,7 @@ SERVICE_GROUP="${SERVICE_USER}"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"
 LEGACY_RETRY_UNIT="/etc/systemd/system/${SERVICE_NAME}-retry.service"
+LEGACY_RECOVERY_DROPIN="/etc/systemd/system/${SERVICE_NAME}.service.d/10-recovery-policy.conf"
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
@@ -105,7 +106,9 @@ render_unit() {
 Description=Krea2 renderer and local image API
 After=local-fs.target nvidia-persistenced.service
 Wants=nvidia-persistenced.service
-StartLimitIntervalSec=0
+StartLimitIntervalSec=300
+StartLimitBurst=5
+OnFailure=
 
 [Service]
 Type=simple
@@ -324,6 +327,7 @@ install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
 install -m 0644 <(render_unit) "${UNIT_PATH}"
 rm -f \
     "${LEGACY_RETRY_UNIT}" \
+    "${LEGACY_RECOVERY_DROPIN}" \
     "${APP_HOME}/bin/krea2pipe-wait-for-cuda"
 systemctl daemon-reload
 systemctl reset-failed "${SERVICE_NAME}.service"

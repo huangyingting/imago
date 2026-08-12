@@ -11,7 +11,7 @@ directly cross tenant boundaries.
 ## What the deployment creates
 
 - Azure Functions Flex Consumption plan
-- Python 3.11 Function App with a system-assigned managed identity
+- Python 3.12 Function App with a system-assigned managed identity
 - Storage account with shared-key and anonymous Blob access disabled
 - Deployment and monitor-state Blob containers
 - Dedicated VNet with separate Flex integration and private-endpoint subnets
@@ -64,11 +64,12 @@ Install:
 
 - Azure CLI 2.60 or later
 - Azure Functions Core Tools 4
-- Python 3.11 or later
+- Python 3.12
 
 The monitored Linux service must use bounded systemd retry policy. This
-repository supplies `systemd/krea2pipe-recovery.conf`; the rollout procedure is
-in [Install the guest recovery policy](#install-the-guest-recovery-policy).
+monorepo supplies it through `krea2/deploy/install-krea2pipe-service.sh`; the
+rollout procedure is in
+[Install the guest recovery policy](#install-the-guest-recovery-policy).
 
 Authenticate to the tenant and select the subscription where the Function App
 will be deployed:
@@ -91,7 +92,7 @@ PowerShell:
 
 ```powershell
 Set-Location krea2-monitor
-py -3.11 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
@@ -317,14 +318,12 @@ failure to an older cloud policy:
 3. Run `systemctl daemon-reload` and inspect effective unit properties.
 4. Confirm the next Function invocation completes normally.
 
-Install the drop-in locally on each VM, or run equivalent commands through
-Azure RunCommand:
+Run the application installer locally on each VM from a `krea2` checkout, or
+invoke the equivalent deployment through Azure RunCommand:
 
 ```bash
-sudo install -d -m 0755 /etc/systemd/system/krea2pipe.service.d
-sudo install -m 0644 systemd/krea2pipe-recovery.conf \
-  /etc/systemd/system/krea2pipe.service.d/10-recovery-policy.conf
-sudo systemctl daemon-reload
+cd krea2
+sudo deploy/install-krea2pipe-service.sh
 sudo systemctl show krea2pipe.service \
   -p Restart -p RestartUSec -p StartLimitIntervalUSec \
   -p StartLimitBurst -p OnFailure
@@ -340,9 +339,10 @@ StartLimitBurst=5
 OnFailure=
 ```
 
-The empty `OnFailure` clears any legacy restart-capable helper. Do not restart a
-healthy service merely to apply this policy; `daemon-reload` is sufficient for
-future starts and failures. If the timer can overlap guest RunCommand work,
+The empty `OnFailure` clears any legacy restart-capable helper. The installer
+also removes the former monitor-owned `10-recovery-policy.conf` drop-in because
+the base unit now owns these settings. The installer updates and restarts the
+application service by design. If the timer can overlap guest RunCommand work,
 temporarily disable the timer during installation and always restore it after
 verification.
 

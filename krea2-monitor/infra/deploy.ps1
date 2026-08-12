@@ -108,7 +108,7 @@ function Invoke-CheckedCommand {
 $script:AzureCli = Resolve-AzureCli
 $python = Resolve-ExternalCommand `
     -Names @('python.exe', 'python') `
-    -InstallMessage 'Python was not found. Install Python 3.11 or later and activate the project virtual environment.'
+    -InstallMessage 'Python was not found. Install Python 3.12 and activate the project virtual environment.'
 $func = Resolve-ExternalCommand `
     -Names @('func.cmd', 'func') `
     -InstallMessage 'Azure Functions Core Tools 4 was not found.'
