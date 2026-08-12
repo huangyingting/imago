@@ -24,14 +24,45 @@ cross-component contract changes.
 
 ## Development
 
-The repository standardizes on Python 3.12. Each subproject maintains its own
-environment because the GPU application and Azure Function have intentionally
-different dependency sets.
+The repository standardizes on Python 3.12 and uses one local development
+environment at the repository root. On Windows, create or refresh it with:
+
+```powershell
+.\setup-dev.ps1
+.\.venv\Scripts\Activate.ps1
+```
+
+The setup installs the locked krea2 dependencies and the monitor requirements
+into `.venv`. The deployment manifests remain separate: `krea2/uv.lock` defines
+the GPU guest environment, while `krea2-monitor/requirements.txt` defines the
+Azure Function package. Sharing a local environment does not combine those
+production artifacts.
 
 - Application setup and tests: see `krea2/README.md`.
 - Monitor setup, tests, and Azure deployment: see `krea2-monitor/README.md` and
   `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md`.
 - Worker setup: see `worker-provisioning/README.md`.
+
+## Imported krea2 history
+
+The original `huangyingting/krea2` commit graph is preserved in this
+repository. Commit `6e03198` is a subtree merge whose second parent is the
+original krea2 tip, so the pre-monorepo commits remain reachable rather than
+being copied as a history-less snapshot.
+
+Git remotes are local configuration and are not cloned with the repository. To
+inspect or import later upstream changes, configure the original repository as
+fetch-only:
+
+```powershell
+git remote add krea2-upstream https://github.com/huangyingting/krea2.git
+git remote set-url --push krea2-upstream DISABLED
+git fetch krea2-upstream main
+```
+
+All monorepo pushes go to `origin`. A future history-preserving import can use
+`git subtree pull --prefix=krea2 krea2-upstream main` after the working tree is
+clean and the incoming changes have been reviewed.
 
 ## Deployment order for recovery-contract changes
 

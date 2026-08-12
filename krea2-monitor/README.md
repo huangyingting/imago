@@ -77,12 +77,22 @@ queue API) — see comments in `config.example.yaml`.
 
 ## Setup
 
-```bash
-cd krea2-monitor
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+From the monorepo root, create and activate the shared development environment:
 
+```powershell
+.\setup-dev.ps1
+.\.venv\Scripts\Activate.ps1
+Set-Location krea2-monitor
+Copy-Item config.example.yaml config.yaml
+```
+
+On Linux or in a standalone monitor checkout, a dedicated environment remains
+supported:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 cp config.example.yaml config.yaml
 # edit config.yaml: add your tenants (credentials:) and VMs (vms:)
 ```

@@ -88,16 +88,14 @@ The deploying identity needs:
 
 Install the Python dependencies.
 
-PowerShell:
+From the monorepo root on PowerShell, use the shared development environment:
 
 ```powershell
-Set-Location krea2-monitor
-py -3.12 -m venv .venv
+.\setup-dev.ps1
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 ```
 
-Bash:
+For a standalone monitor checkout or Bash deployment host:
 
 ```bash
 cd krea2-monitor
