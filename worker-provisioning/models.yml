@@ -1,7 +1,99 @@
 ---
-version: 1
+model_manifest_version: 1
 
-# Add source URL or Azure Blob identity, destination relative to
-# /data/ComfyUI/models, expected size, and SHA-256 before provisioning assets.
-models: []
-loras: []
+# Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
+# immutable revision where the source supports one, and every download is
+# accepted only after its exact byte size and SHA-256 have been verified.
+comfyui_model_assets:
+  - name: Moody Krea 2 Mix V5.0 BF16
+    source: civitai
+    model_version_id: 3152227
+    file_id: 3032933
+    url: https://civitai.com/api/download/models/3152227?fileId=3032933
+    destination: diffusion_models/moodyKrea2Mix_v50BF16.safetensors
+    size_bytes: 26280491456
+    sha256: 640335b14f693dc35f383d00def60aa9b347539af89a9b87720eb5184ca36dd3
+    authentication: civitai
+
+  - name: Krea 2 Turbo BF16
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Krea-2/resolve/952f49d49653cb42e7d6cf7cbfad74738073ec7d/diffusion_models/krea2_turbo_bf16.safetensors
+    destination: diffusion_models/krea2_turbo_bf16.safetensors
+    size_bytes: 26283332608
+    sha256: 78bbf8f4165eda19cea3cb06c78089221932a39e2eed8af9da741f942c47ffb3
+
+  - name: Qwen Image VAE
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Krea-2/resolve/a0a28f7e5b645c950ad56fc2e45bfd3e0044c06e/vae/qwen_image_vae.safetensors
+    destination: vae/qwen_image_vae.safetensors
+    size_bytes: 253806246
+    sha256: a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f
+
+  - name: Qwen3-VL 4B BF16 text encoder
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Krea-2/resolve/9fd758040bd4fb18d161936169e95d0849553a89/text_encoders/qwen3vl_4b_bf16.safetensors
+    destination: text_encoders/qwen3vl_4b_bf16.safetensors
+    size_bytes: 8875719384
+    sha256: 36f3ff447ef59201722e8f9ce6020c9819fdcfba6aa2608c4e09b1c0ce114e34
+
+  - name: Qwen3-VL 4B Abliterated ComfyUI v1.0 text encoder
+    source: huggingface
+    url: >-
+      https://huggingface.co/alienmafio/my-krea2-loras/resolve/16a05b65da7098cbef8c141490ca179c12a9ceaa/qwen3VL4BAbliteratedComfyui_v10.safetensors
+    destination: text_encoders/qwen3VL4BAbliteratedComfyui_v10.safetensors
+    size_bytes: 4831356160
+    sha256: 1cc1120f54f04736e4dee3b8b22744637332cb34e645a1e4c51196191861ae9d
+
+  - name: SeedVR2 7B FP16
+    source: huggingface
+    url: >-
+      https://huggingface.co/numz/SeedVR2_comfyUI/resolve/09ced71023636e9bc8cdf9cdecfb2625d1e691e8/seedvr2_ema_7b_fp16.safetensors
+    destination: SEEDVR2/seedvr2_ema_7b_fp16.safetensors
+    size_bytes: 16479334424
+    sha256: 7b8241aa957606ab6cfb66edabc96d43234f9819c5392b44d2492d9f0b0bbe4a
+
+  - name: SeedVR2 7B mixed FP8 block 35 FP16
+    source: huggingface
+    url: >-
+      https://huggingface.co/AInVFX/SeedVR2_comfyUI/resolve/ac66d6d98fa49975d893b58c55bff7677191c862/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors
+    destination: SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors
+    size_bytes: 8466296338
+    sha256: 3d68b5ec0b295ae28092e355c8cad870edd00b817b26587d0cb8f9dd2df19bb2
+
+  - name: SeedVR2 FP16 VAE
+    source: huggingface
+    url: >-
+      https://huggingface.co/numz/SeedVR2_comfyUI/resolve/09ced71023636e9bc8cdf9cdecfb2625d1e691e8/ema_vae_fp16.safetensors
+    destination: SEEDVR2/ema_vae_fp16.safetensors
+    size_bytes: 501324814
+    sha256: 20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1
+
+  - name: 4x Nomos WebPhoto RealPLKSR
+    source: github
+    url: >-
+      https://github.com/Phhofm/models/releases/download/4xNomosWebPhoto_RealPLKSR/4xNomosWebPhoto_RealPLKSR.pth
+    destination: upscale_models/4xNomosWebPhoto_RealPLKSR.pth
+    size_bytes: 29683482
+    sha256: a9db66c9b674c6a5025b6ef3bee71a57c33b8605d8a2de0980470f89002efbbe
+
+  - name: 1x Skin Contrast High SuperUltraCompact
+    source: huggingface
+    url: >-
+      https://huggingface.co/notkenski/upscalers/resolve/023068d0474db52e3315ec2fa3cad93435a08c4b/1xSkinContrast-High-SuperUltraCompact.pth
+    destination: upscale_models/1xSkinContrast-High-SuperUltraCompact.pth
+    size_bytes: 181474
+    sha256: 7bbea62563203f099ea1cf60ce483ac60d22eb93d30f11be4cb1a229e3585e9e
+
+  - name: 4x ClearReality V1
+    source: huggingface
+    url: >-
+      https://huggingface.co/LS110824/upscale/resolve/cf4f0464b6ef9443e6cc671e9aba5c4c5a284964/4x-ClearRealityV1.pth
+    destination: upscale_models/4x-ClearRealityV1.pth
+    size_bytes: 9016074
+    sha256: a4cd3a25b00e0be949d4302fc774eb4d7f2ed5f47cdb51551e2d75fa6562e51e
+
+comfyui_lora_assets: []
+...
