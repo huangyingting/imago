@@ -50,7 +50,8 @@ only the index and coordinated rollout guide.
 
 | Target | Entry point | Guide |
 |---|---|---|
-| Worker VM | `worker-provisioning/ansible/worker.yml` | `worker-provisioning/README.md` |
+| Worker VM infrastructure | `worker-provisioning/infra/deploy.ps1` | `worker-provisioning/README.md` |
+| Worker guest configuration | `worker-provisioning/ansible/worker.yml` | `worker-provisioning/README.md` |
 | Krea2 guest service | `krea2/deploy/install-krea2pipe-service.sh` | `krea2/README.md` |
 | Monitor Azure Function (PowerShell) | `krea2-monitor/infra/deploy.ps1` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
 | Monitor Azure Function (Bash) | `krea2-monitor/infra/deploy.sh` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
