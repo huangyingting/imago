@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
@@ -28,6 +29,17 @@ from azure.core.credentials import TokenCredential
 log = logging.getLogger("krea2monitor.azure")
 
 _ENV_VAR_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+_RUN_COMMAND_CONFLICT_RETRIES = 2
+_RUN_COMMAND_CONFLICT_BACKOFF_SECONDS = 10
+
+
+def _is_run_command_conflict(exc: AzureError) -> bool:
+    error_code = getattr(getattr(exc, "error", None), "code", None)
+    return (
+        getattr(exc, "status_code", None) == 409
+        or error_code == "Conflict"
+        or "(Conflict)" in str(exc)
+    )
 
 
 class PersistentDeviceCodeCredential:
@@ -46,6 +58,7 @@ class PersistentDeviceCodeCredential:
         self._record_path = os.path.join(
             record_dir, f"{cred_name}-authentication-record.json"
         )
+        self._token_lock = threading.Lock()
         self._record = self._load_record()
         self._credential = self._build_credential()
 
@@ -90,15 +103,18 @@ class PersistentDeviceCodeCredential:
         self._credential = self._build_credential()
 
     def get_token(self, *scopes: str, **kwargs):
-        self._ensure_record(scopes)
-        return self._credential.get_token(*scopes, **kwargs)
+        with self._token_lock:
+            self._ensure_record(scopes)
+            return self._credential.get_token(*scopes, **kwargs)
 
     def get_token_info(self, *scopes: str, **kwargs):
-        self._ensure_record(scopes)
-        return self._credential.get_token_info(*scopes, **kwargs)
+        with self._token_lock:
+            self._ensure_record(scopes)
+            return self._credential.get_token_info(*scopes, **kwargs)
 
     def close(self) -> None:
-        self._credential.close()
+        with self._token_lock:
+            self._credential.close()
 
 
 def resolve_secret(value: str) -> str:
@@ -327,20 +343,42 @@ class VmController:
         running and the credential to have RunCommand permission.
         Returns (success, combined_stdout_stderr).
         """
-        try:
-            poller = self.client.virtual_machines.begin_run_command(
-                self.resource_group,
-                self.vm_name,
-                RunCommandInput(
-                    command_id="RunShellScript",
-                    script=script_lines,
-                ),
-            )
-            result = poller.result(timeout=timeout_seconds)
-            combined = _format_run_command_output(
-                [status.message for status in result.value or [] if status.message]
-            )
-            return True, combined
-        except (AzureError, TimeoutError) as exc:
-            log.error("RunCommand error on VM %s: %s", self.vm_name, exc)
-            return False, str(exc)
+        for attempt in range(_RUN_COMMAND_CONFLICT_RETRIES + 1):
+            try:
+                poller = self.client.virtual_machines.begin_run_command(
+                    self.resource_group,
+                    self.vm_name,
+                    RunCommandInput(
+                        command_id="RunShellScript",
+                        script=script_lines,
+                    ),
+                )
+                result = poller.result(timeout=timeout_seconds)
+                combined = _format_run_command_output(
+                    [
+                        status.message
+                        for status in result.value or []
+                        if status.message
+                    ]
+                )
+                return True, combined
+            except (AzureError, TimeoutError) as exc:
+                if (
+                    isinstance(exc, AzureError)
+                    and _is_run_command_conflict(exc)
+                    and attempt < _RUN_COMMAND_CONFLICT_RETRIES
+                ):
+                    log.warning(
+                        "RunCommand busy on VM %s; retrying in %d seconds "
+                        "(attempt %d/%d)",
+                        self.vm_name,
+                        _RUN_COMMAND_CONFLICT_BACKOFF_SECONDS,
+                        attempt + 1,
+                        _RUN_COMMAND_CONFLICT_RETRIES,
+                    )
+                    time.sleep(_RUN_COMMAND_CONFLICT_BACKOFF_SECONDS)
+                    continue
+                log.error("RunCommand error on VM %s: %s", self.vm_name, exc)
+                return False, str(exc)
+
+        raise AssertionError("RunCommand retry loop exhausted unexpectedly")
