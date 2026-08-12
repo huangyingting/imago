@@ -73,11 +73,12 @@ def test_generated_systemd_unit_has_one_restart_path():
     assert "ExecStart=/usr/local/libexec/krea2pipe-service --service-run" in unit
     assert "ReadOnlyPaths=-/data/ComfyUI/models" in unit
     assert "ReadWritePaths=-/data/krea2" in unit
-    assert "StartLimitIntervalSec=0" in unit
+    assert "StartLimitIntervalSec=300" in unit
+    assert "StartLimitBurst=5" in unit
     assert "Restart=on-failure" in unit
     assert "RestartSec=30" in unit
     assert "TimeoutStartSec=infinity" in unit
-    assert "OnFailure=" not in unit
+    assert "OnFailure=" in unit
     assert "RequiresMountsFor=" not in unit
     assert "NoNewPrivileges=true" in unit
 
@@ -100,3 +101,13 @@ def test_legacy_deployment_assets_are_consolidated():
     assert not (ROOT / "deploy" / "krea2pipe.service").exists()
     assert not (ROOT / "deploy" / "krea2pipe-retry.service").exists()
     assert not (ROOT / "deploy" / "krea2pipe-wait-for-cuda").exists()
+
+
+def test_installer_removes_legacy_monitor_recovery_dropin():
+    script = INSTALLER.read_text()
+
+    assert (
+        'LEGACY_RECOVERY_DROPIN="/etc/systemd/system/'
+        '${SERVICE_NAME}.service.d/10-recovery-policy.conf"'
+    ) in script
+    assert '"${LEGACY_RECOVERY_DROPIN}"' in script
