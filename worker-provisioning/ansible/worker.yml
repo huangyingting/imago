@@ -1,8 +1,37 @@
 ---
 - name: Verify Krea 2 worker access
   hosts: workers
-  gather_facts: true
+  gather_facts: false
   become: true
+  vars:
+    raid_device: /dev/md/krea2-data
+    raid_mount_point: /data
+    raid_filesystem: ext4
+    raid_level: '0'
+    raid_chunk_kib: 512
+    raid_luns:
+      - 0
+      - 1
+      - 2
+      - 3
+
+  pre_tasks:
+    - name: Wait for SSH after Azure provisioning
+      ansible.builtin.wait_for_connection:
+        connect_timeout: 10
+        sleep: 5
+        timeout: 600
+
+    - name: Gather worker facts
+      ansible.builtin.setup:
+
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command:
+        argv:
+          - cloud-init
+          - status
+          - --wait
+      changed_when: false
 
   tasks:
     - name: Require a supported Linux guest
@@ -13,7 +42,21 @@
         fail_msg: >-
           Worker provisioning currently supports Debian-family Linux guests.
 
+    - name: Configure the worker data RAID
+      ansible.builtin.import_tasks: tasks/raid.yml
+      tags:
+        - raid
+
     - name: Report successful provisioning access
       ansible.builtin.debug:
         msg: >-
-          SSH and privilege escalation are ready on {{ inventory_hostname }}.
+          Worker storage is ready on {{ inventory_hostname }}.
+
+  handlers:
+    - name: Refresh initramfs
+      ansible.builtin.command:
+        argv:
+          - update-initramfs
+          - -u
+      changed_when: true
+...

@@ -1,0 +1,65 @@
+"""Regression checks for the Azure worker RAID contract."""
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PLAYBOOK = (ROOT / "ansible" / "worker.yml").read_text()
+INVENTORY = (ROOT / "ansible" / "inventory.example.yml").read_text()
+RAID_TASKS = (ROOT / "ansible" / "tasks" / "raid.yml").read_text()
+BICEP = (ROOT / "infra" / "main.bicep").read_text()
+DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
+
+
+class RaidContractTests(unittest.TestCase):
+    def test_worker_imports_raid_tasks_for_four_luns(self):
+        self.assertIn("ansible.builtin.import_tasks: tasks/raid.yml", PLAYBOOK)
+        self.assertIn("raid_device: /dev/md/krea2-data", PLAYBOOK)
+        for lun in range(4):
+            self.assertIn(f"      - {lun}", PLAYBOOK)
+        self.assertIn("ansible.builtin.wait_for_connection", PLAYBOOK)
+
+    def test_bicep_uses_scsi_and_four_independent_disks(self):
+        self.assertIn("diskControllerType: 'SCSI'", BICEP)
+        self.assertIn("var dataDiskCount = 4", BICEP)
+        self.assertIn("var dataDiskSizeGB = 128", BICEP)
+        self.assertIn("deleteOption: 'Detach'", BICEP)
+
+    def test_creation_requires_opt_in_and_pristine_disks(self):
+        self.assertIn("raid_allow_create: true", INVENTORY)
+        self.assertIn("raid_allow_create | default(false) | bool", RAID_TASKS)
+        self.assertIn("/dev/disk/azure/scsi1/lun{{ item }}", RAID_TASKS)
+        self.assertIn("wipefs -n --noheadings", RAID_TASKS)
+        self.assertIn("unknown disk signature", RAID_TASKS)
+        self.assertIn("partitions or child devices", RAID_TASKS)
+        self.assertIn("another device holds it", RAID_TASKS)
+        self.assertNotIn("--force", RAID_TASKS)
+        self.assertNotIn("wipefs -a", RAID_TASKS)
+
+    def test_array_and_mount_are_persistent(self):
+        self.assertIn("mdadm --detail --export", RAID_TASKS)
+        self.assertIn("/etc/mdadm/mdadm.conf", RAID_TASKS)
+        self.assertIn("notify: Refresh initramfs", RAID_TASKS)
+        self.assertIn("- update-initramfs", PLAYBOOK)
+        self.assertIn("/etc/fstab", RAID_TASKS)
+        self.assertIn("UUID={{ raid_filesystem_uuid.stdout }}", RAID_TASKS)
+        self.assertIn("defaults,nofail", RAID_TASKS)
+        self.assertIn("name: data.mount", RAID_TASKS)
+
+    def test_deployment_runs_raid_automation_after_azure(self):
+        self.assertIn("[switch]$SkipRaidConfiguration", DEPLOY)
+        self.assertIn("$outputs.publicIpAddress.value", DEPLOY)
+        self.assertIn("raid_allow_create = $true", DEPLOY)
+        self.assertIn("$script:Wsl.Source chmod 0600", DEPLOY)
+        self.assertIn("$script:Wsl.Source rm -rf", DEPLOY)
+        self.assertIn("command -v ansible-playbook", DEPLOY)
+        self.assertIn("& $script:Wsl.Source $script:AnsiblePlaybook", DEPLOY)
+        self.assertLess(
+            DEPLOY.index("'deployment', 'group', 'create'"),
+            DEPLOY.index("& $script:Wsl.Source $script:AnsiblePlaybook"),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
