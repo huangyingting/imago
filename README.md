@@ -1,13 +1,14 @@
 # Krea 2 platform
 
-This monorepo is the single source of truth for the Krea 2 application and its
-Azure operations layer. The two subprojects remain independently testable and
-deployable:
+This monorepo is the single source of truth for the Krea 2 application, worker
+provisioning, and Azure operations. The components remain independently
+testable and deployable:
 
 | Directory | Owns |
 |---|---|
 | `krea2/` | GPU application, Python environment, runtime configuration, guest systemd unit, and guest deployment |
 | `krea2-monitor/` | Azure Function monitor, durable incident state, Azure infrastructure, VM recovery lockout, and deallocation |
+| `worker-provisioning/` | Worker VM infrastructure and repeatable guest setup: RAID, ComfyUI, models, LoRAs, and installation of the krea2 service |
 
 The recovery contract has one owner at each layer:
 
@@ -30,6 +31,7 @@ different dependency sets.
 - Application setup and tests: see `krea2/README.md`.
 - Monitor setup, tests, and Azure deployment: see `krea2-monitor/README.md` and
   `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md`.
+- Worker setup: see `worker-provisioning/README.md`.
 
 ## Deployment order for recovery-contract changes
 

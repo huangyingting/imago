@@ -1,0 +1,19 @@
+---
+- name: Verify Krea 2 worker access
+  hosts: workers
+  gather_facts: true
+  become: true
+
+  tasks:
+    - name: Require a supported Linux guest
+      ansible.builtin.assert:
+        that:
+          - ansible_system == "Linux"
+          - ansible_os_family == "Debian"
+        fail_msg: >-
+          Worker provisioning currently supports Debian-family Linux guests.
+
+    - name: Report successful provisioning access
+      ansible.builtin.debug:
+        msg: >-
+          SSH and privilege escalation are ready on {{ inventory_hostname }}.
