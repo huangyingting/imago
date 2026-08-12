@@ -31,6 +31,14 @@
     krea2pipe_uv_version: '0.12.3'
     nvm_version: v0.40.6
     node_major_version: '24'
+    oh_my_zsh_repository: https://github.com/ohmyzsh/ohmyzsh.git
+    oh_my_zsh_version: b54a71977574cfcf659cc2f15a5e6422f17a8da7
+    zsh_autosuggestions_repository: >-
+      https://github.com/zsh-users/zsh-autosuggestions.git
+    zsh_autosuggestions_version: 85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
+    zsh_syntax_highlighting_repository: >-
+      https://github.com/zsh-users/zsh-syntax-highlighting.git
+    zsh_syntax_highlighting_version: c4d95591843d49838b7ad30081e7aba3135a6703
     comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
     comfyui_version: v0.32.0
     comfyui_path: /data/ComfyUI
@@ -57,8 +65,8 @@
     - name: Require a supported Linux guest
       ansible.builtin.assert:
         that:
-          - ansible_system == "Linux"
-          - ansible_os_family == "Debian"
+          - ansible_facts.system == "Linux"
+          - ansible_facts.os_family == "Debian"
           - ansible_user == "azadmin"
         fail_msg: >-
           Worker provisioning currently supports Debian-family Linux guests
@@ -105,6 +113,11 @@
       ansible.builtin.import_tasks: tasks/developer-tools.yml
       tags:
         - developer-tools
+
+    - name: Configure Zsh and Oh My Zsh for the administrator
+      ansible.builtin.import_tasks: tasks/shell.yml
+      tags:
+        - shell
 
     - name: Build Caddy and enable its manually configured service
       ansible.builtin.import_tasks: tasks/caddy.yml

@@ -8,7 +8,7 @@ testable and deployable:
 |---|---|
 | `krea2/` | GPU application, Python environment, runtime configuration, guest systemd unit, and guest deployment |
 | `krea2-monitor/` | Azure Function monitor, durable incident state, Azure infrastructure, VM recovery lockout, and deallocation |
-| `worker-provisioning/` | Worker VM infrastructure and repeatable guest setup: CUDA, RAID, Go and Node.js tooling, ComfyUI, custom nodes, and pinned models |
+| `worker-provisioning/` | Worker VM infrastructure and repeatable guest setup: CUDA, RAID, Go/Node/Zsh tooling, ComfyUI, custom nodes, and pinned models |
 
 The recovery contract has one owner at each layer:
 
@@ -58,11 +58,12 @@ only the index and coordinated rollout guide.
 
 The worker playbook configures build dependencies, the NVIDIA CUDA stack, the
 four-disk RAID 0 volume, Go 1.26.5, NVM with Node.js 24 and GitHub Copilot CLI,
-the enabled manually configured Caddy service, and pinned ComfyUI plus 21
-custom-node repositories and verified model assets under `/data`. It installs
-and starts `comfy.service`, then invokes the application-owned krea2pipe service
-installer as its final step. It uses cloud-init only for first-boot SSH port
-setup and deploys no Azure VM extensions.
+pinned Oh My Zsh with autosuggestion and syntax-highlighting plugins, the
+enabled manually configured Caddy service, and pinned ComfyUI plus 21
+custom-node repositories and verified model/LoRA assets under `/data`. It
+installs and starts `comfy.service`, then invokes the application-owned
+krea2pipe service installer as its final step. It uses cloud-init only for
+first-boot SSH port setup and deploys no Azure VM extensions.
 
 ## Imported krea2 history
 

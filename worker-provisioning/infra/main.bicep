@@ -40,6 +40,9 @@ param applyBootstrapCustomData bool = true
 @maxLength(32)
 param adminUsername string = 'azadmin'
 
+@description('Tags applied to the worker VM resource.')
+param vmTags object = {}
+
 @secure()
 @description('OpenSSH public key for the administrator account.')
 param sshPublicKey string
@@ -227,6 +230,7 @@ resource dataDisks 'Microsoft.Compute/disks@2024-03-02' = [for index in range(0,
 resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
   name: vmName
   location: location
+  tags: vmTags
   identity: {
     type: 'SystemAssigned'
   }

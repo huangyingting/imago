@@ -359,7 +359,9 @@ rm -f \
     "${LEGACY_RECOVERY_DROPIN}" \
     "${APP_HOME}/bin/krea2pipe-wait-for-cuda"
 systemctl daemon-reload
-systemctl reset-failed "${SERVICE_NAME}.service"
+if systemctl is-failed --quiet "${SERVICE_NAME}.service"; then
+    systemctl reset-failed "${SERVICE_NAME}.service"
+fi
 
 if [[ "${START_SERVICE}" -eq 1 ]]; then
     systemctl enable --now "${SERVICE_NAME}.service"
