@@ -7,6 +7,9 @@ all:
           ansible_host: 203.0.113.10
           ansible_user: azureuser
           ansible_ssh_private_key_file: ~/.ssh/krea2-provisioner
+          # Creation is allowed only when all four LUNs are provably empty.
+          # Existing arrays are assembled without this flag being destructive.
+          raid_allow_create: true
           # Remove this setting when using a regular SSH key without a
           # certificate. Keep certificates short-lived and outside Git.
           ansible_ssh_common_args: >-

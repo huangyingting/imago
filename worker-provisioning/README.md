@@ -29,6 +29,8 @@ installer rather than copy or recreate its service definition.
   set (Azure portal: no infrastructure redundancy required).
 - Four 128 GiB Premium SSD LRS data disks on LUNs 0 through 3. Data disks use
   `Detach` on VM deletion so accidental VM replacement does not delete data.
+- A SCSI disk controller, providing stable Azure LUN paths under
+  `/dev/disk/azure/scsi1/` for guest automation.
 - A system-assigned managed identity and a public IP with SSH restricted to a
   caller-provided CIDR.
 
@@ -46,18 +48,49 @@ Deploy from PowerShell, choosing the region and VM size:
 ```
 
 Spot capacity and the selected VM size must be available in the chosen region.
-The template does not create RAID or format the data disks.
+The script derives the private key path by removing `.pub`, preflights Ansible
+in WSL before creating Azure resources, deploys the VM, waits for SSH, and runs
+the RAID playbook automatically. Specify `-SshPrivateKeyFile` when the private
+key uses another path. For an OpenSSH certificate, also pass
+`-SshCertificateFile`; the private key is still required. Use
+`-SkipRaidConfiguration` only when an infrastructure-only deployment is
+intentional.
 
-The initial Ansible playbook verifies SSH, privilege escalation, and the
-supported guest operating system. Copy `ansible/inventory.example.yml` to the
-ignored `ansible/inventory.yml`, update the connection values with the public
-IP returned by the deployment, and run it from WSL or another Linux environment
-with Ansible installed:
+Install Ansible in WSL before running the deployment, for example on Ubuntu:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ansible-core
+```
+
+The template attaches the disks but does not modify their contents. Ansible
+performs the guest-side storage setup after Azure returns the public IP.
+
+The Ansible playbook verifies SSH, privilege escalation, and the supported
+guest operating system, then creates or assembles `/dev/md/krea2-data` as RAID
+0 across LUNs 0 through 3. It creates ext4, persists the array in
+`/etc/mdadm/mdadm.conf`, persists the filesystem by UUID in `/etc/fstab`, and
+starts the generated `data.mount` unit.
+
+Copy `ansible/inventory.example.yml` to the ignored `ansible/inventory.yml`,
+update the connection values with the public IP returned by the deployment,
+and run it from WSL or another Linux environment with Ansible installed:
 
 ```bash
 cd worker-provisioning/ansible
 ansible-playbook worker.yml
 ```
+
+`raid_allow_create: true` is the explicit one-time permission to initialize
+new disks. Even with permission, the task refuses disks containing partitions,
+filesystems, mounts, holder devices, unknown signatures, or a mixture of empty
+and RAID-member disks. It never uses `mdadm --force` or wipes existing data.
+Later runs verify or assemble the same array and remain idempotent.
+
+RAID 0 provides about 512 GiB raw capacity and aggregate throughput, but no
+redundancy: losing any member loses the whole array. The `nofail` mount option
+allows Ubuntu to boot when the array is unavailable; `krea2pipe` then waits and
+retries `data.mount` instead of writing to the OS disk.
 
 Both regular SSH keys and OpenSSH certificates are supported by the inventory
 example. Private keys and issued certificates must remain outside this
@@ -69,7 +102,7 @@ Guest automation will be added in this order:
 
 1. Create the worker VM and attach data disks with `infra/deploy.ps1`.
 2. Connect with Ansible over SSH.
-3. Safely create or assemble RAID and mount it at `/data`.
+3. Safely create or assemble RAID 0 and mount it at `/data`.
 4. Install pinned ComfyUI and its dependencies.
 5. Download and verify the models and LoRAs in `models.yml`.
 6. Invoke the krea2-owned service installer.
@@ -80,9 +113,11 @@ import `tasks/raid.yml`, `tasks/comfyui.yml`, `tasks/models.yml`,
 `tasks/krea2.yml`, and `tasks/verify.yml` as those steps are implemented; add
 roles only when tasks are genuinely reused.
 
-RAID automation must identify Azure disks by stable LUN paths, refuse unknown
-existing data, and require an explicit opt-in before first-time destructive
-initialization.
+RAID automation identifies Azure disks by stable LUN paths, refuses unknown
+existing data, and requires an explicit opt-in before first-time destructive
+initialization. It follows the durable parts of Microsoft's Linux RAID guidance
+(`mdadm`, UUID-based `fstab`, and mount verification) while replacing its old
+`/dev/sdX` assumptions with Azure LUN paths.
 
 Long downloads should run directly on the VM and support resume and checksum
 validation; model data should never be relayed through Git.

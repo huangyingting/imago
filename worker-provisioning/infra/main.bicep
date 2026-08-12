@@ -155,6 +155,7 @@ resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
       }
     }
     storageProfile: {
+      diskControllerType: 'SCSI'
       imageReference: {
         publisher: 'Canonical'
         offer: 'ubuntu-24_04-lts'

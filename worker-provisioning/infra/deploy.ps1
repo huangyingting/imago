@@ -26,9 +26,16 @@ param(
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$SshPublicKeyFile,
 
+    [string]$SshPrivateKeyFile,
+
+    [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
+    [string]$SshCertificateFile,
+
     [Parameter(Mandatory)]
     [ValidatePattern('^(?:[0-9]{1,3}\.){3}[0-9]{1,3}/(?:[0-9]|[12][0-9]|3[0-2])$')]
-    [string]$SshSourceAddressPrefix
+    [string]$SshSourceAddressPrefix,
+
+    [switch]$SkipRaidConfiguration
 )
 
 Set-StrictMode -Version Latest
@@ -69,12 +76,61 @@ function Invoke-AzureCli {
     }
 }
 
+function ConvertTo-WslPath {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $converted = (
+        & $script:Wsl.Source wslpath -a $Path | Out-String
+    ).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $converted) {
+        throw "Could not convert path for WSL: $Path"
+    }
+    return $converted
+}
+
 $script:AzureCli = Resolve-AzureCli
 $templateFile = Join-Path $PSScriptRoot 'main.bicep'
-$sshPublicKey = (Get-Content -LiteralPath $SshPublicKeyFile -Raw).Trim()
+$resolvedPublicKeyFile = (Resolve-Path -LiteralPath $SshPublicKeyFile).Path
+$sshPublicKey = (Get-Content -LiteralPath $resolvedPublicKeyFile -Raw).Trim()
 
 if ($sshPublicKey -notmatch '^ssh-(?:ed25519|rsa)\s+') {
     throw 'SshPublicKeyFile must contain an OpenSSH Ed25519 or RSA public key.'
+}
+
+if (-not $SkipRaidConfiguration) {
+    $script:Wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
+    if ($null -eq $script:Wsl) {
+        throw 'WSL is required to run Ansible. Install WSL or use -SkipRaidConfiguration.'
+    }
+
+    if (-not $SshPrivateKeyFile) {
+        if (-not $resolvedPublicKeyFile.EndsWith('.pub')) {
+            throw 'Specify SshPrivateKeyFile because the public key path does not end in .pub.'
+        }
+        $SshPrivateKeyFile = $resolvedPublicKeyFile.Substring(
+            0,
+            $resolvedPublicKeyFile.Length - 4
+        )
+    }
+    if (-not (Test-Path -LiteralPath $SshPrivateKeyFile -PathType Leaf)) {
+        throw "SSH private key was not found: $SshPrivateKeyFile"
+    }
+    $resolvedPrivateKeyFile = (Resolve-Path -LiteralPath $SshPrivateKeyFile).Path
+
+    $resolvedCertificateFile = $null
+    if ($SshCertificateFile) {
+        $resolvedCertificateFile = (Resolve-Path -LiteralPath $SshCertificateFile).Path
+    }
+
+    $script:AnsiblePlaybook = (
+        & $script:Wsl.Source sh -lc 'command -v ansible-playbook' | Out-String
+    ).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $script:AnsiblePlaybook) {
+        throw 'ansible-playbook is not installed in WSL. Install Ansible or use -SkipRaidConfiguration.'
+    }
 }
 
 Invoke-AzureCli -Arguments @(
@@ -91,19 +147,123 @@ Invoke-AzureCli -Arguments @(
     '--only-show-errors'
 )
 
-Invoke-AzureCli -Arguments @(
-    'deployment', 'group', 'create',
-    '--name', "worker-$VmName",
-    '--resource-group', $ResourceGroup,
-    '--template-file', $templateFile,
-    '--parameters',
-    "location=$Location",
-    "vmName=$VmName",
-    "vmSize=$VmSize",
-    "adminUsername=$AdminUsername",
-    "sshPublicKey=$sshPublicKey",
-    "sshSourceAddressPrefix=$SshSourceAddressPrefix",
-    '--query', 'properties.outputs',
-    '--output', 'json',
-    '--only-show-errors'
-)
+$deploymentOutput = (
+    Invoke-AzureCli -Arguments @(
+        'deployment', 'group', 'create',
+        '--name', "worker-$VmName",
+        '--resource-group', $ResourceGroup,
+        '--template-file', $templateFile,
+        '--parameters',
+        "location=$Location",
+        "vmName=$VmName",
+        "vmSize=$VmSize",
+        "adminUsername=$AdminUsername",
+        "sshPublicKey=$sshPublicKey",
+        "sshSourceAddressPrefix=$SshSourceAddressPrefix",
+        '--query', 'properties.outputs',
+        '--output', 'json',
+        '--only-show-errors'
+    ) | Out-String
+).Trim()
+if (-not $deploymentOutput) {
+    throw 'Azure deployment did not return outputs.'
+}
+$outputs = $deploymentOutput | ConvertFrom-Json
+$publicIpAddress = $outputs.publicIpAddress.value
+if (-not $publicIpAddress) {
+    throw 'Azure deployment did not return the worker public IP address.'
+}
+
+Write-Host $deploymentOutput
+
+if (-not $SkipRaidConfiguration) {
+    $ansibleDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) 'ansible'
+    $playbookFile = Join-Path $ansibleDirectory 'worker.yml'
+    $knownHostsFile = Join-Path $ansibleDirectory 'known_hosts'
+    if (-not (Test-Path -LiteralPath $knownHostsFile -PathType Leaf)) {
+        New-Item -ItemType File -Path $knownHostsFile | Out-Null
+    }
+
+    $knownHostsWsl = ConvertTo-WslPath -Path $knownHostsFile
+    $playbookWsl = ConvertTo-WslPath -Path $playbookFile
+    $privateKeySourceWsl = ConvertTo-WslPath -Path $resolvedPrivateKeyFile
+    $inventoryFile = Join-Path (
+        [System.IO.Path]::GetTempPath()
+    ) "krea2-worker-$([guid]::NewGuid()).json"
+    $wslCredentialDirectory = (
+        & $script:Wsl.Source mktemp -d | Out-String
+    ).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $wslCredentialDirectory) {
+        throw 'Could not create a temporary SSH credential directory in WSL.'
+    }
+    try {
+        $privateKeyWsl = "$wslCredentialDirectory/private-key"
+        & $script:Wsl.Source cp -- $privateKeySourceWsl $privateKeyWsl
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Could not stage the SSH private key in WSL.'
+        }
+        & $script:Wsl.Source chmod 0600 $privateKeyWsl
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Could not restrict the staged SSH private key permissions.'
+        }
+
+        $sshCommonArgs = @(
+            '-o StrictHostKeyChecking=accept-new'
+            "-o UserKnownHostsFile=$knownHostsWsl"
+        )
+        if ($resolvedCertificateFile) {
+            $certificateSourceWsl = ConvertTo-WslPath -Path $resolvedCertificateFile
+            $certificateWsl = "$wslCredentialDirectory/certificate.pub"
+            & $script:Wsl.Source cp -- $certificateSourceWsl $certificateWsl
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Could not stage the SSH certificate in WSL.'
+            }
+            & $script:Wsl.Source chmod 0644 $certificateWsl
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Could not set the staged SSH certificate permissions.'
+            }
+            $sshCommonArgs += "-o CertificateFile=$certificateWsl"
+        }
+
+        $inventory = @{
+            all = @{
+                children = @{
+                    workers = @{
+                        hosts = @{
+                            $VmName = @{
+                                ansible_host = $publicIpAddress
+                                ansible_user = $AdminUsername
+                                ansible_ssh_private_key_file = $privateKeyWsl
+                                ansible_ssh_common_args = $sshCommonArgs -join ' '
+                                raid_allow_create = $true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        [System.IO.File]::WriteAllText(
+            $inventoryFile,
+            ($inventory | ConvertTo-Json -Depth 10),
+            [System.Text.UTF8Encoding]::new($false)
+        )
+        $inventoryWsl = ConvertTo-WslPath -Path $inventoryFile
+
+        Write-Host "Configuring RAID on $VmName ($publicIpAddress)..."
+        & $script:Wsl.Source $script:AnsiblePlaybook `
+            '--inventory' $inventoryWsl `
+            $playbookWsl
+        if ($LASTEXITCODE -ne 0) {
+            throw "Ansible RAID configuration failed with exit code $LASTEXITCODE."
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $inventoryFile) {
+            Remove-Item -LiteralPath $inventoryFile -Force
+        }
+        & $script:Wsl.Source rm -rf -- $wslCredentialDirectory
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'Could not remove the temporary WSL SSH credential directory.'
+        }
+    }
+}
