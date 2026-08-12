@@ -27,8 +27,9 @@ param(
     [int]$DataDiskSizeGB = 128,
 
     [ValidateSet('Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS')]
-    [string]$DataDiskStorageAccountType = 'Standard_LRS',
+    [string]$DataDiskStorageAccountType = 'StandardSSD_LRS',
 
+    [ValidateSet('azadmin')]
     [string]$AdminUsername = 'azadmin',
 
     [Parameter(Mandatory)]

@@ -1,4 +1,14 @@
 ---
+- name: Stop ComfyUI before updating its application environment
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - stop
+      - comfy.service
+  register: comfy_stop_before_update
+  changed_when: comfy_stop_before_update.rc == 0
+  failed_when: comfy_stop_before_update.rc not in [0, 5]
+
 - name: Require the RAID-backed data mount
   ansible.builtin.command:
     argv:
@@ -55,6 +65,18 @@
     requirements: "{{ comfyui_path }}/requirements.txt"
     state: present
     virtualenv: "{{ comfyui_path }}/.venv"
+
+- name: Create the ComfyUI launch script
+  ansible.builtin.copy:
+    dest: "{{ comfyui_path }}/run.sh"
+    content: |
+      #!/bin/bash
+      cd /data/ComfyUI
+      source .venv/bin/activate
+      exec python main.py --listen 127.0.0.1 --port 8080
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_user }}"
+    mode: '0755'
 
 - name: Verify ComfyUI can use CUDA
   become: true

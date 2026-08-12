@@ -6,6 +6,7 @@
   force_handlers: true
   vars_files:
     - ../models.yml
+    - ../custom-nodes.yml
   vars:
     raid_device: /dev/md/krea2-data
     raid_mount_point: /data
@@ -19,6 +20,15 @@
       - 3
     nvidia_cuda_keyring_url: >-
       https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+    go_version: '1.26.5'
+    go_archive_url: https://go.dev/dl/go1.26.5.linux-amd64.tar.gz
+    go_archive_size: 66879095
+    go_archive_sha256: 5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053
+    caddy_version: v2.11.4
+    xcaddy_version: v0.4.5
+    caddy_security_module: github.com/greenpau/caddy-security
+    caddy_security_version: v1.1.64
+    krea2pipe_uv_version: '0.12.3'
     nvm_version: v0.40.6
     node_major_version: '24'
     comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
@@ -49,17 +59,30 @@
         that:
           - ansible_system == "Linux"
           - ansible_os_family == "Debian"
+          - ansible_user == "azadmin"
         fail_msg: >-
-          Worker provisioning currently supports Debian-family Linux guests.
+          Worker provisioning currently supports Debian-family Linux guests
+          using the azadmin account required by the krea2pipe installer.
 
     - name: Read the administrator account
       ansible.builtin.getent:
         database: passwd
         key: "{{ ansible_user }}"
 
+    - name: Read the administrator primary group
+      ansible.builtin.command:
+        argv:
+          - id
+          - --group
+          - --name
+          - "{{ ansible_user }}"
+      register: worker_admin_group_result
+      changed_when: false
+
     - name: Record administrator paths
       ansible.builtin.set_fact:
         worker_admin_user: "{{ ansible_user }}"
+        worker_admin_group: "{{ worker_admin_group_result.stdout | trim }}"
         worker_admin_home: >-
           {{ ansible_facts.getent_passwd[ansible_user][4] }}
 
@@ -78,15 +101,25 @@
       tags:
         - raid
 
-    - name: Install NVM, Node.js, and GitHub Copilot CLI
+    - name: Install Go, NVM, Node.js, and GitHub Copilot CLI
       ansible.builtin.import_tasks: tasks/developer-tools.yml
       tags:
         - developer-tools
+
+    - name: Build Caddy and enable its manually configured service
+      ansible.builtin.import_tasks: tasks/caddy.yml
+      tags:
+        - caddy
 
     - name: Install ComfyUI on the data volume
       ansible.builtin.import_tasks: tasks/comfyui.yml
       tags:
         - comfyui
+
+    - name: Clone pinned ComfyUI custom nodes
+      ansible.builtin.import_tasks: tasks/custom-nodes.yml
+      tags:
+        - custom-nodes
 
     - name: Download pinned ComfyUI model assets
       ansible.builtin.import_tasks: tasks/models.yml
@@ -94,11 +127,17 @@
       tags:
         - models
 
-    - name: Report successful provisioning access
-      ansible.builtin.debug:
-        msg: >-
-          Worker storage, GPU, developer tools, ComfyUI, and model assets are
-          ready on {{ inventory_hostname }}.
+    - name: Install and start the ComfyUI service
+      ansible.builtin.import_tasks: tasks/comfy-service.yml
+      tags:
+        - comfyui
+        - services
+
+    - name: Install krea2pipe as the final provisioning step
+      ansible.builtin.import_tasks: tasks/krea2pipe.yml
+      tags:
+        - krea2pipe
+        - services
 
   handlers:
     - name: Refresh initramfs

@@ -6,19 +6,24 @@ It stays separate from the application and monitor so each has one owner:
 - `infra/` creates Azure worker resources such as the VM, data disks, network,
   and managed identity.
 - `ansible/` configures the Linux guest over SSH: build dependencies, CUDA,
-  RAID and `/data`, developer tools, ComfyUI, and its pinned model assets. The
-  krea2 service remains a later provisioning step.
+  RAID and `/data`, developer tools, Caddy, ComfyUI,
+  pinned custom-node sources, and pinned model assets. The krea2 service
+  installer runs as the final provisioning step.
+- `custom-nodes.yml` records custom-node repository URLs, destination names,
+  and immutable Git commits.
 - `models.yml` records model URLs, destinations, exact sizes, and SHA-256
   checksums. Model binaries do not belong in Git.
 
 Bicep creates only Azure resources and the minimum first-boot SSH bootstrap.
 All normal guest packages and applications belong in Ansible. The template
 contains no VM extensions: cloud-init moves SSH to TCP 22222 on first boot,
-while Ansible installs CUDA, Node.js, GitHub Copilot CLI, ComfyUI, and models.
+while Ansible installs CUDA, Go, Node.js, GitHub Copilot CLI, a custom Caddy
+service, ComfyUI, and its custom-node sources and models.
 
 The krea2 systemd unit remains owned by
-`../krea2/deploy/install-krea2pipe-service.sh`. Provisioning will invoke that
-installer rather than copy or recreate its service definition.
+`../krea2/deploy/install-krea2pipe-service.sh`. Provisioning stages the locked
+krea2 source and invokes that installer last rather than copy or recreate its
+service definition.
 
 ## Current scaffold
 
@@ -29,15 +34,17 @@ installer rather than copy or recreate its service definition.
 - Ubuntu 24.04 LTS x64 Gen2 (`Canonical:ubuntu-24_04-lts:server:latest`).
 - Explicit Standard security type, with no availability zone or availability
   set (Azure portal: no infrastructure redundancy required).
-- Four 128 GiB Standard HDD LRS data disks on LUNs 0 through 3. Data disks use
+- Four 128 GiB Standard SSD LRS data disks on LUNs 0 through 3. Data disks use
   `Detach` on VM deletion so accidental VM replacement does not delete data.
-  `DataDiskStorageAccountType` can explicitly select Standard SSD or Premium
-  SSD when workload performance justifies the added cost.
+  `DataDiskStorageAccountType` can explicitly select Standard HDD or Premium
+  SSD when a deployment needs a different cost/performance profile.
 - A SCSI disk controller, providing stable Azure LUN paths under
   `/dev/disk/azure/scsi1/` for guest automation.
 - A system-assigned managed identity and a public IP. SSH listens on TCP 22222
   and is restricted to a caller-provided CIDR by separate NSGs attached at both
-  the subnet and NIC levels; TCP 22 is not allowed.
+  the subnet and NIC levels; TCP 22 is not allowed. Public TCP 80 and 443 are
+  allowed through both NSGs for Caddy HTTP-to-HTTPS handling and HTTPS. TCP
+  8080 is not exposed by either NSG.
 - No Azure VM extensions. Create-only cloud-init disables Ubuntu 24.04's
   `ssh.socket`, configures `ssh.service` for TCP 22222, and verifies TCP 22 is
   no longer listening.
@@ -60,10 +67,10 @@ $civitaiToken = Read-Host 'Civitai API token' -AsSecureString
 
 Spot capacity and the selected VM size must be available in the chosen region.
 `VmPriority` defaults to `Spot`; each data disk defaults to 128 GiB and
-`Standard_LRS` HDD. For a small model-free smoke test, pass
+`StandardSSD_LRS`. For a small model-free smoke test, pass
 `-DataDiskSizeGB 16` together with `-SkipModelDownloads`; four 16 GiB disks
 cannot hold the pinned model bundle. Use `-DataDiskStorageAccountType
-StandardSSD_LRS` only when SSD is intentional.
+Standard_LRS` only when Standard HDD storage is intentional.
 The script derives the private key path by removing `.pub`, preflights Ansible
 in WSL before creating Azure resources, deploys the VM, waits for SSH, and runs
 the full guest playbook automatically. Specify `-SshPrivateKeyFile` when the private
@@ -75,10 +82,10 @@ deployment reads port 22222 from the Bicep outputs and passes it to Ansible
 automatically. Standard security type and cloud-init custom data are supplied
 only when creating a VM because Azure treats both properties as create-only.
 The Civitai token is accepted as a PowerShell `SecureString`, written only to a
-mode-0600 temporary WSL file, referenced by the ephemeral Ansible inventory,
-and removed with the staged SSH credentials. It is never stored in this
-repository or placed in a download URL. Use `-SkipModelDownloads` only when an
-asset-free guest setup is intentional.
+mode-0600 temporary WSL file, referenced by path from the ephemeral Ansible
+inventory, and removed with the staged SSH credentials. It is never stored in
+this repository or placed in a download URL. Use `-SkipModelDownloads` only
+when an asset-free guest setup is intentional.
 
 The live smoke profile validated on August 12, 2026 used Korea Central,
 `Standard_NC4as_T4_v3`, Spot priority, and four 16 GiB `Standard_LRS` HDDs.
@@ -112,20 +119,48 @@ The playbook also installs:
   This is the repeatable equivalent of the proven manual `cuda-keyring` plus
   `apt install cuda` procedure. It intentionally does not run a broad
   `apt upgrade` or `apt autoremove`.
+- Go `1.26.5` for Linux x86-64 from the checksum-pinned official archive. Go is
+  installed under `/usr/local/go`, exposed system-wide as `go` and `gofmt`, and
+  verified before provisioning continues.
 - NVM `v0.40.6`, Node.js 24, and `@github/copilot` for the administrator
   account. NVM is per-user under `~/.nvm`; no GitHub token is stored. Run
   `copilot` and use `/login` interactively when authentication is needed.
+- Caddy `v2.11.4`, built with Go through xcaddy `v0.4.5` and the pinned
+  caddy-security `v1.1.64` module. The verified binary is installed at
+  `/usr/bin/caddy`. A hardened `caddy.service` is installed and enabled for the
+  unprivileged `caddy` account with state under `/var/lib/caddy`. Ansible does
+  not create, validate, or start `/etc/caddy/Caddyfile`; that configuration is
+  intentionally owned by the operator.
 - Pinned ComfyUI `v0.32.0` at `/data/ComfyUI`, with its Python environment at
   `/data/ComfyUI/.venv` and current official NVIDIA PyTorch wheels from the
-  CUDA 13.0 (`cu130`) index.
+  CUDA 13.0 (`cu130`) index. `/data/ComfyUI/run.sh` activates that environment
+  and starts ComfyUI only on `127.0.0.1:8080`. Direct public access is not
+  supported. The hardened, enabled `comfy.service` starts only after all custom
+  nodes and model downloads have completed.
+- Twenty-one custom-node repositories under `/data/ComfyUI/custom_nodes`, each
+  checked out at the immutable commit in `custom-nodes.yml`. Recursive Git
+  submodules are initialized at their superproject-pinned revisions, and every
+  checkout is verified against its requested `origin` and commit. Existing
+  local modifications are never force-reset. When a pinned repository has a
+  root-level `requirements.txt`, its packages are installed into the shared
+  `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
 - Eleven pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
   Krea 2 Turbo BF16 in `diffusion_models`, the Qwen image VAE in `vae`, Qwen3-VL
   4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
   image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
   and FP16 VAE files in `SEEDVR2`. Together they require 92,010,542,460 bytes
   (about 85.7 GiB), excluding temporary and application files. The SeedVR2
-  files are ready for the separate `ComfyUI-SeedVR2_VideoUpscaler` custom node;
-  this provisioning component does not install that node.
+  files are ready for the pinned `ComfyUI-SeedVR2_VideoUpscaler` checkout.
+
+The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
+Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
+Utils, two metadata/image savers, Euler Discrete Scheduler, Simple Prompt
+Batcher, VibeVoice, SeedVR2 Video Upscaler, WAS Node Suite, Z-Image Power Nodes,
+Conditioning Noise Injection, Impact Pack, Krea Seed Variance Enhancer, and
+RES4LYF. Some repositories require additional Python packages or models before
+their nodes can load. Root-level Python requirements are installed
+automatically, while extra models and repository-specific setup outside
+`requirements.txt` still require separate provisioning.
 
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
@@ -142,8 +177,8 @@ restart the VM and rerun the playbook to complete RAID, developer tools, and
 ComfyUI.
 
 Copy `ansible/inventory.example.yml` to the ignored `ansible/inventory.yml`,
-update the connection values, and create the controller-side Civitai token file
-referenced by the inventory with mode 0600. Then run from WSL or another Linux
+update the connection values, and create the referenced controller-side
+Civitai token file with mode 0600. Then run from WSL or another Linux
 environment with Ansible installed:
 
 ```bash
@@ -168,6 +203,33 @@ keys to OpenSSH format in memory. Private keys and issued certificates must
 remain outside this repository. For direct access outside Ansible, connect
 with `ssh -p 22222`.
 
+## Manual Caddy configuration
+
+Ansible installs the custom Caddy binary and enables `caddy.service`, but it
+does not create `/etc/caddy/Caddyfile` or start Caddy. The unit has
+`ConditionPathExists=/etc/caddy/Caddyfile`, so a reboot before manual setup does
+not create a failed service. Public TCP 80/443 remain open through both Azure
+NSGs, while ComfyUI stays private on loopback TCP 8080.
+
+Create `/etc/caddy/Caddyfile` manually, along with an optional
+`/etc/caddy/caddy.env` if your configuration references environment values.
+Keep configuration and secret files readable by the `caddy` group but not by
+other users. Configure DNS, TLS, authentication, and any reverse proxy to
+`127.0.0.1:8080` according to the deployment's own requirements.
+
+Useful service operations on the worker are:
+
+```bash
+sudo systemctl status caddy
+sudo journalctl -u caddy --since today
+sudo -u caddy env HOME=/var/lib/caddy XDG_CONFIG_HOME=/var/lib/caddy/.config XDG_DATA_HOME=/var/lib/caddy/.local/share /usr/bin/caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl start caddy
+```
+
+If a manual environment file is used, add `--envfile /etc/caddy/caddy.env` to
+the validation command. Do not add `--environ` while troubleshooting because
+it prints environment values to logs.
+
 ## Provisioning order
 
 Guest automation runs in this order:
@@ -177,16 +239,24 @@ Guest automation runs in this order:
 3. Install system/build dependencies and the NVIDIA CUDA stack; reboot once
   when the driver is first installed.
 4. Safely create or assemble RAID 0 and mount it at `/data`.
-5. Install NVM, Node.js 24, and GitHub Copilot CLI for the administrator.
-6. Install pinned ComfyUI and verify PyTorch can access CUDA.
-7. Download and verify the pinned ComfyUI model assets.
-8. A later task can invoke the krea2-owned service installer.
+5. Install Go 1.26.5 system-wide, then NVM, Node.js 24, and GitHub Copilot CLI
+  for the administrator.
+6. Build pinned Caddy with caddy-security and install its hardened systemd
+  service; enable it without creating or starting a Caddyfile.
+7. Install pinned ComfyUI and verify PyTorch can access CUDA.
+8. Clone and verify the 21 pinned ComfyUI custom-node repositories.
+9. Download and verify the pinned ComfyUI model assets.
+10. Install, enable, and start `comfy.service` on loopback TCP 8080.
+11. Stage the locked krea2 source and invoke its application-owned installer as
+   the final step, enabling and starting `krea2pipe.service`.
 
 The Ansible implementation stays flat: `worker.yml` imports `tasks/system.yml`,
 `tasks/nvidia.yml`, `tasks/raid.yml`, `tasks/developer-tools.yml`, and
-`tasks/comfyui.yml`, then `tasks/models.yml`. Add roles only when tasks are
-genuinely reused. RAID must remain before ComfyUI and models so large assets
-cannot accidentally land on the OS disk.
+`tasks/caddy.yml`, then `tasks/comfyui.yml`, `tasks/custom-nodes.yml`, and
+`tasks/models.yml`. It starts `comfy.service` only after those assets, then
+imports `tasks/krea2pipe.yml` last. Add roles only when tasks are genuinely
+reused. RAID must remain before ComfyUI, custom nodes, models, and application
+installation so data cannot accidentally land on the OS disk.
 
 RAID automation identifies Azure disks by stable LUN paths, refuses unknown
 existing data, and requires an explicit opt-in before first-time destructive
