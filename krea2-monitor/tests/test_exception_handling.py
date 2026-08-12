@@ -1271,6 +1271,7 @@ class DeploymentParameterTests(unittest.TestCase):
 
         self.assertNotIn("FUNCTIONS_WORKER_RUNTIME:", template)
         self.assertIn("name: 'python'", template)
+        self.assertIn("version: '3.12'", template)
 
     def test_flex_template_uses_governance_compliant_private_storage(self):
         template = self._read_project_file("infra", "main.bicep")
@@ -1311,15 +1312,6 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertNotIn("Microsoft.Insights/", template)
         self.assertNotIn("Microsoft.OperationalInsights/", template)
         self.assertNotIn("APPLICATIONINSIGHTS_", template)
-
-    def test_guest_recovery_drop_in_bounds_local_restart_burst(self):
-        drop_in = self._read_project_file("systemd", "krea2pipe-recovery.conf")
-
-        self.assertIn("StartLimitIntervalSec=300", drop_in)
-        self.assertIn("StartLimitBurst=5", drop_in)
-        self.assertIn("Restart=on-failure", drop_in)
-        self.assertIn("RestartSec=30", drop_in)
-        self.assertIn("OnFailure=", drop_in)
 
     def test_deployment_refreshes_identity_storage_binding(self):
         deploy_script = self._read_project_file("infra", "deploy.sh")

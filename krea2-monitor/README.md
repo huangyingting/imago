@@ -14,7 +14,7 @@ subscriptions** and the `krea2` systemd service running on each of them.
 2. **Two-layer service recovery** — on every running VM, the monitor uses
    Azure **RunCommand** (no SSH needed) to run `systemctl is-active` for the
    configured service.
-   - Guest systemd owns fast local recovery. The supplied drop-in retries a
+    - Guest systemd owns fast local recovery. The `krea2` installer retries a
      failed service up to five starts in five minutes, with 30 seconds between
      starts.
    - When Azure later observes terminal **failed**, it durably reserves the
@@ -89,15 +89,14 @@ cp config.example.yaml config.yaml
 
 ### Install the guest service recovery policy
 
-The Azure state machine assumes guest retries are bounded. Install
-`systemd/krea2pipe-recovery.conf` as a drop-in for the monitored service on
-every VM. Adjust the unit path if `global.service_name` is not `krea2pipe`.
+The Azure state machine assumes guest retries are bounded. In this monorepo,
+`../krea2/deploy/install-krea2pipe-service.sh` is the single source of truth for
+the `krea2pipe` unit and its local recovery policy. Install or update the guest
+application from the repository root:
 
 ```bash
-sudo install -d -m 0755 /etc/systemd/system/krea2pipe.service.d
-sudo install -m 0644 systemd/krea2pipe-recovery.conf \
-  /etc/systemd/system/krea2pipe.service.d/10-recovery-policy.conf
-sudo systemctl daemon-reload
+cd krea2
+sudo deploy/install-krea2pipe-service.sh
 sudo systemctl show krea2pipe.service \
   -p Restart -p RestartUSec -p StartLimitIntervalUSec \
   -p StartLimitBurst -p OnFailure
@@ -105,8 +104,10 @@ sudo systemctl show krea2pipe.service \
 
 Expected effective values are `Restart=on-failure`, `RestartUSec=30s`,
 `StartLimitIntervalUSec=5min`, `StartLimitBurst=5`, and an empty `OnFailure`.
-`daemon-reload` applies the policy for future failures; do not restart a healthy
-service merely to install the drop-in.
+The installer removes the former monitor-owned
+`10-recovery-policy.conf` drop-in after installing the same policy directly in
+the base unit, so subsequent application deployments cannot silently restore
+unlimited retries.
 
 The rate limit is intentionally a systemd policy, not an Azure counter. Azure
 polling is slower and more expensive, and resetting systemd repeatedly from the
