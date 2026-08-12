@@ -10,7 +10,7 @@ import argparse
 import json
 import os
 
-from state_store import StateStore
+from state_store import StateStore, cleared_recovery_state
 
 
 def main() -> int:
@@ -26,7 +26,16 @@ def main() -> int:
     p_enable = sub.add_parser("enable", help="Clear permanently_disabled for a VM")
     p_enable.add_argument("vm_name")
 
-    p_reset = sub.add_parser("reset-attempts", help="Reset restart_attempts counter for a VM")
+    p_unlock = sub.add_parser(
+        "unlock-recovery",
+        help="Clear a service-recovery incident and allow auto-start",
+    )
+    p_unlock.add_argument("vm_name")
+
+    p_reset = sub.add_parser(
+        "reset-attempts",
+        help="Deprecated alias for unlock-recovery",
+    )
     p_reset.add_argument("vm_name")
 
     args = parser.parse_args()
@@ -41,14 +50,16 @@ def main() -> int:
             args.vm_name,
             permanently_disabled=False,
             disabled_reason=None,
-            restart_attempts=0,
+            **cleared_recovery_state(),
         )
-        print(f"Re-enabled auto-start for {args.vm_name}")
+        print(f"Re-enabled auto-start and cleared recovery lockout for {args.vm_name}")
         return 0
 
-    if args.cmd == "reset-attempts":
-        store.update_vm_state(args.vm_name, restart_attempts=0)
-        print(f"Reset restart attempt counter for {args.vm_name}")
+    if args.cmd in {"unlock-recovery", "reset-attempts"}:
+        store.update_vm_state(args.vm_name, **cleared_recovery_state())
+        if args.cmd == "reset-attempts":
+            print("Warning: reset-attempts is deprecated; use unlock-recovery")
+        print(f"Cleared service recovery lockout for {args.vm_name}")
         return 0
 
     return 1
