@@ -26,6 +26,24 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("var dataDiskSizeGB = 128", BICEP)
         self.assertIn("deleteOption: 'Detach'", BICEP)
 
+    def test_ssh_uses_port_2222_at_guest_subnet_and_nic(self):
+        self.assertIn("var sshPort = 2222", BICEP)
+        self.assertIn("resource subnetNetworkSecurityGroup", BICEP)
+        self.assertIn("resource nicNetworkSecurityGroup", BICEP)
+        self.assertEqual(BICEP.count("securityRules: sshSecurityRules"), 2)
+        self.assertIn("id: subnetNetworkSecurityGroup.id", BICEP)
+        self.assertIn("id: nicNetworkSecurityGroup.id", BICEP)
+        self.assertIn("destinationPortRange: string(sshPort)", BICEP)
+        self.assertNotIn("destinationPortRange: '22'", BICEP)
+        self.assertIn("name: 'configure-ssh-port'", BICEP)
+        self.assertIn("Port ${sshPort}", BICEP)
+        self.assertIn("systemctl disable --now ssh.socket", BICEP)
+        self.assertIn("systemctl restart ssh.service", BICEP)
+        self.assertIn("sport = :${sshPort}", BICEP)
+        self.assertIn("sport = :22", BICEP)
+        self.assertIn("ansible_port: 2222", INVENTORY)
+        self.assertIn("ansible_port = $sshPort", DEPLOY)
+
     def test_creation_requires_opt_in_and_pristine_disks(self):
         self.assertIn("raid_allow_create: true", INVENTORY)
         self.assertIn("raid_allow_create | default(false) | bool", RAID_TASKS)

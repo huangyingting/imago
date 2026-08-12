@@ -31,8 +31,9 @@ installer rather than copy or recreate its service definition.
   `Detach` on VM deletion so accidental VM replacement does not delete data.
 - A SCSI disk controller, providing stable Azure LUN paths under
   `/dev/disk/azure/scsi1/` for guest automation.
-- A system-assigned managed identity and a public IP with SSH restricted to a
-  caller-provided CIDR.
+- A system-assigned managed identity and a public IP. SSH listens on TCP <ssh-port>
+  and is restricted to a caller-provided CIDR by separate NSGs attached at both
+  the subnet and NIC levels; TCP 22 is not allowed.
 
 Deploy from PowerShell, choosing the region and VM size:
 
@@ -54,7 +55,8 @@ the RAID playbook automatically. Specify `-SshPrivateKeyFile` when the private
 key uses another path. For an OpenSSH certificate, also pass
 `-SshCertificateFile`; the private key is still required. Use
 `-SkipRaidConfiguration` only when an infrastructure-only deployment is
-intentional.
+intentional. The deployment reads port <ssh-port> from the Bicep outputs and passes
+it to Ansible automatically.
 
 Install Ansible in WSL before running the deployment, for example on Ubuntu:
 
@@ -94,7 +96,7 @@ retries `data.mount` instead of writing to the OS disk.
 
 Both regular SSH keys and OpenSSH certificates are supported by the inventory
 example. Private keys and issued certificates must remain outside this
-repository.
+repository. For direct access outside Ansible, connect with `ssh -p <ssh-port>`.
 
 ## Provisioning order
 
