@@ -5,6 +5,7 @@ all:
       hosts:
         example-worker:
           ansible_host: 203.0.113.10
+          ansible_port: 2222
           ansible_user: azureuser
           ansible_ssh_private_key_file: ~/.ssh/krea2-provisioner
           # Creation is allowed only when all four LUNs are provably empty.
