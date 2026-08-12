@@ -1,34 +1,17 @@
 #!/usr/bin/env python3
-"""krea2-monitor: watches Azure VMs (across tenants/subscriptions) and the
-`krea2` systemd service running on each of them.
+"""Monitor Azure VMs and the configured systemd service on each VM.
 
-Behavior implemented per VM, each poll cycle:
+For each VM, a poll cycle starts stopped VMs only when pending work exists.
+On a running VM, it checks the service with Azure RunCommand. A failed service
+is reset and restarted immediately, then verified on the next poll. If it is
+still failed after the configured number of accepted restart commands, the VM
+is deallocated but remains eligible for a later job-gated start. An active but
+idle service can instead permanently disable and deallocate its VM according to
+the configured work check.
 
-  1. VM stopped/deallocated:
-       - If permanently_disabled -> leave it alone.
-       - Else if job_check says "has pending work" -> start the VM.
-       - Else -> leave stopped (no work to do).
-
-  2. VM running:
-       a. Query `systemctl is-active krea2` via Azure RunCommand.
-       b. If krea2 is "failed":
-            - restart it, increment restart_attempts.
-            - if restart_attempts reaches max_restart_attempts -> stop the
-              VM (deallocate) and reset the counter; VM stays eligible for
-              future auto-start (not permanently disabled) since this is a
-              transient-fault path, not a "no more work" path.
-          If krea2 becomes active again -> reset restart_attempts.
-       c. If krea2 is active, run the work_check hook to see if it's
-          *really* doing work. If not -> stop the VM and permanently
-          disable it (never auto-started again) per requirements.
-
-  3. Unexpected shutdown detection: if the VM is found stopped and the
-     monitor did NOT stop it itself on the previous cycle, that's treated
-     as an unexpected shutdown; the normal start logic in step 1 handles
-     restarting it (subject to job_check / permanently_disabled).
-
-Run as a long-lived process (see systemd/krea2-monitor.service) or under
-any process supervisor.
+The monitor also distinguishes its own VM stops from unexpected shutdowns. It
+can run continuously under a process supervisor or execute one cycle from an
+Azure Functions timer trigger.
 """
 from __future__ import annotations
 
@@ -54,6 +37,7 @@ log = logging.getLogger("krea2monitor")
 
 _SHOULD_STOP = False
 _SYSTEMD_UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]+$")
+_RESTART_ACCEPTED_MARKER = "KREA2_MONITOR_RESTART_ACCEPTED"
 
 
 class ConfigError(ValueError):
@@ -308,10 +292,16 @@ def check_service_state(vm_ctrl: VmController, service_name: str) -> str:
 
 def restart_service(vm_ctrl: VmController, service_name: str) -> bool:
     ok, output = vm_ctrl.run_command(
-        [f"systemctl restart {service_name}"]
+        [
+            f"systemctl reset-failed {service_name} && "
+            f"systemctl --no-block restart {service_name} && "
+            f"echo {_RESTART_ACCEPTED_MARKER}"
+        ]
     )
     log.debug("restart output: %s", output)
-    return ok
+    return ok and _RESTART_ACCEPTED_MARKER in {
+        line.strip() for line in (output or "").splitlines()
+    }
 
 
 def process_vm(
@@ -399,9 +389,28 @@ def process_vm(
             )
             return
 
-        attempts = vm_state["restart_attempts"] + 1
+        previous_attempts = vm_state["restart_attempts"]
+        if previous_attempts >= max_attempts:
+            log.error(
+                "[%s] %s is still failed after %d accepted restart attempts; "
+                "stopping VM",
+                name,
+                service_name,
+                previous_attempts,
+            )
+            if vm_ctrl.stop(deallocate=True):
+                state.update_vm_state(
+                    name,
+                    restart_attempts=0,
+                    stopped_by_monitor=True,
+                    last_power_state="PowerState/deallocated",
+                )
+            return
+
+        attempts = previous_attempts + 1
         log.warning(
-            "[%s] %s is in failed state; restart attempt %d/%d",
+            "[%s] %s is in failed state; immediately clearing systemd's "
+            "failure limiter and queuing non-blocking restart attempt %d/%d",
             name,
             service_name,
             attempts,
@@ -414,34 +423,14 @@ def process_vm(
                 service_name,
             )
             return
-        time.sleep(5)  # brief grace period before re-checking
-        new_state = check_service_state(vm_ctrl, service_name)
-
-        if new_state == "active":
-            log.info("[%s] %s recovered after restart", name, service_name)
-            state.update_vm_state(name, restart_attempts=0)
-        elif new_state == "unknown":
-            log.warning(
-                "[%s] Could not verify %s after restart; retry counter unchanged",
-                name,
-                service_name,
-            )
-        else:
-            state.update_vm_state(name, restart_attempts=attempts)
-            if attempts >= max_attempts:
-                log.error(
-                    "[%s] %s still failing after %d attempts; stopping VM",
-                    name,
-                    service_name,
-                    attempts,
-                )
-                if vm_ctrl.stop(deallocate=True):
-                    state.update_vm_state(
-                        name,
-                        restart_attempts=0,
-                        stopped_by_monitor=True,
-                        last_power_state="PowerState/deallocated",
-                    )
+        state.update_vm_state(name, restart_attempts=attempts)
+        log.info(
+            "[%s] Restart attempt %d/%d accepted; recovery will be verified "
+            "on the next poll",
+            name,
+            attempts,
+            max_attempts,
+        )
         return
 
     if service_state == "active":
