@@ -9,6 +9,21 @@ param vmName string
 @description('Azure VM size, for example Standard_NC24ads_A100_v4.')
 param vmSize string
 
+@description('Use Spot for production workers or Regular for capacity-independent tests.')
+@allowed([
+  'Spot'
+  'Regular'
+])
+param vmPriority string = 'Spot'
+
+@description('Size of each of the four managed data disks in GiB.')
+@minValue(4)
+@maxValue(32767)
+param dataDiskSizeGB int = 128
+
+@description('Set Standard security type when creating the VM; omit it on updates because Azure treats the property as immutable.')
+param applyStandardSecurityType bool = true
+
 @description('Linux administrator account used by Ansible.')
 @minLength(1)
 @maxLength(32)
@@ -22,7 +37,6 @@ param sshPublicKey string
 param sshSourceAddressPrefix string
 
 var dataDiskCount = 4
-var dataDiskSizeGB = 128
 var sshPort = 2222
 var networkName = '${vmName}-vnet'
 var subnetName = 'worker'
@@ -47,13 +61,14 @@ set -euo pipefail
 
 port_file=/etc/ssh/sshd_config.d/90-krea2-port.conf
 install -d -m 0755 /etc/ssh/sshd_config.d
-printf '%s\n' 'Port ${sshPort}' > "$port_file"
+install -d -m 0755 /run/sshd
+printf '%s\n' 'Port __SSH_PORT__' > "$port_file"
 chmod 0644 "$port_file"
 /usr/sbin/sshd -t
 
 ports=$(/usr/sbin/sshd -T | awk '$1 == "port" { print $2 }')
-if [[ "$ports" != "${sshPort}" ]]; then
-  echo "Expected only SSH port ${sshPort}, got: $ports" >&2
+if [[ "$ports" != "__SSH_PORT__" ]]; then
+  echo "Expected only SSH port __SSH_PORT__, got: $ports" >&2
   exit 1
 fi
 
@@ -63,7 +78,7 @@ fi
 systemctl enable ssh.service
 systemctl restart ssh.service
 systemctl is-active --quiet ssh.service
-ss -H -ltn 'sport = :${sshPort}' | grep -q .
+ss -H -ltn 'sport = :__SSH_PORT__' | grep -q .
 if ss -H -ltn 'sport = :22' | grep -q .; then
   echo 'SSH is still listening on port 22' >&2
   exit 1
@@ -171,14 +186,14 @@ resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
     hardwareProfile: {
       vmSize: vmSize
     }
-    priority: 'Spot'
-    evictionPolicy: 'Deallocate'
-    billingProfile: {
+    priority: vmPriority
+    evictionPolicy: vmPriority == 'Spot' ? 'Deallocate' : null
+    billingProfile: vmPriority == 'Spot' ? {
       maxPrice: -1
-    }
-    securityProfile: {
+    } : null
+    securityProfile: applyStandardSecurityType ? {
       securityType: 'Standard'
-    }
+    } : null
     osProfile: {
       computerName: vmName
       adminUsername: adminUsername
@@ -247,7 +262,7 @@ resource configureSshPort 'Microsoft.Compute/virtualMachines/extensions@2024-11-
     typeHandlerVersion: '2.1'
     autoUpgradeMinorVersion: true
     settings: {
-      commandToExecute: 'echo ${base64(configureSshScript)} | base64 --decode | bash'
+      commandToExecute: 'echo ${base64(replace(replace(configureSshScript, '\r\n', '\n'), '__SSH_PORT__', string(sshPort)))} | base64 --decode | bash'
     }
   }
 }
@@ -258,4 +273,6 @@ output principalId string = workerVm.identity.principalId
 output publicIpAddress string = publicIpAddress.properties.ipAddress
 output adminUsername string = adminUsername
 output sshPort int = sshPort
+output vmPriority string = vmPriority
+output dataDiskSizeGB int = dataDiskSizeGB
 output dataDiskLuns array = range(0, dataDiskCount)
