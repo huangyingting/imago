@@ -49,6 +49,8 @@ Deploy from PowerShell, choosing the region and VM size:
 ```
 
 Spot capacity and the selected VM size must be available in the chosen region.
+`VmPriority` defaults to `Spot` and each data disk defaults to 128 GiB. For a
+small regular-VM smoke test, pass `-VmPriority Regular -DataDiskSizeGB 16`.
 The script derives the private key path by removing `.pub`, preflights Ansible
 in WSL before creating Azure resources, deploys the VM, waits for SSH, and runs
 the RAID playbook automatically. Specify `-SshPrivateKeyFile` when the private
@@ -58,7 +60,9 @@ key uses another path. For an OpenSSH certificate, also pass
 intentional. The deployment reads port 22222 from the Bicep outputs and passes
 it to Ansible automatically.
 
-Install Ansible in WSL before running the deployment, for example on Ubuntu:
+Install Ansible or `uv` in WSL before running the deployment. When only `uv`
+is present, the script runs `ansible-core` ephemerally through `uvx`. To install
+Ansible persistently on Ubuntu:
 
 ```bash
 sudo apt-get update
@@ -95,8 +99,10 @@ allows Ubuntu to boot when the array is unavailable; `krea2pipe` then waits and
 retries `data.mount` instead of writing to the OS disk.
 
 Both regular SSH keys and OpenSSH certificates are supported by the inventory
-example. Private keys and issued certificates must remain outside this
-repository. For direct access outside Ansible, connect with `ssh -p 22222`.
+example. The deployment also converts RFC4716 (`BEGIN SSH2 PUBLIC KEY`) public
+keys to OpenSSH format in memory. Private keys and issued certificates must
+remain outside this repository. For direct access outside Ansible, connect
+with `ssh -p 22222`.
 
 ## Provisioning order
 

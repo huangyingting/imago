@@ -23,8 +23,27 @@ class RaidContractTests(unittest.TestCase):
     def test_bicep_uses_scsi_and_four_independent_disks(self):
         self.assertIn("diskControllerType: 'SCSI'", BICEP)
         self.assertIn("var dataDiskCount = 4", BICEP)
-        self.assertIn("var dataDiskSizeGB = 128", BICEP)
+        self.assertIn("param dataDiskSizeGB int = 128", BICEP)
         self.assertIn("deleteOption: 'Detach'", BICEP)
+
+    def test_regular_priority_and_small_disks_can_be_overridden(self):
+        self.assertIn("param vmPriority string = 'Spot'", BICEP)
+        self.assertIn("vmPriority == 'Spot'", BICEP)
+        self.assertIn("priority: vmPriority", BICEP)
+        self.assertIn("[string]$VmPriority = 'Spot'", DEPLOY)
+        self.assertIn("[int]$DataDiskSizeGB = 128", DEPLOY)
+        self.assertIn('"vmPriority=$VmPriority"', DEPLOY)
+        self.assertIn('"dataDiskSizeGB=$DataDiskSizeGB"', DEPLOY)
+
+    def test_standard_security_type_is_applied_only_at_vm_creation(self):
+        self.assertIn("param applyStandardSecurityType bool = true", BICEP)
+        self.assertIn("securityProfile: applyStandardSecurityType ?", BICEP)
+        self.assertIn("function Test-AzureVmExists", DEPLOY)
+        self.assertIn("applyStandardSecurityType=$(", DEPLOY)
+
+    def test_deployment_accepts_rfc4716_public_keys(self):
+        self.assertIn("BEGIN SSH2 PUBLIC KEY", DEPLOY)
+        self.assertIn("-i -m RFC4716", DEPLOY)
 
     def test_ssh_uses_port_22222_at_guest_subnet_and_nic(self):
         self.assertIn("var sshPort = 22222", BICEP)
@@ -36,10 +55,12 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("destinationPortRange: string(sshPort)", BICEP)
         self.assertNotIn("destinationPortRange: '22'", BICEP)
         self.assertIn("name: 'configure-ssh-port'", BICEP)
-        self.assertIn("Port ${sshPort}", BICEP)
+        self.assertIn("'__SSH_PORT__', string(sshPort)", BICEP)
+        self.assertIn("Port __SSH_PORT__", BICEP)
+        self.assertIn("install -d -m 0755 /run/sshd", BICEP)
         self.assertIn("systemctl disable --now ssh.socket", BICEP)
         self.assertIn("systemctl restart ssh.service", BICEP)
-        self.assertIn("sport = :${sshPort}", BICEP)
+        self.assertIn("sport = :__SSH_PORT__", BICEP)
         self.assertIn("sport = :22", BICEP)
         self.assertIn("ansible_port: 22222", INVENTORY)
         self.assertIn("ansible_port = $sshPort", DEPLOY)
@@ -72,10 +93,11 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("$script:Wsl.Source chmod 0600", DEPLOY)
         self.assertIn("$script:Wsl.Source rm -rf", DEPLOY)
         self.assertIn("command -v ansible-playbook", DEPLOY)
-        self.assertIn("& $script:Wsl.Source $script:AnsiblePlaybook", DEPLOY)
+        self.assertIn("command -v uvx", DEPLOY)
+        self.assertIn("& $script:Wsl.Source $script:AnsibleExecutable", DEPLOY)
         self.assertLess(
             DEPLOY.index("'deployment', 'group', 'create'"),
-            DEPLOY.index("& $script:Wsl.Source $script:AnsiblePlaybook"),
+            DEPLOY.index("& $script:Wsl.Source $script:AnsibleExecutable"),
         )
 
 
