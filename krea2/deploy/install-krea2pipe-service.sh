@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# This file is executed directly on Linux; .gitattributes enforces LF endings.
 set -Eeuo pipefail
 
 APP_HOME="/data/krea2"

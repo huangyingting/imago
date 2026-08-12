@@ -1,0 +1,216 @@
+---
+- name: Require a supported Caddy build architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture == 'x86_64'
+    fail_msg: >-
+      The pinned Caddy build currently supports x86-64 workers only.
+    quiet: true
+
+- name: Inspect the installed xcaddy version
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/xcaddy
+      - version
+  register: xcaddy_version_check
+  changed_when: false
+  failed_when: false
+
+- name: Install the pinned xcaddy builder with Go
+  ansible.builtin.command:
+    argv:
+      - /usr/local/go/bin/go
+      - install
+      - >-
+        github.com/caddyserver/xcaddy/cmd/xcaddy@{{ xcaddy_version }}
+  environment:
+    GOBIN: /usr/local/bin
+    GOTOOLCHAIN: local
+  when: >-
+    xcaddy_version_check.rc != 0
+    or ((xcaddy_version_check.stdout | trim).split() | first) != xcaddy_version
+  changed_when: true
+
+- name: Verify the pinned xcaddy builder
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/xcaddy
+      - version
+  register: xcaddy_version_verify
+  changed_when: false
+  failed_when: >-
+    ((xcaddy_version_verify.stdout | trim).split() | first) != xcaddy_version
+
+- name: Inspect the installed Caddy version
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/caddy
+      - version
+  register: caddy_version_check
+  changed_when: false
+  failed_when: false
+
+- name: Inspect installed Caddy module versions
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/caddy
+      - list-modules
+      - --packages
+      - --versions
+      - --skip-standard
+  register: caddy_module_check
+  changed_when: false
+  failed_when: false
+
+- name: Record whether the custom Caddy binary must be built
+  ansible.builtin.set_fact:
+    caddy_build_required: >-
+      {{
+        caddy_version_check.rc != 0
+        or ((caddy_version_check.stdout | trim).split() | first) != caddy_version
+        or caddy_module_check.rc != 0
+        or ((caddy_security_version ~ ' ' ~ caddy_security_module)
+          not in caddy_module_check.stdout)
+      }}
+
+- name: Create the temporary Caddy build directory
+  ansible.builtin.file:
+    path: /var/tmp/krea2-caddy-build
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  when: caddy_build_required | bool
+
+- name: Build pinned Caddy with pinned Caddy Security
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/xcaddy
+      - build
+      - "{{ caddy_version }}"
+      - --with
+      - "{{ caddy_security_module }}@{{ caddy_security_version }}"
+      - --output
+      - /var/tmp/krea2-caddy-build/caddy
+    chdir: /var/tmp/krea2-caddy-build
+  environment:
+    CGO_ENABLED: '0'
+    GOTOOLCHAIN: local
+    PATH: /usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
+  when: caddy_build_required | bool
+  changed_when: true
+
+- name: Verify the newly built Caddy version
+  ansible.builtin.command:
+    argv:
+      - /var/tmp/krea2-caddy-build/caddy
+      - version
+  register: caddy_built_version
+  when: caddy_build_required | bool
+  changed_when: false
+  failed_when: >-
+    ((caddy_built_version.stdout | trim).split() | first) != caddy_version
+
+- name: Verify Caddy Security in the newly built binary
+  ansible.builtin.command:
+    argv:
+      - /var/tmp/krea2-caddy-build/caddy
+      - list-modules
+      - --packages
+      - --versions
+      - --skip-standard
+  register: caddy_built_modules
+  when: caddy_build_required | bool
+  changed_when: false
+  failed_when: >-
+    (caddy_security_version ~ ' ' ~ caddy_security_module)
+    not in caddy_built_modules.stdout
+
+- name: Install the verified Caddy binary atomically
+  ansible.builtin.copy:
+    src: /var/tmp/krea2-caddy-build/caddy
+    dest: /usr/bin/caddy
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0755'
+  register: caddy_binary_install
+  when: caddy_build_required | bool
+
+- name: Remove the temporary Caddy build directory
+  ansible.builtin.file:
+    path: /var/tmp/krea2-caddy-build
+    state: absent
+
+- name: Create the Caddy system group
+  ansible.builtin.group:
+    name: caddy
+    system: true
+    state: present
+
+- name: Create the Caddy service account
+  ansible.builtin.user:
+    name: caddy
+    group: caddy
+    home: /var/lib/caddy
+    shell: /usr/sbin/nologin
+    system: true
+    create_home: true
+    state: present
+
+- name: Create Caddy configuration and state directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - path: /etc/caddy
+      owner: root
+      group: caddy
+      mode: '0750'
+    - path: /var/lib/caddy
+      owner: caddy
+      group: caddy
+      mode: '0750'
+    - path: /var/lib/caddy/.config
+      owner: caddy
+      group: caddy
+      mode: '0750'
+    - path: /var/lib/caddy/.local/share
+      owner: caddy
+      group: caddy
+      mode: '0750'
+
+- name: Install the Caddy systemd service
+  ansible.builtin.template:
+    src: caddy.service.j2
+    dest: /etc/systemd/system/caddy.service
+    owner: root
+    group: root
+    mode: '0644'
+  register: caddy_service_unit
+
+- name: Enable Caddy without managing or starting its configuration
+  ansible.builtin.systemd_service:
+    name: caddy.service
+    enabled: true
+    daemon_reload: true
+
+- name: Verify the Caddy service is enabled
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-enabled
+      - --quiet
+      - caddy.service
+  changed_when: false
+
+- name: Report manual Caddy configuration ownership
+  ansible.builtin.debug:
+    msg: >-
+      caddy.service is installed and enabled. Create /etc/caddy/Caddyfile
+      manually, then validate it with /usr/bin/caddy validate and start or
+      restart caddy.service.
+...

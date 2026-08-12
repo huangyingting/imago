@@ -1,0 +1,34 @@
+---
+- name: Install the ComfyUI systemd service
+  ansible.builtin.template:
+    src: comfy.service.j2
+    dest: /etc/systemd/system/comfy.service
+    owner: root
+    group: root
+    mode: '0644'
+  register: comfy_service_unit
+
+- name: Enable and start the ComfyUI service
+  ansible.builtin.systemd_service:
+    name: comfy.service
+    enabled: true
+    daemon_reload: true
+    state: restarted
+
+- name: Wait for ComfyUI loopback listener
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 8080
+    connect_timeout: 5
+    delay: 2
+    timeout: 600
+
+- name: Verify the ComfyUI service is active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - --quiet
+      - comfy.service
+  changed_when: false
+...

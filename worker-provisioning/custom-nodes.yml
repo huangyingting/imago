@@ -1,0 +1,110 @@
+---
+custom_node_manifest_version: 1
+
+# Destinations are relative to /data/ComfyUI/custom_nodes. Each repository is
+# checked out at an immutable commit and retains the requested URL as origin.
+comfyui_custom_nodes:
+  - name: Comfyroll Custom Nodes
+    repository: https://github.com/Suzie1/ComfyUI_Comfyroll_CustomNodes
+    version: d78b780ae43fcf8c6b7c6505e6ffb4584281ceca
+    destination: ComfyUI_Comfyroll_CustomNodes
+
+  - name: Impact Subpack
+    repository: https://github.com/ltdrdata/ComfyUI-Impact-Subpack
+    version: 50c7b71a6a224734cc9b21963c6d1926816a97f1
+    destination: ComfyUI-Impact-Subpack
+
+  - name: rgthree-comfy
+    repository: https://github.com/rgthree/rgthree-comfy
+    version: 6b76ee6f2c5a007710b5a16f97c94330d6ecc871
+    destination: rgthree-comfy
+
+  - name: KJNodes
+    repository: https://github.com/kijai/ComfyUI-KJNodes
+    version: 6ab7e8130e449ed2c0037589bcf84146ceb7fc9c
+    destination: ComfyUI-KJNodes
+
+  - name: Use Everywhere
+    repository: https://github.com/chrisgoringe/cg-use-everywhere
+    version: 50ae9f8c5d8b9538589663c90a15d4067a02969c
+    destination: cg-use-everywhere
+
+  - name: ComfyUI Essentials
+    repository: https://github.com/cubiq/ComfyUI_essentials
+    version: 9d9f4bedfc9f0321c19faf71855e228c93bd0dc9
+    destination: ComfyUI_essentials
+
+  - name: LongCat Image
+    repository: https://github.com/sooxt98/comfyui_longcat_image
+    version: b081d42abd2393fe947c7667402ec48faf137bab
+    destination: comfyui_longcat_image
+
+  - name: Ultimate SD Upscale
+    repository: https://github.com/ssitu/ComfyUI_UltimateSDUpscale
+    version: a5547db9e1d07d3318bb21e9e9c474f4c1e9c8df
+    destination: ComfyUI_UltimateSDUpscale
+
+  - name: Latent Utils
+    repository: https://github.com/lrzjason/Comfyui-LatentUtils
+    version: 04a467ecbc2feae34cb7ed6f17288123f383057f
+    destination: Comfyui-LatentUtils
+
+  - name: Save Image With Metadata
+    repository: https://github.com/nkchocoai/ComfyUI-SaveImageWithMetaData
+    version: c9a87453bc4257614c87d28a64a5be9c4fdccba9
+    destination: ComfyUI-SaveImageWithMetaData
+
+  - name: Euler Discrete Scheduler
+    repository: https://github.com/erosDiffusion/ComfyUI-EulerDiscreteScheduler
+    version: eb5bd4dc43ad15becb62e387fa4d07503a4a3737
+    destination: ComfyUI-EulerDiscreteScheduler
+
+  - name: Image Saver
+    repository: https://github.com/alexopus/ComfyUI-Image-Saver
+    version: 205d66a9d8035e3ad2ba6c61b7ebf7871664e472
+    destination: ComfyUI-Image-Saver
+
+  - name: Simple Prompt Batcher
+    repository: https://github.com/ai-joe-git/ComfyUI-Simple-Prompt-Batcher
+    version: f7f14462ff06a50cac6c14b668b822f6e2640a54
+    destination: ComfyUI-Simple-Prompt-Batcher
+
+  - name: VibeVoice
+    repository: https://github.com/Enemyx-net/VibeVoice-ComfyUI
+    version: b0a8efc23c9d902d7ebd8fe3f79515a23d343bc2
+    destination: VibeVoice-ComfyUI
+
+  - name: SeedVR2 Video Upscaler
+    repository: https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
+    version: 4490bd1f482e026674543386bb2a4d176da245b9
+    destination: ComfyUI-SeedVR2_VideoUpscaler
+
+  - name: WAS Node Suite
+    repository: https://github.com/ltdrdata/was-node-suite-comfyui
+    version: 44de705818d4663fefefde57ffe0ea5a9ea39df4
+    destination: was-node-suite-comfyui
+
+  - name: Z-Image Power Nodes
+    repository: https://github.com/martin-rizzo/ComfyUI-ZImagePowerNodes
+    version: 24177f1ca160a85e6ebb7d95d4e211eb313a4ad4
+    destination: ComfyUI-ZImagePowerNodes
+
+  - name: Conditioning Noise Injection
+    repository: https://github.com/BigStationW/ComfyUi-ConditioningNoiseInjection
+    version: 339c3be4ffaa67a2807e86112a2143620d878b6f
+    destination: ComfyUi-ConditioningNoiseInjection
+
+  - name: Impact Pack
+    repository: https://github.com/ltdrdata/ComfyUI-Impact-Pack
+    version: 429d0159ad429e64d2b3916e6e7be9c22d025c3c
+    destination: ComfyUI-Impact-Pack
+
+  - name: Krea Seed Variance Enhancer
+    repository: https://github.com/harukimix/KreaSeedVarianceEnhancer
+    version: 1515d23a5b399a44ccd97482e1105a43937268ae
+    destination: KreaSeedVarianceEnhancer
+
+  - name: RES4LYF
+    repository: https://github.com/ClownsharkBatwing/RES4LYF
+    version: 26036f647ca15d3048a193daf99a40cecfc3820d
+    destination: RES4LYF

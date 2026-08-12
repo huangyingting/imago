@@ -1,4 +1,113 @@
 ---
+- name: Require the supported Go architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture == 'x86_64'
+    fail_msg: >-
+      The pinned Go archive supports x86-64 Linux workers, but Ansible detected
+      {{ ansible_architecture }}.
+    quiet: true
+
+- name: Inspect the installed Go version
+  ansible.builtin.command:
+    argv:
+      - /usr/local/go/bin/go
+      - version
+  register: go_version_check
+  changed_when: false
+  failed_when: false
+
+- name: Record whether Go must be installed
+  ansible.builtin.set_fact:
+    go_install_required: >-
+      {{
+        go_version_check.rc != 0
+        or (go_version_check.stdout | trim)
+           != ('go version go' ~ go_version ~ ' linux/amd64')
+      }}
+
+- name: Download the official Go archive
+  ansible.builtin.get_url:
+    url: "{{ go_archive_url }}"
+    dest: "/tmp/go{{ go_version }}.linux-amd64.tar.gz"
+    checksum: "sha256:{{ go_archive_sha256 }}"
+    owner: root
+    group: root
+    mode: '0644'
+  when: go_install_required | bool
+
+- name: Inspect the downloaded Go archive
+  ansible.builtin.stat:
+    path: "/tmp/go{{ go_version }}.linux-amd64.tar.gz"
+    get_checksum: false
+  register: go_archive_status
+  when: go_install_required | bool
+
+- name: Require the exact Go archive size
+  ansible.builtin.assert:
+    that:
+      - go_archive_status.stat.exists
+      - go_archive_status.stat.isreg
+      - go_archive_status.stat.size | int == go_archive_size | int
+    fail_msg: >-
+      The downloaded Go archive does not match the pinned size of
+      {{ go_archive_size }} bytes.
+    quiet: true
+  when: go_install_required | bool
+
+- name: Remove an existing Go installation before extraction
+  ansible.builtin.file:
+    path: /usr/local/go
+    state: absent
+  when: go_install_required | bool
+
+- name: Extract Go under the official installation root
+  ansible.builtin.unarchive:
+    src: "/tmp/go{{ go_version }}.linux-amd64.tar.gz"
+    dest: /usr/local
+    remote_src: true
+    owner: root
+    group: root
+  when: go_install_required | bool
+
+- name: Remove the downloaded Go archive
+  ansible.builtin.file:
+    path: "/tmp/go{{ go_version }}.linux-amd64.tar.gz"
+    state: absent
+  when: go_install_required | bool
+
+- name: Add Go to the system-wide shell path
+  ansible.builtin.copy:
+    content: |
+      export PATH="/usr/local/go/bin:$PATH"
+    dest: /etc/profile.d/golang.sh
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Link Go commands into the default system path
+  ansible.builtin.file:
+    src: "/usr/local/go/bin/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+    owner: root
+    group: root
+    force: true
+  loop:
+    - go
+    - gofmt
+
+- name: Verify the pinned Go toolchain
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/go
+      - version
+  register: go_version_verify
+  changed_when: false
+  failed_when: >-
+    (go_version_verify.stdout | trim)
+    != ('go version go' ~ go_version ~ ' linux/amd64')
+
 - name: Ensure the administrator Bash profile exists
   ansible.builtin.file:
     path: "{{ worker_admin_home }}/.bashrc"

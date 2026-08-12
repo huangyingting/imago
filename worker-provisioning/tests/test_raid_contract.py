@@ -1,6 +1,7 @@
 """Regression checks for the Azure worker RAID contract."""
 
 from pathlib import Path
+import re
 import unittest
 
 
@@ -14,6 +15,30 @@ DEVELOPER_TASKS = (
     ROOT / "ansible" / "tasks" / "developer-tools.yml"
 ).read_text()
 COMFYUI_TASKS = (ROOT / "ansible" / "tasks" / "comfyui.yml").read_text()
+CADDY_TASKS = (ROOT / "ansible" / "tasks" / "caddy.yml").read_text()
+CADDY_SERVICE = (
+    ROOT / "ansible" / "templates" / "caddy.service.j2"
+).read_text()
+COMFY_SERVICE_TASKS = (
+    ROOT / "ansible" / "tasks" / "comfy-service.yml"
+).read_text()
+COMFY_SERVICE = (
+    ROOT / "ansible" / "templates" / "comfy.service.j2"
+).read_text()
+KREA2PIPE_TASKS = (
+    ROOT / "ansible" / "tasks" / "krea2pipe.yml"
+).read_text()
+KREA2PIPE_INSTALLER_PATH = (
+    ROOT.parent / "krea2" / "deploy" / "install-krea2pipe-service.sh"
+)
+KREA2PIPE_INSTALLER = KREA2PIPE_INSTALLER_PATH.read_text()
+CUSTOM_NODE_TASKS = (
+    ROOT / "ansible" / "tasks" / "custom-nodes.yml"
+).read_text()
+CUSTOM_NODE_INSTALL_TASKS = (
+    ROOT / "ansible" / "tasks" / "install-custom-node.yml"
+).read_text()
+CUSTOM_NODE_MANIFEST = (ROOT / "custom-nodes.yml").read_text()
 MODEL_TASKS = (ROOT / "ansible" / "tasks" / "models.yml").read_text()
 MODEL_DOWNLOAD_TASKS = (
     ROOT / "ansible" / "tasks" / "download-model.yml"
@@ -32,12 +57,12 @@ class RaidContractTests(unittest.TestCase):
             self.assertIn(f"      - {lun}", PLAYBOOK)
         self.assertIn("ansible.builtin.wait_for_connection", PLAYBOOK)
 
-    def test_bicep_uses_scsi_and_four_independent_disks(self):
+    def test_bicep_defaults_to_four_128_gib_standard_ssd_disks(self):
         self.assertIn("diskControllerType: 'SCSI'", BICEP)
         self.assertIn("var dataDiskCount = 4", BICEP)
         self.assertIn("param dataDiskSizeGB int = 128", BICEP)
         self.assertIn(
-            "param dataDiskStorageAccountType string = 'Standard_LRS'", BICEP
+            "param dataDiskStorageAccountType string = 'StandardSSD_LRS'", BICEP
         )
         self.assertIn("name: dataDiskStorageAccountType", BICEP)
         self.assertIn("deleteOption: 'Detach'", BICEP)
@@ -49,7 +74,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("[string]$VmPriority = 'Spot'", DEPLOY)
         self.assertIn("[int]$DataDiskSizeGB = 128", DEPLOY)
         self.assertIn(
-            "[string]$DataDiskStorageAccountType = 'Standard_LRS'", DEPLOY
+            "[string]$DataDiskStorageAccountType = 'StandardSSD_LRS'", DEPLOY
         )
         self.assertIn('"vmPriority=$VmPriority"', DEPLOY)
         self.assertIn('"dataDiskSizeGB=$DataDiskSizeGB"', DEPLOY)
@@ -80,7 +105,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("var sshPort = 2222", BICEP)
         self.assertIn("resource subnetNetworkSecurityGroup", BICEP)
         self.assertIn("resource nicNetworkSecurityGroup", BICEP)
-        self.assertEqual(BICEP.count("securityRules: sshSecurityRules"), 2)
+        self.assertEqual(BICEP.count("securityRules: networkSecurityRules"), 2)
         self.assertIn("id: subnetNetworkSecurityGroup.id", BICEP)
         self.assertIn("id: nicNetworkSecurityGroup.id", BICEP)
         self.assertIn("destinationPortRange: string(sshPort)", BICEP)
@@ -95,6 +120,18 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("sport = :22", BICEP)
         self.assertIn("ansible_port: 2222", INVENTORY)
         self.assertIn("ansible_port = $sshPort", DEPLOY)
+
+    def test_http_and_https_are_open_at_subnet_and_nic_but_8080_is_not(self):
+        self.assertIn("var networkSecurityRules = [", BICEP)
+        self.assertIn("name: 'AllowHttpFromInternet'", BICEP)
+        self.assertIn("name: 'AllowHttpsFromInternet'", BICEP)
+        self.assertIn("priority: 110", BICEP)
+        self.assertIn("priority: 120", BICEP)
+        self.assertIn("sourceAddressPrefix: 'Internet'", BICEP)
+        self.assertIn("destinationPortRange: '80'", BICEP)
+        self.assertIn("destinationPortRange: '443'", BICEP)
+        self.assertNotIn("destinationPortRange: '8080'", BICEP)
+        self.assertEqual(BICEP.count("securityRules: networkSecurityRules"), 2)
 
     def test_creation_requires_opt_in_and_pristine_disks(self):
         self.assertIn("raid_allow_create: true", INVENTORY)
@@ -120,6 +157,7 @@ class RaidContractTests(unittest.TestCase):
     def test_deployment_runs_raid_automation_after_azure(self):
         self.assertIn("[Alias('SkipRaidConfiguration')]", DEPLOY)
         self.assertIn("[switch]$SkipGuestConfiguration", DEPLOY)
+        self.assertIn("[ValidateSet('azureuser')]", DEPLOY)
         self.assertIn("$outputs.publicIpAddress.value", DEPLOY)
         self.assertIn("raid_allow_create = $true", DEPLOY)
         self.assertIn("$script:Wsl.Source chmod 0600", DEPLOY)
@@ -132,29 +170,58 @@ class RaidContractTests(unittest.TestCase):
             DEPLOY.index("& $script:Wsl.Source $script:AnsibleExecutable"),
         )
 
-    def test_playbook_orders_raid_before_comfyui(self):
+    def test_playbook_orders_raid_comfyui_custom_nodes_and_models(self):
         imports = [
             "tasks/system.yml",
             "tasks/nvidia.yml",
             "tasks/raid.yml",
             "tasks/developer-tools.yml",
+            "tasks/caddy.yml",
             "tasks/comfyui.yml",
+            "tasks/custom-nodes.yml",
             "tasks/models.yml",
+            "tasks/comfy-service.yml",
+            "tasks/krea2pipe.yml",
         ]
         for task_file in imports:
             self.assertIn(f"ansible.builtin.import_tasks: {task_file}", PLAYBOOK)
         self.assertLess(
             PLAYBOOK.index("tasks/raid.yml"),
+            PLAYBOOK.index("tasks/caddy.yml"),
+        )
+        self.assertLess(
+            PLAYBOOK.index("tasks/developer-tools.yml"),
+            PLAYBOOK.index("tasks/caddy.yml"),
+        )
+        self.assertLess(
+            PLAYBOOK.index("tasks/caddy.yml"),
             PLAYBOOK.index("tasks/comfyui.yml"),
         )
         self.assertLess(
             PLAYBOOK.index("tasks/comfyui.yml"),
+            PLAYBOOK.index("tasks/custom-nodes.yml"),
+        )
+        self.assertLess(
+            PLAYBOOK.index("tasks/custom-nodes.yml"),
             PLAYBOOK.index("tasks/models.yml"),
+        )
+        self.assertLess(
+            PLAYBOOK.index("tasks/models.yml"),
+            PLAYBOOK.index("tasks/comfy-service.yml"),
+        )
+        self.assertLess(
+            PLAYBOOK.index("tasks/comfy-service.yml"),
+            PLAYBOOK.index("tasks/krea2pipe.yml"),
+        )
+        self.assertEqual(
+            PLAYBOOK.rfind("ansible.builtin.import_tasks:"),
+            PLAYBOOK.index("ansible.builtin.import_tasks: tasks/krea2pipe.yml"),
         )
 
     def test_system_dependencies_include_requested_build_tools(self):
         self.assertIn("build-essential", SYSTEM_TASKS)
         self.assertIn("python3-dev", SYSTEM_TASKS)
+        self.assertIn("rsync", SYSTEM_TASKS)
         self.assertIn("linux-headers-{{ ansible_kernel }}", SYSTEM_TASKS)
 
     def test_nvidia_uses_the_cuda_repository_without_an_extension(self):
@@ -166,7 +233,26 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("nvidia_manage_reboot | default(true) | bool", NVIDIA_TASKS)
         self.assertIn("ansible.builtin.meta: end_play", NVIDIA_TASKS)
 
-    def test_node_24_and_copilot_cli_are_installed_for_admin(self):
+    def test_go_node_24_and_copilot_cli_are_installed(self):
+        self.assertIn("go_version: '1.26.5'", PLAYBOOK)
+        self.assertIn("go1.26.5.linux-amd64.tar.gz", PLAYBOOK)
+        self.assertIn("go_archive_size: 66879095", PLAYBOOK)
+        self.assertIn(
+            "5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053",
+            PLAYBOOK,
+        )
+        self.assertIn("checksum: \"sha256:{{ go_archive_sha256 }}\"", DEVELOPER_TASKS)
+        self.assertIn("path: /usr/local/go", DEVELOPER_TASKS)
+        self.assertIn("dest: /etc/profile.d/golang.sh", DEVELOPER_TASKS)
+        self.assertIn("- /usr/local/bin/go", DEVELOPER_TASKS)
+        self.assertLess(
+            DEVELOPER_TASKS.index("Require the exact Go archive size"),
+            DEVELOPER_TASKS.index("Remove an existing Go installation"),
+        )
+        self.assertLess(
+            DEVELOPER_TASKS.index("Remove an existing Go installation"),
+            DEVELOPER_TASKS.index("Extract Go under the official installation root"),
+        )
         self.assertIn("nvm_version: v0.40.6", PLAYBOOK)
         self.assertIn("node_major_version: '24'", PLAYBOOK)
         self.assertIn("nvm install", DEVELOPER_TASKS)
@@ -178,8 +264,99 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("comfyui_version: v0.32.0", PLAYBOOK)
         self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
         self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
+        self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', COMFYUI_TASKS)
+        self.assertIn('requirements: "{{ comfyui_path }}/requirements.txt"', COMFYUI_TASKS)
+        self.assertIn('dest: "{{ comfyui_path }}/run.sh"', COMFYUI_TASKS)
+        self.assertIn("source .venv/bin/activate", COMFYUI_TASKS)
+        self.assertIn(
+            "exec python main.py --listen 127.0.0.1 --port 8080", COMFYUI_TASKS
+        )
+        self.assertNotIn("python main.py --listen --port 8080", COMFYUI_TASKS)
+        self.assertIn("mode: '0755'", COMFYUI_TASKS)
         self.assertIn("https://download.pytorch.org/whl/cu130", COMFYUI_TASKS)
         self.assertIn("torch.cuda.is_available()", COMFYUI_TASKS)
+
+    def test_custom_node_manifest_pins_requested_repositories(self):
+        requested_repositories = (
+            "Suzie1/ComfyUI_Comfyroll_CustomNodes",
+            "ltdrdata/ComfyUI-Impact-Subpack",
+            "rgthree/rgthree-comfy",
+            "kijai/ComfyUI-KJNodes",
+            "chrisgoringe/cg-use-everywhere",
+            "cubiq/ComfyUI_essentials",
+            "sooxt98/comfyui_longcat_image",
+            "ssitu/ComfyUI_UltimateSDUpscale",
+            "lrzjason/Comfyui-LatentUtils",
+            "nkchocoai/ComfyUI-SaveImageWithMetaData",
+            "erosDiffusion/ComfyUI-EulerDiscreteScheduler",
+            "alexopus/ComfyUI-Image-Saver",
+            "ai-joe-git/ComfyUI-Simple-Prompt-Batcher",
+            "Enemyx-net/VibeVoice-ComfyUI",
+            "numz/ComfyUI-SeedVR2_VideoUpscaler",
+            "ltdrdata/was-node-suite-comfyui",
+            "martin-rizzo/ComfyUI-ZImagePowerNodes",
+            "BigStationW/ComfyUi-ConditioningNoiseInjection",
+            "ltdrdata/ComfyUI-Impact-Pack",
+            "harukimix/KreaSeedVarianceEnhancer",
+            "ClownsharkBatwing/RES4LYF",
+        )
+        requested_destinations = (
+            "ComfyUI_Comfyroll_CustomNodes",
+            "ComfyUI-Impact-Subpack",
+            "rgthree-comfy",
+            "ComfyUI-KJNodes",
+            "cg-use-everywhere",
+            "ComfyUI_essentials",
+            "comfyui_longcat_image",
+            "ComfyUI_UltimateSDUpscale",
+            "Comfyui-LatentUtils",
+            "ComfyUI-SaveImageWithMetaData",
+            "ComfyUI-EulerDiscreteScheduler",
+            "ComfyUI-Image-Saver",
+            "ComfyUI-Simple-Prompt-Batcher",
+            "VibeVoice-ComfyUI",
+            "ComfyUI-SeedVR2_VideoUpscaler",
+            "was-node-suite-comfyui",
+            "ComfyUI-ZImagePowerNodes",
+            "ComfyUi-ConditioningNoiseInjection",
+            "ComfyUI-Impact-Pack",
+            "KreaSeedVarianceEnhancer",
+            "RES4LYF",
+        )
+        for repository in requested_repositories:
+            self.assertIn(f"repository: https://github.com/{repository}", CUSTOM_NODE_MANIFEST)
+        for destination in requested_destinations:
+            self.assertIn(f"destination: {destination}", CUSTOM_NODE_MANIFEST)
+        versions = re.findall(
+            r"(?m)^    version: ([0-9a-f]{40})$", CUSTOM_NODE_MANIFEST
+        )
+        self.assertEqual(len(versions), 21)
+        self.assertEqual(len(set(versions)), 21)
+
+    def test_custom_nodes_are_cloned_recursively_and_verified(self):
+        self.assertIn(
+            "ansible.builtin.include_tasks: install-custom-node.yml",
+            CUSTOM_NODE_TASKS,
+        )
+        self.assertIn("ansible.builtin.git:", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("force: false", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("recursive: true", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("track_submodules: false", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("retries: 3", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("until: custom_node_checkout is succeeded", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("remote\n      - get-url\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("rev-parse\n      - HEAD", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn(
+            'become_user: "{{ worker_admin_user }}"', CUSTOM_NODE_INSTALL_TASKS
+        )
+        self.assertIn("Inspect custom node requirements", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("ansible.builtin.pip:", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("/requirements.txt", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("custom_node_requirements.stat.isreg", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertNotIn("{{ custom_node.destination }}/.venv", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("Verify the combined ComfyUI Python environment", CUSTOM_NODE_TASKS)
+        self.assertIn("- check", CUSTOM_NODE_TASKS)
 
     def test_model_manifest_pins_requested_assets_and_integrity(self):
         requested_destinations = (
@@ -216,6 +393,83 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("civitai_token_file = $civitaiTokenWsl", DEPLOY)
         self.assertNotIn("civitai_token =", DEPLOY)
         self.assertIn("model_downloads_enabled = -not $SkipModelDownloads", DEPLOY)
+
+    def test_caddy_build_is_pinned_verified_and_installed_with_go(self):
+        self.assertIn("caddy_version: v2.11.4", PLAYBOOK)
+        self.assertIn("xcaddy_version: v0.4.5", PLAYBOOK)
+        self.assertIn("caddy_security_version: v1.1.64", PLAYBOOK)
+        self.assertIn("/usr/local/go/bin/go", CADDY_TASKS)
+        self.assertIn(
+            "github.com/caddyserver/xcaddy/cmd/xcaddy@{{ xcaddy_version }}",
+            CADDY_TASKS,
+        )
+        self.assertIn('"{{ caddy_version }}"', CADDY_TASKS)
+        self.assertIn(
+            '"{{ caddy_security_module }}@{{ caddy_security_version }}"',
+            CADDY_TASKS,
+        )
+        self.assertIn("list-modules", CADDY_TASKS)
+        self.assertIn("--versions", CADDY_TASKS)
+        self.assertIn("dest: /usr/bin/caddy", CADDY_TASKS)
+        self.assertLess(
+            CADDY_TASKS.index("Verify Caddy Security in the newly built binary"),
+            CADDY_TASKS.index("Install the verified Caddy binary atomically"),
+        )
+
+    def test_caddy_service_is_enabled_but_configuration_is_manual(self):
+        self.assertIn("User=caddy", CADDY_SERVICE)
+        self.assertIn("Group=caddy", CADDY_SERVICE)
+        self.assertIn("ConditionPathExists=/etc/caddy/Caddyfile", CADDY_SERVICE)
+        self.assertIn("EnvironmentFile=-/etc/caddy/caddy.env", CADDY_SERVICE)
+        self.assertIn("NoNewPrivileges=true", CADDY_SERVICE)
+        self.assertIn("ProtectSystem=full", CADDY_SERVICE)
+        self.assertIn("CAP_NET_BIND_SERVICE", CADDY_SERVICE)
+        self.assertNotIn("--environ", CADDY_SERVICE)
+        self.assertIn("enabled: true", CADDY_TASKS)
+        self.assertIn("systemctl\n      - is-enabled", CADDY_TASKS)
+        self.assertNotIn("state: started", CADDY_TASKS)
+        self.assertNotIn("state: restarted", CADDY_TASKS)
+        self.assertNotIn("src: Caddyfile.j2", CADDY_TASKS)
+        self.assertNotIn("caddy_azure", CADDY_TASKS)
+        self.assertNotIn("CaddyAzure", DEPLOY)
+        self.assertFalse(
+            (ROOT / "ansible" / "templates" / "Caddyfile.j2").exists()
+        )
+
+    def test_comfy_service_is_hardened_enabled_and_loopback_only(self):
+        self.assertIn(
+            "dest: /etc/systemd/system/comfy.service", COMFY_SERVICE_TASKS
+        )
+        self.assertIn("name: comfy.service", COMFY_SERVICE_TASKS)
+        self.assertIn("enabled: true", COMFY_SERVICE_TASKS)
+        self.assertIn("state: restarted", COMFY_SERVICE_TASKS)
+        self.assertIn("host: 127.0.0.1", COMFY_SERVICE_TASKS)
+        self.assertIn("port: 8080", COMFY_SERVICE_TASKS)
+        self.assertIn("User={{ worker_admin_user }}", COMFY_SERVICE)
+        self.assertIn("Group={{ worker_admin_group }}", COMFY_SERVICE)
+        self.assertIn("Environment=HOME={{ comfyui_path }}", COMFY_SERVICE)
+        self.assertIn("After=cloud-init.service data.mount", COMFY_SERVICE)
+        self.assertIn("ExecStart={{ comfyui_path }}/run.sh", COMFY_SERVICE)
+        self.assertIn("Restart=on-failure", COMFY_SERVICE)
+        self.assertIn("NoNewPrivileges=true", COMFY_SERVICE)
+        self.assertIn("ProtectSystem=strict", COMFY_SERVICE)
+
+    def test_krea2pipe_installer_is_staged_and_invoked_last(self):
+        self.assertIn("worker_admin_user == 'azureuser'", KREA2PIPE_TASKS)
+        self.assertIn("/var/tmp/krea2pipe-source", KREA2PIPE_TASKS)
+        self.assertIn("pyproject.toml", KREA2PIPE_TASKS)
+        self.assertIn("uv.lock", KREA2PIPE_TASKS)
+        self.assertIn("install-krea2pipe-service.sh", KREA2PIPE_TASKS)
+        self.assertNotIn(b"\r", KREA2PIPE_INSTALLER_PATH.read_bytes())
+        self.assertIn(
+            'UV_VERSION: "{{ krea2pipe_uv_version }}"', KREA2PIPE_TASKS
+        )
+        self.assertIn("krea2pipe.service", KREA2PIPE_TASKS)
+        self.assertIn('SERVICE_NAME="krea2pipe"', KREA2PIPE_INSTALLER)
+        self.assertIn(
+            'systemctl enable --now "${SERVICE_NAME}.service"',
+            KREA2PIPE_INSTALLER,
+        )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,71 @@
+---
+- name: "Check out custom node | {{ custom_node.name }}"
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.git:
+    repo: "{{ custom_node.repository }}"
+    dest: "{{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}"
+    version: "{{ custom_node.version }}"
+    update: true
+    force: false
+    recursive: true
+    track_submodules: false
+  register: custom_node_checkout
+  retries: 3
+  delay: 10
+  until: custom_node_checkout is succeeded
+
+- name: "Read custom node origin | {{ custom_node.name }}"
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}"
+      - remote
+      - get-url
+      - origin
+  register: custom_node_origin
+  changed_when: false
+
+- name: "Read custom node revision | {{ custom_node.name }}"
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}"
+      - rev-parse
+      - HEAD
+  register: custom_node_revision
+  changed_when: false
+
+- name: "Verify custom node checkout | {{ custom_node.name }}"
+  ansible.builtin.assert:
+    that:
+      - custom_node_origin.stdout | trim == custom_node.repository
+      - custom_node_revision.stdout | trim == custom_node.version
+    fail_msg: >-
+      {{ custom_node.name }} does not match its pinned origin and revision.
+    quiet: true
+
+- name: "Inspect custom node requirements | {{ custom_node.name }}"
+  ansible.builtin.stat:
+    path: >-
+      {{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}/requirements.txt
+  register: custom_node_requirements
+
+- name: "Install custom node requirements | {{ custom_node.name }}"
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.pip:
+    requirements: >-
+      {{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}/requirements.txt
+    state: present
+    virtualenv: "{{ comfyui_path }}/.venv"
+    chdir: "{{ comfyui_path }}/custom_nodes/{{ custom_node.destination }}"
+  when:
+    - custom_node_requirements.stat.exists
+    - custom_node_requirements.stat.isreg

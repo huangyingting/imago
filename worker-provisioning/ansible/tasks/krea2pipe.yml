@@ -1,0 +1,84 @@
+---
+- name: Require the krea2pipe installer service account
+  ansible.builtin.assert:
+    that:
+      - worker_admin_user == 'azureuser'
+    fail_msg: >-
+      install-krea2pipe-service.sh owns the krea2pipe service contract and
+      currently requires the azureuser account. Deploy with AdminUsername
+      azureuser or update the application-owned installer first.
+    quiet: true
+
+- name: Remove the previous krea2pipe source staging tree
+  ansible.builtin.file:
+    path: /var/tmp/krea2pipe-source
+    state: absent
+
+- name: Create the krea2pipe source staging directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - /var/tmp/krea2pipe-source
+    - /var/tmp/krea2pipe-source/deploy
+    - /var/tmp/krea2pipe-source/src
+
+- name: Stage locked krea2pipe project files
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../krea2/{{ item }}"
+    dest: "/var/tmp/krea2pipe-source/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - README.md
+    - krea2pipe.toml
+    - pyproject.toml
+    - uv.lock
+
+- name: Stage the krea2pipe service installer
+  ansible.builtin.copy:
+    src: >-
+      {{ playbook_dir }}/../../krea2/deploy/install-krea2pipe-service.sh
+    dest: /var/tmp/krea2pipe-source/deploy/install-krea2pipe-service.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Stage the krea2pipe Python package
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../krea2/src/"
+    dest: /var/tmp/krea2pipe-source/src/
+    owner: root
+    group: root
+    mode: preserve
+
+- name: Install and start krea2pipe with its application-owned installer
+  ansible.builtin.command:
+    argv:
+      - /var/tmp/krea2pipe-source/deploy/install-krea2pipe-service.sh
+  environment:
+    UV_VERSION: "{{ krea2pipe_uv_version }}"
+  changed_when: true
+
+- name: Verify the krea2pipe service is enabled
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-enabled
+      - --quiet
+      - krea2pipe.service
+  changed_when: false
+
+- name: Verify the krea2pipe service is active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - --quiet
+      - krea2pipe.service
+  changed_when: false
+...
