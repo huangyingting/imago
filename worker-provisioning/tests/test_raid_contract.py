@@ -14,6 +14,11 @@ DEVELOPER_TASKS = (
     ROOT / "ansible" / "tasks" / "developer-tools.yml"
 ).read_text()
 COMFYUI_TASKS = (ROOT / "ansible" / "tasks" / "comfyui.yml").read_text()
+MODEL_TASKS = (ROOT / "ansible" / "tasks" / "models.yml").read_text()
+MODEL_DOWNLOAD_TASKS = (
+    ROOT / "ansible" / "tasks" / "download-model.yml"
+).read_text()
+MODEL_MANIFEST = (ROOT / "models.yml").read_text()
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 
@@ -134,12 +139,17 @@ class RaidContractTests(unittest.TestCase):
             "tasks/raid.yml",
             "tasks/developer-tools.yml",
             "tasks/comfyui.yml",
+            "tasks/models.yml",
         ]
         for task_file in imports:
             self.assertIn(f"ansible.builtin.import_tasks: {task_file}", PLAYBOOK)
         self.assertLess(
             PLAYBOOK.index("tasks/raid.yml"),
             PLAYBOOK.index("tasks/comfyui.yml"),
+        )
+        self.assertLess(
+            PLAYBOOK.index("tasks/comfyui.yml"),
+            PLAYBOOK.index("tasks/models.yml"),
         )
 
     def test_system_dependencies_include_requested_build_tools(self):
@@ -170,6 +180,42 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
         self.assertIn("https://download.pytorch.org/whl/cu130", COMFYUI_TASKS)
         self.assertIn("torch.cuda.is_available()", COMFYUI_TASKS)
+
+    def test_model_manifest_pins_requested_assets_and_integrity(self):
+        requested_destinations = (
+            "diffusion_models/moodyKrea2Mix_v50BF16.safetensors",
+            "diffusion_models/krea2_turbo_bf16.safetensors",
+            "vae/qwen_image_vae.safetensors",
+            "text_encoders/qwen3vl_4b_bf16.safetensors",
+            "text_encoders/qwen3VL4BAbliteratedComfyui_v10.safetensors",
+            "SEEDVR2/seedvr2_ema_7b_fp16.safetensors",
+            "SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
+            "SEEDVR2/ema_vae_fp16.safetensors",
+            "upscale_models/4xNomosWebPhoto_RealPLKSR.pth",
+            "upscale_models/1xSkinContrast-High-SuperUltraCompact.pth",
+            "upscale_models/4x-ClearRealityV1.pth",
+        )
+        for destination in requested_destinations:
+            self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
+        self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 11)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 11)
+        self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
+        self.assertNotIn("token=", MODEL_MANIFEST.lower())
+
+    def test_model_downloads_are_resumable_verified_and_atomic(self):
+        self.assertIn("ansible.builtin.include_tasks: download-model.yml", MODEL_TASKS)
+        self.assertIn(".part", MODEL_DOWNLOAD_TASKS)
+        self.assertIn("--continue-at -", MODEL_DOWNLOAD_TASKS)
+        self.assertIn("checksum_algorithm: sha256", MODEL_DOWNLOAD_TASKS)
+        self.assertIn("Publish verified model atomically", MODEL_DOWNLOAD_TASKS)
+        self.assertIn("no_log: true", MODEL_DOWNLOAD_TASKS)
+
+    def test_deployment_stages_civitai_token_outside_inventory(self):
+        self.assertIn("[System.Security.SecureString]$CivitaiToken", DEPLOY)
+        self.assertIn("civitai_token_file = $civitaiTokenWsl", DEPLOY)
+        self.assertNotIn("civitai_token =", DEPLOY)
+        self.assertIn("model_downloads_enabled = -not $SkipModelDownloads", DEPLOY)
 
 
 if __name__ == "__main__":

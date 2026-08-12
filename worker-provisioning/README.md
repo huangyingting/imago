@@ -6,15 +6,15 @@ It stays separate from the application and monitor so each has one owner:
 - `infra/` creates Azure worker resources such as the VM, data disks, network,
   and managed identity.
 - `ansible/` configures the Linux guest over SSH: build dependencies, CUDA,
-  RAID and `/data`, developer tools, and ComfyUI. Model assets and the krea2
-  service remain later provisioning steps.
-- `models.yml` records the desired models and LoRAs. Model binaries do not
-  belong in Git.
+  RAID and `/data`, developer tools, ComfyUI, and its pinned model assets. The
+  krea2 service remains a later provisioning step.
+- `models.yml` records model URLs, destinations, exact sizes, and SHA-256
+  checksums. Model binaries do not belong in Git.
 
 Bicep creates only Azure resources and the minimum first-boot SSH bootstrap.
 All normal guest packages and applications belong in Ansible. The template
 contains no VM extensions: cloud-init moves SSH to TCP <ssh-port> on first boot,
-while Ansible installs CUDA, Node.js, GitHub Copilot CLI, and ComfyUI.
+while Ansible installs CUDA, Node.js, GitHub Copilot CLI, ComfyUI, and models.
 
 The krea2 systemd unit remains owned by
 `../krea2/deploy/install-krea2pipe-service.sh`. Provisioning will invoke that
@@ -45,6 +45,8 @@ installer rather than copy or recreate its service definition.
 Deploy from PowerShell, choosing the region and VM size:
 
 ```powershell
+$civitaiToken = Read-Host 'Civitai API token' -AsSecureString
+
 .\worker-provisioning\infra\deploy.ps1 `
   -SubscriptionId '<subscription-id>' `
   -ResourceGroup 'rg-example-worker' `
@@ -52,13 +54,16 @@ Deploy from PowerShell, choosing the region and VM size:
   -VmName 'krea2-worker-01' `
   -VmSize 'Standard_NC24ads_A100_v4' `
   -SshPublicKeyFile "$HOME\.ssh\id_ed25519.pub" `
-  -SshSourceAddressPrefix '<your-public-ip>/32'
+  -SshSourceAddressPrefix '<your-public-ip>/32' `
+  -CivitaiToken $civitaiToken
 ```
 
 Spot capacity and the selected VM size must be available in the chosen region.
 `VmPriority` defaults to `Spot`; each data disk defaults to 128 GiB and
-`Standard_LRS` HDD. For a small smoke test, pass `-DataDiskSizeGB 16`; use
-`-DataDiskStorageAccountType StandardSSD_LRS` only when SSD is intentional.
+`Standard_LRS` HDD. For a small model-free smoke test, pass
+`-DataDiskSizeGB 16` together with `-SkipModelDownloads`; four 16 GiB disks
+cannot hold the pinned model bundle. Use `-DataDiskStorageAccountType
+StandardSSD_LRS` only when SSD is intentional.
 The script derives the private key path by removing `.pub`, preflights Ansible
 in WSL before creating Azure resources, deploys the VM, waits for SSH, and runs
 the full guest playbook automatically. Specify `-SshPrivateKeyFile` when the private
@@ -69,6 +74,11 @@ intentional. The older `-SkipRaidConfiguration` name remains as an alias. The
 deployment reads port <ssh-port> from the Bicep outputs and passes it to Ansible
 automatically. Standard security type and cloud-init custom data are supplied
 only when creating a VM because Azure treats both properties as create-only.
+The Civitai token is accepted as a PowerShell `SecureString`, written only to a
+mode-0600 temporary WSL file, referenced by the ephemeral Ansible inventory,
+and removed with the staged SSH credentials. It is never stored in this
+repository or placed in a download URL. Use `-SkipModelDownloads` only when an
+asset-free guest setup is intentional.
 
 The live smoke profile validated on August 12, 2026 used Korea Central,
 `Standard_NC4as_T4_v3`, Spot priority, and four 16 GiB `Standard_LRS` HDDs.
@@ -108,6 +118,21 @@ The playbook also installs:
 - Pinned ComfyUI `v0.32.0` at `/data/ComfyUI`, with its Python environment at
   `/data/ComfyUI/.venv` and current official NVIDIA PyTorch wheels from the
   CUDA 13.0 (`cu130`) index.
+- Eleven pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
+  Krea 2 Turbo BF16 in `diffusion_models`, the Qwen image VAE in `vae`, Qwen3-VL
+  4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
+  image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
+  and FP16 VAE files in `SEEDVR2`. Together they require 92,010,542,460 bytes
+  (about 85.7 GiB), excluding temporary and application files. The SeedVR2
+  files are ready for the separate `ComfyUI-SeedVR2_VideoUpscaler` custom node;
+  this provisioning component does not install that node.
+
+Model downloads run directly on the worker with redirect handling, retries,
+and `.part` resume support. A file is atomically published to its final name
+only after its exact byte size and SHA-256 match `models.yml`. Existing final
+files are revalidated, corrupt files are removed, and secrets are suppressed
+from Ansible output. The Civitai asset uses the official Bearer authorization
+header; the ten other assets are public downloads pinned to source revisions.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before
 verifying `nvidia-smi`. `nvidia_manage_reboot` defaults to `true`. Set it to
@@ -117,8 +142,9 @@ restart the VM and rerun the playbook to complete RAID, developer tools, and
 ComfyUI.
 
 Copy `ansible/inventory.example.yml` to the ignored `ansible/inventory.yml`,
-update the connection values with the public IP returned by the deployment,
-and run it from WSL or another Linux environment with Ansible installed:
+update the connection values, and create the controller-side Civitai token file
+referenced by the inventory with mode 0600. Then run from WSL or another Linux
+environment with Ansible installed:
 
 ```bash
 cd worker-provisioning/ansible
@@ -153,14 +179,14 @@ Guest automation runs in this order:
 4. Safely create or assemble RAID 0 and mount it at `/data`.
 5. Install NVM, Node.js 24, and GitHub Copilot CLI for the administrator.
 6. Install pinned ComfyUI and verify PyTorch can access CUDA.
-7. Later tasks can download models and LoRAs and invoke the krea2-owned service
-  installer.
+7. Download and verify the pinned ComfyUI model assets.
+8. A later task can invoke the krea2-owned service installer.
 
 The Ansible implementation stays flat: `worker.yml` imports `tasks/system.yml`,
 `tasks/nvidia.yml`, `tasks/raid.yml`, `tasks/developer-tools.yml`, and
-`tasks/comfyui.yml`. Add roles only when tasks are genuinely reused. RAID must
-remain before ComfyUI so `/data/ComfyUI` cannot accidentally land on the OS
-disk.
+`tasks/comfyui.yml`, then `tasks/models.yml`. Add roles only when tasks are
+genuinely reused. RAID must remain before ComfyUI and models so large assets
+cannot accidentally land on the OS disk.
 
 RAID automation identifies Azure disks by stable LUN paths, refuses unknown
 existing data, and requires an explicit opt-in before first-time destructive
@@ -168,5 +194,4 @@ initialization. It follows the durable parts of Microsoft's Linux RAID guidance
 (`mdadm`, UUID-based `fstab`, and mount verification) while replacing its old
 `/dev/sdX` assumptions with Azure LUN paths.
 
-Long downloads should run directly on the VM and support resume and checksum
-validation; model data should never be relayed through Git.
+Model data is downloaded directly by the worker, never relayed through Git.

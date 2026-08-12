@@ -44,6 +44,10 @@ param(
     [ValidatePattern('^(?:[0-9]{1,3}\.){3}[0-9]{1,3}/(?:[0-9]|[12][0-9]|3[0-2])$')]
     [string]$SshSourceAddressPrefix,
 
+    [System.Security.SecureString]$CivitaiToken,
+
+    [switch]$SkipModelDownloads,
+
     [Alias('SkipRaidConfiguration')]
     [switch]$SkipGuestConfiguration
 )
@@ -122,6 +126,21 @@ function Test-AzureVmExists {
     return $LASTEXITCODE -eq 0
 }
 
+function ConvertFrom-ProtectedString {
+    param(
+        [Parameter(Mandatory)]
+        [System.Security.SecureString]$Value
+    )
+
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
+    try {
+        return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+    }
+    finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+    }
+}
+
 $script:AzureCli = Resolve-AzureCli
 $templateFile = Join-Path $PSScriptRoot 'main.bicep'
 $resolvedPublicKeyFile = (Resolve-Path -LiteralPath $SshPublicKeyFile).Path
@@ -146,6 +165,12 @@ if ($sshPublicKey -notmatch '^ssh-(?:ed25519|rsa)\s+') {
 }
 
 if (-not $SkipGuestConfiguration) {
+    if (-not $SkipModelDownloads -and (
+        $null -eq $CivitaiToken -or $CivitaiToken.Length -eq 0
+    )) {
+        throw 'CivitaiToken is required for model downloads. Pass a SecureString or use -SkipModelDownloads.'
+    }
+
     $script:Wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
     if ($null -eq $script:Wsl) {
         throw 'WSL is required to run Ansible. Install WSL or use -SkipGuestConfiguration.'
@@ -274,6 +299,22 @@ if (-not $SkipGuestConfiguration) {
             throw 'Could not restrict the staged SSH private key permissions.'
         }
 
+        $civitaiTokenWsl = $null
+        if (-not $SkipModelDownloads) {
+            $civitaiTokenWsl = "$wslCredentialDirectory/civitai-token"
+            $civitaiTokenPlaintext = ConvertFrom-ProtectedString -Value $CivitaiToken
+            try {
+                $civitaiTokenPlaintext | & $script:Wsl.Source sh -c `
+                    'umask 077; cat > "$1"' sh $civitaiTokenWsl
+                if ($LASTEXITCODE -ne 0) {
+                    throw 'Could not stage the Civitai token in WSL.'
+                }
+            }
+            finally {
+                $civitaiTokenPlaintext = $null
+            }
+        }
+
         $sshCommonArgs = @(
             '-o StrictHostKeyChecking=accept-new'
             "-o UserKnownHostsFile=$knownHostsWsl"
@@ -292,19 +333,25 @@ if (-not $SkipGuestConfiguration) {
             $sshCommonArgs += "-o CertificateFile=$certificateWsl"
         }
 
+        $workerHost = @{
+            ansible_host = $publicIpAddress
+            ansible_port = $sshPort
+            ansible_user = $AdminUsername
+            ansible_ssh_private_key_file = $privateKeyWsl
+            ansible_ssh_common_args = $sshCommonArgs -join ' '
+            raid_allow_create = $true
+            model_downloads_enabled = -not $SkipModelDownloads
+        }
+        if ($civitaiTokenWsl) {
+            $workerHost.civitai_token_file = $civitaiTokenWsl
+        }
+
         $inventory = @{
             all = @{
                 children = @{
                     workers = @{
                         hosts = @{
-                            $VmName = @{
-                                ansible_host = $publicIpAddress
-                                ansible_port = $sshPort
-                                ansible_user = $AdminUsername
-                                ansible_ssh_private_key_file = $privateKeyWsl
-                                ansible_ssh_common_args = $sshCommonArgs -join ' '
-                                raid_allow_create = $true
-                            }
+                            $VmName = $workerHost
                         }
                     }
                 }
