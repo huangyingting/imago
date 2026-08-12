@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import hooks
 import monitor
-from azure.core.exceptions import ResourceModifiedError, ResourceNotFoundError
+from azure.core.exceptions import AzureError, ResourceModifiedError, ResourceNotFoundError
 from azure_client import (
     PowerState,
     VmController,
@@ -249,6 +249,47 @@ class AzureClientTests(unittest.TestCase):
         self.assertIs(credential, credential_type.return_value)
         credential_type.assert_called_once_with(client_id="managed-client-id")
 
+    def test_device_credential_serializes_token_access(self):
+        active = 0
+        peak_active = 0
+        lock = threading.Lock()
+
+        def get_token(*_args, **_kwargs):
+            nonlocal active, peak_active
+            with lock:
+                active += 1
+                peak_active = max(peak_active, active)
+            time.sleep(0.05)
+            with lock:
+                active -= 1
+            return Mock()
+
+        with (
+            patch(
+                "azure_client.PersistentDeviceCodeCredential._load_record",
+                return_value=Mock(),
+            ),
+            patch("azure_client.DeviceCodeCredential") as credential_type,
+        ):
+            credential_type.return_value.get_token.side_effect = get_token
+            credential = build_credential(
+                "device",
+                {"auth_type": "device_code", "tenant_id": "tenant-one"},
+            )
+            threads = [
+                threading.Thread(
+                    target=credential.get_token,
+                    args=("https://management.azure.com/.default",),
+                )
+                for _ in range(2)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        self.assertEqual(peak_active, 1)
+
     def test_formats_run_command_stream_wrappers(self):
         output = _format_run_command_output(
             ["Enable succeeded:\n[stdout]\nactive\n\n[stderr]\nwarning\n"]
@@ -292,6 +333,27 @@ class AzureClientTests(unittest.TestCase):
 
         self.assertFalse(ok)
         self.assertIn("timed out", output)
+
+    def test_run_command_conflict_is_retried(self):
+        result = SimpleNamespace(value=[])
+        poller = Mock()
+        poller.result.return_value = result
+        operations = Mock()
+        operations.begin_run_command.side_effect = [
+            AzureError("(Conflict) Run command extension execution is in progress"),
+            poller,
+        ]
+        client = SimpleNamespace(virtual_machines=operations)
+
+        with patch("azure_client.time.sleep") as sleep:
+            ok, output = VmController(client, "rg-one", "vm-one").run_command(
+                ["true"]
+            )
+
+        self.assertTrue(ok)
+        self.assertEqual(output, "")
+        self.assertEqual(operations.begin_run_command.call_count, 2)
+        sleep.assert_called_once_with(10)
 
 
 class HookFailureTests(unittest.TestCase):
