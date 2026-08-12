@@ -40,12 +40,39 @@ service_log() {
     printf 'krea2pipe preflight: %s\n' "$*" >&2
 }
 
+refresh_data_mount_device() {
+    local device
+    local device_path
+
+    device="$(findmnt \
+        --fstab \
+        --evaluate \
+        --target "${DATA_MOUNT}" \
+        --raw \
+        --noheadings \
+        --output SOURCE 2>/dev/null)" || return 0
+    [[ -b "${device}" ]] || return 0
+
+    device_path="$(udevadm info \
+        --query=path \
+        --name="${device}" 2>/dev/null)" || return 0
+    if ! udevadm trigger \
+        --action=change \
+        "/sys${device_path}" \
+        || ! timeout "${PROBE_TIMEOUT}" udevadm settle; then
+        service_log "failed to refresh udev metadata for ${device}"
+    fi
+}
+
 service_preflight() {
     [[ "${EUID}" -eq 0 ]] || fail "Service preflight must run as root."
 
     while true; do
         if ! mountpoint --quiet "${DATA_MOUNT}"; then
             service_log "${DATA_MOUNT} is not mounted; retrying data.mount"
+            refresh_data_mount_device
+            systemctl daemon-reload
+            systemctl reset-failed data.mount
             if timeout "${PROBE_TIMEOUT}" systemctl start data.mount; then
                 continue
             fi
@@ -104,8 +131,8 @@ render_unit() {
     cat <<EOF
 [Unit]
 Description=Krea2 renderer and local image API
-After=local-fs.target nvidia-persistenced.service
-Wants=nvidia-persistenced.service
+After=cloud-init.service data.mount local-fs.target nvidia-persistenced.service
+Wants=data.mount nvidia-persistenced.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
 OnFailure=
@@ -179,8 +206,9 @@ done
 
 [[ "${EUID}" -eq 0 ]] || fail "Run this installer as root, for example with sudo."
 
-for command in chmod find getent grep install mktemp mountpoint nvidia-modprobe \
-    nvidia-smi rsync runuser sed sh systemctl timeout usermod; do
+for command in chmod find findmnt getent grep install mktemp mountpoint \
+    nvidia-modprobe nvidia-smi rsync runuser sed sh systemctl timeout udevadm \
+    usermod; do
     command -v "${command}" >/dev/null || fail "Required command not found: ${command}"
 done
 
