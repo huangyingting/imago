@@ -20,6 +20,12 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$VmSize,
 
+    [ValidateSet('Spot', 'Regular')]
+    [string]$VmPriority = 'Spot',
+
+    [ValidateRange(4, 32767)]
+    [int]$DataDiskSizeGB = 128,
+
     [string]$AdminUsername = 'azureuser',
 
     [Parameter(Mandatory)]
@@ -91,13 +97,48 @@ function ConvertTo-WslPath {
     return $converted
 }
 
+function Test-AzureVmExists {
+    param(
+        [Parameter(Mandatory)]
+        [string]$ResourceGroupName,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    $arguments = @($script:AzureCli.Prefix) + @(
+        'vm', 'show',
+        '--resource-group', $ResourceGroupName,
+        '--name', $Name,
+        '--query', 'id',
+        '--output', 'tsv',
+        '--only-show-errors'
+    )
+    $null = & $script:AzureCli.Executable @arguments 2>$null
+    return $LASTEXITCODE -eq 0
+}
+
 $script:AzureCli = Resolve-AzureCli
 $templateFile = Join-Path $PSScriptRoot 'main.bicep'
 $resolvedPublicKeyFile = (Resolve-Path -LiteralPath $SshPublicKeyFile).Path
 $sshPublicKey = (Get-Content -LiteralPath $resolvedPublicKeyFile -Raw).Trim()
 
+if ($sshPublicKey -match '^---- BEGIN SSH2 PUBLIC KEY ----') {
+    $sshKeygen = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue
+    if ($null -eq $sshKeygen) {
+        throw 'ssh-keygen is required to convert an RFC4716 public key.'
+    }
+    $sshPublicKey = (
+        & $sshKeygen.Source -i -m RFC4716 -f $resolvedPublicKeyFile |
+            Out-String
+    ).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $sshPublicKey) {
+        throw "Could not convert RFC4716 public key: $resolvedPublicKeyFile"
+    }
+}
+
 if ($sshPublicKey -notmatch '^ssh-(?:ed25519|rsa)\s+') {
-    throw 'SshPublicKeyFile must contain an OpenSSH Ed25519 or RSA public key.'
+    throw 'SshPublicKeyFile must contain an OpenSSH or RFC4716 Ed25519/RSA public key.'
 }
 
 if (-not $SkipRaidConfiguration) {
@@ -125,11 +166,18 @@ if (-not $SkipRaidConfiguration) {
         $resolvedCertificateFile = (Resolve-Path -LiteralPath $SshCertificateFile).Path
     }
 
-    $script:AnsiblePlaybook = (
+    $script:AnsibleExecutable = (
         & $script:Wsl.Source sh -lc 'command -v ansible-playbook' | Out-String
     ).Trim()
-    if ($LASTEXITCODE -ne 0 -or -not $script:AnsiblePlaybook) {
-        throw 'ansible-playbook is not installed in WSL. Install Ansible or use -SkipRaidConfiguration.'
+    $script:AnsiblePrefix = @()
+    if ($LASTEXITCODE -ne 0 -or -not $script:AnsibleExecutable) {
+        $script:AnsibleExecutable = (
+            & $script:Wsl.Source sh -lc 'command -v uvx' | Out-String
+        ).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $script:AnsibleExecutable) {
+            throw 'Neither ansible-playbook nor uvx is installed in WSL. Install Ansible/uv or use -SkipRaidConfiguration.'
+        }
+        $script:AnsiblePrefix = @('--from', 'ansible-core', 'ansible-playbook')
     }
 }
 
@@ -147,6 +195,10 @@ Invoke-AzureCli -Arguments @(
     '--only-show-errors'
 )
 
+$applyStandardSecurityType = -not (
+    Test-AzureVmExists -ResourceGroupName $ResourceGroup -Name $VmName
+)
+
 $deploymentOutput = (
     Invoke-AzureCli -Arguments @(
         'deployment', 'group', 'create',
@@ -157,6 +209,9 @@ $deploymentOutput = (
         "location=$Location",
         "vmName=$VmName",
         "vmSize=$VmSize",
+        "vmPriority=$VmPriority",
+        "dataDiskSizeGB=$DataDiskSizeGB",
+        "applyStandardSecurityType=$($applyStandardSecurityType.ToString().ToLowerInvariant())",
         "adminUsername=$AdminUsername",
         "sshPublicKey=$sshPublicKey",
         "sshSourceAddressPrefix=$SshSourceAddressPrefix",
@@ -255,7 +310,8 @@ if (-not $SkipRaidConfiguration) {
         $inventoryWsl = ConvertTo-WslPath -Path $inventoryFile
 
         Write-Host "Configuring RAID on $VmName ($publicIpAddress`:$sshPort)..."
-        & $script:Wsl.Source $script:AnsiblePlaybook `
+        & $script:Wsl.Source $script:AnsibleExecutable `
+            @script:AnsiblePrefix `
             '--inventory' $inventoryWsl `
             $playbookWsl
         if ($LASTEXITCODE -ne 0) {
