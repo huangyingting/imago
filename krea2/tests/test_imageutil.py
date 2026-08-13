@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 import torch
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from krea2pipe import imageutil, usdu
 
@@ -51,6 +51,17 @@ def test_lanczos_preserves_flat_colour():
     assert torch.allclose(out, torch.full_like(out, 0.5), atol=1 / 255)
 
 
+def test_lanczos_batch_matches_serial_images():
+    batch = torch.rand(4, 3, 24, 20)
+    batched = imageutil.lanczos(batch, 13, 17)
+    serial = torch.cat([
+        imageutil.lanczos(image.unsqueeze(0), 13, 17)
+        for image in batch
+    ])
+
+    assert torch.equal(batched, serial)
+
+
 def test_common_upscale_center_crop_keeps_aspect():
     image = torch.rand(1, 3, 16, 32)                       # wide
     out = imageutil.common_upscale(image, 16, 16, "bilinear", "center")
@@ -83,6 +94,44 @@ def test_tiled_scale_batches_matching_tiles_across_images():
     )
     assert torch.allclose(out, image, atol=2e-2)
     assert seen and all(shape[0] == 3 for shape in seen)
+
+
+def test_tiled_scale_reuses_broadcast_feather_mask_without_output_drift():
+    image = torch.rand(3, 3, 70, 66)
+
+    def upscale(tile):
+        return tile.repeat_interleave(2, 2).repeat_interleave(2, 3)
+
+    def legacy_tiled_scale():
+        out = torch.zeros(3, 3, 140, 132)
+        out_div = torch.zeros_like(out)
+        for y in range(0, 70, 24):
+            for x in range(0, 66, 24):
+                x = max(0, min(66 - 8, x))
+                y = max(0, min(70 - 8, y))
+                ps = upscale(image[:, :, y:y + 32, x:x + 32])
+                mask = torch.ones_like(ps)
+                for t in range(16):
+                    factor = (t + 1) / 16
+                    mask[:, :, t:t + 1, :] *= factor
+                    mask[:, :, -1 - t:mask.shape[2] - t, :] *= factor
+                    mask[:, :, :, t:t + 1] *= factor
+                    mask[:, :, :, -1 - t:mask.shape[3] - t] *= factor
+                oy, ox = y * 2, x * 2
+                out[:, :, oy:oy + ps.shape[2], ox:ox + ps.shape[3]] += ps * mask
+                out_div[:, :, oy:oy + ps.shape[2], ox:ox + ps.shape[3]] += mask
+        return out / out_div
+
+    optimized = imageutil.tiled_scale(
+        image,
+        upscale,
+        tile_x=32,
+        tile_y=32,
+        overlap=8,
+        upscale_amount=2,
+    )
+
+    assert torch.equal(optimized, legacy_tiled_scale())
 
 
 # --- UltimateSDUpscale helpers -----------------------------------------------------------
@@ -146,6 +195,75 @@ def test_usdu_params_defaults_match_the_workflow():
     params = usdu.USDUParams()
     assert params.mode_type in {"Linear", "Chess", "None"}
     assert params.tile_padding >= 0
+
+
+def test_usdu_parallel_lanczos_matches_serial_resize():
+    images = [
+        Image.new("RGB", (17, 13), (index * 40, 100, 200))
+        for index in range(4)
+    ]
+    worker = usdu.UltimateSDUpscale(
+        pipeline=None,
+        cond=None,
+        upscale_model=None,
+        params=usdu.USDUParams(),
+    )
+
+    parallel = worker._upscale(images, (31, 29))
+    serial = [
+        image.resize((31, 29), resample=Image.Resampling.LANCZOS)
+        for image in images
+    ]
+
+    assert all(
+        actual.tobytes() == expected.tobytes()
+        for actual, expected in zip(parallel, serial)
+    )
+
+
+def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
+    class FakePipeline:
+        device = "cpu"
+
+        @staticmethod
+        def vae_encode(image):
+            return image
+
+        @staticmethod
+        def sample(_cond, latent, **_kwargs):
+            return latent
+
+        @staticmethod
+        def vae_decode(latent):
+            return latent
+
+    images = [
+        Image.new("RGB", (64, 64), (index * 40, 80, 160))
+        for index in range(4)
+    ]
+    mask = Image.new("L", (64, 64), 0)
+    ImageDraw.Draw(mask).rectangle((0, 0, 31, 31), fill="white")
+    params = usdu.USDUParams(
+        tile_width=32,
+        tile_height=32,
+        tile_padding=0,
+        mask_blur=0,
+        force_uniform_tiles=False,
+    )
+    worker = usdu.UltimateSDUpscale(FakePipeline(), None, None, params)
+    parallel = worker._process_tile(images, mask)
+
+    monkeypatch.setattr(
+        usdu,
+        "_parallel_map",
+        lambda function, values: [function(value) for value in values],
+    )
+    serial = worker._process_tile(images, mask)
+
+    assert all(
+        actual.tobytes() == expected.tobytes()
+        for actual, expected in zip(parallel, serial)
+    )
 
 
 def test_usdu_passes_the_outer_image_batch_to_one_worker(monkeypatch):
