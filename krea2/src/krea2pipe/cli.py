@@ -179,7 +179,7 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="base guidance scale; 1 matches Krea 2 and skips negative guidance")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
                    choices=sorted(sampling.SAMPLERS),
-                   help="base sampler: euler or euler_ancestral")
+                   help="base sampler: er_sde (opt-in), euler, or euler_ancestral")
     g.add_argument("--scheduler", default=d.scheduler, choices=sorted(sampling.SCHEDULERS),
                    help="base scheduler: beta, normal, sgm_uniform, or simple")
 
@@ -215,7 +215,7 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="diffusion steps per USDU tile")
     g.add_argument("--usdu-sampler", dest="usdu_sampler_name",
                    default=d.usdu_sampler_name, choices=sorted(sampling.SAMPLERS),
-                   help="upscale sampler: euler or euler_ancestral")
+                   help="upscale sampler: er_sde (opt-in), euler, or euler_ancestral")
     g.add_argument("--usdu-scheduler", default=d.usdu_scheduler,
                    choices=sorted(sampling.SCHEDULERS),
                    help="upscale scheduler: beta, normal, sgm_uniform, or simple")
@@ -266,9 +266,9 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--output-dir", "-o", default=d.output_dir,
                    help="image output root")
     g.add_argument("--filename", default=d.filename,
-                   help="filename template; supports %time, %date, %width, %height, %counter")
+                   help="filename template; supports %%time, %%date, %%width, %%height, %%counter")
     g.add_argument("--subdir", default=d.subdir,
-                   help="subdirectory below output-dir; supports %hostname; empty writes to the root")
+                   help="subdirectory below output-dir; supports %%hostname; empty writes to the root")
     g.add_argument("--extension", default=d.extension,
                    choices=["png", "jpg", "jpeg", "webp"],
                    help="output image format: png, jpg, jpeg, or webp")

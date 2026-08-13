@@ -110,7 +110,7 @@ seed = "random"
 steps = 8
 # Base guidance scale; 1 matches Krea 2 and skips negative guidance
 cfg = 1.0
-# Base sampler: euler or euler_ancestral
+# Base sampler: er_sde (opt-in; pair with simple), euler, or euler_ancestral
 sampler = "euler_ancestral"
 # Base scheduler: beta, normal, sgm_uniform, or simple
 scheduler = "sgm_uniform"
@@ -143,7 +143,7 @@ usdu-upscale-by = 2.0
 usdu-seed = "random"
 # Diffusion steps per USDU tile
 usdu-steps = 2
-# Upscale sampler: euler or euler_ancestral
+# Upscale sampler: er_sde (opt-in), euler, or euler_ancestral
 usdu-sampler = "euler"
 # Upscale scheduler: beta, normal, sgm_uniform, or simple
 usdu-scheduler = "simple"
