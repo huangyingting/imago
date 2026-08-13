@@ -61,6 +61,20 @@ class PreparedDiT(torch.nn.Module):
         return torch.zeros_like(x)
 
 
+def test_model_config_is_immutable_hashable_cache_identity():
+    config = Krea2Models(
+        loras=[("portrait.safetensors", 0.5)],
+        fp8_backend="convert",
+    )
+
+    assert config.loras == (("portrait.safetensors", 0.5),)
+    assert {config: "pipeline"}[config] == "pipeline"
+    assert config != Krea2Models(
+        loras=[("portrait.safetensors", 0.5)],
+        fp8_backend="marlin",
+    )
+
+
 def lora_update(value):
     return {
         "diffusion_model.layer.lora_A.weight": torch.ones(1, 1),

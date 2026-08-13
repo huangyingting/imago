@@ -253,7 +253,7 @@ def _prefetch(fn: Callable[[], object]) -> Callable[[], None]:
 
 #: Loaded models are kept for the lifetime of the process, so a second
 #: ``run_workflow`` call in the same process skips all checkpoint loading.
-_PIPELINES: dict[tuple, Krea2Pipeline] = {}
+_PIPELINES: dict[Krea2Models, Krea2Pipeline] = {}
 _UPSCALERS: dict[tuple, object] = {}
 
 
@@ -263,27 +263,16 @@ def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
         unet_name=cfg.unet_name,
         clip_name=cfg.clip_name,
         vae_name=cfg.vae_name,
-        loras=cfg.resolve_loras(),
+        loras=tuple(cfg.resolve_loras()),
         device=cfg.device,
         dtype=cfg.dtype,
         fp8_backend=cfg.fp8_backend,
         int8_backend=cfg.int8_backend,
     )
-    key = (
-        models.model_root,
-        models.unet_name,
-        models.clip_name,
-        models.vae_name,
-        tuple(models.loras),
-        models.device,
-        str(models.dtype),
-        models.fp8_backend,
-        models.int8_backend,
-    )
-    pipe = _PIPELINES.get(key)
+    pipe = _PIPELINES.get(models)
     if pipe is None:
         _PIPELINES.clear()          # only ever keep one set of weights resident
-        pipe = _PIPELINES.setdefault(key, Krea2Pipeline(models))
+        pipe = _PIPELINES.setdefault(models, Krea2Pipeline(models))
     return pipe
 
 
