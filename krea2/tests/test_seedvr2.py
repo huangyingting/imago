@@ -319,20 +319,124 @@ def test_dit_assign_loading_finishes_on_the_configured_device_and_dtype(monkeypa
 
     monkeypatch.setattr(infer, "create_object", lambda config: TinyDit(2, 2))
 
-    def load_state(path, dtype=None, device="cpu"):
-        requested.append((dtype, device))
+    def load_state(path, dtype=None, device="cpu", preserve_float8=False):
+        requested.append((dtype, device, preserve_float8))
         return {
             "weight": torch.ones(2, 2, dtype=torch.float64),
             "bias": torch.ones(2, dtype=torch.float64),
         }
 
     monkeypatch.setattr(infer, "load_checkpoint_state", load_state)
+    monkeypatch.setattr(infer, "device_supports_float8", lambda _device: False)
     runner = infer.VideoDiffusionInfer(config, device="cpu")
     runner.configure_dit_model(checkpoint="dit.safetensors")
 
-    assert requested == [(torch.float32, "cpu")]
+    assert requested == [(torch.float32, "cpu", False)]
     assert next(runner.dit.parameters()).device.type == "cpu"
     assert next(runner.dit.parameters()).dtype == torch.float32
+    assert runner.dit.training is False
+    assert not next(runner.dit.parameters()).requires_grad
+
+
+@pytest.mark.skipif(
+    not hasattr(torch, "float8_e4m3fn"),
+    reason="PyTorch build has no float8 dtype",
+)
+def test_checkpoint_conversion_preserves_mixed_float8_only_when_requested(
+    monkeypatch,
+):
+    import krea2pipe.seedvr2.infer as infer
+
+    state = {
+        "fp8": torch.ones(2, dtype=torch.float8_e4m3fn),
+        "fp16": torch.ones(2, dtype=torch.float16),
+    }
+    monkeypatch.setattr(
+        torch,
+        "load",
+        lambda *args, **kwargs: {key: value.clone() for key, value in state.items()},
+    )
+
+    native = infer.load_checkpoint_state(
+        "dit.pth",
+        dtype=torch.bfloat16,
+        preserve_float8=True,
+    )
+    converted = infer.load_checkpoint_state(
+        "dit.pth",
+        dtype=torch.bfloat16,
+        preserve_float8=False,
+    )
+
+    assert native["fp8"].dtype == torch.float8_e4m3fn
+    assert native["fp16"].dtype == torch.float16
+    assert {tensor.dtype for tensor in converted.values()} == {torch.bfloat16}
+
+
+def test_float8_capability_requires_cuda_89_or_newer(monkeypatch):
+    import krea2pipe.seedvr2.infer as infer
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _device: (8, 9))
+    assert infer.device_supports_float8("cuda")
+
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _device: (8, 0))
+    assert not infer.device_supports_float8("cuda")
+    assert not infer.device_supports_float8("cpu")
+
+
+@pytest.mark.skipif(
+    not hasattr(torch, "float8_e4m3fn"),
+    reason="PyTorch build has no float8 dtype",
+)
+def test_float8_buffers_convert_without_expanding_parameters():
+    import krea2pipe.seedvr2.infer as infer
+
+    module = nn.Linear(2, 2)
+    module.weight.data = module.weight.data.to(torch.float8_e4m3fn)
+    module.register_buffer(
+        "freqs",
+        torch.ones(2, dtype=torch.float8_e4m3fn),
+    )
+
+    infer.convert_float8_buffers(module, torch.bfloat16)
+
+    assert module.weight.dtype == torch.float8_e4m3fn
+    assert module.freqs.dtype == torch.bfloat16
+
+
+@pytest.mark.skipif(
+    not hasattr(torch, "float8_e4m3fn"),
+    reason="PyTorch build has no float8 dtype",
+)
+def test_float8_norm_and_modulation_parameters_compute_in_input_dtype():
+    from krea2pipe.seedvr2.dit.modulation import AdaSingle
+    from krea2pipe.seedvr2.dit.normalization import (
+        FusedRMSNormCompat,
+        LayerNormCompat,
+    )
+
+    norm = FusedRMSNormCompat(4)
+    norm.weight.data = norm.weight.data.to(torch.float8_e4m3fn)
+    normalized = norm(torch.ones(2, 4, dtype=torch.bfloat16))
+    layer_norm = LayerNormCompat(4)
+    layer_norm.weight.data = layer_norm.weight.data.to(torch.float8_e4m3fn)
+    layer_norm.bias.data = layer_norm.bias.data.to(torch.float8_e4m3fn)
+    layer_normalized = layer_norm(torch.ones(2, 4, dtype=torch.bfloat16))
+
+    ada = AdaSingle(dim=4, emb_dim=24, layers=["attn", "mlp"])
+    for parameter in ada.parameters():
+        parameter.data = parameter.data.to(torch.float8_e4m3fn)
+    modulated = ada(
+        torch.ones(2, 4, dtype=torch.bfloat16),
+        torch.ones(2, 24, dtype=torch.bfloat16),
+        layer="attn",
+        mode="in",
+    )
+
+    assert normalized.dtype == torch.bfloat16
+    assert layer_normalized.dtype == torch.bfloat16
+    assert modulated.dtype == torch.bfloat16
 
 
 @pytest.mark.parametrize("has_unexpected_key", [False, True])
