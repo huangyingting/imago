@@ -1,4 +1,4 @@
-"""LoRA loading and in-place inference-weight merging.
+"""LoRA loading for compute-dtype, FP8, and INT8 inference weights.
 
 Krea 2 LoRAs use diffusers-style keys
 (``diffusion_model.<module>.lora_A/lora_B.weight``). Without an ``alpha``
@@ -6,8 +6,9 @@ tensor, the update is::
 
     W += strength * (B @ A)
 
-The update is computed in float32 and cast back to the weight dtype. Because
-the model is inference-only, patches are merged directly into its weights.
+Compute-dtype weights merge the update in place. Packed FP8 and INT8 weights
+retain BF16/FP16 low-rank side adapters so a small LoRA delta is not
+requantized away.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ def apply_lora(
     *,
     lora_name: str | None = None,
 ) -> int:
-    """Merge a LoRA in-place and return the number of patched weights.
+    """Apply a LoRA and return the number of patched weights.
 
     An enabled LoRA must patch at least one model weight.
     """
@@ -63,14 +64,62 @@ def apply_lora(
             unmatched.append(name)
             continue
         weight = params[name]
-        mat_a = tensors["A"].to(device=weight.device, dtype=torch.float32)
-        mat_b = tensors["B"].to(device=weight.device, dtype=torch.float32)
         alpha = 1.0
         if "alpha" in tensors:
-            alpha = float(tensors["alpha"].item()) / mat_a.shape[0]
-        delta = torch.mm(mat_b.flatten(1), mat_a.flatten(1)).reshape(weight.shape)
-        with torch.no_grad():
-            weight.add_((strength * alpha * delta).to(weight.dtype))
+            alpha = float(tensors["alpha"].item()) / tensors["A"].shape[0]
+        from .marlin import FLOAT8_DTYPES, add_lora_adapter
+
+        if weight.dtype in FLOAT8_DTYPES:
+            plan = getattr(model, "_fp8_load_plan", None)
+            module = model.get_submodule(base)
+            if plan is None or plan.backend != "marlin":
+                raise RuntimeError(
+                    "LoRA on an FP8 base requires the Marlin backend"
+                )
+            if not isinstance(module, torch.nn.Linear):
+                raise RuntimeError(
+                    f"FP8 LoRA target {base!r} is not a linear layer"
+                )
+            add_lora_adapter(
+                module,
+                tensors["A"],
+                tensors["B"],
+                strength * alpha,
+                plan.dtype,
+            )
+        elif weight.dtype == torch.int8:
+            plan = getattr(model, "_int8_load_plan", None)
+            module = model.get_submodule(base)
+            if plan is None or plan.backend != "kernel":
+                raise RuntimeError(
+                    "LoRA on an INT8 base requires the ConvRot kernel backend"
+                )
+            if not isinstance(module, torch.nn.Linear):
+                raise RuntimeError(
+                    f"INT8 LoRA target {base!r} is not a linear layer"
+                )
+            add_lora_adapter(
+                module,
+                tensors["A"],
+                tensors["B"],
+                strength * alpha,
+                plan.dtype,
+            )
+        else:
+            mat_a = tensors["A"].to(
+                device=weight.device,
+                dtype=torch.float32,
+            )
+            mat_b = tensors["B"].to(
+                device=weight.device,
+                dtype=torch.float32,
+            )
+            delta = torch.mm(
+                mat_b.flatten(1),
+                mat_a.flatten(1),
+            ).reshape(weight.shape)
+            with torch.no_grad():
+                weight.add_((strength * alpha * delta).to(weight.dtype))
         patched += 1
 
     if unmatched:

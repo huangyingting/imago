@@ -29,6 +29,8 @@ class Krea2Models:
     loras: list[tuple[str, float]] = field(default_factory=list)
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
+    fp8_backend: str = "auto"
+    int8_backend: str = "auto"
 
 
 class Krea2Pipeline:
@@ -59,7 +61,12 @@ class Krea2Pipeline:
             if self._dit is not None:
                 return self._dit
             dit = loaders.load_dit(
-                self.config.unet_name, self.device, self.dtype, self.config.model_root
+                self.config.unet_name,
+                self.device,
+                self.dtype,
+                self.config.model_root,
+                self.config.fp8_backend,
+                self.config.int8_backend,
             )
             for lora_name, strength in self.config.loras:
                 from .lora import apply_lora, load_lora_file
@@ -73,9 +80,14 @@ class Krea2Pipeline:
                     strength,
                     lora_name=lora_name,
                 )
-            # After the LoRA is merged the weights are static, so the blocks can
-            # be compiled once and reused by every layer, step and tile size.
-            accel.compile_repeated_blocks(dit.blocks)
+            loaders.finalize_dit_quantization(dit)
+            # Compute-dtype weights benefit from one reusable compiled graph.
+            # Packed backends already own the GEMM and currently graph-break.
+            if not (
+                getattr(dit, "_uses_marlin", False)
+                or getattr(dit, "_uses_int8", False)
+            ):
+                accel.compile_repeated_blocks(dit.blocks)
             self._dit = dit
             return dit
 
@@ -91,7 +103,12 @@ class Krea2Pipeline:
     def text_encoder(self):
         if self._text_encoder is None:
             self._text_encoder = loaders.load_text_encoder(
-                self.config.clip_name, self.device, self.dtype, self.config.model_root
+                self.config.clip_name,
+                self.device,
+                self.dtype,
+                self.config.model_root,
+                self.config.fp8_backend,
+                self.config.int8_backend,
             )
         return self._text_encoder
 

@@ -65,7 +65,11 @@ base = result.stages["base"]    # every intermediate stage is kept
 | Path (below `model-root`) | Purpose |
 | --- | --- |
 | `diffusion_models/moodyKrea2Mix_v50BF16.safetensors` | Krea 2 DiT |
+| `diffusion_models/krea2_turbo_fp8_scaled.safetensors` | Optional scaled-E4M3 Krea 2 Turbo DiT |
+| `diffusion_models/Krea2-Turbo-int8-ConvRot.safetensors` | Optional INT8 ConvRot Krea 2 Turbo DiT |
 | `text_encoders/qwen3vl_4b_bf16.safetensors` | Qwen3-VL-4B text encoder |
+| `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | Optional scaled-E4M3 Qwen3-VL-4B encoder |
+| `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
 | `loras/atmospheric photography.safetensors` | Default LoRA (strength 0.5) |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
@@ -93,6 +97,113 @@ base = result.stages["base"]    # every intermediate stage is kept
 their defaults and exposes every setting through Python and TOML. The CLI
 deliberately does not duplicate generation settings.
 
+### Krea2 and Qwen FP8
+
+`fp8-backend = "auto"` detects FP8 independently in the primary Krea2 DiT and
+Qwen3-VL-4B encoder. It chooses the faster compute-dtype conversion when the
+converted weights plus 12 GiB of runtime headroom fit in currently available
+GPU memory. Otherwise, a supported CUDA GPU preserves E4M3 weights and replaces
+aligned linear layers with `sgl-kernel` Marlin W8A16; unsupported devices use
+conversion because they have no packed-kernel alternative. `marlin` and
+`convert` force either behavior. Concurrent DiT/Qwen loading reserves projected
+conversion storage atomically so both decisions cannot overcommit the same free
+VRAM. Raw unit-scale tensors and ComfyUI's scaled format are both supported:
+legacy scale markers, per-layer `.comfy_quant`, and standalone `weight_scale`
+tensors are recognized; every scale is required and applied. The Hugging Face
+and ComfyUI Qwen key layouts are accepted.
+
+| File | Source | SHA-256 |
+| --- | --- | --- |
+| `krea2_turbo_fp8_scaled.safetensors` | [`Comfy-Org/Krea-2_ComfyUI`](https://huggingface.co/Comfy-Org/Krea-2_ComfyUI) | `eb4dd8c612cfd10f64f25b057e6e6bbcb5737c94a7372177e456dbf7579502f1` |
+| `qwen3vl_4b_fp8_scaled.safetensors` | [`AlperKTS/Krea2_FP8`](https://huggingface.co/AlperKTS/Krea2_FP8) | `54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094` |
+
+The clean scaled DiT converts all 256 FP8 core linears to Marlin and retains
+its eight support projections in BF16 as stored. Its file-level ComfyUI
+metadata marks 96 linears for full-precision matrix multiplication, which in
+ComfyUI disables activation quantization. Marlin is already W8A16, so it
+preserves that activation-precision boundary while consuming the scaled FP8
+weights directly. Scaled Qwen converts all 252 transformer linears; its tied
+token embedding remains BF16 as stored by the checkpoint.
+
+LoRAs do not need FP8 variants. With a Marlin base, their standard BF16/FP16
+low-rank matrices remain side adapters and are evaluated after the packed base
+linear, avoiding lossy requantization of the LoRA delta. The tested
+`atmospheric photography` LoRA patched 168 FP8 linears. There is no public FP8
+Krea2 VAE in this bundle: its verified VAE is the existing BF16 file
+(`a70580f...023d1f`), and the local architecture contains 71 convolutions and
+zero linear layers. Marlin is a GEMM kernel, so it cannot accelerate that VAE;
+cuDNN BF16 remains the correct path.
+
+Measured end to end on A100 at the real 1248², eight-step base stage with the
+public FP8 DiT, scaled FP8 Qwen, and the LoRA:
+
+| Backend | DiT storage | Qwen storage | Peak VRAM | First base | Warm base |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BF16 conversion | 23.88 GiB | 7.49 GiB | 34.49 GiB | 23.74 s | **6.76 s** |
+| Marlin W8A16 | **12.39 GiB** | **4.11 GiB** | **19.60 GiB** | **13.42 s** | 11.38 s |
+
+Marlin saves 14.89 GiB peak and avoids BF16's first-run compile cost, but its
+large diffusion GEMMs are compute-bound: warm generation is 68% slower.
+Prompt encoding remains negligible after model loading, while a
+64-token theme expansion improves from 3.25 to 2.48 seconds because
+autoregressive decoding is memory-bound. The eight-step decoded images versus
+BF16 conversion measured 2.36/255 mean absolute difference and 0.99860 cosine
+similarity. Use `convert` when A100 memory is plentiful and steady-state speed
+matters; use `marlin` when capacity or cold-start latency matters. `auto`
+selects conversion on an otherwise free A100 80 GB and falls back to Marlin
+when other allocations leave insufficient headroom.
+
+### Krea2 and Qwen INT8 ConvRot
+
+`int8-backend = "auto"` recognizes ComfyUI's tensorwise INT8 ConvRot
+serialization independently in the Krea2 DiT and Qwen text encoder. It reads
+the per-row `weight_scale`, `convrot`, `convrot_groupsize`, and optional format
+metadata directly from safetensors without importing ComfyUI. The packed path
+uses `comfy-kitchen` W8A8 tensor-core kernels: each input is rotated and
+dynamically row-quantized while the checkpoint remains INT8. `convert`
+reconstructs BF16/FP16 weights with the inverse regular Hadamard rotation.
+
+Automatic selection follows measured workload performance. The Krea2 DiT uses
+the faster packed kernel whenever supported. Qwen uses faster compute-dtype
+conversion when the expanded weights plus 12 GiB of runtime headroom fit
+current free VRAM, and otherwise keeps the lower-memory packed representation.
+`kernel` and `convert` force either behavior for both models. Concurrent
+conversion reservations prevent FP8 and INT8 model loads from overcommitting
+the same free-memory snapshot. BF16 kernels require Ampere or newer; FP16
+kernels require Turing or newer. Unsupported devices use conversion.
+
+| File | Source | SHA-256 |
+| --- | --- | --- |
+| `Krea2-Turbo-int8-ConvRot.safetensors` | [`lilcheaty/Krea2-INT8-ConvRot`](https://huggingface.co/lilcheaty/Krea2-INT8-ConvRot) | `778cdba5023ce37d20024c971be097d47434db899044721b45c29b37a09fcc12` |
+| `qwen3-vl-4b-heretic_int8.safetensors` | [`DreamFast/Qwen3-VL-4b-Heretic-ComfyUI`](https://huggingface.co/DreamFast/Qwen3-VL-4b-Heretic-ComfyUI) | `f70bc614fa5448fb11915fd03d9041dbacaff36f4bf1ca2c9761dbfb9842a436` |
+
+The public Krea2 checkpoint kernelizes all 224 linears in its 28 main blocks;
+the remaining support projections stay BF16 as stored. Standard LoRAs remain
+BF16/FP16 side adapters on packed layers rather than being requantized; the
+atmospheric-photography LoRA patches 168 of those linears. The public Qwen
+checkpoint kernelizes all 252 text-transformer linears while retaining its tied
+token embedding in BF16. VAE convolutions continue to use BF16 cuDNN.
+
+Measured end to end on A100 at 1248² with eight sampling steps, a BF16 Qwen
+encoder, the public INT8 DiT, and the atmospheric-photography LoRA:
+
+| Backend | DiT storage | Peak VRAM | First base | Warm base |
+| --- | ---: | ---: | ---: | ---: |
+| BF16 conversion | 24.47 GiB | 34.49 GiB | 29.53 s | 6.83 s |
+| ConvRot W8A8 | **13.16 GiB** | **23.33 GiB** | **8.10 s** | **6.48 s** |
+
+ConvRot saves 11.16 GiB of peak memory, cuts cold latency by 72.6%, and is 5.1%
+faster after warmup, so `auto` prefers the kernel whenever hardware supports
+it. The decoded kernel and conversion images measured 3.64/255 mean absolute
+difference and 0.99794 cosine similarity. Conversion remains available for
+unsupported hardware or strict W8A16-equivalent activation behavior.
+
+For the Qwen checkpoint, conversion used 7.66 GiB and encoded a warm prompt in
+0.042 s; packed ConvRot used 4.27 GiB and took 0.067 s. A 64-token theme
+expansion took 3.07 s converted versus 3.94 s packed. The packed path still
+reduces load time from 2.61 s to 0.77 s, so it remains useful under VRAM
+pressure even though `auto` selects conversion on an otherwise free A100.
+
 ### SeedVR2
 
 `src/krea2pipe/seedvr2/` embeds the official
@@ -108,9 +219,9 @@ upstream, all documented in `seedvr2/__init__.py`:
   general path).
 * apex `FusedLayerNorm`/`FusedRMSNorm` → torch equivalents (`FusedRMSNormCompat`
   keeps the checkpoint key names).
-* `.safetensors` checkpoints are loadable; mixed-FP8 weights remain in native
-  storage on CUDA compute capability 8.9+ and automatically convert to the
-  configured compute dtype on older GPUs and CPU.
+* `.safetensors` checkpoints are loadable. For mixed-FP8 weights, `auto` uses
+  native FP8 on CUDA compute capability 8.9+, Marlin W8A16 on supported older
+  GPUs, and compute-dtype conversion elsewhere.
 * `color_fix.py` provides selectable correction, and `max_resolution` caps the
   long edge.
 * `vae/tiling.py` adds spatial VAE tiling (`encode_tiled`/`decode_tiled`, on by
@@ -145,7 +256,7 @@ difference, which is why the base image sits at ~4/255 while a single step is at
 
 ```bash
 pytest                       # CPU + real-model GPU tests
-pytest -m gpu                # just the 16 opt-in GPU tests
+pytest -m gpu                # just the opt-in GPU tests
 KREA2_PARITY=1 pytest -m gpu # include development reference checks
 ```
 
@@ -267,13 +378,33 @@ reduced that cost:
    optimization used by the ComfyUI SeedVR2 integration without changing
    tensor values.
 
-For the optional mixed-FP8 SeedVR2 checkpoint, supported Ada/Hopper/Blackwell
-GPUs keep the original FP8/FP16 tensor storage, roughly halving resident DiT
-weight memory. Arithmetic remains in the configured BF16/FP16 autocast dtype for
-unsupported FP8 operations. Older GPUs and CPU convert the checkpoint at load
-time, so the same configuration remains portable. This is primarily a memory
-optimization; the FP16 checkpoint remains the warm-speed default on high-VRAM
-GPUs because quantizing activations as well caused visible quality loss.
+For the optional mixed-FP8 SeedVR2 checkpoint, `seedvr2-fp8-backend = "auto"`
+chooses native FP8 on Ada/Hopper/Blackwell (CUDA capability 8.9+). On older
+GPUs it chooses the faster BF16/FP16 conversion when the converted checkpoint
+plus 12 GiB of runtime headroom fit in currently available memory, then falls
+back to Marlin W8A16. CPU and unsupported GPUs use conversion because no packed
+kernel is available. BF16 Marlin requires Ampere or newer; FP16 Marlin supports
+CUDA capability 7.5+. The setting can also force `native`, `marlin`, or
+`convert`; unsupported forced modes fail explicitly. Marlin keeps 285 aligned
+linear weights in FP8, while the one unaligned input projection and the mixed
+FP16 block use ordinary compute-dtype linear layers. `sgl-kernel==0.3.21`
+provides the bundled Marlin kernels.
+
+Measured on the A100 80 GB at the real 4096² SeedVR2 stage:
+
+| Mixed-FP8 backend | DiT storage | Warm peak VRAM | Warm stage time |
+| --- | ---: | ---: | ---: |
+| BF16 conversion | 15.36 GiB | 24.34 GiB | 16.34 s |
+| Marlin W8A16 | **7.90 GiB** | **16.96 GiB** | 17.76 s |
+
+Marlin saves 7.38 GiB of peak memory with an 8.7% stage-time cost on A100.
+Against conversion, the decoded output measured 0.18/255 mean absolute pixel
+difference, 14.59/255 localized maximum, and 0.99977 cosine similarity. This is
+a weight-memory optimization rather than the fastest choice on a high-memory
+A100. Consequently, `auto` selects conversion when the memory check passes.
+Force Marlin when several models must remain resident or when VRAM pressure
+matters more than the small throughput loss. The FP16 checkpoint remains the
+default.
 
 SageAttention 2.2 was built locally and measured at the real Krea2 shape
 (48 heads, head dimension 128, about 6.6K tokens): **5.81 ms SDPA vs 5.31 ms
@@ -577,6 +708,8 @@ standalone ColorMatch stages:
 
 ```toml
 model-root = "/data/ComfyUI/models"
+fp8-backend = "auto"
+int8-backend = "auto"
 aspect-ratio = "1:1"
 megapixels = 4.0
 seed = "random"

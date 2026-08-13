@@ -118,6 +118,8 @@ class WorkflowConfig:
     save: bool = True
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
+    fp8_backend: str = "auto"
+    int8_backend: str = "auto"
 
     def resolve_prompt(self) -> str:
         if self.prompt is not None:
@@ -264,9 +266,20 @@ def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
         loras=cfg.resolve_loras(),
         device=cfg.device,
         dtype=cfg.dtype,
+        fp8_backend=cfg.fp8_backend,
+        int8_backend=cfg.int8_backend,
     )
-    key = (models.model_root, models.unet_name, models.clip_name, models.vae_name,
-           tuple(models.loras), models.device, str(models.dtype))
+    key = (
+        models.model_root,
+        models.unet_name,
+        models.clip_name,
+        models.vae_name,
+        tuple(models.loras),
+        models.device,
+        str(models.dtype),
+        models.fp8_backend,
+        models.int8_backend,
+    )
     pipe = _PIPELINES.get(key)
     if pipe is None:
         _PIPELINES.clear()          # only ever keep one set of weights resident

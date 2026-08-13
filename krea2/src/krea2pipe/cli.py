@@ -21,8 +21,10 @@ import torch
 from . import batch, blend, color_match, loaders, sampling
 from .config import config_options, load_config, write_config_template
 from .http_api import HttpApiServer, ImageCatalog, RuntimeStatus
+from .int8 import INT8_BACKENDS
+from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .prompting import EXPANSION_SYSTEM_PROMPT
-from .seedvr2 import SeedVR2Config
+from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .validation import DeviceConfigurationError, validate_settings
 from .workflow import (
     PipelineOutOfMemoryError,
@@ -193,6 +195,15 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="Qwen text encoder under model-root/text_encoders")
     g.add_argument("--vae", dest="vae_name", default=d.vae_name,
                    help="Qwen Image VAE under model-root/vae")
+    g.add_argument("--fp8-backend", default=d.fp8_backend,
+                   choices=WEIGHT_ONLY_FP8_BACKENDS,
+                   help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
+                        "compute-dtype conversion when GPU memory safely fits it "
+                        "and Marlin as the lower-memory fallback")
+    g.add_argument("--int8-backend", default=d.int8_backend,
+                   choices=INT8_BACKENDS,
+                   help="INT8 ConvRot execution: auto uses optimized W8A8 kernels "
+                        "when supported and compute-dtype conversion elsewhere")
     g.add_argument("--lora", dest="lora_name", default=None,
                    help="legacy single LoRA; prefer --add-lora or TOML 'loras'")
     g.add_argument("--lora-strength", type=float, default=d.lora_strength,
@@ -243,9 +254,12 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--seedvr2-seed", type=_seed_argument, default="random",
                    help="32-bit integer seed or 'random' (chosen once at startup)")
     g.add_argument("--seedvr2-model", default=d.seedvr2.dit_model,
-                   help="SeedVR2 DiT checkpoint under model-root/SEEDVR2; mixed-FP8 "
-                        "weights stay native on CUDA capability 8.9+ and convert on "
-                        "older devices")
+                   help="SeedVR2 DiT checkpoint under model-root/SEEDVR2")
+    g.add_argument("--seedvr2-fp8-backend", default=d.seedvr2.fp8_backend,
+                   choices=FP8_BACKENDS,
+                   help="mixed-FP8 execution: auto selects native FP8 on CUDA "
+                        "capability 8.9+, otherwise conversion when memory safely "
+                        "fits it and Marlin as the lower-memory fallback")
     g.add_argument("--seedvr2-color-correction", default=d.seedvr2.color_correction,
                    choices=["none", "wavelet", "adain", "lab"],
                    help="SeedVR2-internal correction: none, wavelet, adain, or lab")
@@ -380,6 +394,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     dtype_name = _require_choice(args.dtype, DTYPES, "dtype")
     seedvr2 = SeedVR2Config(
         dit_model=args.seedvr2_model,
+        fp8_backend=args.seedvr2_fp8_backend,
         model_dir=os.path.join(model_root, "SEEDVR2"),
         seed=_resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEEDVR2),
         resolution=args.seedvr2_resolution,
@@ -395,6 +410,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         unet_name=args.unet_name,
         clip_name=args.clip_name,
         vae_name=args.vae_name,
+        fp8_backend=args.fp8_backend,
+        int8_backend=args.int8_backend,
         lora_name=args.lora_name or defaults.lora_name,
         lora_strength=args.lora_strength,
         loras=loras,
