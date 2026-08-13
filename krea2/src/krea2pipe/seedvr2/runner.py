@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Optional
 
 import torch
-from einops import rearrange
 from omegaconf import OmegaConf
 from torch import Tensor
 from torchvision.transforms import Compose, Lambda, Normalize
@@ -28,7 +27,6 @@ from .parallel import get_device
 from .seed import set_seed
 from .transforms.divisible_crop import DivisibleCrop
 from .transforms.na_resize import NaResize
-from .transforms.rearrange import Rearrange
 
 logger = logging.getLogger(__name__)
 
@@ -241,7 +239,7 @@ class SeedVR2Upscaler:
                 )
 
         return [
-            rearrange(v[:, None] if v.ndim == 3 else v, "c t h w -> t c h w")
+            (v[:, None] if v.ndim == 3 else v).permute(1, 0, 2, 3)
             for v in video_tensors
         ]
 
@@ -270,7 +268,7 @@ class SeedVR2Upscaler:
             Lambda(lambda x: torch.clamp(x, 0.0, 1.0)),
             DivisibleCrop((16, 16)),
             Normalize(0.5, 0.5),
-            Rearrange("t c h w -> c t h w"),
+            Lambda(lambda x: x.permute(1, 0, 2, 3)),
         ])
 
         cond_latents = []
@@ -301,10 +299,9 @@ class SeedVR2Upscaler:
         for sample, ori_length, input_video in zip(samples, ori_lengths, input_videos):
             if ori_length < sample.shape[0]:
                 sample = sample[:ori_length]
-            reference = rearrange(
-                input_video[:, None] if input_video.ndim == 3 else input_video,
-                "c t h w -> t c h w",
-            )[: sample.shape[0]]
+            reference = (
+                input_video[:, None] if input_video.ndim == 3 else input_video
+            ).permute(1, 0, 2, 3)[: sample.shape[0]]
             sample = apply_color_correction(
                 cfg.color_correction, sample.float(),
                 reference.float().to(sample.device),

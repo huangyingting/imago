@@ -192,7 +192,7 @@ class UltimateSDUpscale:
         samples = self.pipe.sample(
             self.cond, latent, seed=p.seed, steps=p.steps, cfg=p.cfg,
             sampler_name=p.sampler_name, scheduler=p.scheduler, denoise=p.denoise,
-            force_full_denoise=False, disable_pbar=True,
+            force_full_denoise=False, disable_pbar=True, latent_is_empty=False,
         )
         decoded = self.pipe.vae_decode(samples)
         results = []

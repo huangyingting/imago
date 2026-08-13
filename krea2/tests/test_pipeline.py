@@ -184,20 +184,66 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
     assert len(models) == 2
 
 
-def test_sampling_prepares_static_dit_inputs_once():
+def test_sampling_prepares_static_dit_inputs_once(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     dit = PreparedDiT()
     pipe._dit = dit
+    cond = torch.zeros(1, 3, 8)
+    latent = pipe.empty_latent(32, 32)
+    calculate_sigmas = pipeline_module.sampling.calculate_sigmas
+    schedule_calls = 0
+
+    def counted_calculate_sigmas(*args, **kwargs):
+        nonlocal schedule_calls
+        schedule_calls += 1
+        return calculate_sigmas(*args, **kwargs)
+
+    monkeypatch.setattr(
+        pipeline_module.sampling,
+        "calculate_sigmas",
+        counted_calculate_sigmas,
+    )
+
+    for _ in range(2):
+        pipe.sample(
+            cond,
+            latent,
+            seed=1,
+            steps=3,
+            sampler_name="euler",
+            disable_pbar=True,
+        )
+
+    assert dit.prepare_context_calls == 1
+    assert dit.prepare_frequencies_calls == 1
+    assert dit.forward_calls == 6
+    assert schedule_calls == 1
+
+
+def test_sampling_cache_invalidates_mutated_conditioning():
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    dit = PreparedDiT()
+    pipe._dit = dit
+    cond = torch.zeros(1, 3, 8)
+    latent = pipe.empty_latent(32, 32)
 
     pipe.sample(
-        torch.zeros(1, 3, 8),
-        pipe.empty_latent(32, 32),
+        cond,
+        latent,
         seed=1,
-        steps=3,
+        steps=1,
+        sampler_name="euler",
+        disable_pbar=True,
+    )
+    cond.add_(1)
+    pipe.sample(
+        cond,
+        latent,
+        seed=1,
+        steps=1,
         sampler_name="euler",
         disable_pbar=True,
     )
 
-    assert dit.prepare_context_calls == 1
+    assert dit.prepare_context_calls == 2
     assert dit.prepare_frequencies_calls == 1
-    assert dit.forward_calls == 3
