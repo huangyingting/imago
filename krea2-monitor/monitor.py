@@ -30,9 +30,14 @@ from urllib.parse import urlparse
 
 import yaml
 
-from azure_client import TenantCredentialCache, VmController
+from azure_client import StartResult, TenantCredentialCache, VmController
 from hooks import has_pending_job, is_krea2_working
-from state_store import StateStore, StateStoreError, cleared_recovery_state
+from state_store import (
+    StateStore,
+    StateStoreError,
+    cleared_recovery_state,
+    cleared_start_retry_state,
+)
 
 log = logging.getLogger("krea2monitor")
 
@@ -142,6 +147,10 @@ def validate_config(config: Any) -> Dict[str, Any]:
     _positive_int(
         global_cfg.get("poll_interval_seconds", 60),
         "global.poll_interval_seconds",
+    )
+    _positive_int(
+        global_cfg.get("start_retry_interval_seconds", 900),
+        "global.start_retry_interval_seconds",
     )
     _positive_int(
         global_cfg.get("recovery_timeout_seconds", 900),
@@ -324,6 +333,117 @@ def restart_service(vm_ctrl: VmController, service_name: str) -> bool:
     }
 
 
+def _start_retry_due(
+    vm_state: Dict[str, Any], global_cfg: Dict[str, Any], now: float
+) -> bool:
+    last_attempt = vm_state.get("start_retry_last_attempt_at")
+    if not isinstance(last_attempt, (int, float)):
+        return True
+    retry_interval = int(global_cfg.get("start_retry_interval_seconds", 900))
+    return max(0.0, now - float(last_attempt)) >= retry_interval
+
+
+def _attempt_vm_start(
+    name: str,
+    vm_ctrl: VmController,
+    state: StateStore,
+    vm_state: Dict[str, Any],
+    now: float,
+) -> None:
+    """Persist a start intent, then retain it only for retryable outcomes."""
+    attempts = int(vm_state.get("start_retry_attempts", 0)) + 1
+    intent = {
+        "start_retry_pending": True,
+        "start_retry_attempts": attempts,
+        "start_retry_last_attempt_at": now,
+        "start_retry_error_code": None,
+        "start_retry_error_message": None,
+    }
+    # Starting a VM is idempotent. Persisting intent before the external call
+    # lets a later invocation safely recover from a process exit or timeout.
+    state.update_vm_state(name, **intent)
+    vm_state.update(intent)
+
+    outcome = vm_ctrl.start()
+    if outcome:
+        updates = {
+            **cleared_start_retry_state(),
+            "last_power_state": "PowerState/running",
+            "stopped_by_monitor": False,
+            "restart_attempts": 0,
+        }
+        state.update_vm_state(name, **updates)
+        vm_state.update(updates)
+        return
+
+    retryable = isinstance(outcome, StartResult) and outcome.retryable
+    error_code = outcome.error_code if isinstance(outcome, StartResult) else None
+    error_message = outcome.error_message if isinstance(outcome, StartResult) else ""
+    failure_updates = {
+        "start_retry_pending": retryable,
+        "start_retry_error_code": error_code,
+        "start_retry_error_message": error_message[:2000] or None,
+    }
+    state.update_vm_state(name, **failure_updates)
+    vm_state.update(failure_updates)
+    if retryable:
+        log.warning(
+            "[%s] VM start attempt %d failed with retryable error %s; "
+            "a later poll will retry even if Azure reports unknown power state",
+            name,
+            attempts,
+            error_code,
+        )
+    else:
+        log.error(
+            "[%s] VM start failed with a non-retryable or unclassified error; "
+            "unknown power state will remain fail-closed",
+            name,
+        )
+
+
+def _retry_pending_vm_start(
+    name: str,
+    vm_cfg: Dict[str, Any],
+    global_cfg: Dict[str, Any],
+    vm_ctrl: VmController,
+    state: StateStore,
+    vm_state: Dict[str, Any],
+    now: float,
+) -> bool:
+    """Handle a durable start intent when Azure power state is indeterminate."""
+    if not vm_state.get("start_retry_pending"):
+        return False
+    if vm_state.get("recovery_lockout") or vm_state.get("permanently_disabled"):
+        log.warning(
+            "[%s] Clearing stale VM start retry because containment blocks auto-start",
+            name,
+        )
+        updates = cleared_start_retry_state()
+        state.update_vm_state(name, **updates)
+        vm_state.update(updates)
+        return True
+    if not _start_retry_due(vm_state, global_cfg, now):
+        log.info("[%s] VM start retry is pending but not due yet", name)
+        return True
+    if not has_pending_job(vm_ctrl, vm_cfg.get("job_check")):
+        log.info("[%s] Pending work cleared; cancelling VM start retry", name)
+        updates = cleared_start_retry_state()
+        state.update_vm_state(name, **updates)
+        vm_state.update(updates)
+        return True
+
+    log.warning(
+        "[%s] Retrying previously confirmed retryable VM start failure "
+        "(attempt=%d, code=%s)",
+        name,
+        int(vm_state.get("start_retry_attempts", 0)) + 1,
+        vm_state.get("start_retry_error_code"),
+    )
+    _attempt_vm_start(name, vm_ctrl, state, vm_state, now)
+    return True
+
+
 def _synchronize_recovery_state(
     name: str,
     vm_cfg: Dict[str, Any],
@@ -374,6 +494,7 @@ def _deallocate_locked_vm(
     if vm_ctrl.stop(deallocate=True):
         state.update_vm_state(
             name,
+            **cleared_start_retry_state(),
             stopped_by_monitor=True,
             last_power_state="PowerState/deallocated",
         )
@@ -429,6 +550,10 @@ def process_vm(
 
     power_state = vm_ctrl.get_power_state()
     if power_state is None:
+        if _retry_pending_vm_start(
+            name, vm_cfg, global_cfg, vm_ctrl, state, vm_state, now
+        ):
+            return
         log.warning("[%s] Could not determine power state this cycle; skipping", name)
         return
 
@@ -446,7 +571,11 @@ def process_vm(
                 name,
                 vm_state.get("recovery_lockout_reason"),
             )
-            state.update_vm_state(name, last_power_state=power_state.code)
+            state.update_vm_state(
+                name,
+                **cleared_start_retry_state(),
+                last_power_state=power_state.code,
+            )
             return
 
         if vm_state["permanently_disabled"]:
@@ -455,7 +584,11 @@ def process_vm(
                 name,
                 vm_state.get("disabled_reason"),
             )
-            state.update_vm_state(name, last_power_state=power_state.code)
+            state.update_vm_state(
+                name,
+                **cleared_start_retry_state(),
+                last_power_state=power_state.code,
+            )
             return
 
         was_stopped_by_monitor = vm_state.get("stopped_by_monitor", False)
@@ -463,20 +596,28 @@ def process_vm(
             log.warning("[%s] Unexpected shutdown detected", name)
 
         if has_pending_job(vm_ctrl, vm_cfg.get("job_check")):
+            if vm_state.get("start_retry_pending") and not _start_retry_due(
+                vm_state, global_cfg, now
+            ):
+                log.info("[%s] VM start retry is pending but not due yet", name)
+                state.update_vm_state(name, last_power_state=power_state.code)
+                return
             log.info("[%s] Pending work detected; starting VM", name)
-            if vm_ctrl.start():
-                state.update_vm_state(
-                    name,
-                    last_power_state="PowerState/running",
-                    stopped_by_monitor=False,
-                    restart_attempts=0,
-                )
+            _attempt_vm_start(name, vm_ctrl, state, vm_state, now)
         else:
             log.info("[%s] No pending work; leaving VM stopped", name)
-            state.update_vm_state(name, last_power_state=power_state.code)
+            state.update_vm_state(
+                name,
+                **cleared_start_retry_state(),
+                last_power_state=power_state.code,
+            )
         return
 
     if not power_state.is_running:
+        if _retry_pending_vm_start(
+            name, vm_cfg, global_cfg, vm_ctrl, state, vm_state, now
+        ):
+            return
         log.warning(
             "[%s] Unsupported power state %s; skipping this cycle",
             name,
@@ -485,7 +626,14 @@ def process_vm(
         return
 
     # VM is running.
-    state.update_vm_state(name, last_power_state=power_state.code, stopped_by_monitor=False)
+    running_updates = {
+        "last_power_state": power_state.code,
+        "stopped_by_monitor": False,
+    }
+    if vm_state.get("start_retry_pending"):
+        running_updates.update(cleared_start_retry_state())
+    state.update_vm_state(name, **running_updates)
+    vm_state.update(running_updates)
 
     if vm_state["recovery_lockout"]:
         if observe_only:
@@ -587,6 +735,7 @@ def process_vm(
                 if vm_ctrl.stop(deallocate=True):
                     state.update_vm_state(
                         name,
+                        **cleared_start_retry_state(),
                         permanently_disabled=True,
                         disabled_reason="krea2 active but not performing work",
                         stopped_by_monitor=True,

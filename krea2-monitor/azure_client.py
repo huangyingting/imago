@@ -31,6 +31,14 @@ log = logging.getLogger("krea2monitor.azure")
 _ENV_VAR_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 _RUN_COMMAND_CONFLICT_RETRIES = 2
 _RUN_COMMAND_CONFLICT_BACKOFF_SECONDS = 10
+_RETRYABLE_START_ERROR_CODES = {
+    "AllocationFailed",
+    "InternalOperationError",
+    "OperationPreempted",
+    "OverconstrainedAllocationRequest",
+    "SkuNotAvailable",
+    "ZonalAllocationFailed",
+}
 
 
 def _is_run_command_conflict(exc: AzureError) -> bool:
@@ -40,6 +48,54 @@ def _is_run_command_conflict(exc: AzureError) -> bool:
         or error_code == "Conflict"
         or "(Conflict)" in str(exc)
     )
+
+
+def _azure_error_codes(exc: AzureError) -> list[str]:
+    """Return ARM's outer and nested detail codes for an Azure exception."""
+    codes: list[str] = []
+    pending = [getattr(exc, "error", None)]
+    while pending:
+        error = pending.pop()
+        if error is None:
+            continue
+        if isinstance(error, dict):
+            code = error.get("code")
+            details = error.get("details") or []
+        else:
+            code = getattr(error, "code", None)
+            details = getattr(error, "details", None) or []
+        if code:
+            codes.append(str(code))
+        pending.extend(details)
+    return codes
+
+
+def _retryable_start_error(exc: AzureError) -> tuple[bool, Optional[str]]:
+    """Classify capacity and transient VM start failures for later polls."""
+    codes = _azure_error_codes(exc)
+    retryable_code = next(
+        (code for code in codes if code in _RETRYABLE_START_ERROR_CODES),
+        None,
+    )
+    if retryable_code:
+        return True, retryable_code
+
+    status_code = getattr(exc, "status_code", None)
+    if status_code in {408, 409, 429} or (
+        isinstance(status_code, int) and status_code >= 500
+    ):
+        return True, codes[-1] if codes else f"HTTP {status_code}"
+
+    # Some SDK response shapes omit the structured `error` object. Keep a
+    # string fallback for the documented allocation codes without treating
+    # arbitrary Azure failures (authorization, invalid config, quota) as safe
+    # unknown-state retries.
+    message = str(exc)
+    retryable_code = next(
+        (code for code in _RETRYABLE_START_ERROR_CODES if code in message),
+        None,
+    )
+    return retryable_code is not None, retryable_code or (codes[-1] if codes else None)
 
 
 class PersistentDeviceCodeCredential:
@@ -178,6 +234,19 @@ class PowerState:
         )
 
 
+@dataclass(frozen=True)
+class StartResult:
+    """Result of a VM start, including whether a later poll may retry it."""
+
+    succeeded: bool
+    retryable: bool = False
+    error_code: Optional[str] = None
+    error_message: str = ""
+
+    def __bool__(self) -> bool:
+        return self.succeeded
+
+
 def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
     """Build a credential for one tenant, supporting several auth modes.
 
@@ -305,17 +374,42 @@ class VmController:
                 return PowerState(code=status.code)
         return None
 
-    def start(self) -> bool:
+    def start(self) -> StartResult:
         log.info("Starting VM %s/%s", self.resource_group, self.vm_name)
         try:
             poller = self.client.virtual_machines.begin_start(
                 self.resource_group, self.vm_name
             )
             poller.result()
-            return True
-        except (AzureError, TimeoutError) as exc:
-            log.error("Failed to start VM %s: %s", self.vm_name, exc)
-            return False
+            return StartResult(succeeded=True)
+        except TimeoutError as exc:
+            log.warning(
+                "VM %s start outcome timed out and will be retried on a later poll: %s",
+                self.vm_name,
+                exc,
+            )
+            return StartResult(
+                succeeded=False,
+                retryable=True,
+                error_code="Timeout",
+                error_message=str(exc),
+            )
+        except AzureError as exc:
+            retryable, error_code = _retryable_start_error(exc)
+            log_method = log.warning if retryable else log.error
+            log_method(
+                "Failed to start VM %s (retryable=%s, code=%s): %s",
+                self.vm_name,
+                retryable,
+                error_code,
+                exc,
+            )
+            return StartResult(
+                succeeded=False,
+                retryable=retryable,
+                error_code=error_code,
+                error_message=str(exc),
+            )
 
     def stop(self, deallocate: bool = True) -> bool:
         action = "Deallocating" if deallocate else "Powering off"
