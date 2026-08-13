@@ -93,7 +93,10 @@ def test_preflight_creates_and_probes_the_resolved_output_destination(
         ({"width": 1024, "height": None}, "width and height must be configured together"),
         ({"width": 1025, "height": 1024}, "width and height must be multiples of 8"),
         ({"quality": 101}, "quality must be between 1 and 100"),
-        ({"usdu_denoise": 1.1}, "usdu-denoise must be between 0 and 1"),
+        (
+            {"usdu_denoise": 1.1, "run_usdu": True},
+            "usdu-denoise must be between 0 and 1",
+        ),
     ],
 )
 def test_settings_reject_invalid_values(changes, message):

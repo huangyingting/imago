@@ -87,8 +87,9 @@ Follow these rules strictly:
 #
 # 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9, or 21:9
 aspect-ratio = "1:1"
-# Approximate base-image area before USDU and SeedVR2 upscaling
-megapixels = 1.5
+# Approximate base-image area before USDU and SeedVR2 upscaling; 4 MP produces
+# 2048x2048 for the default 1:1 aspect ratio
+megapixels = 4.0
 # Round computed width and height to this model-safe multiple
 multiple-of = 32
 # Exact base width override; set height as well
@@ -110,10 +111,10 @@ seed = "random"
 steps = 8
 # Base guidance scale; 1 matches Krea 2 and skips negative guidance
 cfg = 1.0
-# Base sampler: er_sde (opt-in; pair with simple), euler, or euler_ancestral
-sampler = "euler_ancestral"
+# Base sampler: er_sde (recommended with simple), euler, or euler_ancestral
+sampler = "er_sde"
 # Base scheduler: beta, normal, sgm_uniform, or simple
-scheduler = "sgm_uniform"
+scheduler = "simple"
 
 # --- Models ---
 # Model-root must be absolute; individual checkpoint values may be absolute or
@@ -130,9 +131,7 @@ clip = "qwen3vl_4b_bf16.safetensors"
 vae = "qwen_image_vae.safetensors"
 # LoRAs under model-root/loras, applied in listed order with independent strengths;
 # use an empty array to disable all LoRAs
-loras = [
-  { name = "atmospheric photography.safetensors", strength = 0.6 },
-]
+loras = []
 # Model under model-root/upscale_models used by UltimateSDUpscale
 upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
 
@@ -154,7 +153,7 @@ usdu-mode = "Chess"
 
 # --- ColorMatch ---
 # Run the standalone ColorMatch stage after UltimateSDUpscale
-run-color-match = true
+run-color-match = false
 # Color transfer: default, hm, reinhard, mvgd, mkl, hm-mvgd-hm, or hm-mkl-hm
 color-match-method = "hm-mkl-hm"
 # Transfer strength from 0 (off) to 1 (full)
@@ -179,6 +178,8 @@ seedvr2-color-correction = "lab"
 run-blend = true
 # Model under model-root/upscale_models used only by final blend
 blend-upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
+# Optional 1x model applied after Lanczos sizing; use an empty string to disable
+blend-refiner-model = "1xSkinContrast-High-SuperUltraCompact.pth"
 # Blend strength from 0 to 1
 blend-factor = 0.4
 # Normal, multiply, screen, overlay, soft_light, or difference
@@ -238,7 +239,7 @@ api-port = 8787
 # Disabled stages are skipped entirely, including their model validation and loading.
 #
 # Run UltimateSDUpscale after base generation
-run-usdu = true
+run-usdu = false
 # Run the SeedVR2 diffusion upscaler
 run-seedvr2 = true
 # PyTorch device; use cuda for the supported production path

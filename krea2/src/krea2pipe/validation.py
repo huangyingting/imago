@@ -72,6 +72,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("SeedVR2 VAE", cfg.seedvr2.vae_model),
     ):
         _string(value, option)
+    if cfg.blend_refiner_model_name is not None:
+        _string(cfg.blend_refiner_model_name, "blend-refiner-model")
     _string(cfg.subdir, "subdir", allow_empty=True)
     if cfg.prompt is not None:
         _string(cfg.prompt, "prompt", allow_empty=True)
@@ -267,6 +269,8 @@ def validate_models(cfg: WorkflowConfig) -> None:
         relative_models.append(cfg.upscale_model_name)
     if cfg.run_blend and cfg.run_seedvr2:
         relative_models.append(cfg.blend_upscale_model_name)
+        if cfg.blend_refiner_model_name:
+            relative_models.append(cfg.blend_refiner_model_name)
     if any(not Path(name).expanduser().is_absolute() for name in relative_models):
         root = Path(loaders.normalize_model_root(cfg.model_root))
         if not root.is_dir():
@@ -299,6 +303,13 @@ def validate_models(cfg: WorkflowConfig) -> None:
             cfg.blend_upscale_model_name,
             "blend upscale model",
         )
+        if cfg.blend_refiner_model_name:
+            _required_model(
+                cfg,
+                "upscale_models",
+                cfg.blend_refiner_model_name,
+                "blend refiner model",
+            )
 
 
 def validate_device(device_name: str) -> None:

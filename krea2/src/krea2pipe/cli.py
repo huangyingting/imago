@@ -226,6 +226,7 @@ def build_config_parser() -> argparse.ArgumentParser:
 
     g = p.add_argument_group("ColorMatch")
     g.add_argument("--no-color-match", dest="run_color_match", action="store_false",
+                   default=d.run_color_match,
                    help="skip the standalone ColorMatch stage")
     g.add_argument("--color-match-method", default=d.color_match_method,
                    choices=color_match.METHODS,
@@ -251,10 +252,15 @@ def build_config_parser() -> argparse.ArgumentParser:
 
     g = p.add_argument_group("Upscale blend")
     g.add_argument("--no-blend", dest="run_blend", action="store_false",
+                   default=d.run_blend,
                    help="skip the separate model-upscale/Lanczos/blend stage")
     g.add_argument("--blend-upscale-model", dest="blend_upscale_model_name",
                    default=d.blend_upscale_model_name,
                    help="model under model-root/upscale_models used only by final blend")
+    g.add_argument("--blend-refiner-model", dest="blend_refiner_model_name",
+                   default=d.blend_refiner_model_name,
+                   help="optional 1x model applied to the resized blend reference; "
+                        "use an empty string to disable")
     g.add_argument("--blend-factor", type=float, default=d.blend_factor,
                    help="blend strength from 0 to 1")
     g.add_argument("--blend-mode", default=d.blend_mode, choices=blend.MODES,
@@ -289,8 +295,10 @@ def build_config_parser() -> argparse.ArgumentParser:
 
     g = p.add_argument_group("stages / runtime")
     g.add_argument("--no-usdu", dest="run_usdu", action="store_false",
+                   default=d.run_usdu,
                    help="skip UltimateSDUpscale")
     g.add_argument("--no-seedvr2", dest="run_seedvr2", action="store_false",
+                   default=d.run_seedvr2,
                    help="skip the SeedVR2 upscaler (and the blend)")
     g.add_argument("--device", default=d.device,
                    help="PyTorch device; use cuda for the supported production path")
@@ -392,6 +400,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         loras=loras,
         upscale_model_name=args.upscale_model_name,
         blend_upscale_model_name=args.blend_upscale_model_name,
+        blend_refiner_model_name=args.blend_refiner_model_name or None,
         aspect_ratio=args.aspect_ratio,
         megapixels=args.megapixels,
         multiple_of=args.multiple_of,

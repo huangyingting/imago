@@ -78,8 +78,10 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
         generated = tomllib.load(fh)
     assert generated["batch-size"] == 1
     assert generated["aspect-ratio"] == "1:1"
+    assert generated["megapixels"] == 4.0
     assert generated["steps"] == 8
-    assert generated["sampler"] == "euler_ancestral"
+    assert generated["sampler"] == "er_sde"
+    assert generated["scheduler"] == "simple"
     assert generated["log-level"] == "INFO"
     assert "log-file = " in file.read_text()
     assert generated["seed"] == "random"
@@ -110,17 +112,19 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     from krea2pipe.workflow import WorkflowConfig
 
     assert generated["model-root"] == WorkflowConfig().model_root
-    assert generated["loras"] == [
-        {"name": "atmospheric photography.safetensors", "strength": 0.6}
-    ]
+    assert generated["loras"] == []
     assert "lora" not in generated
     assert generated["usdu-sampler"] == "euler"
     assert generated["usdu-scheduler"] == "simple"
-    assert generated["run-color-match"] is True
+    assert generated["run-color-match"] is False
     assert generated["color-match-method"] == "hm-mkl-hm"
     assert generated["color-match-strength"] == 0.22
     assert generated["run-blend"] is True
     assert generated["blend-upscale-model"] == "4xNomosWebPhoto_RealPLKSR.pth"
+    assert (
+        generated["blend-refiner-model"]
+        == "1xSkinContrast-High-SuperUltraCompact.pth"
+    )
     assert generated["blend-mode"] == "normal"
     assert generated["run-seedvr2"] is True
     assert generated["state-dir"] == "state"
@@ -133,7 +137,7 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     args = parse_args(["--config", str(file)])
     assert args.batch_size == 1
     assert args.steps == 8
-    assert args.sampler_name == "euler_ancestral"
+    assert args.sampler_name == "er_sde"
     assert args.run_seedvr2 is True
     assert args.state_dir == "state"
     assert args.output_dir == "output"
@@ -784,6 +788,7 @@ def test_toml_controls_color_match_and_blend_modules(tmp_path):
         "color-match-strength = 0.5\n"
         "run-blend = false\n"
         'blend-upscale-model = "other-upscaler.pth"\n'
+        'blend-refiner-model = ""\n'
         'blend-mode = "screen"\n'
         "blend-factor = 0.25\n"
     )
@@ -793,6 +798,7 @@ def test_toml_controls_color_match_and_blend_modules(tmp_path):
     assert cfg.color_match_strength == 0.5
     assert not cfg.run_blend
     assert cfg.blend_upscale_model_name == "other-upscaler.pth"
+    assert cfg.blend_refiner_model_name is None
     assert cfg.blend_mode == "screen"
     assert cfg.blend_factor == 0.25
 
@@ -800,14 +806,18 @@ def test_toml_controls_color_match_and_blend_modules(tmp_path):
 def test_canonical_config_exposes_every_optional_stage():
     canonical = Path(__file__).parents[1] / "krea2pipe.toml"
     cfg = config_from_args(parse_args(["--config", str(canonical)]))
-    assert cfg.run_usdu
-    assert cfg.run_color_match
+    assert not cfg.run_usdu
+    assert not cfg.run_color_match
     assert cfg.run_seedvr2
     assert cfg.run_blend
     assert cfg.model_root == "/data/ComfyUI/models"
     assert cfg.seedvr2.model_dir == "/data/ComfyUI/models/SEEDVR2"
     assert cfg.color_match_method == "hm-mkl-hm"
     assert cfg.blend_upscale_model_name == "4xNomosWebPhoto_RealPLKSR.pth"
+    assert (
+        cfg.blend_refiner_model_name
+        == "1xSkinContrast-High-SuperUltraCompact.pth"
+    )
     assert cfg.state_dir == "state"
     assert cfg.subdir == "%hostname"
     assert cfg.service_mode

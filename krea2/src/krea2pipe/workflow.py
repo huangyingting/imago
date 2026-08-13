@@ -48,14 +48,17 @@ class WorkflowConfig:
     clip_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
     lora_name: str = "atmospheric photography.safetensors"
-    lora_strength: float = 0.6
+    lora_strength: float = 0.0
     loras: list[tuple[str, float]] | None = None
     upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    blend_refiner_model_name: str | None = (
+        "1xSkinContrast-High-SuperUltraCompact.pth"
+    )
 
     # --- resolution ---
     aspect_ratio: str = "1:1"
-    megapixels: float = 1.5
+    megapixels: float = 4.0
     multiple_of: int = 32
     batch_size: int = 1
     width: Optional[int] = None     # explicit override of ResolutionSelector
@@ -65,8 +68,8 @@ class WorkflowConfig:
     seed: int = 1099257494857840
     steps: int = 8
     cfg: float = 1.0
-    sampler_name: str = "euler_ancestral"
-    scheduler: str = "sgm_uniform"
+    sampler_name: str = "er_sde"
+    scheduler: str = "simple"
 
     # --- tiled diffusion upscale ---
     usdu_seed: int = 82616517812345
@@ -84,7 +87,7 @@ class WorkflowConfig:
     # --- color match ---
     color_match_method: str = "hm-mkl-hm"
     color_match_strength: float = 0.22
-    run_color_match: bool = True
+    run_color_match: bool = False
 
     # --- SeedVR2 ---
     seedvr2: SeedVR2Config = field(default_factory=SeedVR2Config)
@@ -109,7 +112,7 @@ class WorkflowConfig:
     api_port: int = 8787
 
     # --- stage toggles / runtime ---
-    run_usdu: bool = True
+    run_usdu: bool = False
     run_seedvr2: bool = True
     run_blend: bool = True
     save: bool = True
@@ -275,7 +278,6 @@ def _cached_upscale_model(model_name: str, device: str, model_root: str):
     key = (model_root, model_name, device)
     model = _UPSCALERS.get(key)
     if model is None:
-        _UPSCALERS.clear()
         model = _UPSCALERS.setdefault(
             key, loaders.load_upscale_model(model_name, device, model_root))
     return model
@@ -404,7 +406,11 @@ def run_workflow(config: WorkflowConfig | None = None,
 
     if cfg.run_blend and cfg.run_seedvr2:
         target_w, target_h, _ = get_image_size(seed_out)
-        say(f"[6/6] 4x model upscale + lanczos to {target_w}x{target_h} + blend {cfg.blend_factor}")
+        refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
+        say(
+            f"[6/6] model upscale + lanczos to {target_w}x{target_h}"
+            f"{refinement} + blend {cfg.blend_factor}"
+        )
         with _stage(timings, "blend", cfg, width, height):
             final = blend.upscale_and_blend(
                 _cached_upscale_model(
@@ -414,6 +420,13 @@ def run_workflow(config: WorkflowConfig | None = None,
                 seed_out,
                 cfg.blend_factor,
                 cfg.blend_mode,
+                (
+                    _cached_upscale_model(
+                        cfg.blend_refiner_model_name, cfg.device, cfg.model_root
+                    )
+                    if cfg.blend_refiner_model_name
+                    else None
+                ),
             )
         stages["blend"] = final
     else:
