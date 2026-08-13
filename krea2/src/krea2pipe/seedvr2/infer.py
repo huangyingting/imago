@@ -39,11 +39,47 @@ from krea2pipe.seedvr2.parallel import (
 from krea2pipe.seedvr2.dit import na
 
 
-def load_checkpoint_state(path: str, dtype=None, device="cpu"):
+_FLOAT8_DTYPES = tuple(
+    dtype
+    for name in (
+        "float8_e4m3fn",
+        "float8_e5m2",
+        "float8_e4m3fnuz",
+        "float8_e5m2fnuz",
+    )
+    if (dtype := getattr(torch, name, None)) is not None
+)
+
+
+def device_supports_float8(device: str | torch.device) -> bool:
+    """Return whether ``device`` has native FP8 tensor-core support."""
+    device = torch.device(device)
+    if device.type != "cuda" or not torch.cuda.is_available() or not _FLOAT8_DTYPES:
+        return False
+    try:
+        return torch.cuda.get_device_capability(device) >= (8, 9)
+    except (AssertionError, RuntimeError):
+        return False
+
+
+def state_uses_float8(state: dict[str, Tensor]) -> bool:
+    return any(tensor.dtype in _FLOAT8_DTYPES for tensor in state.values())
+
+
+def convert_float8_buffers(module: torch.nn.Module, dtype: torch.dtype) -> None:
+    """Keep FP8 parameters compact while making arithmetic buffers usable."""
+    for submodule in module.modules():
+        for name, buffer in submodule._buffers.items():
+            if buffer is not None and buffer.dtype in _FLOAT8_DTYPES:
+                submodule._buffers[name] = buffer.to(dtype)
+
+
+def load_checkpoint_state(path: str, dtype=None, device="cpu", preserve_float8=False):
     """Load a ``.pth`` or ``.safetensors`` checkpoint.
 
-    Safetensors (including fp8 block variants) and research ``.pth`` checkpoints
-    are both accepted and cast to a single compute dtype.
+    FP8 checkpoints stay in their native mixed precision on GPUs with FP8
+    tensor-core support. Other devices and ordinary checkpoints are converted
+    to the configured compute dtype.
     """
     if str(path).endswith(".safetensors"):
         from safetensors.torch import load_file
@@ -51,7 +87,8 @@ def load_checkpoint_state(path: str, dtype=None, device="cpu"):
         state = load_file(str(path), device=device)
     else:
         state = torch.load(path, map_location=device, mmap=True)
-    if dtype is not None:
+    native_float8 = preserve_float8 and state_uses_float8(state)
+    if dtype is not None and not native_float8:
         state = {
             k: (v.to(dtype) if v.is_floating_point() else v) for k, v in state.items()
         }
@@ -122,15 +159,33 @@ class VideoDiffusionInfer():
         if checkpoint:
             # Load straight onto the target device when possible: the weights are
             # ~16 GB, so staging them through host memory costs seconds.
+            preserve_float8 = device_supports_float8(self.device)
             state = load_checkpoint_state(
-                checkpoint, dtype=dtype, device=str(self.device)
+                checkpoint,
+                dtype=dtype,
+                device=str(self.device),
+                preserve_float8=preserve_float8,
             )
+            native_float8 = preserve_float8 and state_uses_float8(state)
             loading_info = self.dit.load_state_dict(state, strict=True, assign=True)
-            get_logger(__name__).info("loaded SeedVR2 DiT weights from %s (%s)",
-                                      checkpoint, loading_info)
+            get_logger(__name__).info(
+                "loaded SeedVR2 DiT weights from %s (%s, storage=%s, compute=%s)",
+                checkpoint,
+                loading_info,
+                "native FP8/mixed" if native_float8 else str(dtype),
+                dtype,
+            )
             self.dit = meta_non_persistent_buffer_init_fn(self.dit)
+            if native_float8:
+                convert_float8_buffers(self.dit, dtype)
+        else:
+            native_float8 = False
 
-        self.dit.to(device=self.device, dtype=dtype)
+        if native_float8:
+            self.dit.to(device=self.device)
+        else:
+            self.dit.to(device=self.device, dtype=dtype)
+        self.dit.eval().requires_grad_(False)
 
         # Print model size.
         num_params = sum(p.numel() for p in self.dit.parameters())

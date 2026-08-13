@@ -139,16 +139,30 @@ class Krea2Pipeline:
         pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
         return pixels.squeeze(2).movedim(1, -1).cpu()
 
-    def _make_denoiser(self, cond: Tensor):
-        context = cond.to(self.device, self.dtype)
+    def _make_denoiser(self, cond: Tensor, latent: Tensor):
+        raw_context = cond.to(self.device, self.dtype)
         dit = self.dit
+        context = dit.prepare_context(raw_context, latent.shape[0])
+        freqs = dit.prepare_frequencies(
+            latent.shape[0],
+            latent.shape[-2],
+            latent.shape[-1],
+            context.shape[1],
+            self.device,
+        )
 
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
             if context.shape[0] not in (1, x.shape[0]):
                 raise ValueError(
                     f"conditioning batch {context.shape[0]} cannot drive latent batch {x.shape[0]}"
                 )
-            out = dit(x.to(self.dtype), sigma.to(self.device).float(), context)
+            out = dit(
+                x.to(self.dtype),
+                sigma.to(self.device).float(),
+                context,
+                context_is_prepared=True,
+                freqs=freqs,
+            )
             return out.float()
 
         return denoise
@@ -192,7 +206,7 @@ class Krea2Pipeline:
             latent_image = vae_module.process_latent_in(latent_image)
 
         samples = sampling.sample(
-            self._make_denoiser(cond),
+            self._make_denoiser(cond, latent_image),
             noise,
             latent_image,
             sigmas,

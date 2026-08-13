@@ -167,7 +167,9 @@ seedvr2-resolution = 4096
 seedvr2-max-resolution = 4096
 # 32-bit integer seed or 'random' (chosen once at startup)
 seedvr2-seed = "random"
-# SeedVR2 DiT checkpoint under model-root/SEEDVR2
+# SeedVR2 DiT checkpoint under model-root/SEEDVR2. On CUDA capability 8.9+,
+# seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors keeps native mixed
+# FP8 storage; older GPUs and CPU convert it to the configured compute dtype.
 seedvr2-model = "seedvr2_ema_7b_fp16.safetensors"
 # SeedVR2-internal correction: none, wavelet, adain, or lab
 seedvr2-color-correction = "lab"
