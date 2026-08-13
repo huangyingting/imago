@@ -73,7 +73,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `vae/qwen_image_vae.safetensors` | VAE |
 | `loras/atmospheric photography.safetensors` | Default LoRA (strength 0.5) |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
-| `upscale_models/1xSkinContrast-High-SuperUltraCompact.pth` | 1× portrait reference refiner |
+| `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
 | `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
@@ -729,7 +729,7 @@ seedvr2-model = "seedvr2_ema_7b_fp16.safetensors"
 
 run-blend = true
 blend-upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
-blend-refiner-model = "1xSkinContrast-High-SuperUltraCompact.pth"
+blend-refiner-model = "1xSkinContrast-SuperUltraCompact.pth"
 blend-mode = "normal"
 blend-factor = 0.4
 ```

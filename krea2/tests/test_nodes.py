@@ -399,7 +399,7 @@ def test_workflow_defaults_match_the_json():
     assert cfg.blend_upscale_model_name == "4xNomosWebPhoto_RealPLKSR.pth"
     assert (
         cfg.blend_refiner_model_name
-        == "1xSkinContrast-High-SuperUltraCompact.pth"
+        == "1xSkinContrast-SuperUltraCompact.pth"
     )
     assert cfg.seedvr2.resolution == 4096 and cfg.seedvr2.max_resolution == 4096
     assert cfg.seedvr2.seed == 1234567892
