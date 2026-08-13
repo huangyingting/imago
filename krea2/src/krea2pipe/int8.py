@@ -9,7 +9,7 @@ from typing import Mapping
 import torch
 from torch import Tensor, nn
 
-from .marlin import MARLIN_INPUT_DTYPES, LowRankAdapter
+from .quantization import COMPUTE_DTYPES, get_low_rank_adapters
 
 
 INT8_BACKENDS = ("auto", "kernel", "convert")
@@ -28,7 +28,7 @@ def device_supports_int8(
     device = torch.device(device)
     if device.type != "cuda" or not torch.cuda.is_available():
         return False
-    if input_dtype is not None and input_dtype not in MARLIN_INPUT_DTYPES:
+    if input_dtype is not None and input_dtype not in COMPUTE_DTYPES:
         return False
     try:
         capability = torch.cuda.get_device_capability(device)
@@ -211,7 +211,7 @@ def dequantize_int8_convrot(
     device = torch.device(device)
     weight = weight.to(device)
     scale = spec.scale.to(device=device, dtype=torch.float32).reshape(-1, 1)
-    if device.type == "cuda" and dtype in MARLIN_INPUT_DTYPES:
+    if device.type == "cuda" and dtype in COMPUTE_DTYPES:
         import comfy_kitchen  # noqa: F401 - registers the torch operator
 
         dtype_code = 1 if dtype == torch.float16 else 2
@@ -252,7 +252,7 @@ class ConvRotInt8Linear(nn.Module):
         super().__init__()
         if weight.device.type != "cuda":
             raise ValueError("INT8 ConvRot weights must be loaded on CUDA")
-        if input_dtype not in MARLIN_INPUT_DTYPES:
+        if input_dtype not in COMPUTE_DTYPES:
             raise TypeError(
                 "INT8 ConvRot requires float16 or bfloat16 activations"
             )
@@ -290,7 +290,7 @@ class ConvRotInt8Linear(nn.Module):
             spec,
             input_dtype,
             linear.bias,
-            getattr(linear, "_fp8_lora_adapters", None),
+            get_low_rank_adapters(linear),
         )
 
     def forward(self, inputs: Tensor) -> Tensor:

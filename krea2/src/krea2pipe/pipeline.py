@@ -20,17 +20,20 @@ from .prompting import EXPANSION_SYSTEM_PROMPT
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Krea2Models:
     model_root: str = loaders.DEFAULT_MODEL_ROOT
     unet_name: str = "moodyKrea2Mix_v50BF16.safetensors"
     clip_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
-    loras: list[tuple[str, float]] = field(default_factory=list)
+    loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
     fp8_backend: str = "auto"
     int8_backend: str = "auto"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "loras", tuple(self.loras))
 
 
 class Krea2Pipeline:

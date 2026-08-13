@@ -85,6 +85,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | Operation | Implementation |
 | --- | --- |
 | Model and LoRA loading | `loaders.py`, `lora.py` |
+| Shared quantized layers and adapters | `quantization.py`, `marlin.py`, `int8.py` |
 | Qwen3-VL text conditioning | `models/text_encoder.py` |
 | Krea 2 sampling and VAE | `pipeline.py`, `sampling.py`, `models/{dit,vae}.py` |
 | Resolution, metadata, and image saving | `nodes.py` |
@@ -96,6 +97,16 @@ base = result.stages["base"]    # every intermediate stage is kept
 `workflow.py` orchestrates these independent stages. `WorkflowConfig` contains
 their defaults and exposes every setting through Python and TOML. The CLI
 deliberately does not duplicate generation settings.
+
+Quantization format parsing and packed linear implementations stay outside the
+pipeline orchestration. Compute-dtype LoRA side adapters use the shared
+`quantization.py` boundary, so FP8, INT8, and future packed linear backends can
+reuse them. Backend constants drive both CLI choices and validation, and the
+model cache is keyed by the complete immutable `Krea2Models` configuration.
+SeedVR2 keeps a separate mixed-FP8 policy because it also supports native FP8,
+while reusing the shared Marlin linear implementation. Kernel capability checks
+also verify that the installed binary can load, so automatic selection falls
+back safely instead of failing after model allocation.
 
 ### Krea2 and Qwen FP8
 

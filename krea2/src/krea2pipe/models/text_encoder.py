@@ -109,10 +109,12 @@ class Krea2TextEncoder(torch.nn.Module):
             MarlinFP8Linear,
             ScaledFP8Embedding,
             convert_fp8_linears,
-            converted_state_nbytes,
             dequantize_fp8_weight,
             extract_comfy_fp8_scales,
             state_uses_float8,
+        )
+        from ..quantization import (
+            converted_state_nbytes,
             try_reserve_conversion,
         )
         from ..int8 import (
