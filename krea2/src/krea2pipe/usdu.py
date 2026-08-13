@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import torch
@@ -31,6 +32,13 @@ from .imageutil import pil_to_tensor, tensor_to_pil
 from .upscale import image_upscale_with_model
 
 logger = logging.getLogger(__name__)
+
+
+def _parallel_map(function, values):
+    if len(values) <= 1:
+        return [function(value) for value in values]
+    with ThreadPoolExecutor(max_workers=min(len(values), 4)) as pool:
+        return list(pool.map(function, values))
 
 
 def round_length(length: float, multiple: int = 8) -> int:
@@ -139,17 +147,25 @@ class UltimateSDUpscale:
     def _upscale(self, images: list[Image.Image],
                  target: tuple[int, int]) -> list[Image.Image]:
         if self.upscale_model is None:
-            return [image.resize(target, resample=Image.Resampling.LANCZOS)
-                    for image in images]
+            return _parallel_map(
+                lambda image: image.resize(
+                    target,
+                    resample=Image.Resampling.LANCZOS,
+                ),
+                images,
+            )
         scale_factor = math.ceil(max(target) / max(images[0].width, images[0].height))
-        tensor = torch.cat([pil_to_tensor(image) for image in images], dim=0)
+        tensor = torch.cat(_parallel_map(pil_to_tensor, images), dim=0)
         for _ in get_factors(scale_factor):
             tensor = image_upscale_with_model(self.upscale_model, tensor,
                                               device=self.pipe.device)
-        return [
-            tensor_to_pil(tensor, i).resize(target, resample=Image.Resampling.LANCZOS)
-            for i in range(tensor.shape[0])
-        ]
+        return _parallel_map(
+            lambda index: tensor_to_pil(tensor, index).resize(
+                target,
+                resample=Image.Resampling.LANCZOS,
+            ),
+            list(range(tensor.shape[0])),
+        )
 
     # --- step 2: per tile img2img ---------------------------------------------
     def _process_tile(self, images: list[Image.Image],
@@ -178,16 +194,19 @@ class UltimateSDUpscale:
         if p.mask_blur > 0:
             blurred_mask = mask.filter(ImageFilter.GaussianBlur(p.mask_blur))
 
-        tiles = [image.crop(crop_region) for image in images]
+        tiles = _parallel_map(lambda image: image.crop(crop_region), images)
         initial_tile_size = tiles[0].size
-        tiles = [
-            tile if tile.size == tile_size
-            else tile.resize(tile_size, Image.Resampling.LANCZOS)
-            for tile in tiles
-        ]
+        tiles = _parallel_map(
+            lambda tile: (
+                tile
+                if tile.size == tile_size
+                else tile.resize(tile_size, Image.Resampling.LANCZOS)
+            ),
+            tiles,
+        )
 
         latent = self.pipe.vae_encode(
-            torch.cat([pil_to_tensor(tile) for tile in tiles], dim=0)
+            torch.cat(_parallel_map(pil_to_tensor, tiles), dim=0)
         )
         samples = self.pipe.sample(
             self.cond, latent, seed=p.seed, steps=p.steps, cfg=p.cfg,
@@ -195,8 +214,8 @@ class UltimateSDUpscale:
             force_full_denoise=False, disable_pbar=True, latent_is_empty=False,
         )
         decoded = self.pipe.vae_decode(samples)
-        results = []
-        for i, image in enumerate(images):
+        def composite(item):
+            i, image = item
             tile_sampled = tensor_to_pil(decoded, i)
             if tile_sampled.size != initial_tile_size:
                 tile_sampled = tile_sampled.resize(
@@ -211,8 +230,9 @@ class UltimateSDUpscale:
 
             result = image.convert("RGBA")
             result.alpha_composite(image_tile_only)
-            results.append(result.convert("RGB"))
-        return results
+            return result.convert("RGB")
+
+        return _parallel_map(composite, list(enumerate(images)))
 
     def _calc_rectangle(self, xi: int, yi: int):
         x1 = xi * self.p.tile_width

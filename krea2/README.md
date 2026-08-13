@@ -246,7 +246,12 @@ reduced that cost:
    240 ms to 99 ms. Its mean output drift is only 0.02/255.
 5. **Cross-image batching**. RealPLKSR and USDU submit corresponding tiles
    together. Independent `ColorMatch` transfers run on four CPU workers; at
-   batch 4 this reduced that stage from 8.0 s to 2.6 s.
+   batch 4 this reduced that stage from 8.0 s to 2.6 s. Tiled model upscaling
+   now caches one broadcast feather mask per tile shape and uses a single-channel
+   denominator instead of rebuilding batch/channel copies. At the real 2496 px
+   input size this reduced the H100 upscale from 2.32 s to 2.07 s with bit-exact
+   output. Batched PIL/Lanczos and USDU image operations use up to four workers;
+   a four-image 4096→2048 Lanczos resize fell from 2.13 s to 1.10 s, also exactly.
 6. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
    12 KV heads directly to SDPA instead of materialising four copies of K/V.
    Prompt fusion, resolution-dependent RoPE, and sigma schedules are cached
@@ -277,6 +282,8 @@ The ComfyUI SeedVR2 integration also motivated a `torch.compile` probe. Compilin
 the repeated SeedVR2 blocks improved a warm 256 px H100 run by 1.12×, but changed
 the result by 0.27/255 mean absolute error (13.45/255 maximum). It therefore
 remains disabled; the small gain does not justify a quality-changing default.
+Larger 1536/2048 px SeedVR2 VAE tiles were also rejected: at 4096 px they were
+slower than the 1024 px default, consumed more VRAM, and changed decoded pixels.
 
 ---
 
