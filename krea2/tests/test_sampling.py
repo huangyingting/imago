@@ -87,6 +87,32 @@ def test_const_noise_scaling_round_trip():
     assert torch.allclose(noised, 0.3 * noise + 0.7 * latent, atol=1e-6)
 
 
+def test_ancestral_sampler_uses_precomputed_zero_steps(monkeypatch):
+    class NoBoolTensor(torch.Tensor):
+        @staticmethod
+        def __new__(cls, value):
+            return torch.Tensor._make_subclass(cls, torch.tensor(value), False)
+
+        def __bool__(self):
+            raise AssertionError("sampler synchronized a sigma tensor")
+
+    sigmas = torch.stack([
+        NoBoolTensor(1.0),
+        NoBoolTensor(0.5),
+        NoBoolTensor(0.0),
+    ])
+    output = sampling.sample_euler_ancestral_rf(
+        lambda x, sigma: torch.zeros_like(x),
+        torch.ones(1),
+        sigmas,
+        seed=1,
+        disable=True,
+        zero_steps=(False, True),
+    )
+
+    assert output.shape == (1,)
+
+
 def test_calculate_denoised_is_a_flow_step():
     ms = sampling.ModelSamplingFlux()
     x = torch.randn(1, 16, 4, 4)

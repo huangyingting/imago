@@ -14,7 +14,6 @@
 
 from typing import List, Optional, Tuple, Union
 import torch
-from einops import rearrange
 from omegaconf import DictConfig, ListConfig
 from torch import Tensor
 
@@ -299,7 +298,7 @@ class VideoDiffusionInfer():
                         # Deterministic vae encode, only used for i2v inference
                         latent = self.vae.encode(sample, **tiling).posterior.mode().squeeze(2)
                 latent = latent.unsqueeze(2) if latent.ndim == 4 else latent
-                latent = rearrange(latent, "b c ... -> b ... c")
+                latent = latent.movedim(1, -1)
                 latent = (latent - shift) * scale
                 latents.append(latent)
 
@@ -337,7 +336,7 @@ class VideoDiffusionInfer():
             for latent in latents:
                 latent = latent.to(device, dtype)
                 latent = latent / scale + shift
-                latent = rearrange(latent, "b ... c -> b c ...")
+                latent = latent.movedim(-1, 1)
                 latent = latent.squeeze(2)
                 sample = self.vae.decode(latent, **tiling).sample
                 if hasattr(self.vae, "postprocess"):

@@ -141,15 +141,17 @@ Denoiser = Callable[[Tensor, Tensor], Tensor]
 @torch.no_grad()
 def sample_euler_ancestral_rf(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = None,
                               eta: float = 1.0, s_noise: float = 1.0, disable: bool = False,
-                              callback=None) -> Tensor:
+                              callback=None, zero_steps: tuple[bool, ...] | None = None) -> Tensor:
     """Euler ancestral sampler for rectified-flow models."""
     noise_sampler = default_noise_sampler(x, seed=seed)
     s_in = x.new_ones([x.shape[0]])
+    if zero_steps is None:
+        zero_steps = tuple(value == 0.0 for value in sigmas[1:].detach().cpu().tolist())
     for i in trange(len(sigmas) - 1, disable=disable):
         denoised = model(x, sigmas[i] * s_in)
         if callback is not None:
             callback(i, sigmas[i], denoised)
-        if sigmas[i + 1] == 0:
+        if zero_steps[i]:
             x = denoised
         else:
             downstep_ratio = 1 + (sigmas[i + 1] / sigmas[i] - 1) * eta
@@ -212,6 +214,7 @@ def sample(
         return latent_image
 
     device = noise.device
+    zero_steps = tuple(value == 0.0 for value in sigmas[1:].tolist())
     sigmas = sigmas.to(device)
 
     def model_k(x: Tensor, sigma: Tensor) -> Tensor:
@@ -219,8 +222,15 @@ def sample(
         return model_sampling.calculate_denoised(sigma, model_output, x)
 
     x = model_sampling.noise_scaling(sigmas[0].unsqueeze(0), noise, latent_image)
-    samples = SAMPLERS[sampler_name](model_k, x, sigmas, seed=seed, disable=disable_pbar,
-                                     callback=callback)
+    samples = SAMPLERS[sampler_name](
+        model_k,
+        x,
+        sigmas,
+        seed=seed,
+        disable=disable_pbar,
+        callback=callback,
+        zero_steps=zero_steps,
+    )
     return model_sampling.inverse_noise_scaling(sigmas[-1].unsqueeze(0), samples)
 
 

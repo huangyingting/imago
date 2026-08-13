@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import logging
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 import torch
@@ -42,6 +43,12 @@ class Krea2Pipeline:
         self._dit_lock = threading.Lock()
         self._vae: WanVAE | None = None
         self._text_encoder = None
+        self._sampler_cache_lock = threading.Lock()
+        self._conditioning_source: Tensor | None = None
+        self._conditioning_version: int | None = None
+        self._prepared_contexts: OrderedDict[int, Tensor] = OrderedDict()
+        self._frequency_cache: OrderedDict[tuple, Tensor] = OrderedDict()
+        self._schedule_cache: OrderedDict[tuple, Tensor] = OrderedDict()
 
     # --- lazy loaders ----------------------------------------------------------
     @property
@@ -139,17 +146,121 @@ class Krea2Pipeline:
         pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
         return pixels.squeeze(2).movedim(1, -1).cpu()
 
-    def _make_denoiser(self, cond: Tensor, latent: Tensor):
-        raw_context = cond.to(self.device, self.dtype)
+    @staticmethod
+    def _tensor_version(tensor: Tensor) -> int | None:
+        try:
+            return tensor._version
+        except RuntimeError:
+            return None
+
+    @staticmethod
+    def _remember(
+        cache: OrderedDict,
+        key: object,
+        value: Tensor,
+        max_entries: int = 4,
+    ) -> Tensor:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > max_entries:
+            cache.popitem(last=False)
+        return value
+
+    def _prepare_context(self, cond: Tensor, batch_size: int) -> Tensor:
         dit = self.dit
-        context = dit.prepare_context(raw_context, latent.shape[0])
-        freqs = dit.prepare_frequencies(
+        version = self._tensor_version(cond)
+        with self._sampler_cache_lock:
+            if version is None:
+                return dit.prepare_context(
+                    cond.to(self.device, self.dtype),
+                    batch_size,
+                )
+            if (
+                self._conditioning_source is not cond
+                or self._conditioning_version != version
+            ):
+                self._conditioning_source = cond
+                self._conditioning_version = version
+                self._prepared_contexts.clear()
+            context = self._prepared_contexts.get(batch_size)
+            if context is not None:
+                self._prepared_contexts.move_to_end(batch_size)
+                return context
+            return self._remember(
+                self._prepared_contexts,
+                batch_size,
+                dit.prepare_context(
+                    cond.to(self.device, self.dtype),
+                    batch_size,
+                ),
+            )
+
+    def _prepare_frequencies(self, latent: Tensor, text_length: int) -> Tensor:
+        dit = self.dit
+        key = (
             latent.shape[0],
             latent.shape[-2],
             latent.shape[-1],
-            context.shape[1],
-            self.device,
+            text_length,
+            str(latent.device),
         )
+        with self._sampler_cache_lock:
+            freqs = self._frequency_cache.get(key)
+            if freqs is not None:
+                self._frequency_cache.move_to_end(key)
+                return freqs
+            return self._remember(
+                self._frequency_cache,
+                key,
+                dit.prepare_frequencies(
+                    latent.shape[0],
+                    latent.shape[-2],
+                    latent.shape[-1],
+                    text_length,
+                    latent.device,
+                ),
+            )
+
+    def _prepare_sigmas(
+        self,
+        scheduler: str,
+        steps: int,
+        denoise: float,
+        start_step: int | None,
+        last_step: int | None,
+        force_full_denoise: bool,
+    ) -> Tensor:
+        key = (
+            scheduler,
+            steps,
+            denoise,
+            start_step,
+            last_step,
+            force_full_denoise,
+        )
+        with self._sampler_cache_lock:
+            sigmas = self._schedule_cache.get(key)
+            if sigmas is not None:
+                self._schedule_cache.move_to_end(key)
+                return sigmas
+            sigmas = sampling.calculate_sigmas(
+                self.model_sampling,
+                scheduler,
+                steps,
+                denoise,
+            )
+            sigmas = sampling.slice_sigmas(
+                sigmas,
+                start_step,
+                last_step,
+                force_full_denoise,
+            )
+            return self._remember(self._schedule_cache, key, sigmas)
+
+    def _make_denoiser(self, cond: Tensor, latent: Tensor):
+        dit = self.dit
+        context = self._prepare_context(cond, latent.shape[0])
+        freqs = self._prepare_frequencies(latent, context.shape[1])
 
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
             if context.shape[0] not in (1, x.shape[0]):
@@ -183,26 +294,32 @@ class Krea2Pipeline:
         force_full_denoise: bool = True,
         add_noise: bool = True,
         disable_pbar: bool = False,
+        latent_is_empty: bool | None = None,
     ) -> Tensor:
-        """Sample a latent batch (cfg == 1 skips the unconditional pass)."""
+        """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
         if cfg != 1.0:
             raise NotImplementedError(
                 "the default pipeline runs at cfg=1.0 and skips negative guidance"
             )
-        sigmas = sampling.calculate_sigmas(self.model_sampling, scheduler, steps, denoise)
-        sigmas = sampling.slice_sigmas(sigmas, start_step, last_step, force_full_denoise)
+        sigmas = self._prepare_sigmas(
+            scheduler,
+            steps,
+            denoise,
+            start_step,
+            last_step,
+            force_full_denoise,
+        )
         if len(sigmas) <= 1:
             return latent
 
-        noise = (
-            sampling.prepare_noise(latent, seed)
-            if add_noise
-            else torch.zeros(latent.size(), dtype=latent.dtype)
-        )
-        noise = noise.to(self.device)
+        if add_noise:
+            noise = sampling.prepare_noise(latent, seed).to(self.device)
+        else:
+            noise = torch.zeros_like(latent, device=self.device)
         latent_image = latent.to(self.device)
-        is_empty = bool(torch.count_nonzero(latent_image) == 0)
-        if not is_empty:
+        if latent_is_empty is None:
+            latent_is_empty = bool(torch.count_nonzero(latent_image) == 0)
+        if not latent_is_empty:
             latent_image = vae_module.process_latent_in(latent_image)
 
         samples = sampling.sample(
@@ -222,5 +339,14 @@ class Krea2Pipeline:
                 sampler_name: str = "euler_ancestral", scheduler: str = "sgm_uniform",
                 cfg: float = 1.0) -> Tensor:
         latent = self.empty_latent(width, height)
-        out = self.sample(cond, latent, seed, steps, cfg, sampler_name, scheduler)
+        out = self.sample(
+            cond,
+            latent,
+            seed,
+            steps,
+            cfg,
+            sampler_name,
+            scheduler,
+            latent_is_empty=True,
+        )
         return self.vae_decode(out)

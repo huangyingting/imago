@@ -249,8 +249,14 @@ reduced that cost:
    batch 4 this reduced that stage from 8.0 s to 2.6 s.
 6. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
    12 KV heads directly to SDPA instead of materialising four copies of K/V.
-   Prompt fusion and resolution-dependent RoPE are computed once per sampling
-   call rather than once per denoising step.
+   Prompt fusion, resolution-dependent RoPE, and sigma schedules are cached
+   across identical USDU tile calls, and the ancestral sampler no longer
+   evaluates CUDA sigma scalars as Python booleans. On H100, four repeated
+   tile-setup calls fell from 11.21 ms to 2.74 ms.
+7. **Native SeedVR2 layout operations**. Hot-path channel and video-axis
+   rearrangements use PyTorch `movedim`/`permute` directly, following the
+   optimization used by the ComfyUI SeedVR2 integration without changing
+   tensor values.
 
 For the optional mixed-FP8 SeedVR2 checkpoint, supported Ada/Hopper/Blackwell
 GPUs keep the original FP8/FP16 tensor storage, roughly halving resident DiT
@@ -266,6 +272,11 @@ Sage**, only 1.09× at the attention kernel and under one second end-to-end.
 It also changes attention output (correlation 0.99993), so the pipeline deliberately
 keeps exact PyTorch SDPA. FlashAttention 2 and xFormers use effectively the same
 kernel path as modern PyTorch SDPA on this A100.
+
+The ComfyUI SeedVR2 integration also motivated a `torch.compile` probe. Compiling
+the repeated SeedVR2 blocks improved a warm 256 px H100 run by 1.12×, but changed
+the result by 0.27/255 mean absolute error (13.45/255 maximum). It therefore
+remains disabled; the small gain does not justify a quality-changing default.
 
 ---
 
