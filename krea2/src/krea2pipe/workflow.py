@@ -335,6 +335,7 @@ def run_workflow(config: WorkflowConfig | None = None,
         samples = pipe.sample(
             cond, latent, cfg.seed, cfg.steps, cfg.cfg,
             cfg.sampler_name, cfg.scheduler,
+            latent_is_empty=True,
         )
         base = pipe.vae_decode(samples)
     stages["base"] = base
