@@ -29,6 +29,38 @@ class TinyDiT(torch.nn.Module):
         self.blocks = torch.nn.ModuleList()
 
 
+class PreparedDiT(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.prepare_context_calls = 0
+        self.prepare_frequencies_calls = 0
+        self.forward_calls = 0
+
+    def prepare_context(self, context, batch_size):
+        self.prepare_context_calls += 1
+        return torch.zeros(batch_size, context.shape[1], 4)
+
+    def prepare_frequencies(
+        self, batch_size, latent_height, latent_width, text_length, device
+    ):
+        self.prepare_frequencies_calls += 1
+        return torch.zeros(batch_size, 1, text_length + 1, 1, 2, 2)
+
+    def forward(
+        self,
+        x,
+        timesteps,
+        context,
+        *,
+        context_is_prepared=False,
+        freqs=None,
+    ):
+        self.forward_calls += 1
+        assert context_is_prepared
+        assert freqs is not None
+        return torch.zeros_like(x)
+
+
 def lora_update(value):
     return {
         "diffusion_model.layer.lora_A.weight": torch.ones(1, 1),
@@ -150,3 +182,22 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
         assert pipe._dit is None
 
     assert len(models) == 2
+
+
+def test_sampling_prepares_static_dit_inputs_once():
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    dit = PreparedDiT()
+    pipe._dit = dit
+
+    pipe.sample(
+        torch.zeros(1, 3, 8),
+        pipe.empty_latent(32, 32),
+        seed=1,
+        steps=3,
+        sampler_name="euler",
+        disable_pbar=True,
+    )
+
+    assert dit.prepare_context_calls == 1
+    assert dit.prepare_frequencies_calls == 1
+    assert dit.forward_calls == 3

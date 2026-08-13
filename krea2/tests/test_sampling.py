@@ -6,11 +6,63 @@ import math
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from krea2pipe import lora, sampling
+from krea2pipe.models.dit import Attention, Krea2Config, SingleStreamDiT
 
 
 # --- ModelSamplingFlux --------------------------------------------------------------
+
+
+def test_krea_attention_uses_native_grouped_query_attention(monkeypatch):
+    calls = []
+    original = F.scaled_dot_product_attention
+
+    def record(query, key, value, **kwargs):
+        calls.append((query.shape[1], key.shape[1], kwargs))
+        return original(query, key, value, **kwargs)
+
+    monkeypatch.setattr(F, "scaled_dot_product_attention", record)
+    attention = Attention(dim=128, heads=4, kvheads=1)
+    attention(torch.randn(2, 5, 128))
+
+    assert calls == [(4, 1, {"enable_gqa": True})]
+
+
+def test_prepared_krea_inputs_match_direct_forward():
+    model = SingleStreamDiT(Krea2Config(
+        features=128,
+        tdim=32,
+        txtdim=128,
+        heads=4,
+        kvheads=1,
+        multiplier=1,
+        layers=1,
+        patch=2,
+        channels=16,
+        txtlayers=2,
+        txtheads=4,
+        txtkvheads=1,
+    )).eval()
+    latent = torch.randn(2, 16, 4, 4)
+    timesteps = torch.tensor([0.2, 0.7])
+    raw_context = torch.randn(1, 3, 2 * 128)
+
+    with torch.no_grad():
+        direct = model(latent, timesteps, raw_context)
+        context = model.prepare_context(raw_context, batch_size=2)
+        freqs = model.prepare_frequencies(2, 4, 4, context.shape[1], "cpu")
+        prepared = model(
+            latent,
+            timesteps,
+            context,
+            context_is_prepared=True,
+            freqs=freqs,
+        )
+
+    assert torch.equal(direct, prepared)
+
 
 def test_model_sampling_flux_range():
     ms = sampling.ModelSamplingFlux(shift=1.15)
