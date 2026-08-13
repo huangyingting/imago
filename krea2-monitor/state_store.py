@@ -44,6 +44,11 @@ DEFAULT_VM_STATE: Dict[str, Any] = {
     "disabled_reason": None,
     "last_power_state": None,
     "stopped_by_monitor": False,
+    "start_retry_pending": False,
+    "start_retry_attempts": 0,
+    "start_retry_last_attempt_at": None,
+    "start_retry_error_code": None,
+    "start_retry_error_message": None,
 }
 
 
@@ -55,6 +60,17 @@ def cleared_recovery_state() -> Dict[str, Any]:
         "recovery_started_at": None,
         "recovery_lockout": False,
         "recovery_lockout_reason": None,
+    }
+
+
+def cleared_start_retry_state() -> Dict[str, Any]:
+    """Return fields that clear an outstanding VM start intent."""
+    return {
+        "start_retry_pending": False,
+        "start_retry_attempts": 0,
+        "start_retry_last_attempt_at": None,
+        "start_retry_error_code": None,
+        "start_retry_error_message": None,
     }
 
 

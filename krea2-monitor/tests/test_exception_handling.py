@@ -15,6 +15,7 @@ import admin_cli
 from azure.core.exceptions import AzureError, ResourceModifiedError, ResourceNotFoundError
 from azure_client import (
     PowerState,
+    StartResult,
     VmController,
     _format_run_command_output,
     build_credential,
@@ -29,6 +30,7 @@ def valid_config():
     return {
         "global": {
             "poll_interval_seconds": 60,
+            "start_retry_interval_seconds": 900,
             "recovery_timeout_seconds": 900,
             "service_name": "krea2",
         },
@@ -132,6 +134,15 @@ class ConfigValidationTests(unittest.TestCase):
         config["global"]["recovery_timeout_seconds"] = 0
 
         with self.assertRaisesRegex(monitor.ConfigError, "recovery_timeout_seconds"):
+            monitor.validate_config(config)
+
+    def test_rejects_invalid_start_retry_interval(self):
+        config = valid_config()
+        config["global"]["start_retry_interval_seconds"] = 0
+
+        with self.assertRaisesRegex(
+            monitor.ConfigError, "start_retry_interval_seconds"
+        ):
             monitor.validate_config(config)
 
     def test_validates_deprecated_restart_attempt_setting(self):
@@ -434,6 +445,41 @@ class AzureClientTests(unittest.TestCase):
         self.assertEqual(operations.begin_run_command.call_count, 2)
         sleep.assert_called_once_with(10)
 
+    def test_spot_capacity_start_failure_is_retryable(self):
+        error = AzureError(
+            "ResourceOperationFailure: OverconstrainedAllocationRequest"
+        )
+        error.error = SimpleNamespace(
+            code="ResourceOperationFailure",
+            details=[SimpleNamespace(code="OverconstrainedAllocationRequest")],
+        )
+        poller = Mock()
+        poller.result.side_effect = error
+        operations = Mock()
+        operations.begin_start.return_value = poller
+        client = SimpleNamespace(virtual_machines=operations)
+
+        outcome = VmController(client, "rg-one", "vm-one").start()
+
+        self.assertFalse(outcome)
+        self.assertTrue(outcome.retryable)
+        self.assertEqual(outcome.error_code, "OverconstrainedAllocationRequest")
+
+    def test_authorization_start_failure_is_not_retryable(self):
+        error = AzureError("AuthorizationFailed")
+        error.error = SimpleNamespace(code="AuthorizationFailed", details=[])
+        poller = Mock()
+        poller.result.side_effect = error
+        operations = Mock()
+        operations.begin_start.return_value = poller
+        client = SimpleNamespace(virtual_machines=operations)
+
+        outcome = VmController(client, "rg-one", "vm-one").start()
+
+        self.assertFalse(outcome)
+        self.assertFalse(outcome.retryable)
+        self.assertEqual(outcome.error_code, "AuthorizationFailed")
+
 
 class HookFailureTests(unittest.TestCase):
     def test_unknown_job_hook_fails_closed(self):
@@ -508,6 +554,11 @@ class FakeState:
             "disabled_reason": None,
             "last_power_state": None,
             "stopped_by_monitor": False,
+            "start_retry_pending": False,
+            "start_retry_attempts": 0,
+            "start_retry_last_attempt_at": None,
+            "start_retry_error_code": None,
+            "start_retry_error_message": None,
         }
         self.data.update(initial or {})
         self.updates = []
@@ -574,6 +625,260 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.start.assert_called_once_with()
         controller.stop.assert_not_called()
         self.assertEqual(state.data["last_power_state"], "PowerState/running")
+
+    def test_retryable_start_failure_is_persisted(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        controller.start.return_value = StartResult(
+            succeeded=False,
+            retryable=True,
+            error_code="OverconstrainedAllocationRequest",
+            error_message="Spot capacity unavailable",
+        )
+        state = FakeState()
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=True),
+            patch("monitor.time.time", return_value=1000),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        self.assertTrue(state.data["start_retry_pending"])
+        self.assertEqual(state.data["start_retry_attempts"], 1)
+        self.assertEqual(
+            state.data["start_retry_error_code"],
+            "OverconstrainedAllocationRequest",
+        )
+
+    def test_start_intent_save_failure_prevents_start(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        state = FakeState()
+
+        def fail_start_intent(_name, **kwargs):
+            if kwargs.get("start_retry_pending"):
+                raise StateStoreError("cannot persist start intent")
+
+        state.update_vm_state = Mock(side_effect=fail_start_intent)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=True),
+        ):
+            with self.assertRaisesRegex(StateStoreError, "start intent"):
+                monitor.process_vm(
+                    self.vm_config,
+                    self.global_config,
+                    self.credential_cache,
+                    self.credentials,
+                    state,
+                )
+
+        controller.start.assert_not_called()
+
+    def test_unknown_power_state_retries_pending_capacity_failure(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/unknown")
+        controller.start.return_value = StartResult(succeeded=True)
+        state = FakeState(
+            {
+                "start_retry_pending": True,
+                "start_retry_attempts": 1,
+                "start_retry_last_attempt_at": 1000,
+                "start_retry_error_code": "OverconstrainedAllocationRequest",
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=True),
+            patch("monitor.time.time", return_value=1900),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_called_once_with()
+        self.assertFalse(state.data["start_retry_pending"])
+        self.assertEqual(state.data["last_power_state"], "PowerState/running")
+
+    def test_unknown_power_state_waits_until_start_retry_is_due(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/unknown")
+        state = FakeState(
+            {
+                "start_retry_pending": True,
+                "start_retry_attempts": 1,
+                "start_retry_last_attempt_at": 1000,
+                "start_retry_error_code": "OverconstrainedAllocationRequest",
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job") as has_pending_job,
+            patch("monitor.time.time", return_value=1899),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        has_pending_job.assert_not_called()
+        controller.start.assert_not_called()
+        self.assertTrue(state.data["start_retry_pending"])
+
+    def test_start_retry_defaults_to_fifteen_minutes(self):
+        global_config = dict(self.global_config)
+        global_config.pop("start_retry_interval_seconds")
+        state = {"start_retry_last_attempt_at": 1000}
+
+        self.assertFalse(monitor._start_retry_due(state, global_config, 1899))
+        self.assertTrue(monitor._start_retry_due(state, global_config, 1900))
+
+    def test_pending_start_retry_is_cancelled_when_work_clears(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/unknown")
+        state = FakeState(
+            {
+                "start_retry_pending": True,
+                "start_retry_attempts": 2,
+                "start_retry_last_attempt_at": 1000,
+                "start_retry_error_code": "OverconstrainedAllocationRequest",
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=False),
+            patch("monitor.time.time", return_value=1900),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_not_called()
+        self.assertFalse(state.data["start_retry_pending"])
+        self.assertEqual(state.data["start_retry_attempts"], 0)
+
+    def test_pending_start_retry_is_cancelled_by_recovery_lockout(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/unknown")
+        state = FakeState(
+            {
+                "recovery_lockout": True,
+                "start_retry_pending": True,
+                "start_retry_attempts": 2,
+                "start_retry_last_attempt_at": 1000,
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job") as has_pending_job,
+            patch("monitor.time.time", return_value=1060),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        has_pending_job.assert_not_called()
+        controller.start.assert_not_called()
+        self.assertFalse(state.data["start_retry_pending"])
+
+    def test_running_vm_clears_pending_start_retry(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {
+                "start_retry_pending": True,
+                "start_retry_attempts": 2,
+                "start_retry_last_attempt_at": 1000,
+                "start_retry_error_code": "OverconstrainedAllocationRequest",
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=True),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_not_called()
+        self.assertFalse(state.data["start_retry_pending"])
+        self.assertEqual(state.data["start_retry_attempts"], 0)
+
+    def test_transitioning_vm_preserves_pending_start_retry(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/starting")
+        state = FakeState(
+            {
+                "start_retry_pending": True,
+                "start_retry_attempts": 2,
+                "start_retry_last_attempt_at": 1000,
+            }
+        )
+
+        with patch("monitor.VmController", return_value=controller):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_not_called()
+        self.assertTrue(state.data["start_retry_pending"])
+
+    def test_unknown_power_state_without_pending_intent_remains_fail_closed(self):
+        controller = Mock()
+        controller.get_power_state.return_value = None
+        state = FakeState()
+
+        with patch("monitor.VmController", return_value=controller):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_not_called()
 
     def test_observation_only_leaves_stopped_vm_without_pending_work(self):
         controller = Mock()
