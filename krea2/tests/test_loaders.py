@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,318 @@ def test_load_state_dict_preserves_unprefixed_checkpoint(tmp_path, monkeypatch):
     )
 
     assert state == {"first.weight": expected}
+
+
+def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
+    import krea2pipe.marlin as marlin
+
+    monkeypatch.setattr(
+        marlin,
+        "device_supports_marlin",
+        lambda _device, _dtype=None: True,
+    )
+    assert loaders._resolve_weight_only_fp8_backend(
+        "auto",
+        "cuda",
+        torch.bfloat16,
+        16 * 1024**3,
+        available_bytes=40 * 1024**3,
+    ) == "convert"
+    assert loaders._resolve_weight_only_fp8_backend(
+        "auto",
+        "cuda",
+        torch.bfloat16,
+        16 * 1024**3,
+        available_bytes=20 * 1024**3,
+    ) == "marlin"
+
+    monkeypatch.setattr(
+        marlin,
+        "device_supports_marlin",
+        lambda _device, _dtype=None: False,
+    )
+    assert loaders._resolve_weight_only_fp8_backend(
+        "auto",
+        "cuda",
+        torch.bfloat16,
+        16 * 1024**3,
+        available_bytes=20 * 1024**3,
+    ) == "convert"
+    with pytest.raises(RuntimeError, match="Marlin FP8 is not supported"):
+        loaders._resolve_weight_only_fp8_backend(
+            "marlin", "cuda", torch.bfloat16, 16 * 1024**3
+        )
+
+
+def test_converted_state_size_uses_compute_dtype_for_float_tensors():
+    from krea2pipe.marlin import converted_state_nbytes
+
+    state = {
+        "fp8": torch.empty(10, dtype=torch.float8_e4m3fn),
+        "bf16": torch.empty(5, dtype=torch.bfloat16),
+        "integer": torch.empty(3, dtype=torch.int32),
+    }
+
+    assert converted_state_nbytes(state, torch.bfloat16) == 10 * 2 + 5 * 2 + 3 * 4
+
+
+def test_auto_conversion_reservations_prevent_concurrent_overcommit():
+    from krea2pipe.marlin import try_reserve_conversion
+
+    first = try_reserve_conversion(
+        "cuda:0",
+        16 * 1024**3,
+        available_bytes=40 * 1024**3,
+    )
+    assert first is not None
+    try:
+        second = try_reserve_conversion(
+            "cuda:0",
+            16 * 1024**3,
+            available_bytes=40 * 1024**3,
+        )
+        assert second is None
+    finally:
+        first.release()
+
+    second = try_reserve_conversion(
+        "cuda:0",
+        16 * 1024**3,
+        available_bytes=40 * 1024**3,
+    )
+    assert second is not None
+    second.release()
+
+
+def test_int8_convrot_metadata_is_extracted():
+    from krea2pipe.int8 import extract_int8_convrot
+
+    marker = torch.tensor(
+        list(json.dumps({
+            "convrot": True,
+            "convrot_groupsize": 256,
+            "per_row": True,
+        }).encode()),
+        dtype=torch.uint8,
+    )
+    state = {
+        "blocks.0.attn.wq.weight": torch.ones(64, 256, dtype=torch.int8),
+        "blocks.0.attn.wq.weight_scale": torch.ones(64, 1),
+        "blocks.0.attn.wq.comfy_quant": marker,
+        "first.weight": torch.ones(64, 64),
+    }
+
+    cleaned, specs = extract_int8_convrot(state)
+
+    assert set(cleaned) == {"blocks.0.attn.wq.weight", "first.weight"}
+    spec = specs["blocks.0.attn.wq.weight"]
+    assert spec.group_size == 256
+    assert spec.scale.shape == (64, 1)
+
+
+def test_int8_convrot_requires_metadata_and_row_scales():
+    from krea2pipe.int8 import extract_int8_convrot
+
+    marker = torch.tensor(
+        list(json.dumps({
+            "format": "int8_tensorwise",
+            "convrot": True,
+            "convrot_groupsize": 256,
+        }).encode()),
+        dtype=torch.uint8,
+    )
+    with pytest.raises(ValueError, match="requires 64 row scales"):
+        extract_int8_convrot({
+            "layer.weight": torch.ones(64, 256, dtype=torch.int8),
+            "layer.weight_scale": torch.ones(1),
+            "layer.comfy_quant": marker,
+        })
+    with pytest.raises(ValueError, match="missing ConvRot metadata"):
+        extract_int8_convrot({
+            "layer.weight": torch.ones(64, 256, dtype=torch.int8),
+        })
+
+
+def test_int8_convrot_cpu_conversion_unrotates_weight():
+    from krea2pipe.int8 import (
+        ConvRotSpec,
+        dequantize_int8_convrot,
+        regular_hadamard,
+    )
+
+    torch.manual_seed(11)
+    qweight = torch.randint(-127, 128, (8, 256), dtype=torch.int8)
+    scale = torch.linspace(0.001, 0.008, 8).reshape(-1, 1)
+    spec = ConvRotSpec(scale, 256)
+
+    output = dequantize_int8_convrot(
+        qweight,
+        spec,
+        torch.bfloat16,
+        "cpu",
+    )
+
+    hadamard = regular_hadamard(
+        256,
+        device=torch.device("cpu"),
+        dtype=torch.float32,
+    )
+    expected = (
+        (qweight.float() * scale).reshape(8, 1, 256) @ hadamard
+    ).reshape(8, 256).to(torch.bfloat16)
+    assert torch.equal(output, expected)
+
+
+def test_int8_conversion_size_expands_only_marked_weights():
+    from krea2pipe.int8 import ConvRotSpec, converted_int8_state_nbytes
+
+    state = {
+        "layer.weight": torch.ones(8, 256, dtype=torch.int8),
+        "norm.weight": torch.ones(256, dtype=torch.bfloat16),
+        "indices": torch.ones(16, dtype=torch.int64),
+    }
+    specs = {
+        "layer.weight": ConvRotSpec(torch.ones(8, 1), 256),
+    }
+
+    assert converted_int8_state_nbytes(
+        state,
+        specs,
+        torch.bfloat16,
+    ) == 8 * 256 * 2 + 256 * 2 + 16 * 8
+
+
+def test_comfy_scaled_fp8_metadata_is_extracted():
+    from krea2pipe.marlin import extract_comfy_fp8_scales
+
+    state = {
+        "model.scaled_fp8": torch.ones(2),
+        "model.layer.weight": torch.ones(
+            64, 128, dtype=torch.float8_e4m3fn
+        ),
+        "model.layer.scale_weight": torch.tensor(0.25),
+        "model.layer.scale_input": torch.tensor(0.5),
+        "model.norm.weight": torch.ones(64),
+    }
+
+    cleaned, scales, scaled = extract_comfy_fp8_scales(state)
+
+    assert scaled
+    assert set(cleaned) == {"model.layer.weight", "model.norm.weight"}
+    assert scales == {"model.layer.weight": torch.tensor(0.25)}
+
+
+def test_modern_comfy_scaled_fp8_metadata_is_extracted():
+    from krea2pipe.marlin import extract_comfy_fp8_scales
+
+    config = torch.tensor(
+        list(json.dumps({
+            "format": "float8_e4m3fn",
+            "full_precision_matrix_mult": False,
+        }).encode()),
+        dtype=torch.uint8,
+    )
+    state = {
+        "model.layer.comfy_quant": config,
+        "model.layer.weight": torch.ones(
+            64, 128, dtype=torch.float8_e4m3fn
+        ),
+        "model.layer.weight_scale": torch.tensor(0.125),
+        "model.norm.weight": torch.ones(64),
+    }
+
+    cleaned, scales, scaled = extract_comfy_fp8_scales(state)
+
+    assert scaled
+    assert set(cleaned) == {"model.layer.weight", "model.norm.weight"}
+    assert scales == {"model.layer.weight": torch.tensor(0.125)}
+
+
+def test_file_metadata_style_weight_scales_mark_checkpoint_as_scaled():
+    from krea2pipe.marlin import extract_comfy_fp8_scales
+
+    state = {
+        "model.layer.weight": torch.ones(
+            64, 128, dtype=torch.float8_e4m3fn
+        ),
+        "model.layer.weight_scale": torch.tensor(0.125),
+    }
+
+    cleaned, scales, scaled = extract_comfy_fp8_scales(state)
+
+    assert scaled
+    assert set(cleaned) == {"model.layer.weight"}
+    assert scales == {"model.layer.weight": torch.tensor(0.125)}
+
+
+def test_scaled_fp8_metadata_requires_every_matrix_scale():
+    from krea2pipe.marlin import extract_comfy_fp8_scales
+
+    state = {
+        "model.first.weight": torch.ones(
+            64, 128, dtype=torch.float8_e4m3fn
+        ),
+        "model.first.weight_scale": torch.tensor(0.125),
+        "model.second.weight": torch.ones(
+            64, 128, dtype=torch.float8_e4m3fn
+        ),
+    }
+
+    with pytest.raises(RuntimeError, match="missing weight scales"):
+        extract_comfy_fp8_scales(state)
+
+
+def test_scaled_fp8_embedding_dequantizes_selected_rows_only():
+    from krea2pipe.marlin import ScaledFP8Embedding
+
+    weight = torch.arange(24, dtype=torch.float32).reshape(6, 4).to(
+        torch.float8_e4m3fn
+    )
+    embedding = ScaledFP8Embedding(
+        weight,
+        torch.tensor(0.25),
+        torch.bfloat16,
+    )
+
+    output = embedding(torch.tensor([[1, 4]]))
+
+    expected = (
+        weight.view(torch.uint8)[[1, 4]]
+        .view(weight.dtype)
+        .to(torch.bfloat16)
+        .unsqueeze(0)
+        * 0.25
+    )
+    assert torch.equal(output, expected)
+
+
+def test_unaligned_fp8_linear_merges_lora_before_fallback():
+    from krea2pipe.marlin import add_lora_adapter, convert_fp8_linears
+
+    linear = torch.nn.Linear(64, 64, bias=False)
+    linear.weight = torch.nn.Parameter(
+        linear.weight.detach().to(torch.float8_e4m3fn),
+        requires_grad=False,
+    )
+    base = linear.weight.to(torch.bfloat16)
+    down = torch.randn(4, 64)
+    up = torch.randn(64, 4)
+    add_lora_adapter(linear, down, up, 0.5, torch.bfloat16)
+    model = torch.nn.Sequential(linear)
+
+    conversion = convert_fp8_linears(model, torch.bfloat16)
+
+    expected = base.clone()
+    expected.add_(
+        (
+            0.5
+            * (
+                up.to(torch.bfloat16).float()
+                @ down.to(torch.bfloat16).float()
+            )
+        ).to(torch.bfloat16)
+    )
+    assert conversion.converted == 0
+    assert conversion.skipped_unaligned == ("0",)
+    assert torch.equal(model[0].weight, expected)
+    assert not hasattr(model[0], "_fp8_lora_adapters")

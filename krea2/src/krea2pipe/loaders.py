@@ -13,17 +13,76 @@ from __future__ import annotations
 
 import logging
 import os
+from dataclasses import dataclass
 
 import torch
 from safetensors.torch import load_file
 
 from . import accel
+from .int8 import ConvRotSpec
 from .models.dit import Krea2Config, SingleStreamDiT
 from .models.vae import WanVAE
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/models")
+
+
+@dataclass(frozen=True)
+class FP8LoadPlan:
+    backend: str
+    dtype: torch.dtype
+    scales: dict[str, torch.Tensor]
+    scaled_checkpoint: bool
+
+
+@dataclass(frozen=True)
+class Int8LoadPlan:
+    backend: str
+    dtype: torch.dtype
+    specs: dict[str, ConvRotSpec]
+
+
+def _resolve_weight_only_fp8_backend(
+    requested: str,
+    device: str | torch.device,
+    dtype: torch.dtype,
+    converted_bytes: int,
+    *,
+    available_bytes: int | None = None,
+) -> str:
+    from .marlin import (
+        WEIGHT_ONLY_FP8_BACKENDS,
+        conversion_fits_device,
+        device_supports_marlin,
+    )
+
+    if requested not in WEIGHT_ONLY_FP8_BACKENDS:
+        raise ValueError(f"unsupported weight-only FP8 backend {requested!r}")
+    if requested == "convert":
+        return requested
+    if requested == "marlin":
+        if dtype not in {torch.float16, torch.bfloat16}:
+            raise RuntimeError(
+                "Marlin FP8 requires float16 or bfloat16 compute dtype"
+            )
+        if device_supports_marlin(device, dtype):
+            return "marlin"
+        raise RuntimeError(
+            f"Marlin FP8 is not supported on {torch.device(device)} with {dtype}"
+        )
+    if conversion_fits_device(
+        device,
+        converted_bytes,
+        available_bytes=available_bytes,
+    ):
+        return "convert"
+    if (
+        dtype in {torch.float16, torch.bfloat16}
+        and device_supports_marlin(device, dtype)
+    ):
+        return "marlin"
+    return "convert"
 
 
 def normalize_model_root(model_root: str) -> str:
@@ -74,15 +133,32 @@ def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Ten
     return sd
 
 
-def _load_into(model: torch.nn.Module, sd: dict[str, torch.Tensor], dtype: torch.dtype,
-               device: str | torch.device) -> torch.nn.Module:
+def _load_into(
+    model: torch.nn.Module,
+    sd: dict[str, torch.Tensor],
+    dtype: torch.dtype,
+    device: str | torch.device,
+    *,
+    preserve_float8: bool = False,
+    preserve_int8: bool = False,
+) -> torch.nn.Module:
+    from .marlin import FLOAT8_DTYPES
+
     converted = {}
     model_sd = model.state_dict()
     for k, v in sd.items():
         if k not in model_sd:
             raise KeyError(f"unexpected checkpoint key {k!r}")
         target = model_sd[k]
-        converted[k] = v.to(device=device, dtype=dtype if v.is_floating_point() else target.dtype)
+        target_dtype = (
+            v.dtype
+            if preserve_float8 and v.dtype in FLOAT8_DTYPES
+            else v.dtype
+            if preserve_int8 and v.dtype == torch.int8
+            else dtype if v.is_floating_point() else target.dtype
+        )
+        converted[k] = v.to(device=device, dtype=target_dtype)
+    model.requires_grad_(False)
     missing, unexpected = model.load_state_dict(converted, strict=False, assign=True)
     if missing or unexpected:
         raise RuntimeError(f"state dict mismatch: missing={missing[:5]} unexpected={unexpected[:5]}")
@@ -91,16 +167,168 @@ def _load_into(model: torch.nn.Module, sd: dict[str, torch.Tensor], dtype: torch
     return model
 
 
-def load_dit(name: str, device="cuda", dtype=torch.bfloat16,
-             model_root: str = DEFAULT_MODEL_ROOT) -> SingleStreamDiT:
+def load_dit(
+    name: str,
+    device="cuda",
+    dtype=torch.bfloat16,
+    model_root: str = DEFAULT_MODEL_ROOT,
+    fp8_backend: str = "auto",
+    int8_backend: str = "auto",
+) -> SingleStreamDiT:
+    from .marlin import (
+        FLOAT8_DTYPES,
+        converted_state_nbytes,
+        dequantize_fp8_weight,
+        extract_comfy_fp8_scales,
+        state_uses_float8,
+        try_reserve_conversion,
+    )
+    from .int8 import (
+        dequantize_int8_convrot,
+        extract_int8_convrot,
+        resolve_int8_backend,
+    )
+
     path = require_model("diffusion_models", name, model_root, "Krea 2 checkpoint")
     logger.info("loading diffusion model %s", path)
     sd = load_state_dict(path, prefix="model.diffusion_model.")
+    # Some community Krea2 files carry two documented non-model payload
+    # tensors; neither exists in the official architecture.
+    sd.pop("last.down.weight", None)
+    sd.pop("last.up.weight", None)
+    sd, int8_specs = extract_int8_convrot(sd)
+    sd, scales, scaled_checkpoint = extract_comfy_fp8_scales(sd)
+    if int8_specs and state_uses_float8(sd):
+        raise ValueError("mixed INT8 ConvRot and FP8 Krea2 checkpoints are unsupported")
     config = Krea2Config.from_state_dict(sd)
     logger.info("krea2 config: %s", config)
     with torch.device("meta"):
         model = SingleStreamDiT(config)
-    return _load_into(model, sd, dtype, device)
+    if int8_specs:
+        selected_int8_backend = resolve_int8_backend(
+            int8_backend,
+            device,
+            dtype,
+        )
+        if selected_int8_backend == "convert":
+            sd = {
+                key: dequantize_int8_convrot(
+                    value,
+                    int8_specs[key],
+                    dtype,
+                    device,
+                )
+                if key in int8_specs
+                else value
+                for key, value in sd.items()
+            }
+        model = _load_into(
+            model,
+            sd,
+            dtype,
+            device,
+            preserve_int8=selected_int8_backend == "kernel",
+        )
+        if selected_int8_backend == "kernel":
+            model._int8_load_plan = Int8LoadPlan(
+                selected_int8_backend,
+                dtype,
+                int8_specs,
+            )
+        return model
+
+    uses_float8 = state_uses_float8(sd)
+    converted_bytes = converted_state_nbytes(sd, dtype)
+    reservation = (
+        try_reserve_conversion(device, converted_bytes)
+        if uses_float8 and fp8_backend == "auto"
+        else None
+    )
+    try:
+        backend = (
+            "convert"
+            if reservation is not None
+            else _resolve_weight_only_fp8_backend(
+                fp8_backend,
+                device,
+                dtype,
+                converted_bytes,
+                available_bytes=0 if fp8_backend == "auto" else None,
+            )
+            if uses_float8
+            else "convert"
+        )
+        if backend == "convert":
+            sd = {
+                key: dequantize_fp8_weight(value, scales.get(key), dtype)
+                if value.dtype in FLOAT8_DTYPES
+                else value
+                for key, value in sd.items()
+            }
+        model = _load_into(
+            model,
+            sd,
+            dtype,
+            device,
+            preserve_float8=backend == "marlin",
+        )
+    finally:
+        if reservation is not None:
+            reservation.release()
+    if backend == "marlin":
+        model._fp8_load_plan = FP8LoadPlan(
+            backend,
+            dtype,
+            scales,
+            scaled_checkpoint,
+        )
+    return model
+
+
+def finalize_dit_quantization(model: SingleStreamDiT) -> None:
+    int8_plan = getattr(model, "_int8_load_plan", None)
+    if int8_plan is not None:
+        from .int8 import convert_int8_linears
+
+        converted = convert_int8_linears(
+            model,
+            int8_plan.specs,
+            int8_plan.dtype,
+        )
+        if not converted:
+            raise RuntimeError(
+                "INT8 ConvRot selected but no compatible linear layers were found"
+            )
+        model._uses_int8 = True
+        logger.info("Krea2 INT8 backend: ConvRot W8A8 (%d linears)", converted)
+        return
+
+    plan = getattr(model, "_fp8_load_plan", None)
+    if plan is None:
+        return
+    from .marlin import FLOAT8_DTYPES, convert_fp8_linears
+
+    conversion = convert_fp8_linears(model, plan.dtype, plan.scales)
+    if not conversion.converted:
+        raise RuntimeError(
+            "Marlin FP8 selected but no compatible Krea2 linear layers were found"
+        )
+    remaining = [
+        name
+        for name, parameter in model.named_parameters()
+        if parameter.dtype in FLOAT8_DTYPES
+    ]
+    if remaining:
+        raise RuntimeError(
+            f"Krea2 FP8 parameters were not converted: {remaining[:3]}"
+        )
+    model.to(dtype=plan.dtype)
+    model._uses_marlin = True
+    logger.info(
+        "Krea2 FP8 backend: Marlin (%d linears, %d compute-dtype fallbacks)",
+        conversion.converted,
+        len(conversion.skipped_unaligned),
+    )
 
 
 def load_vae(name: str = "qwen_image_vae.safetensors", device="cuda",
@@ -118,13 +346,25 @@ def load_vae(name: str = "qwen_image_vae.safetensors", device="cuda",
     return _load_into(model, sd, dtype, device)
 
 
-def load_text_encoder(name: str = "qwen3vl_4b_bf16.safetensors", device="cuda",
-                      dtype=torch.bfloat16, model_root: str = DEFAULT_MODEL_ROOT):
+def load_text_encoder(
+    name: str = "qwen3vl_4b_bf16.safetensors",
+    device="cuda",
+    dtype=torch.bfloat16,
+    model_root: str = DEFAULT_MODEL_ROOT,
+    fp8_backend: str = "auto",
+    int8_backend: str = "auto",
+):
     from .models.text_encoder import Krea2TextEncoder
 
     path = require_model("text_encoders", name, model_root, "text encoder")
     logger.info("loading text encoder %s", path)
-    return Krea2TextEncoder(path, device=device, dtype=dtype)
+    return Krea2TextEncoder(
+        path,
+        device=device,
+        dtype=dtype,
+        fp8_backend=fp8_backend,
+        int8_backend=int8_backend,
+    )
 
 
 def load_upscale_model(name: str, device="cuda",

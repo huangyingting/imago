@@ -11,6 +11,7 @@ The tolerances below were measured against an independent reference execution.
 
 from __future__ import annotations
 
+import gc
 import os
 import subprocess
 import sys
@@ -97,6 +98,363 @@ def test_upscale_model_is_4x(model_root):
 
 
 # --- SeedVR2 ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+def test_marlin_fp8_linear_matches_compute_dtype(dtype):
+    from krea2pipe.seedvr2.marlin import (
+        MarlinFP8Linear,
+        device_supports_marlin,
+    )
+
+    if not device_supports_marlin("cuda", dtype):
+        pytest.skip(f"Marlin {dtype} kernels are not supported on this GPU")
+    torch.manual_seed(7)
+    linear = torch.nn.Linear(
+        128, 128, bias=True, device="cuda", dtype=dtype
+    )
+    linear.weight = torch.nn.Parameter(
+        (torch.randn(128, 128, device="cuda") * 0.05).to(
+            torch.float8_e4m3fn
+        ),
+        requires_grad=False,
+    )
+    linear.requires_grad_(False)
+    inputs = torch.randn(17, 128, device="cuda", dtype=dtype)
+    reference = torch.nn.functional.linear(
+        inputs, linear.weight.to(dtype), linear.bias
+    )
+
+    output = MarlinFP8Linear.from_linear(linear, dtype)(inputs)
+
+    torch.testing.assert_close(output, reference, rtol=0.02, atol=0.01)
+
+
+def test_marlin_fp8_linear_applies_channel_scales():
+    from krea2pipe.marlin import MarlinFP8Linear
+
+    torch.manual_seed(8)
+    weight = (torch.randn(128, 128, device="cuda") * 0.1).to(
+        torch.float8_e4m3fn
+    )
+    scales = torch.linspace(
+        0.25, 1.25, 128, device="cuda", dtype=torch.bfloat16
+    )
+    inputs = torch.randn(19, 128, device="cuda", dtype=torch.bfloat16)
+    reference = torch.nn.functional.linear(
+        inputs,
+        weight.to(torch.bfloat16) * scales[:, None],
+    )
+
+    output = MarlinFP8Linear.from_weight(
+        weight,
+        torch.bfloat16,
+        weight_scale=scales,
+    )(inputs)
+
+    torch.testing.assert_close(output, reference, rtol=0.03, atol=0.02)
+
+
+def test_marlin_fp8_linear_applies_group_scales():
+    from krea2pipe.marlin import MarlinFP8Linear
+
+    torch.manual_seed(9)
+    weight = (torch.randn(128, 256, device="cuda") * 0.1).to(
+        torch.float8_e4m3fn
+    )
+    scales = torch.stack(
+        (
+            torch.linspace(0.25, 0.75, 128, device="cuda"),
+            torch.linspace(0.8, 1.3, 128, device="cuda"),
+        )
+    ).to(torch.bfloat16)
+    inputs = torch.randn(19, 256, device="cuda", dtype=torch.bfloat16)
+    expanded = scales.T.repeat_interleave(128, dim=1)
+    reference = torch.nn.functional.linear(
+        inputs,
+        weight.to(torch.bfloat16) * expanded,
+    )
+
+    output = MarlinFP8Linear.from_weight(
+        weight,
+        torch.bfloat16,
+        weight_scale=scales,
+    )(inputs)
+
+    torch.testing.assert_close(output, reference, rtol=0.03, atol=0.02)
+
+
+def test_convrot_int8_linear_matches_dequantized_weight():
+    from krea2pipe.int8 import (
+        ConvRotInt8Linear,
+        ConvRotSpec,
+        dequantize_int8_convrot,
+        device_supports_int8,
+    )
+
+    if not device_supports_int8("cuda", torch.bfloat16):
+        pytest.skip("optimized INT8 ConvRot kernels are unavailable")
+    torch.manual_seed(12)
+    qweight = torch.randint(
+        -127,
+        128,
+        (256, 256),
+        device="cuda",
+        dtype=torch.int8,
+    )
+    spec = ConvRotSpec(
+        torch.linspace(0.001, 0.01, 256).reshape(-1, 1),
+        256,
+    )
+    inputs = torch.randn(19, 256, device="cuda", dtype=torch.bfloat16)
+    reference = torch.nn.functional.linear(
+        inputs,
+        dequantize_int8_convrot(
+            qweight,
+            spec,
+            torch.bfloat16,
+            "cuda",
+        ),
+    )
+
+    output = ConvRotInt8Linear(
+        qweight,
+        spec,
+        torch.bfloat16,
+        None,
+    )(inputs)
+
+    difference = (output.float() - reference.float()).abs()
+    cosine = torch.nn.functional.cosine_similarity(
+        output.float().flatten(),
+        reference.float().flatten(),
+        dim=0,
+    )
+    assert float(cosine) > 0.9999
+    assert float(difference.mean() / reference.float().abs().mean()) < 0.01
+
+
+def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
+    from krea2pipe import loaders, lora
+    from krea2pipe.marlin import MarlinFP8Linear
+
+    checkpoint = (
+        Path(model_root)
+        / "diffusion_models"
+        / "krea2_turbo_fp8_scaled.safetensors"
+    )
+    lora_path = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    if not checkpoint.is_file() or not lora_path.is_file():
+        pytest.skip("public scaled Krea2 FP8 checkpoint or test LoRA is not installed")
+
+    outputs = {}
+    for backend in ("convert", "marlin"):
+        model = loaders.load_dit(
+            checkpoint.name,
+            "cuda",
+            torch.bfloat16,
+            model_root,
+            backend,
+        )
+        patched = lora.apply_lora(
+            model,
+            lora.load_lora_file(str(lora_path)),
+            0.6,
+        )
+        loaders.finalize_dit_quantization(model)
+        torch.manual_seed(10)
+        outputs[backend] = model(
+            torch.randn(1, 16, 8, 8, device="cuda", dtype=torch.bfloat16),
+            torch.tensor([0.5], device="cuda", dtype=torch.bfloat16),
+            torch.randn(
+                1, 4, 12 * 2560, device="cuda", dtype=torch.bfloat16
+            ),
+        ).cpu()
+        assert outputs[backend].shape == (1, 16, 8, 8)
+        assert torch.isfinite(outputs[backend]).all()
+        assert patched == 168
+        if backend == "marlin":
+            assert sum(
+                isinstance(module, MarlinFP8Linear)
+                for module in model.modules()
+            ) == 256
+        del model
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    cosine = torch.nn.functional.cosine_similarity(
+        outputs["convert"].float().flatten(),
+        outputs["marlin"].float().flatten(),
+        dim=0,
+    )
+    assert float(cosine) > 0.999
+
+
+def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
+    from krea2pipe.marlin import MarlinFP8Linear
+    from krea2pipe.models.text_encoder import Krea2TextEncoder
+
+    checkpoint = (
+        Path(model_root)
+        / "text_encoders"
+        / "qwen3vl_4b_fp8_scaled.safetensors"
+    )
+    if not checkpoint.is_file():
+        pytest.skip("public scaled FP8 Qwen checkpoint is not installed")
+
+    encoder = Krea2TextEncoder(
+        str(checkpoint),
+        device="cuda",
+        dtype=torch.bfloat16,
+        fp8_backend="marlin",
+    )
+    try:
+        output = encoder.encode("a red fox in a snowy pine forest")
+        assert output.ndim == 3 and output.shape[-1] == 12 * 2560
+        assert torch.isfinite(output).all()
+        assert sum(
+            isinstance(module, MarlinFP8Linear)
+            for module in encoder.modules()
+        ) == 252
+    finally:
+        del encoder
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
+    from krea2pipe import loaders, lora
+    from krea2pipe.int8 import ConvRotInt8Linear
+
+    checkpoint = (
+        Path(model_root)
+        / "diffusion_models"
+        / "Krea2-Turbo-int8-ConvRot.safetensors"
+    )
+    lora_path = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    if not checkpoint.is_file() or not lora_path.is_file():
+        pytest.skip("public INT8 ConvRot Krea2 checkpoint or test LoRA is not installed")
+
+    torch.manual_seed(14)
+    latent = torch.randn(1, 16, 8, 8, dtype=torch.bfloat16)
+    timestep = torch.tensor([0.5], dtype=torch.bfloat16)
+    context = torch.randn(1, 4, 12 * 2560, dtype=torch.bfloat16)
+    outputs = {}
+    for backend in ("convert", "kernel"):
+        model = loaders.load_dit(
+            checkpoint.name,
+            "cuda",
+            torch.bfloat16,
+            model_root,
+            int8_backend=backend,
+        )
+        patched = lora.apply_lora(
+            model,
+            lora.load_lora_file(str(lora_path)),
+            0.6,
+        )
+        loaders.finalize_dit_quantization(model)
+        outputs[backend] = model(
+            latent.cuda(),
+            timestep.cuda(),
+            context.cuda(),
+        ).float().cpu()
+        assert torch.isfinite(outputs[backend]).all()
+        assert patched == 168
+        if backend == "kernel":
+            assert sum(
+                isinstance(module, ConvRotInt8Linear)
+                for module in model.modules()
+            ) == 224
+        del model
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    cosine = torch.nn.functional.cosine_similarity(
+        outputs["convert"].flatten(),
+        outputs["kernel"].flatten(),
+        dim=0,
+    )
+    assert float(cosine) > 0.99
+
+
+def test_public_int8_convrot_qwen_encodes(model_root):
+    from krea2pipe.int8 import ConvRotInt8Linear
+    from krea2pipe.models.text_encoder import Krea2TextEncoder
+
+    checkpoint = (
+        Path(model_root)
+        / "text_encoders"
+        / "qwen3-vl-4b-heretic_int8.safetensors"
+    )
+    if not checkpoint.is_file():
+        pytest.skip("public INT8 ConvRot Qwen checkpoint is not installed")
+
+    encoder = Krea2TextEncoder(
+        str(checkpoint),
+        device="cuda",
+        dtype=torch.bfloat16,
+        int8_backend="kernel",
+    )
+    try:
+        output = encoder.encode("a red fox in a snowy pine forest")
+        assert output.ndim == 3 and output.shape[-1] == 12 * 2560
+        assert torch.isfinite(output).all()
+        assert sum(
+            isinstance(module, ConvRotInt8Linear)
+            for module in encoder.modules()
+        ) == 252
+    finally:
+        del encoder
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
+    from krea2pipe.pipeline import Krea2Models, Krea2Pipeline
+
+    dit = (
+        Path(model_root)
+        / "diffusion_models"
+        / "Krea2-Turbo-int8-ConvRot.safetensors"
+    )
+    qwen = (
+        Path(model_root)
+        / "text_encoders"
+        / "qwen3-vl-4b-heretic_int8.safetensors"
+    )
+    lora = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    if not dit.is_file() or not qwen.is_file() or not lora.is_file():
+        pytest.skip(
+            "public INT8 ConvRot checkpoints or test LoRA are not installed"
+        )
+
+    pipeline = Krea2Pipeline(
+        Krea2Models(
+            model_root=model_root,
+            unet_name=dit.name,
+            clip_name=qwen.name,
+            loras=[(lora.name, 0.6)],
+            int8_backend="auto",
+        )
+    )
+    try:
+        conditioning = pipeline.encode_prompt(PROMPT)
+        image = pipeline.txt2img(
+            conditioning,
+            256,
+            256,
+            seed=7,
+            steps=2,
+        )
+        assert image.shape == (1, 256, 256, 3)
+        assert torch.isfinite(image).all()
+        assert float(image.std()) > 0.02
+        assert getattr(pipeline.dit, "_uses_int8", False)
+    finally:
+        del pipeline
+        gc.collect()
+        torch.cuda.empty_cache()
+
 
 @pytest.fixture(scope="module")
 def seedvr2_input():

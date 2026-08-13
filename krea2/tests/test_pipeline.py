@@ -82,6 +82,27 @@ def test_qwen_vae_preserves_independent_image_batch():
     assert decoded.shape == (4, 16, 24, 3)
 
 
+def test_text_encoder_receives_quantization_backends(monkeypatch):
+    calls = []
+    sentinel = object()
+    monkeypatch.setattr(
+        pipeline_module.loaders,
+        "load_text_encoder",
+        lambda *args: calls.append(args) or sentinel,
+    )
+    pipe = Krea2Pipeline(
+        Krea2Models(
+            device="cpu",
+            dtype=torch.float32,
+            fp8_backend="convert",
+            int8_backend="kernel",
+        )
+    )
+
+    assert pipe.text_encoder is sentinel
+    assert calls[0][-2:] == ("convert", "kernel")
+
+
 def test_dit_publishes_only_after_all_loras_and_retries_cleanly(monkeypatch):
     models = []
     compiled = []

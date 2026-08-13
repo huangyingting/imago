@@ -92,6 +92,8 @@ def build_generation_manifest(
             "sampler": cfg.sampler_name,
             "scheduler": cfg.scheduler,
             "dtype": str(cfg.dtype).removeprefix("torch."),
+            "fp8_backend": cfg.fp8_backend,
+            "int8_backend": cfg.int8_backend,
         },
         "stages": {
             "usdu": {
@@ -125,6 +127,7 @@ def build_generation_manifest(
                 "color_correction": seedvr2.color_correction,
                 "cond_noise_scale": seedvr2.cond_noise_scale,
                 "dtype": seedvr2.dtype,
+                "fp8_backend": seedvr2.fp8_backend,
                 "keep_dit_resident": seedvr2.keep_dit_resident,
                 "vae_tile": seedvr2.vae_tile,
                 "vae_tile_overlap": seedvr2.vae_tile_overlap,
