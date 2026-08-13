@@ -48,6 +48,7 @@ _FLOAT8_DTYPES = tuple(
     )
     if (dtype := getattr(torch, name, None)) is not None
 )
+FP8_BACKENDS = ("auto", "native", "marlin", "convert")
 
 
 def device_supports_float8(device: str | torch.device) -> bool:
@@ -73,7 +74,7 @@ def resolve_float8_backend(
     *,
     available_bytes: int | None = None,
 ) -> str:
-    if requested not in {"auto", "native", "marlin", "convert"}:
+    if requested not in FP8_BACKENDS:
         raise ValueError(f"unsupported SeedVR2 FP8 backend {requested!r}")
     if requested == "convert":
         return requested
@@ -85,7 +86,7 @@ def resolve_float8_backend(
             )
         return requested
 
-    from krea2pipe.marlin import conversion_fits_device
+    from krea2pipe.quantization import conversion_fits_device
     from krea2pipe.seedvr2.marlin import device_supports_marlin
 
     if requested == "marlin":
@@ -194,7 +195,7 @@ class VideoDiffusionInfer():
         if device is not None:
             self.device = get_device(device)
         dtype = getattr(torch, self.config.dit.get("dtype", "bfloat16"))
-        if fp8_backend not in {"auto", "native", "marlin", "convert"}:
+        if fp8_backend not in FP8_BACKENDS:
             raise ValueError(f"unsupported SeedVR2 FP8 backend {fp8_backend!r}")
 
         # Load dit checkpoint.
@@ -214,7 +215,7 @@ class VideoDiffusionInfer():
         if checkpoint:
             # Load straight onto the target device when possible: the weights are
             # ~16 GB, so staging them through host memory costs seconds.
-            from krea2pipe.marlin import (
+            from krea2pipe.quantization import (
                 converted_state_nbytes,
                 cuda_free_memory,
                 try_reserve_conversion,
