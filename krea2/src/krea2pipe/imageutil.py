@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 import numpy as np
@@ -29,12 +30,25 @@ def tensor_to_pil(image: Tensor, index: int = 0) -> Image.Image:
 
 def lanczos(samples: Tensor, width: int, height: int) -> Tensor:
     """PIL-based Lanczos resize operating on BCHW tensors."""
-    images = [
-        Image.fromarray(np.clip(255.0 * image.movedim(0, -1).cpu().float().numpy(), 0, 255).astype(np.uint8))
-        for image in samples
-    ]
-    images = [image.resize((width, height), resample=Image.Resampling.LANCZOS) for image in images]
-    images = [torch.from_numpy(np.array(image).astype(np.float32) / 255.0).movedim(-1, 0) for image in images]
+    def resize_one(image: Tensor) -> Tensor:
+        array = np.clip(
+            255.0 * image.movedim(0, -1).cpu().float().numpy(),
+            0,
+            255,
+        ).astype(np.uint8)
+        resized = Image.fromarray(array).resize(
+            (width, height),
+            resample=Image.Resampling.LANCZOS,
+        )
+        return torch.from_numpy(
+            np.array(resized).astype(np.float32) / 255.0
+        ).movedim(-1, 0)
+
+    if len(samples) == 1:
+        images = [resize_one(samples[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=min(len(samples), 4)) as pool:
+            images = list(pool.map(resize_one, samples))
     result = torch.stack(images)
     return result.to(samples.device, samples.dtype)
 
@@ -97,7 +111,13 @@ def tiled_scale(
         + tuple(round(a * upscale_amount) for a in samples.shape[2:]),
         device=output_device,
     )
-    out_div = torch.zeros_like(out)
+    out_div = torch.zeros(
+        (1, 1, out.shape[2], out.shape[3]),
+        device=output_device,
+        dtype=out.dtype,
+    )
+    mask_cache: dict[tuple[int, int, torch.dtype, torch.device], Tensor] = {}
+    feather = round(overlap * upscale_amount)
 
     for y in range(0, samples.shape[2], tile_y - overlap):
         for x in range(0, samples.shape[3], tile_x - overlap):
@@ -106,13 +126,21 @@ def tiled_scale(
             s_in = samples[:, :, y : y + tile_y, x : x + tile_x]
 
             ps = function(s_in).to(output_device)
-            mask = torch.ones_like(ps)
-            feather = round(overlap * upscale_amount)
-            for t in range(feather):
-                mask[:, :, t : 1 + t, :] *= (1.0 / feather) * (t + 1)
-                mask[:, :, mask.shape[2] - 1 - t : mask.shape[2] - t, :] *= (1.0 / feather) * (t + 1)
-                mask[:, :, :, t : 1 + t] *= (1.0 / feather) * (t + 1)
-                mask[:, :, :, mask.shape[3] - 1 - t : mask.shape[3] - t] *= (1.0 / feather) * (t + 1)
+            mask_key = (ps.shape[2], ps.shape[3], ps.dtype, ps.device)
+            mask = mask_cache.get(mask_key)
+            if mask is None:
+                mask = torch.ones(
+                    (1, 1, ps.shape[2], ps.shape[3]),
+                    device=ps.device,
+                    dtype=ps.dtype,
+                )
+                for t in range(feather):
+                    factor = (1.0 / feather) * (t + 1)
+                    mask[:, :, t : 1 + t, :] *= factor
+                    mask[:, :, mask.shape[2] - 1 - t : mask.shape[2] - t, :] *= factor
+                    mask[:, :, :, t : 1 + t] *= factor
+                    mask[:, :, :, mask.shape[3] - 1 - t : mask.shape[3] - t] *= factor
+                mask_cache[mask_key] = mask
 
             o_y = round(y * upscale_amount)
             o_x = round(x * upscale_amount)
