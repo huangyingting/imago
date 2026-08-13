@@ -157,11 +157,12 @@ class Attention(nn.Module):
         q, k = self.qknorm(q, k)
         if freqs is not None:
             q, k = apply_rope(q, k, freqs)
-        if self.kvheads != self.heads:
-            rep = self.heads // self.kvheads
-            k = k.repeat_interleave(rep, dim=1)
-            v = v.repeat_interleave(rep, dim=1)
-        out = F.scaled_dot_product_attention(q, k, v)
+        out = F.scaled_dot_product_attention(
+            q,
+            k,
+            v,
+            enable_gqa=self.kvheads != self.heads,
+        )
         out = rearrange(out, "B H L D -> B L (H D)")
         return self.wo(out * F.sigmoid(gate))
 
@@ -290,7 +291,7 @@ class SingleStreamDiT(nn.Module):
             nn.GELU(approximate="tanh"), nn.Linear(c.features, c.features * 6)
         )
 
-    def process_img(self, x: Tensor) -> tuple[Tensor, Tensor, int, int]:
+    def process_img(self, x: Tensor) -> tuple[Tensor, int, int]:
         patch = self.config.patch
         pad_h = (patch - x.shape[-2] % patch) % patch
         pad_w = (patch - x.shape[-1] % patch) % patch
@@ -298,20 +299,14 @@ class SingleStreamDiT(nn.Module):
             x = F.pad(x, (0, pad_w, 0, pad_h), mode="circular")
         h, w = x.shape[-2] // patch, x.shape[-1] // patch
         img = rearrange(x, "b c (h ph) (w pw) -> b (h w) (c ph pw)", ph=patch, pw=patch)
-        ids = torch.zeros(h, w, 3, device=x.device, dtype=torch.float32)
-        ids[..., 1] = torch.arange(h, device=x.device, dtype=torch.float32)[:, None]
-        ids[..., 2] = torch.arange(w, device=x.device, dtype=torch.float32)[None, :]
-        return img, ids.reshape(1, h * w, 3).repeat(x.shape[0], 1, 1), h, w
+        return img, h, w
 
-    def forward(self, x: Tensor, timesteps: Tensor, context: Tensor) -> Tensor:
-        """x: (B, C, H, W) latent; context: (B, seq, txtlayers*txtdim); timesteps: (B,)."""
-        bs, _, h_orig, w_orig = x.shape
-        patch = self.config.patch
-
+    def prepare_context(self, context: Tensor, batch_size: int) -> Tensor:
+        """Fuse prompt features once for all denoising steps at this batch size."""
         context_batch, seq, fused = context.shape
-        if context_batch not in (1, bs):
+        if context_batch not in (1, batch_size):
             raise ValueError(
-                f"conditioning batch {context_batch} cannot drive latent batch {bs}"
+                f"conditioning batch {context_batch} cannot drive latent batch {batch_size}"
             )
         expected = self.config.txtlayers * self.config.txtdim
         if fused != expected:
@@ -322,27 +317,76 @@ class SingleStreamDiT(nn.Module):
         context = context.reshape(
             context_batch, seq, self.config.txtlayers, self.config.txtdim
         )
+        context = self.txtmlp(self.txtfusion(context))
+        if context_batch == 1 and batch_size != 1:
+            context = context.expand(batch_size, -1, -1)
+        return context
 
-        img, imgpos, h_, w_ = self.process_img(x)
+    def prepare_frequencies(
+        self,
+        batch_size: int,
+        latent_height: int,
+        latent_width: int,
+        text_length: int,
+        device: torch.device | str,
+    ) -> Tensor:
+        """Build resolution-dependent RoPE frequencies once per sampling call."""
+        patch = self.config.patch
+        h = (latent_height + patch - 1) // patch
+        w = (latent_width + patch - 1) // patch
+        ids = torch.zeros(h, w, 3, device=device, dtype=torch.float32)
+        ids[..., 1] = torch.arange(h, device=device, dtype=torch.float32)[:, None]
+        ids[..., 2] = torch.arange(w, device=device, dtype=torch.float32)[None, :]
+        imgpos = ids.reshape(1, h * w, 3).expand(batch_size, -1, -1)
+        txtpos = torch.zeros(
+            batch_size,
+            text_length,
+            3,
+            device=device,
+            dtype=torch.float32,
+        )
+        return self.pe_embedder(torch.cat((txtpos, imgpos), dim=1))
+
+    def forward(
+        self,
+        x: Tensor,
+        timesteps: Tensor,
+        context: Tensor,
+        *,
+        context_is_prepared: bool = False,
+        freqs: Tensor | None = None,
+    ) -> Tensor:
+        """x: (B, C, H, W) latent; context: (B, seq, txtlayers*txtdim); timesteps: (B,)."""
+        bs, _, h_orig, w_orig = x.shape
+        patch = self.config.patch
+
+        img, h_, w_ = self.process_img(x)
         img_tokens = img.shape[1]
         img = self.first(img)
 
         t = self.tmlp(timestep_embedding(timesteps, self.config.tdim).unsqueeze(1).to(img.dtype))
         tvec = self.tproj(t)
 
-        context = self.txtfusion(context)
-        context = self.txtmlp(context)
-        if context_batch == 1 and bs != 1:
-            context = context.expand(bs, -1, -1)
+        if context_is_prepared:
+            if context.shape[0] != bs or context.shape[-1] != self.config.features:
+                raise ValueError(
+                    "prepared conditioning must match the latent batch and model width"
+                )
+        else:
+            context = self.prepare_context(context, bs)
 
         txtlen = context.shape[1]
-        txtpos = torch.zeros(bs, txtlen, 3, device=context.device, dtype=torch.float32)
 
         combined = torch.cat((context, img), dim=1)
         del context, img
-        pos = torch.cat((txtpos, imgpos), dim=1)
-        freqs = self.pe_embedder(pos)
-        del pos, txtpos, imgpos
+        if freqs is None:
+            freqs = self.prepare_frequencies(
+                bs,
+                h_orig,
+                w_orig,
+                txtlen,
+                combined.device,
+            )
 
         for block in self.blocks:
             combined = block(combined, tvec, freqs)
