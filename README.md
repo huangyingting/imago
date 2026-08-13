@@ -57,13 +57,14 @@ only the index and coordinated rollout guide.
 | Monitor Azure Function (Bash) | `krea2-monitor/infra/deploy.sh` | `krea2-monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
 
 The worker playbook configures build dependencies, the NVIDIA CUDA stack, the
-four-disk RAID 0 volume, Go 1.26.5, NVM with Node.js 24 and GitHub Copilot CLI,
-pinned Oh My Zsh with autosuggestion and syntax-highlighting plugins, the
-enabled manually configured Caddy service, and pinned ComfyUI plus 21
-custom-node repositories and verified model/LoRA assets under `/data`. It
-installs and starts `comfy.service`, then invokes the application-owned
-krea2pipe service installer as its final step. It uses cloud-init only for
-first-boot SSH port setup and deploys no Azure VM extensions.
+four-disk RAID 0 volume, Go 1.26.5, GitHub CLI, NVM with Node.js 24 and GitHub
+Copilot CLI, pinned Oh My Zsh with autosuggestion and syntax-highlighting
+plugins, the enabled manually configured Caddy service, and rolling ComfyUI
+plus 21 rolling custom-node repositories and verified, pinned model/LoRA assets
+under `/data`. It installs and starts `comfy.service`, updates a persistent
+monorepo clone for krea2pipe, then invokes the application-owned service
+installer as its final step. It uses cloud-init only for first-boot SSH port
+setup and deploys no Azure VM extensions.
 
 ## Imported krea2 history
 

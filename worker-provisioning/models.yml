@@ -103,6 +103,6 @@ comfyui_lora_assets:
     url: https://civitai.com/api/download/models/3125499?fileId=3005951
     destination: loras/atmospheric photography.safetensors
     size_bytes: 161062624
-    sha256: d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a1b4a8e242c26591
+    sha256: d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591
     authentication: civitai
 ...

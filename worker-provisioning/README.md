@@ -7,23 +7,24 @@ It stays separate from the application and monitor so each has one owner:
   and managed identity.
 - `ansible/` configures the Linux guest over SSH: build dependencies, CUDA,
   RAID and `/data`, developer tools, Zsh, Caddy, ComfyUI,
-  pinned custom-node sources, and pinned model assets. The krea2 service
+  rolling custom-node sources, and pinned model assets. The krea2 service
   installer runs as the final provisioning step.
-- `custom-nodes.yml` records custom-node repository URLs, destination names,
-  and immutable Git commits.
+- `custom-nodes.yml` records custom-node repository URLs and destination names.
 - `models.yml` records model URLs, destinations, exact sizes, and SHA-256
   checksums. Model binaries do not belong in Git.
 
 Bicep creates only Azure resources and the minimum first-boot SSH bootstrap.
 All normal guest packages and applications belong in Ansible. The template
 contains no VM extensions: cloud-init moves SSH to TCP <ssh-port> on first boot,
-while Ansible installs CUDA, Go, Node.js, GitHub Copilot CLI, Zsh with Oh My
-Zsh, a custom Caddy service, ComfyUI, and its custom-node sources and models.
+while Ansible installs CUDA, Go, Node.js, GitHub CLI, GitHub Copilot CLI, Zsh
+with Oh My Zsh, a custom Caddy service, ComfyUI, and its custom-node sources
+and models.
 
 The krea2 systemd unit remains owned by
-`../krea2/deploy/install-krea2pipe-service.sh`. Provisioning stages the locked
-krea2 source and invokes that installer last rather than copy or recreate its
-service definition.
+`../krea2/deploy/install-krea2pipe-service.sh`. Provisioning updates the
+persistent monorepo checkout at `/data/krea2-source` from its remote default
+branch and invokes that installer last rather than copy or recreate its service
+definition.
 
 ## Current scaffold
 
@@ -144,7 +145,7 @@ starts the generated `data.mount` unit.
 The playbook also installs:
 
 - Essential build tools, the active kernel headers, `python3-dev`, Python venv
-  support, Git, curl, wget, and related runtime packages.
+  support, Git, GitHub CLI (`gh`), curl, wget, and related runtime packages.
 - The NVIDIA CUDA repository keyring for Ubuntu 24.04 and the `cuda` package.
   This is the repeatable equivalent of the proven manual `cuda-keyring` plus
   `apt install cuda` procedure. It intentionally does not run a broad
@@ -154,7 +155,8 @@ The playbook also installs:
   verified before provisioning continues.
 - NVM `v0.40.6`, Node.js 24, and `@github/copilot` for the administrator
   account. NVM is per-user under `~/.nvm`; no GitHub token is stored. Run
-  `copilot` and use `/login` interactively when authentication is needed.
+  `gh auth login` interactively for GitHub authentication, then run `copilot`
+  and use `/login` if Copilot requests its own interactive authentication.
 - Zsh as the `azureuser` login shell, pinned Oh My Zsh under `~/.oh-my-zsh`, and
   pinned `zsh-autosuggestions` and `zsh-syntax-highlighting` plugins. The
   managed `~/.zshrc` uses the `agnoster` theme; loads `git`, `kubectl`, and the
@@ -168,17 +170,19 @@ The playbook also installs:
   unprivileged `caddy` account with state under `/var/lib/caddy`. Ansible does
   not create, validate, or start `/etc/caddy/Caddyfile`; that configuration is
   intentionally owned by the operator.
-- Pinned ComfyUI `v0.32.0` at `/data/ComfyUI`, with its Python environment at
+- ComfyUI at `/data/ComfyUI`, updated to its remote default branch on every
+  provisioning run, with its Python environment at
   `/data/ComfyUI/.venv` and current official NVIDIA PyTorch wheels from the
   CUDA 13.0 (`cu130`) index. `/data/ComfyUI/run.sh` activates that environment
   and starts ComfyUI only on `127.0.0.1:8080`. Direct public access is not
   supported. The hardened, enabled `comfy.service` starts only after all custom
   nodes and model downloads have completed.
 - Twenty-one custom-node repositories under `/data/ComfyUI/custom_nodes`, each
-  checked out at the immutable commit in `custom-nodes.yml`. Recursive Git
-  submodules are initialized at their superproject-pinned revisions, and every
-  checkout is verified against its requested `origin` and commit. Existing
-  local modifications are never force-reset. When a pinned repository has a
+  updated to its remote default branch on every provisioning run. Recursive Git
+  submodules are initialized at the revisions recorded by the current
+  superproject, and every checkout is verified against its requested `origin`
+  and `origin/HEAD`. Existing local modifications are never force-reset. When a
+  repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
 - Twelve pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
@@ -188,7 +192,7 @@ The playbook also installs:
   and FP16 VAE files in `SEEDVR2`. The Atmospheric Photography Krea 2 LoRA is
   stored as `/data/ComfyUI/models/loras/atmospheric photography.safetensors`.
   Together they require 92,171,605,084 bytes (about 85.8 GiB), excluding
-  temporary and application files. The SeedVR2 files are ready for the pinned
+  temporary and application files. The SeedVR2 files are ready for the current
   `ComfyUI-SeedVR2_VideoUpscaler` checkout.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
@@ -276,8 +280,8 @@ Guest automation runs in this order:
 
 1. Create the worker VM and attach data disks with `infra/deploy.ps1`.
 2. Connect with Ansible over SSH.
-3. Install system/build dependencies and the NVIDIA CUDA stack; reboot once
-  when the driver is first installed.
+3. Install system/build dependencies, including GitHub CLI, and the NVIDIA
+  CUDA stack; reboot once when the driver is first installed.
 4. Safely create or assemble RAID 0 and mount it at `/data`.
 5. Install Go 1.26.5 system-wide, then NVM, Node.js 24, and GitHub Copilot CLI
   for the administrator.
@@ -285,12 +289,15 @@ Guest automation runs in this order:
   administrator login shell.
 7. Build pinned Caddy with caddy-security and install its hardened systemd
   service; enable it without creating or starting a Caddyfile.
-8. Install pinned ComfyUI and verify PyTorch can access CUDA.
-9. Clone and verify the 21 pinned ComfyUI custom-node repositories.
+8. Update ComfyUI to its remote default branch and verify PyTorch can access
+  CUDA.
+9. Update and verify the 21 ComfyUI custom-node repositories against their
+  remote default branches.
 10. Download and verify the pinned ComfyUI model and LoRA assets.
 11. Install, enable, and start `comfy.service` on loopback TCP 8080.
-12. Stage the locked krea2 source and invoke its application-owned installer as
-   the final step, enabling and starting `krea2pipe.service`.
+12. Update the persistent `/data/krea2-source` monorepo checkout to its remote
+  default branch and invoke its application-owned installer as the final step,
+  enabling and starting `krea2pipe.service`.
 
 The Ansible implementation stays flat: `worker.yml` imports `tasks/system.yml`,
 `tasks/nvidia.yml`, `tasks/raid.yml`, `tasks/developer-tools.yml`, and

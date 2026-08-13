@@ -20,7 +20,6 @@
     that:
       - custom_node.name | length > 0
       - custom_node.repository is match('^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
-      - custom_node.version is match('^[0-9a-f]{40}$')
       - custom_node.destination is match('^[A-Za-z0-9][A-Za-z0-9_.-]*$')
     fail_msg: >-
       Invalid custom-node manifest entry:
@@ -39,7 +38,7 @@
     group: "{{ worker_admin_user }}"
     mode: '0755'
 
-- name: Install pinned ComfyUI custom-node repositories
+- name: Update ComfyUI custom-node repositories
   ansible.builtin.include_tasks: install-custom-node.yml
   loop: "{{ comfyui_custom_nodes }}"
   loop_control:
