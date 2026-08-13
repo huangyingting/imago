@@ -6,6 +6,7 @@
       - build-essential
       - ca-certificates
       - curl
+      - gh
       - git
       - libssl-dev
       - "linux-headers-{{ ansible_facts.kernel }}"
@@ -20,4 +21,11 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+- name: Verify GitHub CLI is installed
+  ansible.builtin.command:
+    argv:
+      - gh
+      - --version
+  changed_when: false
 ...

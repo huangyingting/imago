@@ -9,57 +9,87 @@
       azadmin or update the application-owned installer first.
     quiet: true
 
-- name: Remove the previous krea2pipe source staging tree
-  ansible.builtin.file:
-    path: /var/tmp/krea2pipe-source
-    state: absent
+- name: Require the RAID-backed data mount for krea2pipe source
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ raid_mount_point }}"
+  changed_when: false
 
-- name: Create the krea2pipe source staging directories
+- name: Create the persistent krea2pipe source checkout directory
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ krea2pipe_source_path }}"
     state: directory
-    owner: root
-    group: root
-    mode: '0755'
-  loop:
-    - /var/tmp/krea2pipe-source
-    - /var/tmp/krea2pipe-source/deploy
-    - /var/tmp/krea2pipe-source/src
-
-- name: Stage locked krea2pipe project files
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../krea2/{{ item }}"
-    dest: "/var/tmp/krea2pipe-source/{{ item }}"
-    owner: root
-    group: root
-    mode: '0644'
-  loop:
-    - README.md
-    - krea2pipe.toml
-    - pyproject.toml
-    - uv.lock
-
-- name: Stage the krea2pipe service installer
-  ansible.builtin.copy:
-    src: >-
-      {{ playbook_dir }}/../../krea2/deploy/install-krea2pipe-service.sh
-    dest: /var/tmp/krea2pipe-source/deploy/install-krea2pipe-service.sh
-    owner: root
-    group: root
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
     mode: '0755'
 
-- name: Stage the krea2pipe Python package
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../krea2/src/"
-    dest: /var/tmp/krea2pipe-source/src/
-    owner: root
-    group: root
-    mode: preserve
+- name: Update krea2pipe source from the remote default branch  # noqa: latest[git]
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.git:
+    repo: "{{ krea2pipe_repository }}"
+    dest: "{{ krea2pipe_source_path }}"
+    update: true
+    force: false
+
+- name: Refresh the krea2pipe remote default branch
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ krea2pipe_source_path }}"
+      - remote
+      - set-head
+      - origin
+      - --auto
+  changed_when: false
+
+- name: Read the krea2pipe local revision
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ krea2pipe_source_path }}"
+      - rev-parse
+      - HEAD
+  register: krea2pipe_local_revision
+  changed_when: false
+
+- name: Read the krea2pipe remote default revision
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ krea2pipe_source_path }}"
+      - rev-parse
+      - origin/HEAD
+  register: krea2pipe_remote_revision
+  changed_when: false
+
+- name: Verify krea2pipe is current with its remote default branch
+  ansible.builtin.assert:
+    that:
+      - >-
+        krea2pipe_local_revision.stdout | trim
+        == krea2pipe_remote_revision.stdout | trim
+    fail_msg: >-
+      The krea2pipe source checkout is not current with origin/HEAD. Resolve
+      local changes or a non-fast-forward branch state before provisioning.
+    quiet: true
 
 - name: Install and start krea2pipe with its application-owned installer
   ansible.builtin.command:
     argv:
-      - /var/tmp/krea2pipe-source/deploy/install-krea2pipe-service.sh
+      - >-
+        {{ krea2pipe_source_path }}/krea2/deploy/install-krea2pipe-service.sh
   environment:
     UV_VERSION: "{{ krea2pipe_uv_version }}"
   changed_when: true

@@ -25,14 +25,63 @@
     group: "{{ worker_admin_user }}"
     mode: '0755'
 
-- name: Check out the pinned ComfyUI release
+- name: Update ComfyUI from its remote default branch  # noqa: latest[git]
   become: true
   become_user: "{{ worker_admin_user }}"
   ansible.builtin.git:
     repo: "{{ comfyui_repository }}"
     dest: "{{ comfyui_path }}"
-    version: "{{ comfyui_version }}"
     update: true
+    force: false
+
+- name: Refresh the ComfyUI remote default branch
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ comfyui_path }}"
+      - remote
+      - set-head
+      - origin
+      - --auto
+  changed_when: false
+
+- name: Read the ComfyUI local revision
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ comfyui_path }}"
+      - rev-parse
+      - HEAD
+  register: comfyui_local_revision
+  changed_when: false
+
+- name: Read the ComfyUI remote default revision
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ comfyui_path }}"
+      - rev-parse
+      - origin/HEAD
+  register: comfyui_remote_revision
+  changed_when: false
+
+- name: Verify ComfyUI is current with its remote default branch
+  ansible.builtin.assert:
+    that:
+      - comfyui_local_revision.stdout | trim == comfyui_remote_revision.stdout | trim
+    fail_msg: >-
+      The ComfyUI checkout is not current with origin/HEAD. Resolve local
+      changes or a non-fast-forward branch state before provisioning again.
+    quiet: true
 
 - name: Create the ComfyUI Python virtual environment
   become: true

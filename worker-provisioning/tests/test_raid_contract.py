@@ -1,7 +1,6 @@
 """Regression checks for the Azure worker RAID contract."""
 
 from pathlib import Path
-import re
 import unittest
 
 
@@ -289,12 +288,14 @@ class RaidContractTests(unittest.TestCase):
             PLAYBOOK.index("ansible.builtin.import_tasks: tasks/krea2pipe.yml"),
         )
 
-    def test_system_dependencies_include_requested_build_tools(self):
+    def test_system_dependencies_include_requested_build_and_auth_tools(self):
         self.assertIn("build-essential", SYSTEM_TASKS)
+        self.assertIn("      - gh", SYSTEM_TASKS)
         self.assertIn("python3-dev", SYSTEM_TASKS)
         self.assertIn("rsync", SYSTEM_TASKS)
         self.assertIn("zsh", SYSTEM_TASKS)
         self.assertIn("linux-headers-{{ ansible_facts.kernel }}", SYSTEM_TASKS)
+        self.assertIn("gh\n      - --version", SYSTEM_TASKS)
 
     def test_playbook_uses_namespaced_ansible_facts(self):
         self.assertIn('ansible_facts.system == "Linux"', PLAYBOOK)
@@ -380,10 +381,17 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn('source "$NVM_DIR/nvm.sh"', SHELL_TASKS)
         self.assertNotIn("bash_completion", SHELL_TASKS)
 
-    def test_comfyui_is_pinned_under_data_with_cuda_pytorch(self):
-        self.assertIn("comfyui_version: v0.32.0", PLAYBOOK)
+    def test_comfyui_tracks_remote_default_under_data_with_cuda_pytorch(self):
+        self.assertNotIn("comfyui_version:", PLAYBOOK)
         self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
         self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
+        self.assertNotIn('version: "{{ comfyui_version }}"', COMFYUI_TASKS)
+        self.assertIn("update: true", COMFYUI_TASKS)
+        self.assertIn("force: false", COMFYUI_TASKS)
+        self.assertIn("remote\n      - set-head\n      - origin", COMFYUI_TASKS)
+        self.assertIn("rev-parse\n      - origin/HEAD", COMFYUI_TASKS)
+        self.assertIn("comfyui_local_revision.stdout", COMFYUI_TASKS)
+        self.assertIn("comfyui_remote_revision.stdout", COMFYUI_TASKS)
         self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', COMFYUI_TASKS)
         self.assertIn('requirements: "{{ comfyui_path }}/requirements.txt"', COMFYUI_TASKS)
         self.assertIn('dest: "{{ comfyui_path }}/run.sh"', COMFYUI_TASKS)
@@ -396,7 +404,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("https://download.pytorch.org/whl/cu130", COMFYUI_TASKS)
         self.assertIn("torch.cuda.is_available()", COMFYUI_TASKS)
 
-    def test_custom_node_manifest_pins_requested_repositories(self):
+    def test_custom_node_manifest_tracks_requested_repositories(self):
         requested_repositories = (
             "Suzie1/ComfyUI_Comfyroll_CustomNodes",
             "ltdrdata/ComfyUI-Impact-Subpack",
@@ -447,11 +455,7 @@ class RaidContractTests(unittest.TestCase):
             self.assertIn(f"repository: https://github.com/{repository}", CUSTOM_NODE_MANIFEST)
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", CUSTOM_NODE_MANIFEST)
-        versions = re.findall(
-            r"(?m)^    version: ([0-9a-f]{40})$", CUSTOM_NODE_MANIFEST
-        )
-        self.assertEqual(len(versions), 21)
-        self.assertEqual(len(set(versions)), 21)
+        self.assertNotRegex(CUSTOM_NODE_MANIFEST, r"(?m)^    version:")
 
     def test_custom_nodes_are_cloned_recursively_and_verified(self):
         self.assertIn(
@@ -460,12 +464,17 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertIn("ansible.builtin.git:", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("force: false", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("update: true", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("recursive: true", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("track_submodules: false", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("retries: 3", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("until: custom_node_checkout is succeeded", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("remote\n      - get-url\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("remote\n      - set-head\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("rev-parse\n      - HEAD", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("rev-parse\n      - origin/HEAD", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertNotIn("custom_node.version", CUSTOM_NODE_TASKS)
+        self.assertNotIn("custom_node.version", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn(
             'become_user: "{{ worker_admin_user }}"', CUSTOM_NODE_INSTALL_TASKS
         )
@@ -515,7 +524,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
         self.assertIn(
-            "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a1b4a8e242c26591",
+            "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591",
             MODEL_MANIFEST,
         )
         self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 12)
@@ -601,11 +610,23 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=true", COMFY_SERVICE)
         self.assertIn("ProtectSystem=strict", COMFY_SERVICE)
 
-    def test_krea2pipe_installer_is_staged_and_invoked_last(self):
+    def test_krea2pipe_source_tracks_remote_default_and_installer_runs_last(self):
         self.assertIn("worker_admin_user == 'azadmin'", KREA2PIPE_TASKS)
-        self.assertIn("/var/tmp/krea2pipe-source", KREA2PIPE_TASKS)
-        self.assertIn("pyproject.toml", KREA2PIPE_TASKS)
-        self.assertIn("uv.lock", KREA2PIPE_TASKS)
+        self.assertIn(
+            "krea2pipe_repository: https://github.com/huangyingting/fixit.git",
+            PLAYBOOK,
+        )
+        self.assertIn("krea2pipe_source_path: /data/krea2-source", PLAYBOOK)
+        self.assertIn('repo: "{{ krea2pipe_repository }}"', KREA2PIPE_TASKS)
+        self.assertIn('dest: "{{ krea2pipe_source_path }}"', KREA2PIPE_TASKS)
+        self.assertIn("update: true", KREA2PIPE_TASKS)
+        self.assertIn("force: false", KREA2PIPE_TASKS)
+        self.assertIn("remote\n      - set-head\n      - origin", KREA2PIPE_TASKS)
+        self.assertIn("rev-parse\n      - origin/HEAD", KREA2PIPE_TASKS)
+        self.assertIn("krea2pipe_local_revision.stdout", KREA2PIPE_TASKS)
+        self.assertIn("krea2pipe_remote_revision.stdout", KREA2PIPE_TASKS)
+        self.assertNotIn("/var/tmp/krea2pipe-source", KREA2PIPE_TASKS)
+        self.assertNotRegex(KREA2PIPE_TASKS, r"(?m)^\s+version:")
         self.assertIn("install-krea2pipe-service.sh", KREA2PIPE_TASKS)
         self.assertNotIn(b"\r", KREA2PIPE_INSTALLER_PATH.read_bytes())
         self.assertIn(
