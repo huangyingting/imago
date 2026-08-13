@@ -171,6 +171,157 @@ def test_auto_conversion_reservations_prevent_concurrent_overcommit():
     second.release()
 
 
+def test_quantized_checkpoint_projects_model_prefix():
+    from krea2pipe.quantization import parse_quantized_checkpoint
+
+    state = {
+        "model.language_model.layer.weight": torch.ones(
+            4, 4, dtype=torch.float8_e4m3fn
+        ),
+        "model.language_model.layer.weight_scale": torch.tensor(0.125),
+        "model.visual.layer.weight": torch.ones(4, 4),
+    }
+
+    checkpoint = parse_quantized_checkpoint(state, label="Qwen")
+    text = checkpoint.select_prefix(
+        "model.language_model.",
+        {"layer.weight"},
+        label="Qwen",
+    )
+
+    assert text.kind == "fp8"
+    assert set(text.state) == {"layer.weight"}
+    assert text.fp8_scales == {"layer.weight": torch.tensor(0.125)}
+    assert text.converted_nbytes(torch.bfloat16) == 4 * 4 * 2
+
+
+def test_quantized_checkpoint_projection_reclassifies_compute_state():
+    from krea2pipe.quantization import parse_quantized_checkpoint
+
+    state = {
+        "model.language_model.norm.weight": torch.ones(4),
+        "model.visual.layer.weight": torch.ones(
+            4, 4, dtype=torch.float8_e4m3fn
+        ),
+        "model.visual.layer.weight_scale": torch.tensor(0.125),
+    }
+
+    checkpoint = parse_quantized_checkpoint(state, label="Qwen")
+    text = checkpoint.select_prefix(
+        "model.language_model.",
+        {"norm.weight"},
+        label="Qwen",
+    )
+
+    assert checkpoint.kind == "fp8"
+    assert text.kind == "compute"
+    assert not text.scaled_fp8
+
+
+def test_quantized_checkpoint_projects_component_from_mixed_container():
+    from krea2pipe.quantization import parse_quantized_checkpoint
+
+    marker = torch.tensor(
+        list(json.dumps({
+            "format": "int8_tensorwise",
+            "convrot": True,
+            "convrot_groupsize": 4,
+        }).encode()),
+        dtype=torch.uint8,
+    )
+    state = {
+        "model.language_model.layer.weight": torch.ones(
+            4, 4, dtype=torch.float8_e4m3fn
+        ),
+        "model.language_model.layer.weight_scale": torch.tensor(0.125),
+        "model.visual.layer.weight": torch.ones(4, 4, dtype=torch.int8),
+        "model.visual.layer.weight_scale": torch.ones(4, 1),
+        "model.visual.layer.comfy_quant": marker,
+    }
+
+    checkpoint = parse_quantized_checkpoint(
+        state,
+        label="Qwen",
+        allow_mixed=True,
+    )
+    text = checkpoint.select_prefix(
+        "model.language_model.",
+        {"layer.weight"},
+        label="Qwen",
+    )
+
+    assert checkpoint.kind == "mixed"
+    assert text.kind == "fp8"
+    assert text.scaled_fp8
+    with pytest.raises(RuntimeError, match="select one model component"):
+        checkpoint.converted_nbytes(torch.bfloat16)
+
+
+def test_int8_dit_auto_conversion_reserves_expanded_state(
+    tmp_path,
+    monkeypatch,
+):
+    import krea2pipe.int8 as int8
+    import krea2pipe.quantization as quantization
+
+    checkpoint_path = tmp_path / "dit.safetensors"
+    checkpoint_path.touch()
+    marker = torch.tensor(
+        list(json.dumps({
+            "format": "int8_tensorwise",
+            "convrot": True,
+            "convrot_groupsize": 4,
+        }).encode()),
+        dtype=torch.uint8,
+    )
+    state = {
+        "layer.weight": torch.ones(4, 4, dtype=torch.int8),
+        "layer.weight_scale": torch.ones(4, 1),
+        "layer.comfy_quant": marker,
+    }
+    released = []
+    reservations = []
+
+    class Reservation:
+        def release(self):
+            released.append(True)
+
+    model = object()
+    monkeypatch.setattr(loaders, "require_model", lambda *_args: str(checkpoint_path))
+    monkeypatch.setattr(loaders, "load_state_dict", lambda *_args, **_kwargs: state)
+    monkeypatch.setattr(
+        loaders.Krea2Config,
+        "from_state_dict",
+        staticmethod(lambda _state: object()),
+    )
+    monkeypatch.setattr(loaders, "SingleStreamDiT", lambda _config: model)
+    monkeypatch.setattr(loaders, "_load_into", lambda loaded, *_args, **_kwargs: loaded)
+    monkeypatch.setattr(
+        int8,
+        "resolve_int8_backend",
+        lambda *_args: "convert",
+    )
+    monkeypatch.setattr(
+        int8,
+        "dequantize_int8_convrot",
+        lambda weight, _spec, dtype, _device: weight.to(dtype),
+    )
+    monkeypatch.setattr(
+        quantization,
+        "try_reserve_conversion",
+        lambda device, size: reservations.append((device, size)) or Reservation(),
+    )
+
+    assert loaders.load_dit(
+        str(checkpoint_path),
+        device="cuda",
+        dtype=torch.bfloat16,
+        int8_backend="auto",
+    ) is model
+    assert reservations == [("cuda", 4 * 4 * 2)]
+    assert released == [True]
+
+
 def test_int8_convrot_metadata_is_extracted():
     from krea2pipe.int8 import extract_int8_convrot
 

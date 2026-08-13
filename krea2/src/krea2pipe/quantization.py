@@ -3,18 +3,33 @@
 from __future__ import annotations
 
 import threading
-from typing import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Collection, Literal, Mapping
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
+if TYPE_CHECKING:
+    from .int8 import ConvRotSpec
+
 
 COMPUTE_DTYPES = (torch.float16, torch.bfloat16)
+FLOAT8_DTYPES = tuple(
+    dtype
+    for name in (
+        "float8_e4m3fn",
+        "float8_e5m2",
+        "float8_e4m3fnuz",
+        "float8_e5m2fnuz",
+    )
+    if (dtype := getattr(torch, name, None)) is not None
+)
 AUTO_CONVERT_HEADROOM_BYTES = 12 * 1024**3
 _ADAPTERS_NAME = "_quant_lora_adapters"
 _AUTO_MEMORY_LOCK = threading.RLock()
 _AUTO_MEMORY_RESERVATIONS: dict[str, int] = {}
+QuantizationKind = Literal["compute", "fp8", "int8", "mixed"]
 
 
 def _device_key(device: torch.device) -> str:
@@ -47,6 +62,112 @@ class ConversionMemoryReservation:
 
     def __del__(self):
         self.release()
+
+
+@dataclass(frozen=True)
+class QuantizedCheckpoint:
+    """Normalized checkpoint tensors and backend-specific metadata."""
+
+    state: dict[str, Tensor]
+    kind: QuantizationKind
+    fp8_scales: dict[str, Tensor]
+    int8_specs: dict[str, ConvRotSpec]
+    scaled_fp8: bool
+
+    def select_prefix(
+        self,
+        prefix: str,
+        expected_keys: Collection[str],
+        *,
+        label: str = "model",
+    ) -> QuantizedCheckpoint:
+        """Select model keys below a prefix and normalize their names."""
+
+        def selected(mapping):
+            return {
+                key[len(prefix):]: value
+                for key, value in mapping.items()
+                if (
+                    key.startswith(prefix)
+                    and key[len(prefix):] in expected_keys
+                )
+            }
+
+        return _build_quantized_checkpoint(
+            selected(self.state),
+            selected(self.fp8_scales),
+            selected(self.int8_specs),
+            self.scaled_fp8,
+            label,
+            reject_mixed=True,
+        )
+
+    def converted_nbytes(self, dtype: torch.dtype) -> int:
+        """Estimate this checkpoint after compute-dtype conversion."""
+        if self.kind == "mixed":
+            raise RuntimeError(
+                "select one model component before estimating a mixed checkpoint"
+            )
+        if self.kind == "int8":
+            from .int8 import converted_int8_state_nbytes
+
+            return converted_int8_state_nbytes(
+                self.state,
+                self.int8_specs,
+                dtype,
+            )
+        return converted_state_nbytes(self.state, dtype)
+
+
+def _build_quantized_checkpoint(
+    state: dict[str, Tensor],
+    fp8_scales: dict[str, Tensor],
+    int8_specs: dict[str, ConvRotSpec],
+    scaled_fp8: bool,
+    label: str,
+    *,
+    reject_mixed: bool,
+) -> QuantizedCheckpoint:
+    uses_float8 = any(
+        tensor.dtype in FLOAT8_DTYPES for tensor in state.values()
+    )
+    if int8_specs and uses_float8 and reject_mixed:
+        raise ValueError(
+            f"mixed INT8 ConvRot and FP8 {label} checkpoints are unsupported"
+        )
+    if int8_specs:
+        kind: QuantizationKind = "mixed" if uses_float8 else "int8"
+    else:
+        kind = "fp8" if uses_float8 else "compute"
+    return QuantizedCheckpoint(
+        state,
+        kind,
+        fp8_scales,
+        int8_specs,
+        scaled_fp8 and uses_float8,
+    )
+
+
+def parse_quantized_checkpoint(
+    state: Mapping[str, Tensor],
+    *,
+    label: str = "model",
+    allow_mixed: bool = False,
+) -> QuantizedCheckpoint:
+    """Extract supported quantization metadata into one shared representation."""
+    from .int8 import extract_int8_convrot
+    from .marlin import extract_comfy_fp8_scales
+
+    cleaned, int8_specs = extract_int8_convrot(state)
+    cleaned, fp8_scales, scaled_fp8 = extract_comfy_fp8_scales(cleaned)
+    return _build_quantized_checkpoint(
+        cleaned,
+        fp8_scales,
+        int8_specs,
+        scaled_fp8,
+        label,
+        reject_mixed=not allow_mixed,
+    )
 
 
 def converted_state_nbytes(
