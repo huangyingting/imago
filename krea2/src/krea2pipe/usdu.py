@@ -33,6 +33,8 @@ from .upscale import image_upscale_with_model
 
 logger = logging.getLogger(__name__)
 
+MODEL_UPSCALE_TILE = 512
+
 
 def _parallel_map(function, values):
     if len(values) <= 1:
@@ -157,8 +159,12 @@ class UltimateSDUpscale:
         scale_factor = math.ceil(max(target) / max(images[0].width, images[0].height))
         tensor = torch.cat(_parallel_map(pil_to_tensor, images), dim=0)
         for _ in get_factors(scale_factor):
-            tensor = image_upscale_with_model(self.upscale_model, tensor,
-                                              device=self.pipe.device)
+            tensor = image_upscale_with_model(
+                self.upscale_model,
+                tensor,
+                tile=MODEL_UPSCALE_TILE,
+                device=self.pipe.device,
+            )
         return _parallel_map(
             lambda index: tensor_to_pil(tensor, index).resize(
                 target,

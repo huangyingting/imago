@@ -112,7 +112,7 @@ steps = 8
 cfg = 1.0
 # Base sampler: euler or euler_ancestral
 sampler = "euler_ancestral"
-# Base scheduler: normal, sgm_uniform, or simple
+# Base scheduler: beta, normal, sgm_uniform, or simple
 scheduler = "sgm_uniform"
 
 # --- Models ---
@@ -145,7 +145,7 @@ usdu-seed = "random"
 usdu-steps = 2
 # Upscale sampler: euler or euler_ancestral
 usdu-sampler = "euler"
-# Upscale scheduler: normal, sgm_uniform, or simple
+# Upscale scheduler: beta, normal, sgm_uniform, or simple
 usdu-scheduler = "simple"
 # Tile denoise strength from 0 to 1; higher values alter more detail
 usdu-denoise = 0.1

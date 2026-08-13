@@ -6,7 +6,7 @@ import pytest
 import torch
 from PIL import Image, ImageDraw
 
-from krea2pipe import imageutil, usdu
+from krea2pipe import imageutil, upscale, usdu
 
 
 # --- tensor <-> PIL ------------------------------------------------------------------
@@ -134,6 +134,33 @@ def test_tiled_scale_reuses_broadcast_feather_mask_without_output_drift():
     assert torch.equal(optimized, legacy_tiled_scale())
 
 
+def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
+    class IdentityUpscaler:
+        scale = 1
+
+        def to(self, _device):
+            return self
+
+    attempted_tiles = []
+
+    def fake_tiled_scale(samples, _function, *, tile_x, tile_y, **_kwargs):
+        attempted_tiles.append((tile_x, tile_y))
+        if tile_x == 1024:
+            raise torch.cuda.OutOfMemoryError
+        return samples
+
+    monkeypatch.setattr(upscale, "tiled_scale", fake_tiled_scale)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+
+    image = torch.rand(1, 16, 16, 3)
+    output = upscale.image_upscale_with_model(
+        IdentityUpscaler(), image, device="cpu"
+    )
+
+    assert attempted_tiles == [(1024, 1024), (512, 512)]
+    assert torch.equal(output, image)
+
+
 # --- UltimateSDUpscale helpers -----------------------------------------------------------
 
 def test_round_length_snaps_to_multiple_of_8():
@@ -219,6 +246,27 @@ def test_usdu_parallel_lanczos_matches_serial_resize():
         actual.tobytes() == expected.tobytes()
         for actual, expected in zip(parallel, serial)
     )
+
+
+def test_usdu_model_upscale_keeps_512_tiles(monkeypatch):
+    attempted_tiles = []
+
+    def fake_upscale(_model, tensor, *, tile, device):
+        attempted_tiles.append((tile, device))
+        return tensor
+
+    monkeypatch.setattr(usdu, "image_upscale_with_model", fake_upscale)
+    worker = usdu.UltimateSDUpscale(
+        pipeline=type("Pipeline", (), {"device": "cuda"})(),
+        cond=None,
+        upscale_model=object(),
+        params=usdu.USDUParams(),
+    )
+
+    output = worker._upscale([Image.new("RGB", (8, 8))], (16, 16))
+
+    assert attempted_tiles == [(512, "cuda")]
+    assert output[0].size == (16, 16)
 
 
 def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):

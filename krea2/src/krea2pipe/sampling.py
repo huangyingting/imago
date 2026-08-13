@@ -88,10 +88,33 @@ def simple_scheduler(model_sampling: ModelSamplingFlux, steps: int) -> Tensor:
     return torch.FloatTensor(sigs)
 
 
+def beta_scheduler(model_sampling: ModelSamplingFlux, steps: int,
+                   alpha: float = 0.6, beta: float = 0.6) -> Tensor:
+    """ComfyUI beta-distribution scheduler from arXiv:2407.12173."""
+    import numpy as np
+    from scipy.stats import beta as beta_distribution
+
+    total_timesteps = len(model_sampling.sigmas) - 1
+    timesteps = 1 - np.linspace(0, 1, steps, endpoint=False)
+    timesteps = np.rint(
+        beta_distribution.ppf(timesteps, alpha, beta) * total_timesteps
+    )
+
+    sigmas = []
+    last_timestep = -1
+    for timestep in timesteps:
+        if timestep != last_timestep:
+            sigmas.append(float(model_sampling.sigmas[int(timestep)]))
+        last_timestep = timestep
+    sigmas.append(0.0)
+    return torch.FloatTensor(sigmas)
+
+
 SCHEDULERS = {
     "sgm_uniform": lambda ms, steps: normal_scheduler(ms, steps, sgm=True),
     "normal": lambda ms, steps: normal_scheduler(ms, steps),
     "simple": simple_scheduler,
+    "beta": beta_scheduler,
 }
 
 

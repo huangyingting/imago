@@ -181,7 +181,7 @@ def build_config_parser() -> argparse.ArgumentParser:
                    choices=sorted(sampling.SAMPLERS),
                    help="base sampler: euler or euler_ancestral")
     g.add_argument("--scheduler", default=d.scheduler, choices=sorted(sampling.SCHEDULERS),
-                   help="base scheduler: normal, sgm_uniform, or simple")
+                   help="base scheduler: beta, normal, sgm_uniform, or simple")
 
     g = p.add_argument_group("models")
     g.add_argument("--model-root", default=d.model_root,
@@ -218,7 +218,7 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="upscale sampler: euler or euler_ancestral")
     g.add_argument("--usdu-scheduler", default=d.usdu_scheduler,
                    choices=sorted(sampling.SCHEDULERS),
-                   help="upscale scheduler: normal, sgm_uniform, or simple")
+                   help="upscale scheduler: beta, normal, sgm_uniform, or simple")
     g.add_argument("--usdu-denoise", type=float, default=d.usdu_denoise,
                    help="tile denoise strength from 0 to 1; higher values alter more detail")
     g.add_argument("--usdu-mode", default=d.usdu_mode, choices=["Linear", "Chess", "None"],
