@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import torch
 
 from krea2pipe import loaders
 
@@ -35,3 +36,42 @@ def test_model_root_expands_home(monkeypatch):
 def test_model_root_must_be_absolute():
     with pytest.raises(ValueError, match="must be an absolute path"):
         loaders.resolve_model("vae", "image.safetensors", "relative/models")
+
+
+def test_load_state_dict_strips_matching_prefix(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "model.safetensors"
+    checkpoint.touch()
+    expected = torch.ones(1)
+    monkeypatch.setattr(
+        loaders,
+        "load_file",
+        lambda *_args, **_kwargs: {
+            "model.diffusion_model.first.weight": expected,
+            "metadata": torch.zeros(1),
+        },
+    )
+
+    state = loaders.load_state_dict(
+        str(checkpoint),
+        prefix="model.diffusion_model.",
+    )
+
+    assert state == {"first.weight": expected}
+
+
+def test_load_state_dict_preserves_unprefixed_checkpoint(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "model.safetensors"
+    checkpoint.touch()
+    expected = torch.ones(1)
+    monkeypatch.setattr(
+        loaders,
+        "load_file",
+        lambda *_args, **_kwargs: {"first.weight": expected},
+    )
+
+    state = loaders.load_state_dict(
+        str(checkpoint),
+        prefix="model.diffusion_model.",
+    )
+
+    assert state == {"first.weight": expected}
