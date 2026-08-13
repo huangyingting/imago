@@ -112,7 +112,9 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     from krea2pipe.workflow import WorkflowConfig
 
     assert generated["model-root"] == WorkflowConfig().model_root
-    assert generated["loras"] == []
+    assert generated["loras"] == [
+        {"name": "atmospheric photography.safetensors", "strength": 0.5}
+    ]
     assert "lora" not in generated
     assert generated["usdu-sampler"] == "euler"
     assert generated["usdu-scheduler"] == "simple"

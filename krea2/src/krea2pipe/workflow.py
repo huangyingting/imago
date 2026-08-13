@@ -48,7 +48,7 @@ class WorkflowConfig:
     clip_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
     lora_name: str = "atmospheric photography.safetensors"
-    lora_strength: float = 0.0
+    lora_strength: float = 0.5
     loras: list[tuple[str, float]] | None = None
     upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
