@@ -67,8 +67,9 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `diffusion_models/moodyKrea2Mix_v50BF16.safetensors` | Krea 2 DiT |
 | `text_encoders/qwen3vl_4b_bf16.safetensors` | Qwen3-VL-4B text encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
-| `loras/atmospheric photography.safetensors` | LoRA (strength 0.6) |
+| `loras/atmospheric photography.safetensors` | Optional LoRA |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
+| `upscale_models/1xSkinContrast-High-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
 | `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
@@ -570,33 +571,30 @@ Set `prompt-mode` to select one configured block; the other block is ignored.
 A one-shot `--prompt` ignores both blocks but retains every generation setting
 from the file.
 
-Common service settings use concise values and support independent sampling
-controls:
+The default portrait preset uses a 2048-class base, direct SeedVR2 upscaling,
+and a lightly restored reference blended at 40%. It avoids the slower USDU and
+standalone ColorMatch stages:
 
 ```toml
 model-root = "/data/ComfyUI/models"
-aspect-ratio = "16:9"
+aspect-ratio = "1:1"
+megapixels = 4.0
 seed = "random"
-# er_sde (opt-in; pair with simple), euler, or euler_ancestral
-sampler = "euler_ancestral"
-scheduler = "sgm_uniform"
+sampler = "er_sde"
+scheduler = "simple"
 
-loras = [
-  { name = "atmospheric photography.safetensors", strength = 0.6 },
-  { name = "another-style.safetensors", strength = 0.35 },
-]
+loras = []
 
-usdu-seed = "random"
-# er_sde (opt-in), euler, or euler_ancestral
-usdu-sampler = "euler"
-usdu-scheduler = "simple"
-
-run-color-match = true
-color-match-method = "hm-mkl-hm"
-color-match-strength = 0.22
+run-usdu = false
+run-color-match = false
+run-seedvr2 = true
+seedvr2-resolution = 4096
+seedvr2-max-resolution = 4096
+seedvr2-model = "seedvr2_ema_7b_fp16.safetensors"
 
 run-blend = true
 blend-upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
+blend-refiner-model = "1xSkinContrast-High-SuperUltraCompact.pth"
 blend-mode = "normal"
 blend-factor = 0.4
 ```
@@ -609,11 +607,10 @@ order and may each use a different strength. `dtype` controls model compute prec
 `bfloat16` is recommended for the target A100, while `float16` is available
 for hardware compatibility and `float32` mainly for debugging.
 
-The standalone ColorMatch stage supports `default`, `hm`, `reinhard`, `mvgd`,
-`mkl`, `hm-mvgd-hm`, and `hm-mkl-hm`; it is distinct from SeedVR2's internal
-`seedvr2-color-correction`. The final blend stage independently loads its
-`blend-upscale-model`, applies Lanczos sizing, and blends it with SeedVR2. Set
-either `run-color-match = false` or `run-blend = false` to bypass that module.
+The final blend stage applies `blend-upscale-model`, resizes the reference with
+Lanczos, optionally applies the configured 1× `blend-refiner-model`, and blends
+the result into SeedVR2. Set `blend-refiner-model = ""` to skip refinement or
+`run-blend = false` to return SeedVR2 directly.
 
 ### Image formats and reproducibility metadata
 

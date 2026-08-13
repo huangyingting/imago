@@ -23,6 +23,27 @@ def test_prefetch_retains_and_reraises_worker_exception():
     assert calls == 1
 
 
+def test_upscale_cache_keeps_blend_and_refiner_models(monkeypatch):
+    workflow._UPSCALERS.clear()
+    loaded = []
+
+    def fake_load(name, device, root):
+        loaded.append((name, device, root))
+        return object()
+
+    monkeypatch.setattr(workflow.loaders, "load_upscale_model", fake_load)
+    blend_model = workflow._cached_upscale_model("4x.pth", "cpu", "/models")
+    refiner_model = workflow._cached_upscale_model("1x.pth", "cpu", "/models")
+
+    assert workflow._cached_upscale_model("4x.pth", "cpu", "/models") is blend_model
+    assert workflow._cached_upscale_model("1x.pth", "cpu", "/models") is refiner_model
+    assert loaded == [
+        ("4x.pth", "cpu", "/models"),
+        ("1x.pth", "cpu", "/models"),
+    ]
+    workflow._UPSCALERS.clear()
+
+
 def test_workflow_does_not_sample_after_prefetch_failure(monkeypatch):
     class FailingPipeline:
         sample_called = False
