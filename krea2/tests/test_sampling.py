@@ -72,6 +72,13 @@ def test_model_sampling_flux_range():
     assert torch.all(ms.sigmas[1:] >= ms.sigmas[:-1])  # monotonically increasing
 
 
+def test_model_sampling_flux_percent_to_sigma():
+    ms = sampling.ModelSamplingFlux(shift=1.15)
+    assert ms.percent_to_sigma(0.0) == 1.0
+    assert ms.percent_to_sigma(1.0) == 0.0
+    assert ms.percent_to_sigma(1e-4) == pytest.approx(0.999968, abs=1e-6)
+
+
 def test_flux_time_shift_matches_reference_formula():
     mu, sigma, t = 1.15, 1.0, 0.5
     expected = math.exp(mu) / (math.exp(mu) + (1 / t - 1) ** sigma)
@@ -218,8 +225,69 @@ def test_euler_ancestral_is_seed_deterministic():
     assert not torch.equal(a, c)
 
 
+def test_er_sde_is_seed_deterministic_and_finite():
+    def model(x, sigma):
+        return x * 0.5
+
+    sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
+    x = torch.randn(1, 4, 4, 4)
+    kwargs = {"model_sampling": sampling.ModelSamplingFlux()}
+    a = sampling.sample_er_sde(
+        model, x.clone(), sigmas, seed=3, disable=True, **kwargs
+    )
+    b = sampling.sample_er_sde(
+        model, x.clone(), sigmas, seed=3, disable=True, **kwargs
+    )
+    c = sampling.sample_er_sde(
+        model, x.clone(), sigmas, seed=4, disable=True, **kwargs
+    )
+
+    assert torch.isfinite(a).all()
+    assert torch.equal(a, b)
+    assert not torch.equal(a, c)
+
+
+def test_er_sde_does_not_convert_sigma_to_host_scalar():
+    class NoFloatTensor(torch.Tensor):
+        @staticmethod
+        def __new__(cls, value):
+            return torch.Tensor._make_subclass(
+                cls, torch.tensor(value), False
+            )
+
+        def __float__(self):
+            raise AssertionError("ER-SDE synchronized the first sigma")
+
+    sigmas = torch.stack([
+        NoFloatTensor(1.0),
+        NoFloatTensor(0.5),
+        NoFloatTensor(0.0),
+    ])
+    output = sampling.sample_er_sde(
+        lambda x, sigma: x * 0.5,
+        torch.ones(1),
+        sigmas,
+        seed=3,
+        disable=True,
+        model_sampling=sampling.ModelSamplingFlux(),
+    )
+
+    assert torch.isfinite(output).all()
+
+
+def test_er_sde_rejects_invalid_stage():
+    with pytest.raises(ValueError, match="max_stage"):
+        sampling.sample_er_sde(
+            lambda x, sigma: x,
+            torch.ones(1),
+            torch.tensor([1.0, 0.0]),
+            model_sampling=sampling.ModelSamplingFlux(),
+            max_stage=4,
+        )
+
+
 def test_samplers_registry():
-    assert {"euler", "euler_ancestral"} <= set(sampling.SAMPLERS)
+    assert {"euler", "euler_ancestral", "er_sde"} <= set(sampling.SAMPLERS)
 
 
 # --- LoRA ------------------------------------------------------------------------------

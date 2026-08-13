@@ -577,6 +577,7 @@ controls:
 model-root = "/data/ComfyUI/models"
 aspect-ratio = "16:9"
 seed = "random"
+# er_sde (opt-in; pair with simple), euler, or euler_ancestral
 sampler = "euler_ancestral"
 scheduler = "sgm_uniform"
 
@@ -586,6 +587,7 @@ loras = [
 ]
 
 usdu-seed = "random"
+# er_sde (opt-in), euler, or euler_ancestral
 usdu-sampler = "euler"
 usdu-scheduler = "simple"
 
