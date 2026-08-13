@@ -129,7 +129,7 @@ and the official SeedVR2 implementation:
 | Diffusion sampler (1 step) | latent cosine similarity | **0.99995** (1248²) |
 | base image (8 steps) | mean abs pixel difference | **3.97 / 255** |
 | `UltimateSDUpscale` | mean abs pixel difference | **0.35 / 255** |
-| scheduler sigmas | `sgm_uniform`, `simple`, `normal`, … | exact match |
+| scheduler sigmas | `sgm_uniform`, `simple`, `normal`, `beta`, … | exact match |
 | SeedVR2 DiT (identical latents + noise) | latent correlation | **0.9970** |
 | SeedVR2 decoded pixels | mean abs pixel difference | **0.45 / 255** |
 | SeedVR2 VAE encode | all 83 module outputs vs the node | **bit-exact** |
@@ -242,8 +242,11 @@ reduced that cost:
    caps it at `<2.4`.
 4. **Regional `torch.compile`** (~7 s warm). The 28 repeated Krea2 blocks share
    one dynamic compiled graph across base and USDU resolutions. The RealPLKSR
-   4× model runs channels-last and compiled, reducing each 512 px tile from
-   240 ms to 99 ms. Its mean output drift is only 0.02/255.
+   4× model runs channels-last and compiled. The final blend path defaults to
+   1024 px tiles on the target A100/H100 GPUs, with automatic 512 px retry after
+   a CUDA OOM. USDU keeps 512 px for its smaller 1248 px input: a production-shape
+   H100 benchmark found 1024 px was about 2% slower and used 3.7× the isolated
+   upscaler VRAM there. USDU's separate diffusion tile geometry is unchanged.
 5. **Cross-image batching**. RealPLKSR and USDU submit corresponding tiles
    together. Independent `ColorMatch` transfers run on four CPU workers; at
    batch 4 this reduced that stage from 8.0 s to 2.6 s. Tiled model upscaling

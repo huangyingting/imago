@@ -141,6 +141,14 @@ def test_sgm_uniform_matches_reference_values():
     assert torch.allclose(sigmas, expected, atol=1e-3)
 
 
+def test_beta_matches_comfyui_reference_values():
+    sigmas = sampling.calculate_sigmas(sampling.ModelSamplingFlux(), "beta", 8)
+    expected = torch.tensor(
+        [1.0000, 0.9812, 0.9368, 0.8655, 0.7596, 0.6080, 0.4025, 0.1610, 0.0]
+    )
+    assert torch.allclose(sigmas, expected, atol=1e-3)
+
+
 def test_denoise_shortens_the_schedule():
     ms = sampling.ModelSamplingFlux()
     full = sampling.calculate_sigmas(ms, "simple", 2, denoise=1.0)

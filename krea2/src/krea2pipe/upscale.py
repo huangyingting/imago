@@ -12,9 +12,11 @@ from .imageutil import get_tiled_scale_steps, tiled_scale
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_TILE = 1024
+
 
 @torch.no_grad()
-def image_upscale_with_model(upscale_model, image: Tensor, tile: int = 512,
+def image_upscale_with_model(upscale_model, image: Tensor, tile: int = DEFAULT_TILE,
                              overlap: int = 32, device: str = "cuda") -> Tensor:
     """BHWC [0,1] -> BHWC [0,1] upscaled by ``upscale_model.scale``."""
     upscale_model.to(device)
