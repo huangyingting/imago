@@ -387,7 +387,9 @@ def test_workflow_defaults_match_the_json():
     assert cfg.seed == 1099257494857840
     assert cfg.steps == 8 and cfg.cfg == 1.0
     assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
-    assert cfg.resolve_loras() == []
+    assert cfg.resolve_loras() == [
+        ("atmospheric photography.safetensors", 0.5)
+    ]
     assert cfg.usdu_upscale_by == 2.0 and cfg.usdu_seed == 82616517812345
     assert cfg.usdu_denoise == pytest.approx(0.1) and cfg.usdu_mode == "Chess"
     assert cfg.color_match_method == "hm-mkl-hm"
