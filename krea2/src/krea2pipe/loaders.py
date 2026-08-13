@@ -53,9 +53,9 @@ def _resolve_weight_only_fp8_backend(
 ) -> str:
     from .marlin import (
         WEIGHT_ONLY_FP8_BACKENDS,
-        conversion_fits_device,
         device_supports_marlin,
     )
+    from .quantization import conversion_fits_device
 
     if requested not in WEIGHT_ONLY_FP8_BACKENDS:
         raise ValueError(f"unsupported weight-only FP8 backend {requested!r}")
@@ -177,12 +177,11 @@ def load_dit(
 ) -> SingleStreamDiT:
     from .marlin import (
         FLOAT8_DTYPES,
-        converted_state_nbytes,
         dequantize_fp8_weight,
         extract_comfy_fp8_scales,
         state_uses_float8,
-        try_reserve_conversion,
     )
+    from .quantization import converted_state_nbytes, try_reserve_conversion
     from .int8 import (
         dequantize_int8_convrot,
         extract_int8_convrot,

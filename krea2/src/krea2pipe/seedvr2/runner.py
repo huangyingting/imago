@@ -22,7 +22,7 @@ from torchvision.transforms import Compose, Lambda, Normalize
 
 from .color_fix import apply_color_correction
 from .config import load_config
-from .infer import VideoDiffusionInfer
+from .infer import FP8_BACKENDS, VideoDiffusionInfer
 from .parallel import get_device
 from .seed import set_seed
 from .transforms.divisible_crop import DivisibleCrop
@@ -34,9 +34,6 @@ CONFIG_DIR = Path(__file__).parent / "configs"
 #: Text embeddings of the fixed positive / negative prompt, released with the
 #: SeedVR2 weights (``pos_emb.pt`` / ``neg_emb.pt`` in the official repo).
 EMBED_FILES = ("pos_emb.pt", "neg_emb.pt")
-FP8_BACKENDS = ("auto", "native", "marlin", "convert")
-
-
 @dataclass
 class SeedVR2Config:
     """SeedVR2 inference and output settings."""
