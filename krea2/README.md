@@ -67,7 +67,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `diffusion_models/moodyKrea2Mix_v50BF16.safetensors` | Krea 2 DiT |
 | `text_encoders/qwen3vl_4b_bf16.safetensors` | Qwen3-VL-4B text encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
-| `loras/atmospheric photography.safetensors` | Optional LoRA |
+| `loras/atmospheric photography.safetensors` | Default LoRA (strength 0.5) |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-High-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
@@ -583,7 +583,9 @@ seed = "random"
 sampler = "er_sde"
 scheduler = "simple"
 
-loras = []
+loras = [
+  { name = "atmospheric photography.safetensors", strength = 0.5 },
+]
 
 run-usdu = false
 run-color-match = false

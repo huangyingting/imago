@@ -47,7 +47,9 @@ _PLACEHOLDERS: dict[str, Any] = {
     "log_file": "/data/krea2/logs/krea2pipe.log",
 }
 _TEMPLATE_DEFAULTS: dict[str, Any] = {
-    "loras": [],
+    "loras": [
+        {"name": "atmospheric photography.safetensors", "strength": 0.5},
+    ],
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
