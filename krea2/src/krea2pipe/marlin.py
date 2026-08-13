@@ -3,21 +3,30 @@
 from __future__ import annotations
 
 import json
-import threading
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Mapping
 
 import torch
-import torch.nn.functional as F
 from torch import Tensor, nn
 
+from .quantization import (
+    AUTO_CONVERT_HEADROOM_BYTES,
+    COMPUTE_DTYPES,
+    ConversionMemoryReservation,
+    conversion_fits_device,
+    converted_state_nbytes,
+    cuda_free_memory,
+    get_low_rank_adapters,
+    pop_low_rank_adapters,
+    try_reserve_conversion,
+)
 
 MARLIN_MIN_CAPABILITY = (7, 5)
-MARLIN_INPUT_DTYPES = (torch.float16, torch.bfloat16)
+MARLIN_INPUT_DTYPES = COMPUTE_DTYPES
 MARLIN_MIN_THREAD_K = 128
 MARLIN_MIN_THREAD_N = 64
 MARLIN_MAX_PARALLEL = 16
-AUTO_CONVERT_HEADROOM_BYTES = 12 * 1024**3
 WEIGHT_ONLY_FP8_BACKENDS = ("auto", "marlin", "convert")
 FLOAT8_DTYPES = tuple(
     dtype
@@ -29,40 +38,14 @@ FLOAT8_DTYPES = tuple(
     )
     if (dtype := getattr(torch, name, None)) is not None
 )
-_AUTO_MEMORY_LOCK = threading.RLock()
-_AUTO_MEMORY_RESERVATIONS: dict[str, int] = {}
-
-
-def _device_key(device: torch.device) -> str:
-    if device.type != "cuda" or device.index is not None:
-        return str(device)
-    index = torch.cuda.current_device() if torch.cuda.is_available() else 0
-    return f"cuda:{index}"
-
-
-class ConversionMemoryReservation:
-    """Process-local reservation held until converted weights reach the GPU."""
-
-    def __init__(self, device_key: str | None, reserved_bytes: int):
-        self.device_key = device_key
-        self.reserved_bytes = reserved_bytes
-
-    def release(self) -> None:
-        if self.device_key is None or not self.reserved_bytes:
-            return
-        with _AUTO_MEMORY_LOCK:
-            remaining = (
-                _AUTO_MEMORY_RESERVATIONS.get(self.device_key, 0)
-                - self.reserved_bytes
-            )
-            if remaining > 0:
-                _AUTO_MEMORY_RESERVATIONS[self.device_key] = remaining
-            else:
-                _AUTO_MEMORY_RESERVATIONS.pop(self.device_key, None)
-            self.reserved_bytes = 0
-
-    def __del__(self):
-        self.release()
+@lru_cache(maxsize=1)
+def marlin_kernels_available() -> bool:
+    """Return whether the installed sgl-kernel binary can load."""
+    try:
+        from sgl_kernel import gptq_marlin_gemm, gptq_marlin_repack
+    except (ImportError, OSError, RuntimeError):
+        return False
+    return callable(gptq_marlin_gemm) and callable(gptq_marlin_repack)
 
 
 def device_supports_marlin(
@@ -80,88 +63,13 @@ def device_supports_marlin(
         return False
     if capability < MARLIN_MIN_CAPABILITY:
         return False
-    return input_dtype != torch.bfloat16 or capability >= (8, 0)
+    if input_dtype == torch.bfloat16 and capability < (8, 0):
+        return False
+    return marlin_kernels_available()
 
 
 def state_uses_float8(state: Mapping[str, Tensor]) -> bool:
     return any(tensor.dtype in FLOAT8_DTYPES for tensor in state.values())
-
-
-def converted_state_nbytes(
-    state: Mapping[str, Tensor],
-    dtype: torch.dtype,
-) -> int:
-    """Estimate checkpoint storage after conversion to the compute dtype."""
-    compute_element_size = torch.empty((), dtype=dtype).element_size()
-    return sum(
-        tensor.numel()
-        * (
-            compute_element_size
-            if tensor.is_floating_point()
-            else tensor.element_size()
-        )
-        for tensor in state.values()
-    )
-
-
-def cuda_free_memory(device: str | torch.device) -> int | None:
-    """Return currently available CUDA memory, or ``None`` if unavailable."""
-    device = torch.device(device)
-    if device.type != "cuda" or not torch.cuda.is_available():
-        return None
-    try:
-        free, _total = torch.cuda.mem_get_info(device)
-    except (AssertionError, RuntimeError):
-        return None
-    return free
-
-
-def conversion_fits_device(
-    device: str | torch.device,
-    converted_bytes: int,
-    *,
-    available_bytes: int | None = None,
-) -> bool:
-    """Allow conversion only when weights plus runtime headroom fit on CUDA."""
-    device = torch.device(device)
-    if device.type != "cuda":
-        return True
-    if available_bytes is None:
-        available_bytes = cuda_free_memory(device)
-    with _AUTO_MEMORY_LOCK:
-        reserved_bytes = _AUTO_MEMORY_RESERVATIONS.get(_device_key(device), 0)
-    return (
-        available_bytes is not None
-        and available_bytes - reserved_bytes
-        >= converted_bytes + AUTO_CONVERT_HEADROOM_BYTES
-    )
-
-
-def try_reserve_conversion(
-    device: str | torch.device,
-    converted_bytes: int,
-    *,
-    available_bytes: int | None = None,
-) -> ConversionMemoryReservation | None:
-    """Atomically reserve an auto-selected conversion against concurrent loads."""
-    device = torch.device(device)
-    if device.type != "cuda":
-        return ConversionMemoryReservation(None, 0)
-    with _AUTO_MEMORY_LOCK:
-        if available_bytes is None:
-            available_bytes = cuda_free_memory(device)
-        device_key = _device_key(device)
-        reserved_bytes = _AUTO_MEMORY_RESERVATIONS.get(device_key, 0)
-        if (
-            available_bytes is None
-            or available_bytes - reserved_bytes
-            < converted_bytes + AUTO_CONVERT_HEADROOM_BYTES
-        ):
-            return None
-        _AUTO_MEMORY_RESERVATIONS[device_key] = (
-            reserved_bytes + converted_bytes
-        )
-        return ConversionMemoryReservation(device_key, converted_bytes)
 
 
 def extract_comfy_fp8_scales(
@@ -313,40 +221,6 @@ def dequantize_fp8_weight(
     )
 
 
-class LowRankAdapter(nn.Module):
-    def __init__(
-        self,
-        down: Tensor,
-        up: Tensor,
-        scale: float,
-        dtype: torch.dtype,
-        device: torch.device,
-    ):
-        super().__init__()
-        self.register_buffer("down", down.to(device=device, dtype=dtype))
-        self.register_buffer("up", up.to(device=device, dtype=dtype))
-        self.scale = scale
-
-    def forward(self, inputs: Tensor) -> Tensor:
-        return F.linear(F.linear(inputs, self.down), self.up) * self.scale
-
-
-def add_lora_adapter(
-    linear: nn.Linear,
-    down: Tensor,
-    up: Tensor,
-    scale: float,
-    dtype: torch.dtype,
-) -> None:
-    adapters = getattr(linear, "_fp8_lora_adapters", None)
-    if adapters is None:
-        adapters = nn.ModuleList()
-        linear.add_module("_fp8_lora_adapters", adapters)
-    adapters.append(
-        LowRankAdapter(down, up, scale, dtype, linear.weight.device)
-    )
-
-
 class MarlinFP8Linear(nn.Module):
     """``nn.Linear`` replacement using FP8 weights and BF16/FP16 activations."""
 
@@ -451,7 +325,7 @@ class MarlinFP8Linear(nn.Module):
             input_dtype,
             weight_scale=weight_scale,
             bias=linear.bias,
-            adapters=getattr(linear, "_fp8_lora_adapters", None),
+            adapters=get_low_rank_adapters(linear),
         )
 
     def forward(self, inputs: Tensor) -> Tensor:
@@ -569,7 +443,7 @@ def convert_fp8_linears(
                         child.bias.to(input_dtype),
                         requires_grad=False,
                     )
-                adapters = getattr(child, "_fp8_lora_adapters", ())
+                adapters = pop_low_rank_adapters(child) or ()
                 for adapter in adapters:
                     delta = torch.mm(
                         adapter.up.float(),
@@ -578,8 +452,6 @@ def convert_fp8_linears(
                     child.weight.add_(
                         (adapter.scale * delta).to(input_dtype)
                     )
-                if adapters:
-                    del child._modules["_fp8_lora_adapters"]
                 skipped.append(name)
                 continue
             setattr(

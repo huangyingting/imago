@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING
 import torch
 
 from . import blend, color_match, loaders, nodes, sampling
+from .int8 import INT8_BACKENDS
+from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .seedvr2 import FP8_BACKENDS
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -144,9 +147,9 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError("cfg must be 1.0; this Krea 2 pipeline has no negative pass")
     if cfg.dtype not in {torch.bfloat16, torch.float16, torch.float32}:
         raise ValueError(f"unsupported model dtype {cfg.dtype}")
-    if cfg.fp8_backend not in {"auto", "marlin", "convert"}:
+    if cfg.fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
         raise ValueError(f"unsupported weight-only FP8 backend {cfg.fp8_backend!r}")
-    if cfg.int8_backend not in {"auto", "kernel", "convert"}:
+    if cfg.int8_backend not in INT8_BACKENDS:
         raise ValueError(f"unsupported INT8 ConvRot backend {cfg.int8_backend!r}")
     if cfg.extension not in {"png", "jpg", "jpeg", "webp"}:
         raise ValueError("extension must be png, jpg, jpeg, or webp")
@@ -226,7 +229,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             )
         if cfg.seedvr2.dtype not in {"bfloat16", "float16", "float32"}:
             raise ValueError(f"unsupported SeedVR2 dtype {cfg.seedvr2.dtype!r}")
-        if cfg.seedvr2.fp8_backend not in {"auto", "native", "marlin", "convert"}:
+        if cfg.seedvr2.fp8_backend not in FP8_BACKENDS:
             raise ValueError(
                 f"unsupported SeedVR2 FP8 backend {cfg.seedvr2.fp8_backend!r}"
             )

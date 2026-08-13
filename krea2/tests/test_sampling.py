@@ -370,6 +370,37 @@ def test_apply_lora_keeps_fp8_base_and_registers_marlin_adapter():
 
     assert patched == 1
     assert torch.equal(model.layer.weight, before)
-    adapters = model.layer._fp8_lora_adapters
+    adapters = model.layer._quant_lora_adapters
+    assert len(adapters) == 1
+    assert adapters[0].down.dtype == torch.bfloat16
+
+
+def test_apply_lora_reuses_quantized_adapter_for_int8_base():
+    from krea2pipe.int8 import ConvRotSpec
+    from krea2pipe.loaders import Int8LoadPlan
+
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(4, 4, bias=False)
+    model.layer.weight = torch.nn.Parameter(
+        torch.ones(4, 4, dtype=torch.int8),
+        requires_grad=False,
+    )
+    model._int8_load_plan = Int8LoadPlan(
+        "kernel",
+        torch.bfloat16,
+        {"layer.weight": ConvRotSpec(torch.ones(4), 4)},
+    )
+
+    patched = lora.apply_lora(
+        model,
+        {
+            "diffusion_model.layer.lora_A.weight": torch.ones(1, 4),
+            "diffusion_model.layer.lora_B.weight": torch.ones(4, 1),
+        },
+        strength=0.5,
+    )
+
+    assert patched == 1
+    adapters = model.layer._quant_lora_adapters
     assert len(adapters) == 1
     assert adapters[0].down.dtype == torch.bfloat16

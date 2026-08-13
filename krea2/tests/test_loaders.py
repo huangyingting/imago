@@ -119,8 +119,20 @@ def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
         )
 
 
+def test_marlin_support_requires_loadable_binary_kernels(monkeypatch):
+    import krea2pipe.marlin as marlin
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda, "get_device_capability", lambda _device: (9, 0)
+    )
+    monkeypatch.setattr(marlin, "marlin_kernels_available", lambda: False)
+
+    assert not marlin.device_supports_marlin("cuda", torch.bfloat16)
+
+
 def test_converted_state_size_uses_compute_dtype_for_float_tensors():
-    from krea2pipe.marlin import converted_state_nbytes
+    from krea2pipe.quantization import converted_state_nbytes
 
     state = {
         "fp8": torch.empty(10, dtype=torch.float8_e4m3fn),
@@ -132,7 +144,7 @@ def test_converted_state_size_uses_compute_dtype_for_float_tensors():
 
 
 def test_auto_conversion_reservations_prevent_concurrent_overcommit():
-    from krea2pipe.marlin import try_reserve_conversion
+    from krea2pipe.quantization import try_reserve_conversion
 
     first = try_reserve_conversion(
         "cuda:0",
@@ -362,7 +374,8 @@ def test_scaled_fp8_embedding_dequantizes_selected_rows_only():
 
 
 def test_unaligned_fp8_linear_merges_lora_before_fallback():
-    from krea2pipe.marlin import add_lora_adapter, convert_fp8_linears
+    from krea2pipe.marlin import convert_fp8_linears
+    from krea2pipe.quantization import add_low_rank_adapter
 
     linear = torch.nn.Linear(64, 64, bias=False)
     linear.weight = torch.nn.Parameter(
@@ -372,7 +385,7 @@ def test_unaligned_fp8_linear_merges_lora_before_fallback():
     base = linear.weight.to(torch.bfloat16)
     down = torch.randn(4, 64)
     up = torch.randn(64, 4)
-    add_lora_adapter(linear, down, up, 0.5, torch.bfloat16)
+    add_low_rank_adapter(linear, down, up, 0.5, torch.bfloat16)
     model = torch.nn.Sequential(linear)
 
     conversion = convert_fp8_linears(model, torch.bfloat16)
@@ -390,4 +403,4 @@ def test_unaligned_fp8_linear_merges_lora_before_fallback():
     assert conversion.converted == 0
     assert conversion.skipped_unaligned == ("0",)
     assert torch.equal(model[0].weight, expected)
-    assert not hasattr(model[0], "_fp8_lora_adapters")
+    assert not hasattr(model[0], "_quant_lora_adapters")
