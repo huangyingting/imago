@@ -47,6 +47,18 @@ consumed rather than risking a duplicate external side effect. Likewise,
 lockout is written before deallocation; failure to persist lockout prevents the
 power action.
 
+VM starts have a separate durable retry contract. Before a `job_check`-approved
+start, the monitor saves a start intent. Spot-capacity errors including
+`OverconstrainedAllocationRequest`, transient ARM responses, and timeouts keep
+that intent pending. A later timer invocation may retry the idempotent start
+after `global.start_retry_interval_seconds` (900 seconds by default), even if
+the failed allocation temporarily leaves Azure reporting no power state or
+`PowerState/unknown`. The five-minute timer can continue health polling without
+issuing a start on every cycle. Unknown power states without a previously
+persisted retryable intent remain fail-closed. Recovery lockout, permanent
+disable, and a `job_check` that no longer reports work cancel or block the
+retry.
+
 This is a governance-compatible deployment for subscriptions that require
 Storage public network access to be disabled. The Function routes outbound
 traffic through its delegated subnet and resolves Storage through private DNS.
@@ -139,16 +151,20 @@ grants one recovery per incident:
 ```json
 "global": {
   "poll_interval_seconds": 300,
+  "start_retry_interval_seconds": 900,
   "recovery_timeout_seconds": 900,
   "max_concurrent_vms": 1,
   "service_name": "krea2pipe"
 }
 ```
 
-`recovery_timeout_seconds` must be a positive integer. It starts when the
-Function reserves the cloud recovery and applies only to known non-active
-states such as `activating`, `inactive`, or `deactivating`. Time spent with an
-`unknown` result never triggers containment.
+`start_retry_interval_seconds` and `recovery_timeout_seconds` must be positive
+integers. The start retry interval limits retryable Azure VM start requests;
+with the five-minute timer and a value of 900, one start is attempted every
+third cycle. The recovery timeout starts when the Function reserves the cloud
+recovery and applies only to known non-active states such as `activating`,
+`inactive`, or `deactivating`. Time spent with an `unknown` result never
+triggers containment.
 
 Assign every VM to that credential. The checked-in example contains two VMs:
 
@@ -371,6 +387,10 @@ Confirm:
 - the state contains the new incident fields (`cloud_recovery_issued`,
   `recovery_started_at`, `recovery_lockout`, `recovery_lockout_reason`, and
   `recovery_reset_token_hash`) after each VM is first processed
+- after a retryable Spot allocation failure, the VM state records
+  `start_retry_pending`, `start_retry_attempts`,
+  `start_retry_last_attempt_at`, and the Azure error code; a successful start
+  clears those fields
 - no VM is changed unexpectedly by the configured hooks
 
 For two VMs, the invocation logs should contain separate entries prefixed with

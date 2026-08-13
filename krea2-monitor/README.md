@@ -11,6 +11,15 @@ subscriptions** and the `krea2` systemd service running on each of them.
    (see `job_check` below). VMs with no pending work are left stopped. A VM
    under **recovery lockout** is never auto-started, even when `job_check` is
    `always`.
+   - Before a job-gated start, the monitor durably records a start intent.
+     Azure Spot-capacity failures such as `OverconstrainedAllocationRequest`,
+     transient ARM failures, and indeterminate timeouts remain pending and are
+     retried after `global.start_retry_interval_seconds` (15 minutes by
+     default). Health polls may remain more frequent. This remains safe even
+     when the failed allocation temporarily leaves Azure reporting no power
+     state or `PowerState/unknown`.
+   - An unrelated unknown power state without that durable intent remains
+     fail-closed and never causes a start.
 2. **Two-layer service recovery** — on every running VM, the monitor uses
    Azure **RunCommand** (no SSH needed) to run `systemctl is-active` for the
    configured service.
@@ -288,6 +297,10 @@ per-VM fields:
 - `recovery_reset_token_hash` — last operator reset generation applied.
 - `permanently_disabled` and `disabled_reason` — active-but-idle containment.
 - `last_power_state` and `stopped_by_monitor` — power-state bookkeeping.
+- `start_retry_pending`, `start_retry_attempts`, and
+  `start_retry_last_attempt_at` — durable job-gated start intent and cadence.
+- `start_retry_error_code` and `start_retry_error_message` — most recent
+  retryable start failure, such as unavailable Spot capacity.
 - `restart_attempts` — retained only to conservatively migrate old state. A
   non-zero legacy value is treated as an already-consumed cloud recovery.
 
@@ -319,7 +332,10 @@ token cannot be replayed against a future lockout.
   safety flags or continuing without durable state.
 - Blob state updates use ETags and fail closed on concurrent modification.
 - Unknown and transitional VM power states do not trigger service or power
-  operations.
+  operations unless an earlier job-gated start left a durable, retryable start
+  intent. That narrow case may reissue the idempotent start after
+  `start_retry_interval_seconds`; lockout, permanent disable, and a cleared
+  `job_check` still block it.
 
 Run the exception-path regression tests with:
 
