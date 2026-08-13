@@ -838,7 +838,7 @@ def test_documentation_uses_current_queue_and_service_terms():
     canonical = (root / "krea2pipe.toml").read_text()
 
     assert "four invocation forms" in readme
-    assert "16 opt-in GPU tests" in readme
+    assert "just the opt-in GPU tests" in readme
     assert "exclusive lock under `state-dir`" in readme
     assert "commits the prompt ID transactionally to SQLite" in readme
     assert "stable path/line/content offsets" not in canonical
