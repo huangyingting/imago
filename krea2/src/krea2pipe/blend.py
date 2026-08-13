@@ -57,12 +57,19 @@ def image_blend(image1: Tensor, image2: Tensor, blend_factor: float,
 
 def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
                       blend_factor: float = 0.4,
-                      blend_mode: str = "normal") -> Tensor:
-    """Upscale ``source`` with a model, resize it, then blend into ``primary``."""
+                      blend_mode: str = "normal",
+                      refiner_model=None) -> Tensor:
+    """Upscale and resize ``source``, optionally refine it, then blend it."""
+    if refiner_model is not None and float(refiner_model.scale) != 1.0:
+        raise ValueError("blend refiner model must have a 1x scale")
     target_w, target_h, _ = get_image_size(primary)
     hires = image_upscale_with_model(upscale_model, source)
     scaled = image_scale(hires, "lanczos", target_w, target_h, "disabled")
     del hires
+    if refiner_model is not None:
+        refined = image_upscale_with_model(refiner_model, scaled)
+        del scaled
+        scaled = refined
     result = image_blend(primary, scaled, blend_factor, blend_mode)
     del scaled
     return result

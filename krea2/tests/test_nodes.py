@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from pathlib import Path
 
 import pytest
@@ -115,6 +117,34 @@ def test_upscale_and_blend_is_a_standalone_stage(monkeypatch):
     primary = _img(0.2, 16)
     out = blend.upscale_and_blend(object(), source, primary, 0.5)
     assert torch.allclose(out, _img(0.5, 16))
+
+
+def test_upscale_and_blend_refines_resized_reference(monkeypatch):
+    upscaler = object()
+    refiner = SimpleNamespace(scale=1)
+
+    def fake_upscale(model, image):
+        if model is upscaler:
+            return _img(0.8, 32)
+        assert model is refiner
+        assert image.shape == (1, 16, 16, 3)
+        return _img(1.0, 16)
+
+    monkeypatch.setattr(blend, "image_upscale_with_model", fake_upscale)
+    out = blend.upscale_and_blend(
+        upscaler, _img(0.8, 8), _img(0.2, 16), 0.5, refiner_model=refiner
+    )
+    assert torch.allclose(out, _img(0.6, 16))
+
+
+def test_upscale_and_blend_rejects_non_1x_refiner(monkeypatch):
+    monkeypatch.setattr(
+        blend, "image_upscale_with_model", lambda _model, image: image
+    )
+    with pytest.raises(ValueError, match="must have a 1x scale"):
+        blend.upscale_and_blend(
+            object(), _img(0.8), _img(0.2), refiner_model=SimpleNamespace(scale=2)
+        )
 
 
 # --- ColorMatch (node 61) -----------------------------------------------------------
@@ -353,18 +383,22 @@ def test_workflow_defaults_match_the_json():
     from krea2pipe.workflow import WorkflowConfig
 
     cfg = WorkflowConfig()
-    assert cfg.resolve_size() == (1248, 1248)
+    assert cfg.resolve_size() == (2048, 2048)
     assert cfg.seed == 1099257494857840
     assert cfg.steps == 8 and cfg.cfg == 1.0
-    assert cfg.sampler_name == "euler_ancestral" and cfg.scheduler == "sgm_uniform"
-    assert cfg.lora_strength == pytest.approx(0.6)
+    assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
+    assert cfg.resolve_loras() == []
     assert cfg.usdu_upscale_by == 2.0 and cfg.usdu_seed == 82616517812345
     assert cfg.usdu_denoise == pytest.approx(0.1) and cfg.usdu_mode == "Chess"
     assert cfg.color_match_method == "hm-mkl-hm"
     assert cfg.color_match_strength == pytest.approx(0.22)
-    assert cfg.run_color_match
+    assert not cfg.run_color_match
     assert cfg.blend_factor == pytest.approx(0.4)
     assert cfg.blend_upscale_model_name == "4xNomosWebPhoto_RealPLKSR.pth"
+    assert (
+        cfg.blend_refiner_model_name
+        == "1xSkinContrast-High-SuperUltraCompact.pth"
+    )
     assert cfg.seedvr2.resolution == 4096 and cfg.seedvr2.max_resolution == 4096
     assert cfg.seedvr2.seed == 1234567892
     assert cfg.seedvr2.color_correction == "lab"
@@ -386,8 +420,9 @@ def test_config_parses_workflow_defaults(tmp_path):
     from krea2pipe.cli import config_from_args, parse_args
 
     cfg = config_from_args(parse_args([]))
-    assert cfg.resolve_size() == (1248, 1248)
-    assert cfg.run_usdu and cfg.run_seedvr2 and cfg.run_blend and cfg.save
+    assert cfg.resolve_size() == (2048, 2048)
+    assert not cfg.run_usdu
+    assert cfg.run_seedvr2 and cfg.run_blend and cfg.save
 
     file = tmp_path / "settings.toml"
     file.write_text(

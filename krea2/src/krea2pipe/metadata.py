@@ -71,6 +71,11 @@ def build_generation_manifest(
             ],
             "usdu_upscaler": _model_id(cfg.upscale_model_name),
             "blend_upscaler": _model_id(cfg.blend_upscale_model_name),
+            "blend_refiner": (
+                _model_id(cfg.blend_refiner_model_name)
+                if cfg.blend_refiner_model_name
+                else None
+            ),
             "seedvr2_dit": _model_id(seedvr2.dit_model),
             "seedvr2_vae": _model_id(seedvr2.vae_model),
         },
@@ -126,6 +131,11 @@ def build_generation_manifest(
             },
             "blend": {
                 "enabled": cfg.run_blend and cfg.run_seedvr2,
+                "refiner_enabled": bool(
+                    cfg.run_blend
+                    and cfg.run_seedvr2
+                    and cfg.blend_refiner_model_name
+                ),
                 "factor": cfg.blend_factor,
                 "mode": cfg.blend_mode,
             },
