@@ -64,7 +64,13 @@ def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Ten
         raise FileNotFoundError(f"checkpoint not found: {path}")
     sd = load_file(path, device="cpu")
     if prefix:
-        sd = {k[len(prefix):]: v for k, v in sd.items() if k.startswith(prefix)}
+        prefixed = {
+            k[len(prefix):]: v
+            for k, v in sd.items()
+            if k.startswith(prefix)
+        }
+        if prefixed:
+            sd = prefixed
     return sd
 
 
