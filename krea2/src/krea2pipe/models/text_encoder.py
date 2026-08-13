@@ -105,66 +105,50 @@ class Krea2TextEncoder(torch.nn.Module):
 
         from .. import loaders
         from ..marlin import (
-            FLOAT8_DTYPES,
             MarlinFP8Linear,
             ScaledFP8Embedding,
             convert_fp8_linears,
-            converted_state_nbytes,
             dequantize_fp8_weight,
-            extract_comfy_fp8_scales,
-            state_uses_float8,
+        )
+        from ..quantization import (
+            FLOAT8_DTYPES,
+            parse_quantized_checkpoint,
             try_reserve_conversion,
         )
         from ..int8 import (
             convert_int8_linears,
-            converted_int8_state_nbytes,
             dequantize_int8_convrot,
-            extract_int8_convrot,
             resolve_int8_backend,
         )
 
-        sd = load_file(checkpoint)
-        sd, int8_specs = extract_int8_convrot(sd)
-        sd, scales, _scaled_checkpoint = extract_comfy_fp8_scales(sd)
+        checkpoint_state = parse_quantized_checkpoint(
+            load_file(checkpoint),
+            label="Qwen",
+            allow_mixed=True,
+        )
         prefix = (
             "model.language_model."
-            if any(key.startswith("model.language_model.") for key in sd)
+            if any(
+                key.startswith("model.language_model.")
+                for key in checkpoint_state.state
+            )
             else "model."
         )
         expected_keys = set(model.state_dict())
-        text_sd = {
-            k[len(prefix):]: v
-            for k, v in sd.items()
-            if k.startswith(prefix) and k[len(prefix):] in expected_keys
-        }
-        text_int8_specs = {
-            key[len(prefix):]: value
-            for key, value in int8_specs.items()
-            if key.startswith(prefix) and key[len(prefix):] in expected_keys
-        }
-        text_scales = {
-            key[len(prefix):]: value
-            for key, value in scales.items()
-            if key.startswith(prefix) and key[len(prefix):] in expected_keys
-        }
-        uses_float8 = state_uses_float8(text_sd)
-        if text_int8_specs and uses_float8:
-            raise ValueError(
-                "mixed INT8 ConvRot and FP8 Qwen checkpoints are unsupported"
-            )
-        converted_bytes = (
-            converted_int8_state_nbytes(
-                text_sd,
-                text_int8_specs,
-                dtype,
-            )
-            if text_int8_specs
-            else converted_state_nbytes(text_sd, dtype)
+        checkpoint_state = checkpoint_state.select_prefix(
+            prefix,
+            expected_keys,
+            label="Qwen",
         )
+        text_sd = checkpoint_state.state
+        text_int8_specs = checkpoint_state.int8_specs
+        text_scales = checkpoint_state.fp8_scales
+        uses_float8 = checkpoint_state.kind == "fp8"
+        converted_bytes = checkpoint_state.converted_nbytes(dtype)
         reservation = (
             try_reserve_conversion(self.device, converted_bytes)
             if (
-                (text_int8_specs and int8_backend == "auto")
+                (checkpoint_state.kind == "int8" and int8_backend == "auto")
                 or (uses_float8 and fp8_backend == "auto")
             )
             else None
@@ -231,7 +215,7 @@ class Krea2TextEncoder(torch.nn.Module):
         missing = [m for m in missing if "rotary_emb.inv_freq" not in m]
         if missing or unexpected:
             raise RuntimeError(f"text encoder weight mismatch: missing={missing[:5]} unexpected={unexpected[:5]}")
-        del sd, text_sd, converted
+        del checkpoint_state, text_sd, converted
 
         if text_int8_specs and backend == "kernel":
             converted_count = convert_int8_linears(

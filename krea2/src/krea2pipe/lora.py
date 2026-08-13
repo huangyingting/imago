@@ -67,7 +67,7 @@ def apply_lora(
         alpha = 1.0
         if "alpha" in tensors:
             alpha = float(tensors["alpha"].item()) / tensors["A"].shape[0]
-        from .marlin import FLOAT8_DTYPES, add_lora_adapter
+        from .quantization import FLOAT8_DTYPES, add_low_rank_adapter
 
         if weight.dtype in FLOAT8_DTYPES:
             plan = getattr(model, "_fp8_load_plan", None)
@@ -80,7 +80,7 @@ def apply_lora(
                 raise RuntimeError(
                     f"FP8 LoRA target {base!r} is not a linear layer"
                 )
-            add_lora_adapter(
+            add_low_rank_adapter(
                 module,
                 tensors["A"],
                 tensors["B"],
@@ -98,7 +98,7 @@ def apply_lora(
                 raise RuntimeError(
                     f"INT8 LoRA target {base!r} is not a linear layer"
                 )
-            add_lora_adapter(
+            add_low_rank_adapter(
                 module,
                 tensors["A"],
                 tensors["B"],
