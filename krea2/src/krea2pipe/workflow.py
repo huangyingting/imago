@@ -53,7 +53,7 @@ class WorkflowConfig:
     upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_refiner_model_name: str | None = (
-        "1xSkinContrast-High-SuperUltraCompact.pth"
+        "1xSkinContrast-SuperUltraCompact.pth"
     )
 
     # --- resolution ---

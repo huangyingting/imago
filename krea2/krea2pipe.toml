@@ -188,7 +188,7 @@ run-blend = true
 # Model under model-root/upscale_models used only by final blend
 blend-upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
 # Optional 1x model applied after Lanczos sizing; use an empty string to disable
-blend-refiner-model = "1xSkinContrast-High-SuperUltraCompact.pth"
+blend-refiner-model = "1xSkinContrast-SuperUltraCompact.pth"
 # Blend strength from 0 to 1
 blend-factor = 0.4
 # Normal, multiply, screen, overlay, soft_light, or difference
