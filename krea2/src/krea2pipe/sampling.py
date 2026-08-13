@@ -35,6 +35,13 @@ class ModelSamplingFlux:
     def sigma(self, timestep):
         return flux_time_shift(self.shift, 1.0, timestep)
 
+    def percent_to_sigma(self, percent: float) -> float:
+        if percent <= 0.0:
+            return 1.0
+        if percent >= 1.0:
+            return 0.0
+        return flux_time_shift(self.shift, 1.0, 1.0 - percent)
+
     # --- CONST ---
     @staticmethod
     def calculate_input(sigma, noise):
@@ -164,7 +171,8 @@ Denoiser = Callable[[Tensor, Tensor], Tensor]
 @torch.no_grad()
 def sample_euler_ancestral_rf(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = None,
                               eta: float = 1.0, s_noise: float = 1.0, disable: bool = False,
-                              callback=None, zero_steps: tuple[bool, ...] | None = None) -> Tensor:
+                              callback=None, zero_steps: tuple[bool, ...] | None = None,
+                              **kwargs) -> Tensor:
     """Euler ancestral sampler for rectified-flow models."""
     noise_sampler = default_noise_sampler(x, seed=seed)
     s_in = x.new_ones([x.shape[0]])
@@ -205,9 +213,128 @@ def sample_euler(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = 
     return x
 
 
+@torch.no_grad()
+def sample_er_sde(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    s_noise: float = 1.0,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    model_sampling: ModelSamplingFlux | None = None,
+    max_stage: int = 3,
+    **kwargs,
+) -> Tensor:
+    """Extended reverse-time SDE solver for CONST rectified-flow models."""
+    if model_sampling is None:
+        raise ValueError("ER-SDE requires model_sampling")
+    if not 1 <= max_stage <= 3:
+        raise ValueError("max_stage must be between 1 and 3")
+
+    noise_sampler = default_noise_sampler(x, seed=seed)
+    s_in = x.new_ones([x.shape[0]])
+    if zero_steps is None:
+        zero_steps = tuple(
+            value == 0.0
+            for value in sigmas[1:].detach().cpu().tolist()
+        )
+
+    sigmas = sigmas.clone()
+    sigmas[0] = torch.where(
+        sigmas[0] >= 1.0,
+        sigmas.new_tensor(model_sampling.percent_to_sigma(1e-4)),
+        sigmas[0],
+    )
+    half_log_snrs = torch.logit(sigmas).neg()
+    er_lambdas = half_log_snrs.neg().exp()
+
+    def noise_scaler(value: Tensor) -> Tensor:
+        return value * (value.pow(0.3).exp() + 10.0)
+
+    integration_points = 200.0
+    point_indices = torch.arange(
+        integration_points,
+        dtype=torch.float32,
+        device=x.device,
+    )
+    old_denoised = None
+    old_denoised_d = None
+
+    for i in trange(len(sigmas) - 1, disable=disable):
+        denoised = model(x, sigmas[i] * s_in)
+        if callback is not None:
+            callback(i, sigmas[i], denoised)
+        if zero_steps[i]:
+            x = denoised
+        else:
+            er_lambda_s = er_lambdas[i]
+            er_lambda_t = er_lambdas[i + 1]
+            alpha_s = sigmas[i] / er_lambda_s
+            alpha_t = sigmas[i + 1] / er_lambda_t
+            alpha_ratio = alpha_t / alpha_s
+            noise_ratio = (
+                noise_scaler(er_lambda_t) / noise_scaler(er_lambda_s)
+            )
+            x = (
+                alpha_ratio * noise_ratio * x
+                + alpha_t * (1 - noise_ratio) * denoised
+            )
+
+            stage_used = min(max_stage, i + 1)
+            if stage_used >= 2:
+                dt = er_lambda_t - er_lambda_s
+                lambda_step_size = -dt / integration_points
+                lambda_positions = (
+                    er_lambda_t + point_indices * lambda_step_size
+                )
+                scaled_positions = noise_scaler(lambda_positions)
+                integral = (
+                    torch.sum(1 / scaled_positions) * lambda_step_size
+                )
+                denoised_d = (
+                    (denoised - old_denoised)
+                    / (er_lambda_s - er_lambdas[i - 1])
+                )
+                x = x + alpha_t * (
+                    dt + integral * noise_scaler(er_lambda_t)
+                ) * denoised_d
+
+                if stage_used >= 3:
+                    integral_u = torch.sum(
+                        (lambda_positions - er_lambda_s)
+                        / scaled_positions
+                    ) * lambda_step_size
+                    denoised_u = (
+                        (denoised_d - old_denoised_d)
+                        / ((er_lambda_s - er_lambdas[i - 2]) / 2)
+                    )
+                    x = x + alpha_t * (
+                        dt.square() / 2
+                        + integral_u * noise_scaler(er_lambda_t)
+                    ) * denoised_u
+                old_denoised_d = denoised_d
+
+            if s_noise > 0:
+                variance = (
+                    er_lambda_t.square()
+                    - er_lambda_s.square() * noise_ratio.square()
+                )
+                x = x + (
+                    alpha_t
+                    * noise_sampler(sigmas[i], sigmas[i + 1])
+                    * s_noise
+                    * variance.sqrt().nan_to_num(nan=0.0)
+                )
+        old_denoised = denoised
+    return x
+
+
 SAMPLERS: dict[str, Callable] = {
     "euler_ancestral": sample_euler_ancestral_rf,
     "euler": sample_euler,
+    "er_sde": sample_er_sde,
 }
 
 
@@ -253,6 +380,7 @@ def sample(
         disable=disable_pbar,
         callback=callback,
         zero_steps=zero_steps,
+        model_sampling=model_sampling,
     )
     return model_sampling.inverse_noise_scaling(sigmas[-1].unsqueeze(0), samples)
 
