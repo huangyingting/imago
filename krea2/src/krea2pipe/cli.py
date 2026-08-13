@@ -242,7 +242,9 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--seedvr2-seed", type=_seed_argument, default="random",
                    help="32-bit integer seed or 'random' (chosen once at startup)")
     g.add_argument("--seedvr2-model", default=d.seedvr2.dit_model,
-                   help="SeedVR2 DiT checkpoint under model-root/SEEDVR2")
+                   help="SeedVR2 DiT checkpoint under model-root/SEEDVR2; mixed-FP8 "
+                        "weights stay native on CUDA capability 8.9+ and convert on "
+                        "older devices")
     g.add_argument("--seedvr2-color-correction", default=d.seedvr2.color_correction,
                    choices=["none", "wavelet", "adain", "lab"],
                    help="SeedVR2-internal correction: none, wavelet, adain, or lab")

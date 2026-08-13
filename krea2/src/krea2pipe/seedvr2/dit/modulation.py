@@ -82,9 +82,9 @@ class AdaSingle(nn.Module):
 
         shiftA, scaleA, gateA = emb.unbind(-1)
         shiftB, scaleB, gateB = (
-            getattr(self, f"{layer}_shift"),
-            getattr(self, f"{layer}_scale"),
-            getattr(self, f"{layer}_gate"),
+            getattr(self, f"{layer}_shift").to(device=hid.device, dtype=hid.dtype),
+            getattr(self, f"{layer}_scale").to(device=hid.device, dtype=hid.dtype),
+            getattr(self, f"{layer}_gate").to(device=hid.device, dtype=hid.dtype),
         )
 
         if mode == "in":

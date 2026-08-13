@@ -42,12 +42,36 @@ class FusedRMSNormCompat(nn.Module):
         variance = x.float().pow(2).mean(dims, keepdim=True)
         out = (x.float() * torch.rsqrt(variance + self.eps)).to(x.dtype)
         if self.weight is not None:
-            out = out * self.weight
+            out = out * self.weight.to(device=x.device, dtype=x.dtype)
         return out
 
     def extra_repr(self) -> str:
         return f"{self.normalized_shape}, eps={self.eps}, " \
                f"elementwise_affine={self.elementwise_affine}"
+
+
+class LayerNormCompat(nn.LayerNorm):
+    """LayerNorm that keeps mixed-FP8 affine parameters arithmetic-safe."""
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        weight = (
+            self.weight.to(device=input.device, dtype=input.dtype)
+            if self.weight is not None
+            else None
+        )
+        bias = (
+            self.bias.to(device=input.device, dtype=input.dtype)
+            if self.bias is not None
+            else None
+        )
+        return torch.nn.functional.layer_norm(
+            input,
+            self.normalized_shape,
+            weight,
+            bias,
+            self.eps,
+        )
+
 
 # (dim: int, eps: float, elementwise_affine: bool)
 norm_layer_type = Callable[[int, float, bool], nn.Module]
@@ -60,7 +84,7 @@ def get_norm_layer(norm_type: Optional[str]) -> norm_layer_type:
             return nn.Identity()
 
         if norm_type == "layer":
-            return nn.LayerNorm(
+            return LayerNormCompat(
                 normalized_shape=dim,
                 eps=eps,
                 elementwise_affine=elementwise_affine,
@@ -77,7 +101,7 @@ def get_norm_layer(norm_type: Optional[str]) -> norm_layer_type:
         # dependency here, so the mathematically identical torch layers are used
         # (apex fuses the same formula; only the kernel differs).
         if norm_type == "fusedln":
-            return nn.LayerNorm(
+            return LayerNormCompat(
                 normalized_shape=dim,
                 eps=eps,
                 elementwise_affine=elementwise_affine,

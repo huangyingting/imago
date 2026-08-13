@@ -70,6 +70,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `loras/atmospheric photography.safetensors` | LoRA (strength 0.6) |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
+| `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
 
 ---
@@ -106,7 +107,9 @@ upstream, all documented in `seedvr2/__init__.py`:
   general path).
 * apex `FusedLayerNorm`/`FusedRMSNorm` → torch equivalents (`FusedRMSNormCompat`
   keeps the checkpoint key names).
-* `.safetensors` checkpoints (including the fp8 releases) are loadable.
+* `.safetensors` checkpoints are loadable; mixed-FP8 weights remain in native
+  storage on CUDA compute capability 8.9+ and automatically convert to the
+  configured compute dtype on older GPUs and CPU.
 * `color_fix.py` provides selectable correction, and `max_resolution` caps the
   long edge.
 * `vae/tiling.py` adds spatial VAE tiling (`encode_tiled`/`decode_tiled`, on by
@@ -222,7 +225,7 @@ performance gap.
 
 ### Where the time went
 
-Baseline official SeedVR inference took **88 s / 62.8 GB**. Five optimizations
+Baseline official SeedVR inference took **88 s / 62.8 GB**. Six optimizations
 reduced that cost:
 
 1. **cuDNN `Conv3d` workaround** (`conv3d_compat.py`, ~9 s). PyTorch 2.9/2.10
@@ -244,6 +247,18 @@ reduced that cost:
 5. **Cross-image batching**. RealPLKSR and USDU submit corresponding tiles
    together. Independent `ColorMatch` transfers run on four CPU workers; at
    batch 4 this reduced that stage from 8.0 s to 2.6 s.
+6. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
+   12 KV heads directly to SDPA instead of materialising four copies of K/V.
+   Prompt fusion and resolution-dependent RoPE are computed once per sampling
+   call rather than once per denoising step.
+
+For the optional mixed-FP8 SeedVR2 checkpoint, supported Ada/Hopper/Blackwell
+GPUs keep the original FP8/FP16 tensor storage, roughly halving resident DiT
+weight memory. Arithmetic remains in the configured BF16/FP16 autocast dtype for
+unsupported FP8 operations. Older GPUs and CPU convert the checkpoint at load
+time, so the same configuration remains portable. This is primarily a memory
+optimization; the FP16 checkpoint remains the warm-speed default on high-VRAM
+GPUs because quantizing activations as well caused visible quality loss.
 
 SageAttention 2.2 was built locally and measured at the real Krea2 shape
 (48 heads, head dimension 128, about 6.6K tokens): **5.81 ms SDPA vs 5.31 ms
