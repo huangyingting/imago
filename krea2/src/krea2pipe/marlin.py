@@ -13,6 +13,7 @@ from torch import Tensor, nn
 from .quantization import (
     AUTO_CONVERT_HEADROOM_BYTES,
     COMPUTE_DTYPES,
+    FLOAT8_DTYPES,
     ConversionMemoryReservation,
     conversion_fits_device,
     converted_state_nbytes,
@@ -28,16 +29,8 @@ MARLIN_MIN_THREAD_K = 128
 MARLIN_MIN_THREAD_N = 64
 MARLIN_MAX_PARALLEL = 16
 WEIGHT_ONLY_FP8_BACKENDS = ("auto", "marlin", "convert")
-FLOAT8_DTYPES = tuple(
-    dtype
-    for name in (
-        "float8_e4m3fn",
-        "float8_e5m2",
-        "float8_e4m3fnuz",
-        "float8_e5m2fnuz",
-    )
-    if (dtype := getattr(torch, name, None)) is not None
-)
+
+
 @lru_cache(maxsize=1)
 def marlin_kernels_available() -> bool:
     """Return whether the installed sgl-kernel binary can load."""

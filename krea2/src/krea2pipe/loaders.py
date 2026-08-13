@@ -142,7 +142,7 @@ def _load_into(
     preserve_float8: bool = False,
     preserve_int8: bool = False,
 ) -> torch.nn.Module:
-    from .marlin import FLOAT8_DTYPES
+    from .quantization import FLOAT8_DTYPES
 
     converted = {}
     model_sd = model.state_dict()
@@ -175,16 +175,14 @@ def load_dit(
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ) -> SingleStreamDiT:
-    from .marlin import (
+    from .marlin import dequantize_fp8_weight
+    from .quantization import (
         FLOAT8_DTYPES,
-        dequantize_fp8_weight,
-        extract_comfy_fp8_scales,
-        state_uses_float8,
+        parse_quantized_checkpoint,
+        try_reserve_conversion,
     )
-    from .quantization import converted_state_nbytes, try_reserve_conversion
     from .int8 import (
         dequantize_int8_convrot,
-        extract_int8_convrot,
         resolve_int8_backend,
     )
 
@@ -195,49 +193,62 @@ def load_dit(
     # tensors; neither exists in the official architecture.
     sd.pop("last.down.weight", None)
     sd.pop("last.up.weight", None)
-    sd, int8_specs = extract_int8_convrot(sd)
-    sd, scales, scaled_checkpoint = extract_comfy_fp8_scales(sd)
-    if int8_specs and state_uses_float8(sd):
-        raise ValueError("mixed INT8 ConvRot and FP8 Krea2 checkpoints are unsupported")
+    checkpoint = parse_quantized_checkpoint(sd, label="Krea2")
+    sd = checkpoint.state
     config = Krea2Config.from_state_dict(sd)
     logger.info("krea2 config: %s", config)
     with torch.device("meta"):
         model = SingleStreamDiT(config)
-    if int8_specs:
+    if checkpoint.kind == "int8":
         selected_int8_backend = resolve_int8_backend(
             int8_backend,
             device,
             dtype,
         )
-        if selected_int8_backend == "convert":
-            sd = {
-                key: dequantize_int8_convrot(
-                    value,
-                    int8_specs[key],
-                    dtype,
-                    device,
-                )
-                if key in int8_specs
-                else value
-                for key, value in sd.items()
-            }
-        model = _load_into(
-            model,
-            sd,
-            dtype,
-            device,
-            preserve_int8=selected_int8_backend == "kernel",
+        reservation = (
+            try_reserve_conversion(
+                device,
+                checkpoint.converted_nbytes(dtype),
+            )
+            if (
+                selected_int8_backend == "convert"
+                and int8_backend == "auto"
+            )
+            else None
         )
+        try:
+            if selected_int8_backend == "convert":
+                sd = {
+                    key: dequantize_int8_convrot(
+                        value,
+                        checkpoint.int8_specs[key],
+                        dtype,
+                        device,
+                    )
+                    if key in checkpoint.int8_specs
+                    else value
+                    for key, value in sd.items()
+                }
+            model = _load_into(
+                model,
+                sd,
+                dtype,
+                device,
+                preserve_int8=selected_int8_backend == "kernel",
+            )
+        finally:
+            if reservation is not None:
+                reservation.release()
         if selected_int8_backend == "kernel":
             model._int8_load_plan = Int8LoadPlan(
                 selected_int8_backend,
                 dtype,
-                int8_specs,
+                checkpoint.int8_specs,
             )
         return model
 
-    uses_float8 = state_uses_float8(sd)
-    converted_bytes = converted_state_nbytes(sd, dtype)
+    uses_float8 = checkpoint.kind == "fp8"
+    converted_bytes = checkpoint.converted_nbytes(dtype)
     reservation = (
         try_reserve_conversion(device, converted_bytes)
         if uses_float8 and fp8_backend == "auto"
@@ -259,7 +270,11 @@ def load_dit(
         )
         if backend == "convert":
             sd = {
-                key: dequantize_fp8_weight(value, scales.get(key), dtype)
+                key: dequantize_fp8_weight(
+                    value,
+                    checkpoint.fp8_scales.get(key),
+                    dtype,
+                )
                 if value.dtype in FLOAT8_DTYPES
                 else value
                 for key, value in sd.items()
@@ -278,8 +293,8 @@ def load_dit(
         model._fp8_load_plan = FP8LoadPlan(
             backend,
             dtype,
-            scales,
-            scaled_checkpoint,
+            checkpoint.fp8_scales,
+            checkpoint.scaled_fp8,
         )
     return model
 
@@ -305,7 +320,8 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
     plan = getattr(model, "_fp8_load_plan", None)
     if plan is None:
         return
-    from .marlin import FLOAT8_DTYPES, convert_fp8_linears
+    from .marlin import convert_fp8_linears
+    from .quantization import FLOAT8_DTYPES
 
     conversion = convert_fp8_linears(model, plan.dtype, plan.scales)
     if not conversion.converted:
