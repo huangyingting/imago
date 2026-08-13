@@ -27,6 +27,8 @@ dependencies = [
     "psutil>=5.9",
     "watchfiles>=1.1",
     "pathspec>=0.12",
+    "sgl-kernel==0.3.21",
+    "comfy-kitchen==0.2.26",
 ]
 
 [dependency-groups]

@@ -34,6 +34,7 @@ CONFIG_DIR = Path(__file__).parent / "configs"
 #: Text embeddings of the fixed positive / negative prompt, released with the
 #: SeedVR2 weights (``pos_emb.pt`` / ``neg_emb.pt`` in the official repo).
 EMBED_FILES = ("pos_emb.pt", "neg_emb.pt")
+FP8_BACKENDS = ("auto", "native", "marlin", "convert")
 
 
 @dataclass
@@ -57,6 +58,7 @@ class SeedVR2Config:
 
     device: str = "cuda"
     dtype: str = "bfloat16"
+    fp8_backend: str = "auto"
     #: keep the DiT on the GPU between the encode / decode phases (needs ~17 GB
     #: extra VRAM but avoids two model transfers)
     keep_dit_resident: bool = True
@@ -138,7 +140,8 @@ class SeedVR2Upscaler:
 
         runner = VideoDiffusionInfer(config, device=self.device)
         runner.configure_dit_model(
-            checkpoint=_resolve(cfg.dit_model, self.model_dir)
+            checkpoint=_resolve(cfg.dit_model, self.model_dir),
+            fp8_backend=cfg.fp8_backend,
         )
         runner.configure_vae_model()
         if hasattr(runner.vae, "set_memory_limit"):
@@ -350,7 +353,7 @@ def seedvr2_upscale(image: Tensor, cfg: SeedVR2Config | None = None, **overrides
     if overrides:
         cfg = SeedVR2Config(**{**cfg.__dict__, **overrides})
     key = (cfg.dit_model, cfg.vae_model, cfg.variant, cfg.model_dir, cfg.device,
-           cfg.dtype, cfg.cfg_scale, cfg.cfg_rescale, cfg.sample_steps,
+           cfg.dtype, cfg.fp8_backend, cfg.cfg_scale, cfg.cfg_rescale, cfg.sample_steps,
            cfg.vae_tile, cfg.vae_tile_overlap)
     with _CACHE_LOCK:
         upscaler = _CACHED.get(key)

@@ -129,6 +129,12 @@ unet = "moodyKrea2Mix_v50BF16.safetensors"
 clip = "qwen3vl_4b_bf16.safetensors"
 # Qwen Image VAE under model-root/vae
 vae = "qwen_image_vae.safetensors"
+# Krea2 DiT/Qwen weight-only FP8: auto uses compute-dtype conversion when current
+# GPU memory safely fits it and Marlin as the lower-memory fallback
+fp8-backend = "auto"
+# INT8 ConvRot: auto uses optimized W8A8 kernels on supported CUDA GPUs and
+# expands weights to the configured compute dtype elsewhere
+int8-backend = "auto"
 # LoRAs under model-root/loras, applied in listed order with independent strengths;
 # use an empty array to disable all LoRAs
 loras = [
@@ -168,10 +174,11 @@ seedvr2-resolution = 4096
 seedvr2-max-resolution = 4096
 # 32-bit integer seed or 'random' (chosen once at startup)
 seedvr2-seed = "random"
-# SeedVR2 DiT checkpoint under model-root/SEEDVR2. On CUDA capability 8.9+,
-# seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors keeps native mixed
-# FP8 storage; older GPUs and CPU convert it to the configured compute dtype.
+# SeedVR2 DiT checkpoint under model-root/SEEDVR2
 seedvr2-model = "seedvr2_ema_7b_fp16.safetensors"
+# Mixed-FP8 execution: auto selects native FP8 on CUDA capability 8.9+, otherwise
+# conversion when current GPU memory safely fits it and Marlin as the fallback
+seedvr2-fp8-backend = "auto"
 # SeedVR2-internal correction: none, wavelet, adain, or lab
 seedvr2-color-correction = "lab"
 

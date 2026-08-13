@@ -9,12 +9,18 @@ Derived from the official ByteDance-Seed/SeedVR repository (Apache-2.0; see
   based implementation (:mod:`krea2pipe.seedvr2.dit.attention`);
 * apex ``FusedLayerNorm`` / ``FusedRMSNorm`` are replaced by the equivalent
   torch layers;
-* checkpoints may be ``.safetensors`` (including the fp8 releases);
+* checkpoints may be ``.safetensors`` (including native and Marlin fp8);
 * :mod:`krea2pipe.seedvr2.color_fix` provides selectable color correction;
 * ``max_resolution`` caps the long edge for predictable memory use.
 """
 
-from .runner import (SeedVR2Config, SeedVR2Upscaler, release_upscaler,
-                     seedvr2_upscale)
+from .runner import (FP8_BACKENDS, SeedVR2Config, SeedVR2Upscaler,
+                     release_upscaler, seedvr2_upscale)
 
-__all__ = ["SeedVR2Config", "SeedVR2Upscaler", "release_upscaler", "seedvr2_upscale"]
+__all__ = [
+    "FP8_BACKENDS",
+    "SeedVR2Config",
+    "SeedVR2Upscaler",
+    "release_upscaler",
+    "seedvr2_upscale",
+]

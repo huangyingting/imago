@@ -5,9 +5,8 @@
 * the ``<|im_start|>system ... <|im_start|>user\\n`` prefix is stripped,
 * the stack is flattened to ``(B, seq, 12*2560)`` which is what the DiT consumes.
 
-The single-file checkpoint uses Hugging Face key names
-(``model.language_model.*`` / ``model.visual.*``), so it loads directly into
-``transformers.Qwen3VLModel``.
+Single-file Hugging Face (``model.language_model.*``) and ComfyUI
+(``model.*`` plus ``.comfy_quant`` scales) checkpoints are supported.
 """
 
 from __future__ import annotations
@@ -88,7 +87,8 @@ QWEN3VL_4B_CONFIG = {
 
 class Krea2TextEncoder(torch.nn.Module):
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
-                 tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True):
+                 tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
+                 fp8_backend: str = "auto", int8_backend: str = "auto"):
         super().__init__()
         from transformers import Qwen3VLConfig, Qwen3VLTextModel
 
@@ -96,43 +96,215 @@ class Krea2TextEncoder(torch.nn.Module):
         self.device = torch.device(device)
         self.dtype = dtype
         self.tokenizer = Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR)
+        self.lm_head = None
 
         config = Qwen3VLConfig(**QWEN3VL_4B_CONFIG)
         with torch.device("meta"):
             model = Qwen3VLTextModel(config.text_config)
         model = model.to(dtype)
 
+        from .. import loaders
+        from ..marlin import (
+            FLOAT8_DTYPES,
+            MarlinFP8Linear,
+            ScaledFP8Embedding,
+            convert_fp8_linears,
+            converted_state_nbytes,
+            dequantize_fp8_weight,
+            extract_comfy_fp8_scales,
+            state_uses_float8,
+            try_reserve_conversion,
+        )
+        from ..int8 import (
+            convert_int8_linears,
+            converted_int8_state_nbytes,
+            dequantize_int8_convrot,
+            extract_int8_convrot,
+            resolve_int8_backend,
+        )
+
         sd = load_file(checkpoint)
+        sd, int8_specs = extract_int8_convrot(sd)
+        sd, scales, _scaled_checkpoint = extract_comfy_fp8_scales(sd)
+        prefix = (
+            "model.language_model."
+            if any(key.startswith("model.language_model.") for key in sd)
+            else "model."
+        )
+        expected_keys = set(model.state_dict())
         text_sd = {
-            k[len("model.language_model."):]: v
+            k[len(prefix):]: v
             for k, v in sd.items()
-            if k.startswith("model.language_model.")
+            if k.startswith(prefix) and k[len(prefix):] in expected_keys
         }
-        missing, unexpected = model.load_state_dict(text_sd, strict=False, assign=True)
+        text_int8_specs = {
+            key[len(prefix):]: value
+            for key, value in int8_specs.items()
+            if key.startswith(prefix) and key[len(prefix):] in expected_keys
+        }
+        text_scales = {
+            key[len(prefix):]: value
+            for key, value in scales.items()
+            if key.startswith(prefix) and key[len(prefix):] in expected_keys
+        }
+        uses_float8 = state_uses_float8(text_sd)
+        if text_int8_specs and uses_float8:
+            raise ValueError(
+                "mixed INT8 ConvRot and FP8 Qwen checkpoints are unsupported"
+            )
+        converted_bytes = (
+            converted_int8_state_nbytes(
+                text_sd,
+                text_int8_specs,
+                dtype,
+            )
+            if text_int8_specs
+            else converted_state_nbytes(text_sd, dtype)
+        )
+        reservation = (
+            try_reserve_conversion(self.device, converted_bytes)
+            if (
+                (text_int8_specs and int8_backend == "auto")
+                or (uses_float8 and fp8_backend == "auto")
+            )
+            else None
+        )
+        self._conversion_reservation = reservation
+        if text_int8_specs:
+            backend = (
+                "convert"
+                if reservation is not None
+                else resolve_int8_backend(
+                    int8_backend,
+                    self.device,
+                    dtype,
+                )
+            )
+        else:
+            backend = (
+                "convert"
+                if reservation is not None
+                else loaders._resolve_weight_only_fp8_backend(
+                    fp8_backend,
+                    self.device,
+                    dtype,
+                    converted_bytes,
+                    available_bytes=0 if fp8_backend == "auto" else None,
+                )
+                if uses_float8
+                else "convert"
+            )
+        converted = {}
+        for key, value in text_sd.items():
+            if key in text_int8_specs and backend == "convert":
+                converted[key] = dequantize_int8_convrot(
+                    value,
+                    text_int8_specs[key],
+                    dtype,
+                    self.device,
+                )
+            elif key in text_int8_specs:
+                converted[key] = value.to(self.device)
+            elif value.dtype in FLOAT8_DTYPES and backend == "marlin":
+                converted[key] = value.to(self.device)
+            elif value.dtype in FLOAT8_DTYPES:
+                converted[key] = dequantize_fp8_weight(
+                    value,
+                    text_scales.get(key),
+                    dtype,
+                )
+            else:
+                converted[key] = value.to(
+                    device=(
+                        self.device
+                        if backend == "marlin" or text_int8_specs
+                        else "cpu"
+                    ),
+                    dtype=dtype,
+                )
+        model.requires_grad_(False)
+        missing, unexpected = model.load_state_dict(
+            converted,
+            strict=False,
+            assign=True,
+        )
         missing = [m for m in missing if "rotary_emb.inv_freq" not in m]
         if missing or unexpected:
             raise RuntimeError(f"text encoder weight mismatch: missing={missing[:5]} unexpected={unexpected[:5]}")
-        model = model.to(dtype=dtype)
-        del sd, text_sd
+        del sd, text_sd, converted
 
-        # Non-persistent buffers (rope inv_freq) stay on the meta device after `assign=True`.
+        if text_int8_specs and backend == "kernel":
+            converted_count = convert_int8_linears(
+                model,
+                text_int8_specs,
+                dtype,
+            )
+            if not converted_count:
+                raise RuntimeError(
+                    "INT8 ConvRot selected but no compatible Qwen linear "
+                    "layers were found"
+                )
+            self._on_device = True
+        elif backend == "marlin":
+            embedding = model.embed_tokens
+            embedding_scale = text_scales.get("embed_tokens.weight")
+            if embedding.weight.dtype in FLOAT8_DTYPES:
+                self.lm_head = MarlinFP8Linear.from_weight(
+                    embedding.weight,
+                    dtype,
+                    weight_scale=embedding_scale,
+                )
+                model.embed_tokens = ScaledFP8Embedding(
+                    embedding.weight,
+                    embedding_scale,
+                    dtype,
+                )
+            conversion = convert_fp8_linears(model, dtype, text_scales)
+            if conversion.converted == 0:
+                raise RuntimeError(
+                    "Marlin FP8 selected but no compatible Qwen linear "
+                    "layers were found"
+                )
+            self._on_device = True
+        else:
+            model = model.to(dtype=dtype)
+            self._on_device = bool(text_int8_specs)
+        # Non-persistent RoPE buffers stay on meta after assign loading.
         model.rotary_emb = type(model.rotary_emb)(config.text_config)
+        if backend == "marlin" or text_int8_specs:
+            model.rotary_emb.to(self.device)
         meta = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
         if meta:
             raise RuntimeError(f"text encoder tensors left on meta device: {meta[:5]}")
 
         self.model = model.eval().requires_grad_(False)
         self.keep_loaded = keep_loaded
-        self._on_device = False
+        if text_int8_specs and reservation is not None:
+            reservation.release()
+            self._conversion_reservation = None
 
     def to_device(self):
         if not self._on_device:
-            self.model.to(self.device)
-            self._on_device = True
+            try:
+                self.model.to(self.device)
+                if (lm_head := getattr(self, "lm_head", None)) is not None:
+                    lm_head.to(self.device)
+                self._on_device = True
+            finally:
+                reservation = getattr(
+                    self,
+                    "_conversion_reservation",
+                    None,
+                )
+                if reservation is not None:
+                    reservation.release()
+                    self._conversion_reservation = None
 
     def offload(self):
         if self._on_device and not self.keep_loaded:
             self.model.to("cpu")
+            if (lm_head := getattr(self, "lm_head", None)) is not None:
+                lm_head.to("cpu")
             torch.cuda.empty_cache()
             self._on_device = False
 
@@ -215,9 +387,12 @@ class Krea2TextEncoder(torch.nn.Module):
                 use_cache=True,
             )
             past_key_values = output.past_key_values
-            logits = F.linear(
-                output.last_hidden_state[:, -1],
-                self.model.embed_tokens.weight,
+            hidden = output.last_hidden_state[:, -1]
+            lm_head = getattr(self, "lm_head", None)
+            logits = (
+                lm_head(hidden)
+                if lm_head is not None
+                else F.linear(hidden, self.model.embed_tokens.weight)
             ).float()
             if generated:
                 previous = torch.tensor(

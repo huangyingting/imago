@@ -144,6 +144,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError("cfg must be 1.0; this Krea 2 pipeline has no negative pass")
     if cfg.dtype not in {torch.bfloat16, torch.float16, torch.float32}:
         raise ValueError(f"unsupported model dtype {cfg.dtype}")
+    if cfg.fp8_backend not in {"auto", "marlin", "convert"}:
+        raise ValueError(f"unsupported weight-only FP8 backend {cfg.fp8_backend!r}")
+    if cfg.int8_backend not in {"auto", "kernel", "convert"}:
+        raise ValueError(f"unsupported INT8 ConvRot backend {cfg.int8_backend!r}")
     if cfg.extension not in {"png", "jpg", "jpeg", "webp"}:
         raise ValueError("extension must be png, jpg, jpeg, or webp")
     try:
@@ -222,6 +226,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             )
         if cfg.seedvr2.dtype not in {"bfloat16", "float16", "float32"}:
             raise ValueError(f"unsupported SeedVR2 dtype {cfg.seedvr2.dtype!r}")
+        if cfg.seedvr2.fp8_backend not in {"auto", "native", "marlin", "convert"}:
+            raise ValueError(
+                f"unsupported SeedVR2 FP8 backend {cfg.seedvr2.fp8_backend!r}"
+            )
         if cfg.seedvr2.vae_tile:
             _positive(cfg.seedvr2.vae_tile, "seedvr2 vae_tile")
             if not 0 <= cfg.seedvr2.vae_tile_overlap < cfg.seedvr2.vae_tile:

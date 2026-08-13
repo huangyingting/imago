@@ -338,3 +338,38 @@ def test_apply_lora_rejects_unknown_keys():
             "diffusion_model.nope.lora_A.weight": torch.randn(2, 4),
             "diffusion_model.nope.lora_B.weight": torch.randn(4, 2),
         }, strength=1.0)
+
+
+def test_apply_lora_keeps_fp8_base_and_registers_marlin_adapter():
+    from krea2pipe.loaders import FP8LoadPlan
+
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(128, 128, bias=False)
+    model.layer.weight = torch.nn.Parameter(
+        model.layer.weight.detach().to(torch.float8_e4m3fn),
+        requires_grad=False,
+    )
+    model._fp8_load_plan = FP8LoadPlan(
+        "marlin",
+        torch.bfloat16,
+        {},
+        False,
+    )
+    before = model.layer.weight.detach().clone()
+    down = torch.randn(4, 128)
+    up = torch.randn(128, 4)
+
+    patched = lora.apply_lora(
+        model,
+        {
+            "diffusion_model.layer.lora_A.weight": down,
+            "diffusion_model.layer.lora_B.weight": up,
+        },
+        strength=0.6,
+    )
+
+    assert patched == 1
+    assert torch.equal(model.layer.weight, before)
+    adapters = model.layer._fp8_lora_adapters
+    assert len(adapters) == 1
+    assert adapters[0].down.dtype == torch.bfloat16

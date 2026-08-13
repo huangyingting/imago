@@ -87,6 +87,9 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     assert generated["seed"] == "random"
     assert generated["usdu-seed"] == "random"
     assert generated["seedvr2-seed"] == "random"
+    assert generated["fp8-backend"] == "auto"
+    assert generated["int8-backend"] == "auto"
+    assert generated["seedvr2-fp8-backend"] == "auto"
     assert generated["prompt-mode"] == "source"
     from krea2pipe.prompting import EXPANSION_SYSTEM_PROMPT
 
@@ -814,6 +817,8 @@ def test_canonical_config_exposes_every_optional_stage():
     assert cfg.run_blend
     assert cfg.model_root == "/data/ComfyUI/models"
     assert cfg.seedvr2.model_dir == "/data/ComfyUI/models/SEEDVR2"
+    assert cfg.seedvr2.fp8_backend == "auto"
+    assert cfg.fp8_backend == "auto"
     assert cfg.color_match_method == "hm-mkl-hm"
     assert cfg.blend_upscale_model_name == "4xNomosWebPhoto_RealPLKSR.pth"
     assert (
