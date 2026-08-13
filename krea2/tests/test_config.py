@@ -128,7 +128,7 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     assert generated["blend-upscale-model"] == "4xNomosWebPhoto_RealPLKSR.pth"
     assert (
         generated["blend-refiner-model"]
-        == "1xSkinContrast-High-SuperUltraCompact.pth"
+        == "1xSkinContrast-SuperUltraCompact.pth"
     )
     assert generated["blend-mode"] == "normal"
     assert generated["run-seedvr2"] is True
@@ -823,7 +823,7 @@ def test_canonical_config_exposes_every_optional_stage():
     assert cfg.blend_upscale_model_name == "4xNomosWebPhoto_RealPLKSR.pth"
     assert (
         cfg.blend_refiner_model_name
-        == "1xSkinContrast-High-SuperUltraCompact.pth"
+        == "1xSkinContrast-SuperUltraCompact.pth"
     )
     assert cfg.state_dir == "state"
     assert cfg.subdir == "%hostname"
