@@ -1,0 +1,320 @@
+# Krea2Pipe design
+
+[Documentation index](README.md) | [Architecture](architecture.md) |
+[Core flow](core-flow.md) | [Algorithms](algorithms.md)
+
+## Purpose
+
+Krea2Pipe is a standalone, GPU-resident image generation and enhancement
+application. It owns the complete path from prompt ingestion through Krea 2
+sampling, optional editing and upscaling, image saving, resumable queue state,
+and local operational visibility.
+
+The design deliberately separates three concerns:
+
+1. **Generation policy**: versioned profiles and explicit pixel-affecting
+   overrides.
+2. **Execution machinery**: model loading, conditioning, sampling, image
+   stages, and caching.
+3. **Operations**: prompt sources, durable state, output paths, logging, the
+   loopback API, and systemd deployment.
+
+This separation lets code evolve without silently changing an installed
+service's selected pipeline or operational configuration.
+
+## Goals
+
+### Standalone execution
+
+Production inference must not require an external graph runtime, workflow JSON,
+or model conversion step. Krea2Pipe loads original safetensors and upscaler
+checkpoints directly and exposes a Python API, CLI, and persistent service.
+
+### Semantic project-owned APIs
+
+Project-owned modules and symbols describe their purpose: resolution,
+conditioning, sampling, image operations, output, and upscaling. External names
+are retained only where interoperability requires them:
+
+- the `comfy-kitchen` package and `torch.ops.comfy_kitchen` operator namespace;
+- the serialized `.comfy_quant` checkpoint metadata suffix;
+- legacy TOML aliases `unet` and `clip`;
+- the installed `/data/ComfyUI/models` model-library path;
+- upstream attribution and the optional comparison harness.
+
+### Reproducible, resumable batch generation
+
+Every selected prompt must receive stable derived seeds. Completion advances
+only after all output images have been saved. A crash may therefore repeat the
+active prompt, but it must never mark incomplete work as finished.
+
+### Explicit pixel-affecting policy
+
+Pipeline defaults must be reviewable, versioned, and pinned. A code update must
+not silently move an existing installation to a new profile revision.
+Intentional deviations belong in `[pipeline-overrides]` and are included in
+image metadata.
+
+### Memory-aware performance
+
+Krea2Pipe should use resident models and compiled graphs when beneficial, while
+choosing quantized backends according to actual device capability and available
+memory. Optimizations that measurably change quality are not enabled merely
+because they are faster.
+
+### Fail-fast operation
+
+Configuration type errors, invalid combinations, missing models, unsupported
+devices, and unwritable paths are detected before expensive generation. Errors
+are surfaced rather than converted into success-shaped fallbacks.
+
+## Non-goals
+
+- A general-purpose visual workflow editor.
+- A public network inference API.
+- Concurrent generation workers sharing one state directory or GPU model
+  cache.
+- Automatic model downloading or checkpoint rewriting.
+- Bitwise equivalence across different PyTorch, CUDA, GPU, and kernel versions.
+- Silent profile upgrades.
+
+## Configuration ownership
+
+Krea2Pipe uses one external TOML file with two ownership domains.
+
+| Domain | Examples | Owner |
+| --- | --- | --- |
+| Profile metadata | `pipeline-profile`, `profile-revision`, `identity-edit` | User selects; code defines revisions |
+| Profile values | models, sampler, resolution, stages, blend | Packaged profile |
+| Pipeline overrides | `steps`, `width`, `run-seedvr2` | Explicit user deviation |
+| Operational settings | sources, state, output, API, logging | User installation |
+
+Effective values are layered in a fixed order:
+
+```mermaid
+flowchart LR
+    A[Application defaults] --> B[Pinned pipeline profile]
+    B --> C{Identity Edit enabled?}
+    C -- yes --> D[Identity Edit layer]
+    C -- no --> E[Pipeline overrides]
+    D --> E
+    E --> F[Operational settings]
+    F --> G[Validated WorkflowConfig]
+```
+
+Operational keys are rejected inside `[pipeline-overrides]`. Conversely,
+profile-owned keys in a schema-2 file are rejected at the top level. This makes
+ownership visible and prevents a profile application from accidentally
+rewriting paths, queue state, API settings, or logging.
+
+Legacy flat TOML remains readable. Applying a profile migrates managed keys,
+creates a timestamped backup, writes through a temporary file, validates the
+new file, and atomically replaces the original.
+
+## Why profiles are versioned
+
+A profile is a named, immutable revision of pixel-affecting defaults. Existing
+files remain pinned until an operator explicitly applies or upgrades a profile.
+This provides:
+
+- stable output intent across deployments;
+- a reviewable diff before revision changes;
+- reproducibility metadata with profile name and revision;
+- one external configuration file rather than copied templates that drift;
+- independent composition of the enhancement profile and Identity Edit.
+
+The default `seedvr2-blend@1` policy is:
+
+```text
+2048 x 2048 base -> SeedVR2 4096 x 4096 -> restored-reference blend
+```
+
+It avoids USDU by default. `usdu-seedvr2-blend@1` enables USDU before SeedVR2.
+Identity Edit is a separate layer instead of multiplying these into four
+duplicated profiles.
+
+## Stage composition
+
+Stages have explicit enable flags and stable ordering. A disabled stage is not
+validated or loaded merely to satisfy an abstract graph.
+
+```mermaid
+flowchart LR
+    P[Prompt] --> B[Base Krea 2]
+    B --> U{USDU}
+    U -- enabled --> C{Color match}
+    U -- disabled --> C
+    C --> S{SeedVR2}
+    S --> L{Final blend}
+    L --> O[Image output]
+```
+
+The workflow stores every produced intermediate by semantic stage name. The
+final result always points at the most recent enabled stage. This keeps
+inspection and intermediate saving independent from a specific profile.
+
+## Input-mode design
+
+The public CLI intentionally has a small control surface. Generation settings
+live in TOML; CLI commands select an action.
+
+### One-shot prompt
+
+`--prompt` bypasses configured source and theme inputs but uses the same
+effective generation settings.
+
+### Source queue
+
+Source mode is the production ingestion path for externally authored prompts.
+Its design assumes source files are normally immutable after publication:
+
+- filesystem events provide low-latency indexing;
+- periodic reconciliation recovers missed events;
+- SQLite stores file ranges and compact identities, not all prompt text;
+- prompt text is reread from its source range only when needed;
+- file identity and prompt occurrence preserve completion across common moves
+  and line reordering.
+
+### Theme queue
+
+Theme mode keeps the Qwen text encoder resident and expands a theme into a
+deterministic sequence of prompts. A compact JSON file stores the next index
+and all resolved stage seeds. The same theme and expansion system prompt resume
+the same sequence after restart.
+
+## Reliability model
+
+### Single process ownership
+
+An advisory file lock under `state-dir` prevents two renderers from mutating
+the same queue and progress files.
+
+### At-least-once active work
+
+The durability boundary is saved output:
+
+1. Generate every image in the batch.
+2. Save all required files atomically.
+3. Commit source completion in SQLite or advance theme progress atomically.
+
+If generation, saving, or completion persistence fails, the prompt remains
+pending. This intentionally favors duplicate output after abrupt failure over
+lost work.
+
+### Atomic files
+
+Configuration migration, theme progress, images, and thumbnails use temporary
+files followed by replacement. Partial files are not treated as completed
+artifacts.
+
+### Deployment rollback
+
+The installer snapshots deployed source, lock files, configuration, service
+driver, and systemd unit. It installs and validates the new application before
+starting it. Failed startup or health checks restore the previous deployment.
+
+## Service and API trust boundary
+
+The HTTP API is operational, not generative. It exposes health, status, output
+catalog, downloads, thumbnails, embedded generation data, and deletion. It
+does not accept prompts.
+
+There is no authentication or TLS, so the server accepts only numeric loopback
+addresses. Remote access must cross an independently authenticated local proxy
+or operating-system boundary.
+
+The catalog treats `output-dir` as untrusted mutable storage:
+
+- symlinks, hidden files, incomplete files, and unsupported formats are
+  excluded;
+- resolved files must remain below the configured root;
+- cached inode and timestamp data are revalidated before use;
+- thumbnail cache data stays under `state-dir`, not among original outputs.
+
+## Model and backend policy
+
+Model paths are resolved under typed model-root subdirectories unless already
+absolute. The loaders reject unexpected checkpoint keys and missing required
+weights.
+
+Quantization selection follows two principles:
+
+1. Serialized format detection is independent for the DiT and text encoder.
+2. `auto` selects a supported backend using conversion-memory reservations so
+   concurrent model decisions cannot claim the same free VRAM.
+
+Compute-dtype weights receive merged LoRA deltas. Packed FP8 and INT8 weights
+retain compute-dtype low-rank side adapters rather than requantizing the delta.
+
+## Reproducibility contract
+
+Each final and optional intermediate image contains:
+
+- A1111-compatible text parameters;
+- a versioned `krea2pipe.generation` JSON manifest.
+
+The manifest records profile provenance, prompt data, model identifiers, LoRAs,
+resolved seeds, base dimensions, sampler and scheduler, edit controls, stage
+settings, output format, and software versions. Absolute model paths are
+reduced to filenames to avoid exposing machine-local layout.
+
+This is an identification and replay contract, not a claim of cross-platform
+bitwise stability. Reproduction also requires the same checkpoint bytes,
+software stack, kernels, and compatible hardware.
+
+## Performance principles
+
+- Keep immutable model bundles cached process-wide.
+- Compile repeated transformer blocks instead of entire shape-variable
+  workflows.
+- Reuse the systemd-managed Inductor cache across process restarts.
+- Enable cuDNN benchmarking for repeated convolution shapes.
+- Use tiled operations where full-frame memory would be unsafe.
+- Synchronize CUDA around measured stages so timings represent completed GPU
+  work.
+- Prefer measured end-to-end improvements; reject faster microbenchmarks that
+  regress full-pipeline speed or output quality.
+
+## Extension rules
+
+### Adding a stage
+
+1. Give the stage a semantic module and configuration namespace.
+2. Define its position and input/output tensor layout.
+3. Validate settings and resources only when enabled.
+4. Add progress reporting, synchronized timing, and out-of-memory context.
+5. Store its output in the stage map.
+6. Add its pixel-affecting settings to the generation manifest.
+7. Decide whether the setting is profile-owned or operational.
+8. Add CPU tests and a guarded GPU integration test where appropriate.
+
+### Adding a profile revision
+
+1. Add a new immutable revision; do not mutate an existing revision.
+2. Document the pixel-affecting difference.
+3. Verify effective-config rendering and explicit upgrade output.
+4. Preserve `[pipeline-overrides]` during upgrade.
+5. Do not make deployment upgrade existing installations implicitly.
+
+### Adding a quantized format
+
+1. Detect it from checkpoint structure or declared metadata.
+2. Normalize format parsing before loader-specific projection.
+3. Estimate converted storage and participate in shared reservations.
+4. Preserve strict key and scale validation.
+5. Define LoRA behavior for packed weights.
+6. Record the selected backend in metadata.
+
+## Key decisions
+
+| Decision | Reason | Consequence |
+| --- | --- | --- |
+| One TOML plus code-defined profiles | Avoid copied-template drift | Profile revisions ship with code |
+| Identity Edit as a layer | Orthogonal to enhancement stages | No combinatorial profile names |
+| Area-based base resolution | Predictable pixel count and VRAM | Exact width/height remains an override |
+| SQLite source index | Large queues need incremental state | State schema is explicitly versioned |
+| Filesystem output catalog | Output files are the product | No second image-catalog database |
+| Loopback-only API | No authentication or TLS | Remote use requires a trusted proxy |
+| At-least-once active prompt | Never skip unfinished work | A crash can repeat the active prompt |
+| Strict checkpoint loading | Detect incompatible files early | Community variants need explicit support |
+| Compatibility names only at boundaries | Keep internal design semantic | Some external strings cannot be renamed |

@@ -1,0 +1,357 @@
+# Krea2Pipe core flow
+
+[Documentation index](README.md) | [Design](design.md) |
+[Architecture](architecture.md) | [Algorithms](algorithms.md)
+
+## End-to-end overview
+
+Krea2Pipe resolves one validated workflow configuration, selects an input mode,
+and serially turns each prompt into one or more saved images.
+
+```mermaid
+flowchart TD
+    A[Process start] --> B[Parse public CLI]
+    B --> C{Management command?}
+    C -- yes --> D[Inspect or atomically update config]
+    C -- no --> E[Load TOML and resolve profile]
+    E --> F[Build and validate WorkflowConfig]
+    F --> G[Acquire state lock]
+    G --> H{Service mode?}
+    H -- yes --> I[Start loopback API]
+    H -- no --> J[Select input mode]
+    I --> J
+    J --> K{Prompt, source, or theme}
+    K -- prompt --> L[Run once]
+    K -- source --> M[Run durable source queue]
+    K -- theme --> N[Run resumable theme sequence]
+    L --> O[Workflow]
+    M --> O
+    N --> O
+    O --> P[Save images]
+    P --> Q[Commit completion]
+```
+
+## Startup and action selection
+
+`main()` first parses the public CLI.
+
+Management actions return without initializing models:
+
+- list or show profiles;
+- generate a configuration template;
+- show effective configuration;
+- apply or upgrade a profile;
+- enable or disable Identity Edit;
+- reset selected completion state.
+
+For generation, the process:
+
+1. Requires `--config FILE`.
+2. Parses TOML with strict known-key validation.
+3. Resolves the pinned profile, optional Identity Edit layer, and pipeline
+   overrides.
+4. Resolves random seeds once for the process.
+5. Constructs `WorkflowConfig`.
+6. Validates settings and input-mode requirements.
+7. Acquires the state-directory lock.
+8. Starts the loopback API when service mode applies.
+9. Enters prompt, source, or theme processing.
+
+## Configuration resolution flow
+
+```mermaid
+sequenceDiagram
+    participant CLI as Public CLI
+    participant C as config.py
+    participant P as profiles.py
+    participant A as Internal parser
+    participant V as validation.py
+
+    CLI->>C: load_config(path, accepted aliases)
+    C->>P: resolve_profile(name, revision, identity_edit)
+    P-->>C: packaged pixel-affecting values
+    C->>C: overlay pipeline-overrides
+    C->>C: overlay top-level operational values
+    C-->>A: destination-keyed settings
+    A-->>CLI: argparse namespace
+    CLI->>V: validate WorkflowConfig
+    V-->>CLI: valid or explicit error
+```
+
+Unknown keys, duplicate aliases, nested tables, and misplaced profile-owned
+settings fail before model loading.
+
+## One-shot prompt flow
+
+`krea2pipe --config FILE --prompt TEXT` ignores configured source and theme
+blocks. It still uses the selected profile, model settings, seeds, output
+format, and metadata behavior.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as CLI
+    participant W as Workflow
+    participant O as Output
+
+    U->>C: --config FILE --prompt TEXT
+    C->>C: resolve and preflight config
+    C->>W: run_workflow(prompt config)
+    W-->>C: final image, stages, timings
+    W->>O: save final and optional intermediates
+    O-->>C: durable paths
+    C-->>U: print paths
+```
+
+If saving is disabled, the Python result still contains the image. Source and
+theme modes reject saving-disabled operation because completion could not be
+made durable.
+
+## Source queue flow
+
+### Initial indexing
+
+1. Normalize include and exclude source patterns.
+2. Derive a source identity from normalized patterns.
+3. Open or create the schema-versioned SQLite database.
+4. Start the filesystem watcher when reconciliation is not zero.
+5. Reconcile current file metadata and index new/changed content.
+6. Report total, completed, and pending counts.
+
+### Prompt execution
+
+```mermaid
+sequenceDiagram
+    participant W as SourceWatcher
+    participant Q as SourceQueue
+    participant C as CLI worker
+    participant G as Workflow
+    participant S as Image saver
+
+    W-->>Q: coalesced changed paths
+    Q->>Q: update file and prompt index
+    C->>Q: next_pending()
+    Q-->>C: verified prompt and durable ID
+    C->>C: derive per-prompt stage seeds
+    C->>G: run_workflow(derived config)
+    G->>S: save batch atomically
+    S-->>C: output paths
+    C->>Q: mark(prompt)
+    Q->>Q: SQLite completion transaction
+```
+
+The seed offset is a stable 63-bit value derived from the prompt's durable
+identity. It is added modulo each stage's seed range:
+
+- base and USDU: unsigned 64-bit;
+- SeedVR2: unsigned 32-bit.
+
+Prompt completion is committed only after all batch paths exist. On error,
+runtime status becomes degraded and the prompt remains pending.
+
+### Event and reconciliation loop
+
+The main worker processes at most one prompt before checking for changed paths.
+This prevents a large existing backlog from starving newly published source
+files. A periodic full reconciliation repairs missed events. If the watcher
+fails, the process logs the failure and keeps operating with periodic
+reconciliation.
+
+With `reconcile-interval = 0`, source mode performs one reconciliation,
+consumes the current queue, and exits. Service mode requires a positive
+interval.
+
+## Theme flow
+
+Theme mode expands each indexed item with the resident Qwen text encoder before
+running the image workflow.
+
+```mermaid
+sequenceDiagram
+    participant P as ThemeProgress
+    participant C as CLI worker
+    participant Q as Resident Qwen
+    participant W as Workflow
+    participant O as Image saver
+
+    C->>P: load theme entry and resolved seeds
+    P-->>C: next_index and stage seeds
+    loop until prompt-count or interrupted
+        C->>C: prompt_seed = base_seed + index
+        C->>Q: expand theme and system prompt
+        Q-->>C: expanded image prompt
+        C->>W: run_workflow(index-derived seeds)
+        W->>O: save batch atomically
+        O-->>C: output paths
+        C->>P: mark_completed(index)
+        P->>P: atomic JSON replacement
+    end
+```
+
+`prompt-count = 0` means unbounded. A positive count is a resumable target.
+After a finite service-mode theme reaches its target, the generation worker
+becomes idle while the API remains available.
+
+The image manifest includes the original theme, expansion index, prompt seed,
+expanded prompt, expansion system prompt, and whether the packaged system
+prompt was used.
+
+## Workflow flow
+
+The workflow is stage-oriented rather than graph-oriented. Each stage receives
+explicit inputs and returns an image tensor.
+
+```mermaid
+flowchart LR
+    P[Prompt and optional edit references] --> B[Base generation]
+    B --> U{run-usdu}
+    U -- yes --> UI[USDU image]
+    U -- no --> R[Current image]
+    UI --> R
+    R --> C{run-color-match}
+    C -- yes --> CM[Color-matched image]
+    C -- no --> V{run-seedvr2}
+    CM --> V
+    V -- yes --> SV[SeedVR2 image]
+    V -- no --> F[Current image]
+    SV --> L{run-blend}
+    L -- yes --> BL[Blended image]
+    L -- no --> F
+    BL --> F
+    F --> M[Manifest per batch and stage]
+    M --> O[Atomic output]
+```
+
+Color matching is designed to follow USDU: it transfers color from the base
+reference to the current upscaled image. Final blend is executed only when
+SeedVR2 also runs because it blends a restored conventional-upscale reference
+into the SeedVR2 result.
+
+### Default profile
+
+`seedvr2-blend@1` runs:
+
+1. Resolve a 4 Mi-pixel square base, exactly `2048 x 2048`.
+2. Encode prompt conditioning.
+3. Sample and decode the base image.
+4. Run SeedVR2 at a 4096 target with a 4096 long-edge cap.
+5. Model-upscale the base reference, resize it to SeedVR2 dimensions, optionally
+   apply the 1x refiner, and blend at factor `0.4`.
+6. Return and optionally save the 4096-class final image plus metadata. Encoding
+   format and quality are operational settings, not profile values.
+
+USDU and standalone color matching are disabled in this profile.
+
+### Stage bookkeeping
+
+The result stores each produced stage under a semantic key. Progress callbacks
+and synchronized timings use the same stage boundaries. If an enabled stage
+raises CUDA out-of-memory, the workflow wraps it with stage name, batch size,
+and base resolution so the operator receives actionable context.
+
+## Model lifecycle
+
+```mermaid
+flowchart TD
+    A[WorkflowConfig model fields] --> B[Immutable model-cache key]
+    B --> C{Cache hit?}
+    C -- yes --> D[Reuse resident bundle]
+    C -- no --> E[Resolve checkpoint paths]
+    E --> F[Classify BF16, FP8, or INT8]
+    F --> G[Reserve conversion memory if needed]
+    G --> H[Load DiT, text encoder, and VAE]
+    H --> I[Apply LoRAs]
+    I --> J[Finalize packed linears]
+    J --> K[Compile reusable blocks]
+    K --> D
+```
+
+Changing any immutable model option creates another cache key. Stage-specific
+upscalers are loaded only when their stages are enabled. SeedVR2 manages its
+own residency/offload lifecycle.
+
+## Identity Edit flow
+
+When enabled, Identity Edit changes conditioning and base sampling, not queue
+semantics:
+
+1. Validate one or two edit-reference files and optional mask.
+2. Add the packaged Identity Edit LoRA layer.
+3. Fit or crop references to the target geometry.
+4. Encode image grounding with Qwen3-VL.
+5. Encode clean reference latents with the VAE.
+6. Construct edit-aware RoPE frame IDs and optional reference attention bias.
+7. Sample the base image with the configured edit sampler.
+8. Continue through enabled post-processing stages.
+
+Identity Edit and USDU are intentionally rejected together in the current
+configuration.
+
+## Output flow
+
+For each selected stage and each batch item:
+
+1. Build a shared run manifest from effective pixel-affecting settings.
+2. Add image-specific stage, batch index, dimensions, and format.
+3. Resolve subdirectory and filename placeholders.
+4. Choose a collision-free target path.
+5. Convert the `BHWC` float tensor to a PIL image.
+6. Encode A1111 parameters and the JSON manifest.
+7. Save to a temporary file in the target directory.
+8. Flush and replace the final target atomically.
+
+```mermaid
+flowchart LR
+    T[BHWC float tensor] --> P[PIL image]
+    C[WorkflowConfig] --> G[Generation manifest]
+    G --> E[PNG text or EXIF]
+    P --> E
+    E --> X[Temporary encoded file]
+    X --> S[fsync]
+    S --> R[Atomic replace]
+```
+
+When `save-intermediates` is enabled, each stage is saved with the same
+metadata rules. Source/theme completion still waits for every required output.
+
+## Service request flow
+
+The HTTP thread reads runtime status and output files but never enters the
+generation workflow.
+
+```mermaid
+flowchart TD
+    R[Loopback request] --> V{Route and input valid?}
+    V -- no --> E[Structured JSON error]
+    V -- yes --> H{Endpoint}
+    H -->|health or status| S[RuntimeStatus snapshot]
+    H -->|list or get| C[Filesystem catalog]
+    H -->|thumbnail| T[Validated cached derivative]
+    H -->|generation data| M[Embedded manifest reader]
+    H -->|delete| D[Remove image and thumbnails]
+```
+
+The catalog reconciles filesystem changes on demand. Image IDs are hashes of
+relative paths and therefore change if a file is renamed.
+
+## Shutdown and failure flow
+
+- `SIGINT`/keyboard interruption logs that the active prompt remains pending
+  and exits with code 130.
+- Expected configuration, state, device, filesystem, and database errors are
+  logged and return code 1.
+- A stage-specific CUDA OOM reports the stage and relevant dimensions.
+- The HTTP status changes to degraded on active prompt failure.
+- Context managers stop the API, watcher, database, and lock.
+- systemd restarts transient service failures according to its bounded policy.
+- A failed deployment health check restores the previous code and config.
+
+## Observability
+
+Progress strings identify model loading and each image stage. In service mode
+they are also exposed as the current status stage. Logging can write to stderr
+and a 10 MiB rotating file with five backups.
+
+The workflow result provides stage timings. The API provides uptime, current
+source/theme item, queue counts, last outputs, and last error. Saved manifests
+provide the durable record of what produced each image.
