@@ -4,8 +4,9 @@ import pytest
 from PIL import Image
 
 from krea2pipe.image_analysis import (
-    build_analysis_prompt,
     discover_images,
+    parse_anatomy_flag,
+    parse_anatomy_verification,
 )
 
 
@@ -33,14 +34,36 @@ def test_discover_images_rejects_missing_input(tmp_path: Path):
         discover_images([tmp_path / "missing"])
 
 
-def test_build_analysis_prompt_includes_generation_prompt():
-    prompt = build_analysis_prompt("Review visible defects.", "A red fox.")
-
-    assert prompt.startswith("Review visible defects.")
-    assert "ORIGINAL GENERATION PROMPT:\nA red fox." in prompt
+def test_parse_anatomy_flag_accepts_pass():
+    assert parse_anatomy_flag("RESULT: PASS") is False
 
 
-def test_build_analysis_prompt_marks_missing_provenance():
-    prompt = build_analysis_prompt("Review visible defects.", None)
+def test_parse_anatomy_flag_accepts_flag():
+    analysis = (
+        "RESULT: FLAG\n"
+        "SEVERE ANATOMY:\n"
+        "- Foreground person: three arms visibly attach to the same torso."
+    )
 
-    assert "prompt adherence as unavailable" in prompt
+    assert parse_anatomy_flag(analysis) is True
+
+
+def test_parse_anatomy_flag_rejects_malformed_output():
+    with pytest.raises(RuntimeError, match="did not start"):
+        parse_anatomy_flag("No visible problems.")
+
+
+@pytest.mark.parametrize(
+    ("verification", "expected"),
+    [
+        ("VERIFICATION: CONFIRMED", True),
+        ("VERIFICATION: REJECTED", False),
+    ],
+)
+def test_parse_anatomy_verification(verification: str, expected: bool):
+    assert parse_anatomy_verification(verification) is expected
+
+
+def test_parse_anatomy_verification_rejects_malformed_output():
+    with pytest.raises(RuntimeError, match="did not return"):
+        parse_anatomy_verification("Probably confirmed.")
