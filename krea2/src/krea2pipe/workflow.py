@@ -17,8 +17,19 @@ import torch
 from torch import Tensor
 from PIL import Image, ImageOps
 
-from . import accel, blend, color_match, enhancers, imageutil, loaders, metadata, nodes, usdu
-from .imageutil import get_image_size
+from . import (
+    accel,
+    blend,
+    color_match,
+    enhancers,
+    image_ops,
+    image_output,
+    loaders,
+    metadata,
+    resolution,
+    usdu,
+)
+from .image_ops import image_dimensions
 from .pipeline import Krea2Models, Krea2Pipeline
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .seedvr2 import SeedVR2Config
@@ -55,8 +66,8 @@ class WorkflowConfig:
 
     # --- models ---
     model_root: str = loaders.DEFAULT_MODEL_ROOT
-    unet_name: str = "moodyKrea2Mix_v50BF16.safetensors"
-    clip_name: str = "qwen3vl_4b_bf16.safetensors"
+    dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
+    text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
     lora_name: str = "atmospheric photography.safetensors"
     lora_strength: float = 0.5
@@ -72,7 +83,7 @@ class WorkflowConfig:
     megapixels: float = 4.0
     multiple_of: int = 32
     batch_size: int = 1
-    width: Optional[int] = None     # explicit override of ResolutionSelector
+    width: Optional[int] = None
     height: Optional[int] = None
 
     # --- base sampling ---
@@ -170,7 +181,11 @@ class WorkflowConfig:
     def resolve_size(self) -> tuple[int, int]:
         if self.width and self.height:
             return self.width, self.height
-        return nodes.resolution_selector(self.aspect_ratio, self.megapixels, self.multiple_of)
+        return resolution.resolve_dimensions(
+            self.aspect_ratio,
+            self.megapixels,
+            self.multiple_of,
+        )
 
     def resolve_loras(self) -> list[tuple[str, float]]:
         if self.loras is not None:
@@ -332,8 +347,8 @@ _UPSCALERS: dict[tuple, object] = {}
 def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
     models = Krea2Models(
         model_root=cfg.model_root,
-        unet_name=cfg.unet_name,
-        clip_name=cfg.clip_name,
+        dit_model_name=cfg.dit_model_name,
+        text_encoder_model_name=cfg.text_encoder_model_name,
         vae_name=cfg.vae_name,
         loras=tuple(cfg.resolve_loras()),
         device=cfg.device,
@@ -381,7 +396,7 @@ def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
 def _load_input_image(path: str) -> LoadedInput:
     data = Path(path).expanduser().read_bytes()
     with Image.open(io.BytesIO(data)) as image:
-        tensor = imageutil.pil_to_tensor(
+        tensor = image_ops.pil_to_tensor(
             ImageOps.exif_transpose(image).convert("RGB")
         )
     return LoadedInput(tensor, metadata.input_id(path, data))
@@ -390,7 +405,7 @@ def _load_input_image(path: str) -> LoadedInput:
 def _load_input_mask(path: str) -> LoadedInput:
     data = Path(path).expanduser().read_bytes()
     with Image.open(io.BytesIO(data)) as image:
-        mask = imageutil.pil_to_tensor(
+        mask = image_ops.pil_to_tensor(
             ImageOps.exif_transpose(image).convert("L")
         )
     return LoadedInput(mask[..., 0], metadata.input_id(path, data))
@@ -546,9 +561,17 @@ def run_workflow(config: WorkflowConfig | None = None,
     stages["base"] = base
 
     if cfg.run_usdu:
-        bw, bh, _ = get_image_size(base)
-        tile_w = nodes.simple_math("(a*b + (96 * 2))/2", a=bw, b=cfg.usdu_upscale_by)[0]
-        tile_h = nodes.simple_math("(a*b + (96 * 2))/2", a=bh, b=cfg.usdu_upscale_by)[0]
+        bw, bh, _ = image_dimensions(base)
+        tile_w = usdu.calculate_tile_dimension(
+            bw,
+            cfg.usdu_upscale_by,
+            cfg.usdu_tile_padding,
+        )
+        tile_h = usdu.calculate_tile_dimension(
+            bh,
+            cfg.usdu_upscale_by,
+            cfg.usdu_tile_padding,
+        )
         say(
             f"[3/6] UltimateSDUpscale x{cfg.usdu_upscale_by} "
             f"(tiles {tile_w}x{tile_h}, {cfg.usdu_mode}, seed {cfg.usdu_seed})"
@@ -608,7 +631,7 @@ def run_workflow(config: WorkflowConfig | None = None,
         seed_out = matched
 
     if cfg.run_blend and cfg.run_seedvr2:
-        target_w, target_h, _ = get_image_size(seed_out)
+        target_w, target_h, _ = image_dimensions(seed_out)
         refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
         say(
             f"[6/6] model upscale + lanczos to {target_w}x{target_h}"
@@ -636,13 +659,16 @@ def run_workflow(config: WorkflowConfig | None = None,
         say("[6/6] blend skipped")
         final = seed_out
 
-    out_w, out_h, _ = get_image_size(final)
+    out_w, out_h, _ = image_dimensions(final)
     paths: list[str] = []
     if cfg.save:
         with _stage(timings, "save", cfg, width, height):
-            meta = nodes.a1111_metadata(
+            meta = image_output.build_a1111_parameters(
                 prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
-                cfg.seed, width, height, cfg.unet_name,
+                cfg.seed,
+                width,
+                height,
+                cfg.dit_model_name,
             )
             manifest = metadata.build_generation_manifest(
                 cfg,
@@ -652,7 +678,7 @@ def run_workflow(config: WorkflowConfig | None = None,
                 edit_reference_ids=reference_ids,
                 edit_mask_id=edit_mask_id,
             )
-            paths = nodes.save_image(
+            paths = image_output.save_image_batch(
                 final, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
                 cfg.quality, cfg.time_format, metadata=meta,
                 generation_manifest=manifest,
@@ -661,10 +687,18 @@ def run_workflow(config: WorkflowConfig | None = None,
                 for name, img in stages.items():
                     if img is final:
                         continue
-                    nodes.save_image(img, cfg.output_dir, f"{cfg.filename}_{name}",
-                                     cfg.subdir, "png", cfg.quality, cfg.time_format,
-                                     metadata=meta, generation_manifest=manifest,
-                                     image_stage=name)
+                    image_output.save_image_batch(
+                        img,
+                        cfg.output_dir,
+                        f"{cfg.filename}_{name}",
+                        cfg.subdir,
+                        "png",
+                        cfg.quality,
+                        cfg.time_format,
+                        metadata=meta,
+                        generation_manifest=manifest,
+                        image_stage=name,
+                    )
 
     say(f"done: {out_w}x{out_h} in {sum(timings.values()):.1f}s")
     return WorkflowResult(

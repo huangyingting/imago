@@ -245,7 +245,7 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
         def vae_decode(_samples):
             return torch.zeros(1, 32, 32, 3)
 
-    def save_image(*_args, generation_manifest, **_kwargs):
+    def save_image_batch(*_args, generation_manifest, **_kwargs):
         nonlocal saved_manifest
         saved_manifest = generation_manifest
         return ["output.png"]
@@ -257,7 +257,11 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
         "_cached_pipeline",
         lambda _cfg: EditPipeline(),
     )
-    monkeypatch.setattr(workflow.nodes, "save_image", save_image)
+    monkeypatch.setattr(
+        workflow.image_output,
+        "save_image_batch",
+        save_image_batch,
+    )
     cfg = workflow.WorkflowConfig(
         prompt="Change her coat to red.",
         edit_image=str(source),

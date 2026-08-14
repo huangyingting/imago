@@ -27,8 +27,8 @@ def _minimal_model_root(tmp_path):
         path.touch()
     return WorkflowConfig(
         model_root=str(tmp_path),
-        unet_name="dit.safetensors",
-        clip_name="text.safetensors",
+        dit_model_name="dit.safetensors",
+        text_encoder_model_name="text.safetensors",
         vae_name="vae.safetensors",
         loras=[],
         run_usdu=False,

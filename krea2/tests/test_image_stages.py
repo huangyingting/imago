@@ -1,4 +1,4 @@
-"""Unit tests for standalone workflow operations."""
+"""Unit tests for image geometry, stages, and output."""
 
 from __future__ import annotations
 
@@ -9,72 +9,46 @@ from pathlib import Path
 import pytest
 import torch
 
-from krea2pipe import blend, color_match, metadata, nodes
+from krea2pipe import (
+    blend,
+    color_match,
+    image_output,
+    metadata,
+    resolution,
+    usdu,
+)
 
 
-# --- ResolutionSelector (node 43) ---------------------------------------------------
+# --- resolution ---------------------------------------------------------------------
 
-def test_resolution_selector_matches_workflow():
+def test_resolve_dimensions_matches_workflow():
     """The workflow's widgets (1:1, 1.5 MP, /32) must give 1248x1248."""
-    assert nodes.resolution_selector("1:1 (Square)", 1.5, 32) == (1248, 1248)
+    assert resolution.resolve_dimensions("1:1 (Square)", 1.5, 32) == (
+        1248,
+        1248,
+    )
 
 
-@pytest.mark.parametrize("ratio", sorted(nodes.ASPECT_RATIOS))
-def test_resolution_selector_is_multiple_of(ratio):
-    w, h = nodes.resolution_selector(ratio, 1.5, 32)
+@pytest.mark.parametrize("ratio", sorted(resolution.ASPECT_RATIOS))
+def test_resolve_dimensions_is_multiple_of(ratio):
+    w, h = resolution.resolve_dimensions(ratio, 1.5, 32)
     assert w % 32 == 0 and h % 32 == 0
     # ~1.5 megapixels, allowing for the rounding to a multiple of 32
     assert 1.3 < (w * h) / (1024 * 1024) < 1.7
 
 
-def test_resolution_selector_orientation():
-    w, h = nodes.resolution_selector("16:9 (Widescreen)", 1.5, 32)
+def test_resolve_dimensions_orientation():
+    w, h = resolution.resolve_dimensions("16:9 (Widescreen)", 1.5, 32)
     assert w > h
-    pw, ph = nodes.resolution_selector("9:16 (Portrait Widescreen)", 1.5, 32)
+    pw, ph = resolution.resolve_dimensions(
+        "9:16 (Portrait Widescreen)",
+        1.5,
+        32,
+    )
     assert (pw, ph) == (h, w)
 
 
-# --- SimpleMath+ (nodes 62 / 63) ----------------------------------------------------
-
-def test_simple_math_tile_size_expression():
-    """``(a*b + (96 * 2))/2`` with the workflow's values -> 1344 tile size."""
-    assert nodes.simple_math("(a*b + (96 * 2))/2", a=1248, b=2.0)[0] == 1344
-
-
-def test_simple_math_returns_int_and_float():
-    as_int, as_float = nodes.simple_math("a/b", a=7, b=2)
-    assert (as_int, as_float) == (4, 3.5)  # round() is banker's rounding, like the node
-
-
-def test_simple_math_supports_functions_and_comparisons():
-    assert nodes.simple_math("max(a, b)", a=3, b=9)[0] == 9
-    assert nodes.simple_math("a > b", a=3, b=9)[0] == 0
-    assert nodes.simple_math("a > b", a=9, b=3)[0] == 1
-
-
-def test_simple_math_nan_is_zero():
-    assert nodes.simple_math("a", a=float("nan"))[1] == 0.0
-
-
-# --- Text Load Line From File (node 79) ---------------------------------------------
-
-def test_text_load_line_from_file_wraps(tmp_path):
-    path = tmp_path / "prompts.txt"
-    path.write_text("first\n  second  \nthird\n", encoding="utf-8")
-    assert nodes.text_load_line_from_file(str(path), 0) == "first"
-    assert nodes.text_load_line_from_file(str(path), 1) == "second"  # stripped
-    # the workflow asks for line 430 of a 430-line file -> wraps back to line 0
-    assert nodes.text_load_line_from_file(str(path), 3) == "first"
-    assert nodes.text_load_line_from_file(str(path), 7) == "second"
-
-
-def test_text_load_line_from_file_negative_index(tmp_path):
-    path = tmp_path / "p.txt"
-    path.write_text("a\nb\n", encoding="utf-8")
-    assert nodes.text_load_line_from_file(str(path), -1) == ""
-
-
-# --- ImageBlend (node 71) -----------------------------------------------------------
+# --- image blend --------------------------------------------------------------------
 
 def _img(value: float, size: int = 8) -> torch.Tensor:
     return torch.full((1, size, size, 3), value)
@@ -110,7 +84,7 @@ def test_image_blend_rejects_unknown_mode():
 def test_upscale_and_blend_is_a_standalone_stage(monkeypatch):
     monkeypatch.setattr(
         blend,
-        "image_upscale_with_model",
+        "upscale_with_model",
         lambda _model, image: image.repeat_interleave(2, 1).repeat_interleave(2, 2),
     )
     source = _img(0.8, 8)
@@ -130,7 +104,7 @@ def test_upscale_and_blend_refines_resized_reference(monkeypatch):
         assert image.shape == (1, 16, 16, 3)
         return _img(1.0, 16)
 
-    monkeypatch.setattr(blend, "image_upscale_with_model", fake_upscale)
+    monkeypatch.setattr(blend, "upscale_with_model", fake_upscale)
     out = blend.upscale_and_blend(
         upscaler, _img(0.8, 8), _img(0.2, 16), 0.5, refiner_model=refiner
     )
@@ -139,7 +113,7 @@ def test_upscale_and_blend_refines_resized_reference(monkeypatch):
 
 def test_upscale_and_blend_rejects_non_1x_refiner(monkeypatch):
     monkeypatch.setattr(
-        blend, "image_upscale_with_model", lambda _model, image: image
+        blend, "upscale_with_model", lambda _model, image: image
     )
     with pytest.raises(ValueError, match="must have a 1x scale"):
         blend.upscale_and_blend(
@@ -147,7 +121,7 @@ def test_upscale_and_blend_rejects_non_1x_refiner(monkeypatch):
         )
 
 
-# --- ColorMatch (node 61) -----------------------------------------------------------
+# --- color match --------------------------------------------------------------------
 
 def test_color_match_strength_zero_is_identity():
     target = torch.rand(1, 16, 16, 3)
@@ -211,12 +185,17 @@ def test_color_match_supports_all_documented_methods(method):
     assert 0.0 <= float(out.min()) and float(out.max()) <= 1.0
 
 
-# --- Image Saver (node 74) ----------------------------------------------------------
+# --- image output -------------------------------------------------------------------
 
 def test_save_image_tokens_and_batch(tmp_path):
     image = torch.rand(2, 8, 16, 3)
-    paths = nodes.save_image(image, str(tmp_path), "%width-%height-%counter",
-                             subdir="renders", extension="png")
+    paths = image_output.save_image_batch(
+        image,
+        str(tmp_path),
+        "%width-%height-%counter",
+        subdir="renders",
+        extension="png",
+    )
     assert len(paths) == 2
     assert paths[0].endswith("16-8-0_00.png")   # batch index suffix
     assert paths[1].endswith("16-8-0_01.png")
@@ -225,9 +204,13 @@ def test_save_image_tokens_and_batch(tmp_path):
 
 
 def test_save_image_resolves_hostname_subdirectory(tmp_path, monkeypatch):
-    monkeypatch.setattr(nodes.socket, "gethostname", lambda: "render-node-01")
+    monkeypatch.setattr(
+        image_output.socket,
+        "gethostname",
+        lambda: "render-worker-01",
+    )
 
-    (path,) = nodes.save_image(
+    (path,) = image_output.save_image_batch(
         torch.rand(1, 8, 8, 3),
         str(tmp_path),
         "host-output",
@@ -235,15 +218,31 @@ def test_save_image_resolves_hostname_subdirectory(tmp_path, monkeypatch):
         extension="png",
     )
 
-    assert Path(path).parent == tmp_path / "render-node-01"
+    assert Path(path).parent == tmp_path / "render-worker-01"
 
 
 def test_save_image_jpeg_with_metadata(tmp_path):
     from PIL import Image
 
-    meta = nodes.a1111_metadata("a prompt", "", 8, "euler_ancestral", 1.0, 42, 64, 64, "model.safetensors")
-    (path,) = nodes.save_image(torch.rand(1, 64, 64, 3), str(tmp_path), "meta",
-                               extension="jpg", quality=100, metadata=meta)
+    meta = image_output.build_a1111_parameters(
+        "a prompt",
+        "",
+        8,
+        "euler_ancestral",
+        1.0,
+        42,
+        64,
+        64,
+        "model.safetensors",
+    )
+    (path,) = image_output.save_image_batch(
+        torch.rand(1, 64, 64, 3),
+        str(tmp_path),
+        "meta",
+        extension="jpg",
+        quality=100,
+        metadata=meta,
+    )
     assert path.endswith(".jpg")
     with Image.open(path) as img:
         assert img.size == (64, 64)
@@ -252,7 +251,7 @@ def test_save_image_jpeg_with_metadata(tmp_path):
 
 
 def test_save_image_is_atomic_and_leaves_no_temporary_file(tmp_path):
-    (path,) = nodes.save_image(
+    (path,) = image_output.save_image_batch(
         torch.rand(1, 8, 8, 3), str(tmp_path), "atomic", extension="png"
     )
     assert path.endswith("atomic.png")
@@ -271,7 +270,7 @@ def test_save_image_uses_fast_lossless_png_compression(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Image.Image, "save", capture_save)
 
-    nodes.save_image(
+    image_output.save_image_batch(
         torch.rand(1, 8, 8, 3),
         str(tmp_path),
         "fast-png",
@@ -284,7 +283,7 @@ def test_save_image_uses_fast_lossless_png_compression(tmp_path, monkeypatch):
 
 def test_save_image_rejects_a_subdirectory_outside_output_root(tmp_path):
     with pytest.raises(ValueError, match="escapes output-dir"):
-        nodes.save_image(
+        image_output.save_image_batch(
             torch.rand(1, 8, 8, 3), str(tmp_path), "escape",
             subdir="../outside", extension="png",
         )
@@ -303,7 +302,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         prompt_index=7,
         prompt_seed=108,
         theme_system_prompt="Use a compact cinematic style.",
-        unet_name="/private/models/krea2.safetensors",
+        dit_model_name="/private/models/krea2.safetensors",
         loras=[("style-a.safetensors", 0.4), ("style-b.safetensors", 0.7)],
         batch_size=2,
         seed=101,
@@ -316,11 +315,11 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 640, 384)
     assert "/private/models" not in metadata.encode_manifest(manifest)
     assert "model_root" not in metadata.encode_manifest(manifest)
-    parameters = nodes.a1111_metadata(
+    parameters = image_output.build_a1111_parameters(
         cfg.prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
-        640, 384, cfg.unet_name,
+        640, 384, cfg.dit_model_name,
     )
-    paths = nodes.save_image(
+    paths = image_output.save_image_batch(
         torch.rand(2, 12, 20, 3),
         str(tmp_path),
         f"manifest-{extension}",
@@ -420,7 +419,7 @@ def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):
     from krea2pipe.workflow import WorkflowConfig
 
     cfg = WorkflowConfig(prompt="a prompt")
-    (path,) = nodes.save_image(
+    (path,) = image_output.save_image_batch(
         torch.rand(1, 8, 8, 3),
         str(tmp_path),
         "metadata",
@@ -434,14 +433,24 @@ def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):
 
 
 def test_manifest_reader_returns_none_for_an_unrelated_image(tmp_path):
-    (path,) = nodes.save_image(
+    (path,) = image_output.save_image_batch(
         torch.rand(1, 8, 8, 3), str(tmp_path), "plain", extension="png"
     )
     assert metadata.read_generation_manifest(path) is None
 
 
-def test_a1111_metadata_format():
-    meta = nodes.a1111_metadata("pos", "neg", 8, "euler_ancestral", 1.0, 7, 1248, 1248, "m.safetensors")
+def test_a1111_parameters_format():
+    meta = image_output.build_a1111_parameters(
+        "pos",
+        "neg",
+        8,
+        "euler_ancestral",
+        1.0,
+        7,
+        1248,
+        1248,
+        "m.safetensors",
+    )
     assert meta.startswith("pos")
     assert "Negative prompt: neg" in meta
     assert "Steps: 8" in meta
@@ -478,15 +487,20 @@ def test_workflow_defaults_match_the_json():
     assert cfg.seedvr2.color_correction == "lab"
 
 
-def test_workflow_usdu_tile_size_from_simple_math():
-    """Tile size follows the SimpleMath+ nodes: (base * upscale_by + 192) / 2."""
-    width, _ = nodes.resolution_selector("1:1 (Square)", 1.5, 32)
-    assert nodes.simple_math("(a*b + (96 * 2))/2", a=width, b=2.0)[0] == 1344
+def test_tiled_upscale_dimension_includes_padding():
+    width, _ = resolution.resolve_dimensions("1:1 (Square)", 1.5, 32)
+    assert usdu.calculate_tile_dimension(width, 2.0, 96) == 1344
 
 
-def test_resolution_selector_accepts_short_aspect_ratio():
-    assert nodes.resolution_selector("16:9", 1.5, 32) == nodes.resolution_selector(
-        "16:9 (Widescreen)", 1.5, 32
+def test_resolve_dimensions_accepts_short_aspect_ratio():
+    assert resolution.resolve_dimensions(
+        "16:9",
+        1.5,
+        32,
+    ) == resolution.resolve_dimensions(
+        "16:9 (Widescreen)",
+        1.5,
+        32,
     )
 
 

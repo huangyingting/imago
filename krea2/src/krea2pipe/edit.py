@@ -1,9 +1,9 @@
 """Krea2 identity-edit conditioning and diffusion helpers.
 
-Adapted from ComfyUI-Krea2Edit by lbouaraba at commit
-86f886dac23013d88996e3a2e99093ba44d322fb. This standalone port replaces
-ComfyUI model wrappers with explicit pipeline inputs and precomputes the
-reference-token projections used by every denoising step.
+Adapted from lbouaraba's Krea2Edit implementation at commit
+86f886dac23013d88996e3a2e99093ba44d322fb. This standalone port uses explicit
+pipeline inputs and precomputes the reference-token projections used by every
+denoising step.
 
 Copyright 2026 lbouaraba
 Licensed under the Apache License, Version 2.0.

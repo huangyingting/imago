@@ -14,7 +14,7 @@ def flux_time_shift(mu: float, sigma: float, t):
     return math.exp(mu) / (math.exp(mu) + (1 / t - 1) ** sigma)
 
 
-class ModelSamplingFlux:
+class FlowModelSampling:
     """Flux-style constant prediction with shifted timesteps."""
 
     def __init__(self, shift: float = 1.15, timesteps: int = 10000):
@@ -65,7 +65,11 @@ class ModelSamplingFlux:
 
 # --- schedulers ---------------------------------------------------------------------
 
-def normal_scheduler(model_sampling: ModelSamplingFlux, steps: int, sgm: bool = False) -> Tensor:
+def normal_scheduler(
+    model_sampling: FlowModelSampling,
+    steps: int,
+    sgm: bool = False,
+) -> Tensor:
     s = model_sampling
     start = s.timestep(s.sigma_max)
     end = s.timestep(s.sigma_min)
@@ -85,7 +89,10 @@ def normal_scheduler(model_sampling: ModelSamplingFlux, steps: int, sgm: bool = 
     return torch.FloatTensor(sigs)
 
 
-def simple_scheduler(model_sampling: ModelSamplingFlux, steps: int) -> Tensor:
+def simple_scheduler(
+    model_sampling: FlowModelSampling,
+    steps: int,
+) -> Tensor:
     s = model_sampling
     sigs = []
     ss = len(s.sigmas) / steps
@@ -95,9 +102,9 @@ def simple_scheduler(model_sampling: ModelSamplingFlux, steps: int) -> Tensor:
     return torch.FloatTensor(sigs)
 
 
-def beta_scheduler(model_sampling: ModelSamplingFlux, steps: int,
+def beta_scheduler(model_sampling: FlowModelSampling, steps: int,
                    alpha: float = 0.6, beta: float = 0.6) -> Tensor:
-    """ComfyUI beta-distribution scheduler from arXiv:2407.12173."""
+    """Beta-distribution scheduler from arXiv:2407.12173."""
     import numpy as np
     from scipy.stats import beta as beta_distribution
 
@@ -125,7 +132,7 @@ SCHEDULERS = {
 }
 
 
-def calculate_sigmas(model_sampling: ModelSamplingFlux, scheduler: str, steps: int,
+def calculate_sigmas(model_sampling: FlowModelSampling, scheduler: str, steps: int,
                      denoise: float | None = None) -> Tensor:
     """Calculate a schedule, including partial-denoise sigma slicing."""
     if scheduler not in SCHEDULERS:
@@ -223,7 +230,7 @@ def sample_er_sde(
     disable: bool = False,
     callback=None,
     zero_steps: tuple[bool, ...] | None = None,
-    model_sampling: ModelSamplingFlux | None = None,
+    model_sampling: FlowModelSampling | None = None,
     max_stage: int = 3,
     **kwargs,
 ) -> Tensor:
@@ -347,7 +354,7 @@ def sample(
     latent_image: Tensor,
     sigmas: Tensor,
     sampler_name: str,
-    model_sampling: ModelSamplingFlux,
+    model_sampling: FlowModelSampling,
     seed: int | None = None,
     disable_pbar: bool = False,
     callback=None,

@@ -1,4 +1,4 @@
-"""ComfyUI-compatible INT8 ConvRot linear layers."""
+"""INT8 ConvRot checkpoint parsing and accelerated linear layers."""
 
 from __future__ import annotations
 
@@ -36,9 +36,9 @@ def device_supports_int8(
             return False
         if input_dtype == torch.bfloat16 and capability < (8, 0):
             return False
-        import comfy_kitchen
+        import comfy_kitchen as kernel_library
 
-        backends = comfy_kitchen.list_backends()
+        backends = kernel_library.list_backends()
     except (ImportError, AssertionError, RuntimeError):
         return False
     return any(
@@ -212,7 +212,7 @@ def dequantize_int8_convrot(
     weight = weight.to(device)
     scale = spec.scale.to(device=device, dtype=torch.float32).reshape(-1, 1)
     if device.type == "cuda" and dtype in COMPUTE_DTYPES:
-        import comfy_kitchen  # noqa: F401 - registers the torch operator
+        import comfy_kitchen as _kernel_library  # noqa: F401
 
         dtype_code = 1 if dtype == torch.float16 else 2
         return torch.ops.comfy_kitchen.dequantize_int8_convrot_weight_dtype(
@@ -239,7 +239,7 @@ def dequantize_int8_convrot(
 
 
 class ConvRotInt8Linear(nn.Module):
-    """W8A8 ConvRot linear backed by comfy-kitchen INT8 tensor-core kernels."""
+    """W8A8 ConvRot linear backed by installed INT8 tensor-core kernels."""
 
     def __init__(
         self,
@@ -299,9 +299,9 @@ class ConvRotInt8Linear(nn.Module):
                 f"INT8 ConvRot expected {self.input_dtype} activations, "
                 f"got {inputs.dtype}"
             )
-        import comfy_kitchen
+        import comfy_kitchen as kernel_library
 
-        output = comfy_kitchen.int8_linear(
+        output = kernel_library.int8_linear(
             inputs,
             self.qweight,
             self.weight_scale,

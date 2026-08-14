@@ -65,10 +65,10 @@ def state_uses_float8(state: Mapping[str, Tensor]) -> bool:
     return any(tensor.dtype in FLOAT8_DTYPES for tensor in state.values())
 
 
-def extract_comfy_fp8_scales(
+def extract_fp8_scale_metadata(
     state: Mapping[str, Tensor],
 ) -> tuple[dict[str, Tensor], dict[str, Tensor], bool]:
-    """Remove ComfyUI scale tensors/metadata and map scales to weight keys."""
+    """Remove FP8 scale tensors/metadata and map scales to weight keys."""
     cleaned: dict[str, Tensor] = {}
     scales: dict[str, Tensor] = {}
     scaled_checkpoint = any(
@@ -82,7 +82,7 @@ def extract_comfy_fp8_scales(
             config = json.loads(bytes(tensor.tolist()).decode())
             if config.get("format") != "float8_e4m3fn":
                 raise RuntimeError(
-                    f"unsupported ComfyUI quantization format in {key}: "
+                    f"unsupported FP8 quantization format in {key}: "
                     f"{config.get('format')!r}"
                 )
             continue

@@ -5,8 +5,8 @@ from __future__ import annotations
 import torch
 from torch import Tensor
 
-from .imageutil import common_upscale, get_image_size, image_scale
-from .upscale import image_upscale_with_model
+from .image_ops import image_dimensions, resize_bchw, resize_bhwc
+from .upscale import upscale_with_model
 
 MODES = ("normal", "multiply", "screen", "overlay", "soft_light", "difference")
 
@@ -46,7 +46,7 @@ def image_blend(image1: Tensor, image2: Tensor, blend_factor: float,
     image2 = image2.to(image1.device)
     if image1.shape != image2.shape:
         image2 = image2.permute(0, 3, 1, 2)
-        image2 = common_upscale(
+        image2 = resize_bchw(
             image2, image1.shape[2], image1.shape[1], "bicubic", "center"
         )
         image2 = image2.permute(0, 2, 3, 1)
@@ -62,12 +62,18 @@ def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
     """Upscale and resize ``source``, optionally refine it, then blend it."""
     if refiner_model is not None and float(refiner_model.scale) != 1.0:
         raise ValueError("blend refiner model must have a 1x scale")
-    target_w, target_h, _ = get_image_size(primary)
-    hires = image_upscale_with_model(upscale_model, source)
-    scaled = image_scale(hires, "lanczos", target_w, target_h, "disabled")
+    target_w, target_h, _ = image_dimensions(primary)
+    hires = upscale_with_model(upscale_model, source)
+    scaled = resize_bhwc(
+        hires,
+        "lanczos",
+        target_w,
+        target_h,
+        "disabled",
+    )
     del hires
     if refiner_model is not None:
-        refined = image_upscale_with_model(refiner_model, scaled)
+        refined = upscale_with_model(refiner_model, scaled)
         del scaled
         scaled = refined
     result = image_blend(primary, scaled, blend_factor, blend_mode)
