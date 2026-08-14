@@ -148,10 +148,19 @@ def validate_config(config: Any) -> Dict[str, Any]:
         global_cfg.get("poll_interval_seconds", 60),
         "global.poll_interval_seconds",
     )
-    _positive_int(
+    start_retry_interval = _positive_int(
         global_cfg.get("start_retry_interval_seconds", 900),
         "global.start_retry_interval_seconds",
     )
+    start_retry_max_interval = _positive_int(
+        global_cfg.get("start_retry_max_interval_seconds", 1800),
+        "global.start_retry_max_interval_seconds",
+    )
+    if start_retry_max_interval < start_retry_interval:
+        raise ConfigError(
+            "global.start_retry_max_interval_seconds must be greater than or "
+            "equal to global.start_retry_interval_seconds"
+        )
     _positive_int(
         global_cfg.get("recovery_timeout_seconds", 900),
         "global.recovery_timeout_seconds",
@@ -333,14 +342,29 @@ def restart_service(vm_ctrl: VmController, service_name: str) -> bool:
     }
 
 
+def _start_retry_delay_seconds(
+    vm_state: Dict[str, Any], global_cfg: Dict[str, Any]
+) -> int:
+    initial_interval = int(
+        global_cfg.get("start_retry_interval_seconds", 900)
+    )
+    max_interval = int(
+        global_cfg.get("start_retry_max_interval_seconds", 1800)
+    )
+    attempts = max(1, int(vm_state.get("start_retry_attempts", 1)))
+    multiplier = 1 << min(attempts - 1, 30)
+    return min(max_interval, initial_interval * multiplier)
+
+
 def _start_retry_due(
     vm_state: Dict[str, Any], global_cfg: Dict[str, Any], now: float
 ) -> bool:
     last_attempt = vm_state.get("start_retry_last_attempt_at")
     if not isinstance(last_attempt, (int, float)):
         return True
-    retry_interval = int(global_cfg.get("start_retry_interval_seconds", 900))
-    return max(0.0, now - float(last_attempt)) >= retry_interval
+    retry_interval = _start_retry_delay_seconds(vm_state, global_cfg)
+    # Avoid missing the intended boundary by sub-second poll drift.
+    return max(0.0, now - float(last_attempt)) + 1 >= retry_interval
 
 
 def _attempt_vm_start(
@@ -592,7 +616,11 @@ def process_vm(
             return
 
         was_stopped_by_monitor = vm_state.get("stopped_by_monitor", False)
-        if not was_stopped_by_monitor:
+        was_already_stopped = vm_state.get("last_power_state") in {
+            "PowerState/stopped",
+            "PowerState/deallocated",
+        }
+        if not was_stopped_by_monitor and not was_already_stopped:
             log.warning("[%s] Unexpected shutdown detected", name)
 
         if has_pending_job(vm_ctrl, vm_cfg.get("job_check")):
