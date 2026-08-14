@@ -26,6 +26,29 @@ persistent monorepo checkout at `/data/krea2-source` from its remote default
 branch and invokes that installer last rather than copy or recreate its service
 definition.
 
+## Engineering documentation
+
+The focused engineering guides complement this deployment-oriented README:
+
+- [Documentation index](docs/README.md) — reading order, terminology, and
+  source-of-truth ownership.
+- [Design](docs/design.md) — goals, safety invariants, reproducibility choices,
+  and non-goals.
+- [Architecture](docs/architecture.md) — Azure, controller, guest, filesystem,
+  service, network, and identity boundaries.
+- [Provisioning flow](docs/provisioning-flow.md) — exact Azure-to-Ansible task
+  sequence, reboot/resume behavior, and completion contract.
+- [Manifests](docs/manifests.md) — custom-node and model schemas, validation,
+  integrity checks, and update workflow.
+- [Security](docs/security.md) — exposed surfaces, secret lifecycle,
+  supply-chain posture, and the exceptional VM01 profile.
+- [Operations](docs/operations.md) — deployment verification, maintenance,
+  incident response, rebuild, and retirement.
+
+Azure resources are owned by Bicep, guest configuration by Ansible, requested
+nodes and assets by their manifests, `krea2pipe.service` by the application
+installer, and Caddy DNS/TLS/authentication policy by the operator.
+
 ## Current scaffold
 
 `infra/main.bicep` creates a regional, non-zonal worker with:
@@ -118,11 +141,14 @@ Before running it, authenticate Azure CLI to a tenant in which the configured
 subscription is visible and confirm that Indonesia Central has both quota and
 capacity for `Standard_NC40ads_H100_v5`.
 
-The live smoke profile validated on August 12, 2026 used Korea Central,
+For historical context only, the smoke profile validated on August 12, 2026
+used Korea Central,
 `Standard_NC4as_T4_v3`, Spot priority, and four 16 GiB `Standard_LRS` HDDs.
 The SKU supplied one Tesla T4, 4 vCPUs, 28 GiB RAM, and support for eight data
 disks. Spot deployments consume the regional low-priority vCPU quota; this can
-be available even when the pay-as-you-go NCASv3_T4 family quota is zero.
+be available even when the pay-as-you-go NCASv3_T4 family quota is zero. This
+historical validation profile is not the generic deployment default or the
+canonical VM01 profile above.
 
 Install Ansible or `uv` in WSL before running the deployment. When only `uv`
 is present, the script runs `ansible-core` ephemerally through `uvx`. To install

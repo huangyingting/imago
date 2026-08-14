@@ -1,0 +1,235 @@
+# Architecture
+
+## System context
+
+`krea2-monitor` is a control-plane service. It reads Azure VM state, executes
+Linux commands through Azure VM RunCommand, and persists enough policy state to
+make later invocations safe.
+
+```mermaid
+flowchart LR
+    Queue[Job or queue signal] --> Hooks[job_check / work_check]
+    Timer[Azure timer or daemon loop] --> Monitor[monitor.run_once]
+    Config[Validated configuration] --> Monitor
+    State[(Local JSON or Azure Blob state)] <--> Monitor
+    Monitor --> Cache[TenantCredentialCache]
+    Cache --> ARM[Azure Compute control plane]
+    ARM --> VM[Linux worker VM]
+    VM --> Agent[Azure VM Agent]
+    Agent --> Systemd[Configured systemd service]
+    Hooks --> Monitor
+```
+
+The monitor never connects to guest SSH. Power operations and RunCommand use
+Azure Resource Manager through `azure-mgmt-compute`.
+
+## Execution topologies
+
+### Long-running daemon
+
+`monitor.py` loads YAML configuration, creates a local `StateStore`, and calls
+`run_once` repeatedly. It sleeps for the remainder of
+`poll_interval_seconds` after each cycle. SIGTERM and SIGINT stop the process
+after the current cycle.
+
+This mode supports all credential types and stores state in an atomically
+replaced JSON file. One process must own that file.
+
+### Azure Function timer
+
+`function_app.py` defines `monitor_timer` with the schedule in
+`KREA2_MONITOR_SCHEDULE`. Each invocation:
+
+1. parses `KREA2_MONITOR_CONFIG_JSON`;
+2. validates it with the same validator as the daemon;
+3. creates a managed-identity `BlobStateStore`;
+4. calls `run_once`.
+
+The module-level `TenantCredentialCache` may be reused by warm Function worker
+processes. Durable decisions do not depend on process reuse.
+
+The production template uses Python 3.12 on Azure Functions Flex Consumption.
+The default NCRONTAB schedule is every five minutes, while VM start retry
+cadence is independently controlled by elapsed wall-clock time.
+
+## Runtime components
+
+| Component | Responsibility |
+| --- | --- |
+| `monitor.py` | Validation, poll orchestration, recovery and power policy |
+| `azure_client.py` | Credentials, Compute clients, power state, start/stop, RunCommand |
+| `hooks/__init__.py` | Pending-work and useful-work decisions |
+| `state_store.py` | State schema, thread-safe base behavior, local JSON backend |
+| `blob_state_store.py` | Blob loading, ETag-protected saves, concurrency rejection |
+| `function_app.py` | Azure timer entry point and managed-identity state binding |
+| `admin_cli.py` | Local-state inspection and explicit operator resets |
+| `infra/main.bicep` | Flex Function, private Storage, networking, identity, and RBAC |
+| `infra/deploy.ps1`, `infra/deploy.sh` | Validation, infrastructure update, package build, publication |
+
+## Poll concurrency
+
+`run_once` processes independent VMs in a `ThreadPoolExecutor`. Worker count is
+the smaller of configured `max_concurrent_vms` and inventory size. The default
+maximum is four.
+
+A state-store lock serializes in-process reads and writes. For the Function
+backend, every update serializes and writes the complete state object with the
+last known ETag. This protects threads within one invocation and rejects an
+independent writer that changed the Blob.
+
+A `StateStoreError` escapes `run_once` and fails the cycle. Other exceptions are
+logged per VM so one unrelated VM failure does not prevent processing the
+remaining inventory.
+
+## Azure client and identity model
+
+`TenantCredentialCache` caches credentials by configured credential name and
+Compute clients by `(credential name, subscription ID)`. Supported
+authentication types are:
+
+- client secret;
+- client certificate;
+- persisted device code;
+- Azure CLI session; and
+- system- or user-assigned managed identity.
+
+A Function deployment uses its system-assigned identity. Managed identities
+are tenant-bound, so the supported topology is one Function App per Microsoft
+Entra tenant. That identity can manage VMs in several subscriptions and
+resource groups in the same tenant when RBAC is assigned at each required
+scope.
+
+The required VM permission is `Virtual Machine Contributor` or an equivalent
+custom role that permits instance view, start, stop/deallocate, and RunCommand.
+
+## Azure Function infrastructure
+
+`infra/main.bicep` creates:
+
+- a Flex Consumption plan;
+- a Linux Python 3.12 Function App with a system-assigned identity;
+- a StorageV2 account;
+- deployment and monitor-state Blob containers;
+- a delegated Function integration subnet;
+- a separate private-endpoint subnet;
+- Blob, Queue, and Table private endpoints and private DNS zones;
+- identity-based Storage data roles; and
+- VM Contributor assignments for unique configured resource-group scopes.
+
+```mermaid
+flowchart TB
+    subgraph FunctionRG[Function resource group]
+        Flex[Flex Consumption Function\nPython 3.12]
+        MI[System-assigned identity]
+        VNet[Dedicated VNet]
+        Storage[(Private Storage account)]
+        Blob[(monitor-state/state.json)]
+        Flex --- MI
+        Flex --> VNet
+        VNet --> Storage
+        Storage --> Blob
+    end
+
+    subgraph Tenant[Same Microsoft Entra tenant]
+        RG1[VM resource group A]
+        RG2[VM resource group B]
+    end
+
+    MI -->|Storage Blob Owner\nQueue/Table Contributor| Storage
+    MI -->|VM Contributor| RG1
+    MI -->|VM Contributor| RG2
+```
+
+Storage public network access, shared-key access, and anonymous Blob access are
+disabled. Function host storage, deployment package access, timer locks, and
+monitor state all use Microsoft Entra authorization. Outbound Storage traffic
+uses VNet integration, private endpoints, and private DNS.
+
+The template intentionally does not create Application Insights or Log
+Analytics. Platform metrics remain available, but retained application traces
+require an explicitly added telemetry sink.
+
+## Durable state model
+
+Each configured VM name is a top-level state key. Missing fields receive the
+following defaults when read:
+
+| Field | Meaning |
+| --- | --- |
+| `restart_attempts` | Legacy migration input; not the current recovery counter |
+| `cloud_recovery_issued` | The incident's one cloud recovery is consumed |
+| `recovery_started_at` | Unix timestamp for known non-active timeout evaluation |
+| `recovery_lockout` | Auto-start is blocked and containment is active |
+| `recovery_lockout_reason` | Operator-facing containment explanation |
+| `recovery_reset_token_hash` | SHA-256 of the last applied reset generation |
+| `permanently_disabled` | Useful-work failure blocks future auto-start |
+| `disabled_reason` | Operator-facing permanent-disable explanation |
+| `last_power_state` | Last recorded Azure power state |
+| `stopped_by_monitor` | Distinguishes monitor stops from unexpected stops |
+| `start_retry_pending` | A job-approved start may be retried |
+| `start_retry_attempts` | Number of starts attempted for the current intent |
+| `start_retry_last_attempt_at` | Unix timestamp of the latest attempt |
+| `start_retry_error_code` | Latest retryable Azure failure code |
+| `start_retry_error_message` | Truncated latest retryable failure message |
+
+Service-recovery fields and VM-start-retry fields are separate. A successful
+service recovery does not imply anything about a future allocation failure,
+and a successful VM start clears start intent without manufacturing a service
+recovery.
+
+## State backends
+
+### Local JSON
+
+`StateStore` creates the parent directory, rejects malformed JSON or non-object
+entries, writes to a temporary file, flushes and fsyncs it, then atomically
+replaces the configured state file.
+
+### Azure Blob
+
+`BlobStateStore` loads the state Blob and records its ETag. It creates a missing
+Blob with `overwrite=False`, or updates an existing Blob with
+`IfNotModified`. Resource-exists and resource-modified responses become
+`StateStoreError`, preventing two writers from silently overwriting decisions.
+
+## Hook boundary
+
+`job_check` and `work_check` are policy adapters, not separate processes.
+Depending on type, they execute either on the monitor host or through
+RunCommand:
+
+| Hook type | Execution location | Failure interpretation |
+| --- | --- | --- |
+| `job_check: always` | Monitor process | Pending work |
+| `job_check: file` | Monitor host | No job if file is absent |
+| `job_check: http` | Monitor host | No job on request failure/non-2xx |
+| `job_check: command` | VM through RunCommand | No job if command fails |
+| `work_check: systemd_only` | Existing service observation | Working only when active |
+| `work_check: command` | VM through RunCommand | Indeterminate if command fails |
+| `work_check: log_activity` | VM through RunCommand | Indeterminate if file/time cannot be read |
+
+This asymmetry is intentional: uncertainty suppresses VM start in the first
+case and suppresses VM shutdown in the second.
+
+## Configuration boundary
+
+Validation occurs before Azure clients are used. It rejects invalid numeric
+intervals, maximum retry below initial retry, malformed hooks, duplicate VM
+state keys, unknown credential references, unsafe systemd unit names, and
+invalid observation/reset values.
+
+Function configuration is stored in an app setting and should contain resource
+identifiers and non-secret hook definitions only. Client secrets belong in
+environment variables or a secret manager; the managed-identity Function path
+needs no application credential secret.
+
+## Platform limits
+
+- `host.json` allows a 30-minute Function execution.
+- Azure RunCommand calls can take up to their configured timeout and may
+  serialize at the VM agent; short ARM conflicts are retried twice with a
+  10-second delay.
+- Large inventories should tune `max_concurrent_vms` or split into several
+  Function Apps without sharing one state Blob.
+- Spot allocation remains an Azure capacity decision; retry policy reduces
+  request frequency but cannot guarantee capacity.
