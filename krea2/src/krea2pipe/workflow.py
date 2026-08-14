@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import gc
+import io
 import logging
 import os
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Callable, Optional
 
 import torch
 from torch import Tensor
+from PIL import Image, ImageOps
 
-from . import accel, blend, color_match, loaders, metadata, nodes, usdu
+from . import accel, blend, color_match, enhancers, imageutil, loaders, metadata, nodes, usdu
 from .imageutil import get_image_size
 from .pipeline import Krea2Models, Krea2Pipeline
 from .prompting import EXPANSION_SYSTEM_PROMPT
@@ -27,6 +30,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_PROMPT = (
     "A moody cinematic portrait of a red fox in a misty pine forest at dawn, "
     "volumetric god rays, shallow depth of field, 85mm lens, rich film grain"
+)
+DEFAULT_EDIT_PROMPT_PREFIX = (
+    "Use only the reference person's facial identity for the main female character"
 )
 
 
@@ -70,6 +76,29 @@ class WorkflowConfig:
     cfg: float = 1.0
     sampler_name: str = "er_sde"
     scheduler: str = "simple"
+
+    # --- conditioning enhancers ---
+    seed_variance_strength: float = 0.0
+    seed_variance_percent: float = 50.0
+    seed_variance_distribution: str = "uniform"
+    seed_variance_granularity: str = "values"
+    seed_variance_mask_percent: float = 0.0
+    seed_variance_mask_starts_at: str = "beginning"
+    prompt_adherence_strength: float = 0.0
+    prompt_adherence_text_scale: float = 1.0
+
+    # --- Krea2 Edit ---
+    edit_image: str | None = None
+    edit_image_b: str | None = None
+    edit_lora_name: str = "krea2_identity_edit_v1_2.safetensors"
+    edit_lora_strength: float = 1.0
+    edit_fit_mode: str = "fit"
+    edit_ref_boost: float = 1.0
+    edit_ref_boost_a: float = 1.0
+    edit_ref_boost_mask: str | None = None
+    edit_grounding_px: int = 768
+    edit_system_prompt: str = ""
+    edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
 
     # --- tiled diffusion upscale ---
     usdu_seed: int = 82616517812345
@@ -122,9 +151,16 @@ class WorkflowConfig:
     int8_backend: str = "auto"
 
     def resolve_prompt(self) -> str:
-        if self.prompt is not None:
-            return self.prompt
-        return DEFAULT_PROMPT
+        prompt = self.prompt if self.prompt is not None else DEFAULT_PROMPT
+        prefix = self.edit_prompt_prefix.strip()
+        if (
+            not self.edit_enabled
+            or not prefix
+            or prompt.lstrip().casefold().startswith(prefix.casefold())
+        ):
+            return prompt
+        separator = "" if prefix.endswith((".", "!", "?", ":", ";")) else "."
+        return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
 
     def resolve_size(self) -> tuple[int, int]:
         if self.width and self.height:
@@ -133,8 +169,31 @@ class WorkflowConfig:
 
     def resolve_loras(self) -> list[tuple[str, float]]:
         if self.loras is not None:
-            return [(name, strength) for name, strength in self.loras if strength]
-        return [(self.lora_name, self.lora_strength)] if self.lora_strength else []
+            resolved = [
+                (name, strength)
+                for name, strength in self.loras
+                if strength
+            ]
+        else:
+            resolved = (
+                [(self.lora_name, self.lora_strength)]
+                if self.lora_strength
+                else []
+            )
+        if self.edit_enabled and self.edit_lora_strength:
+            resolved = [
+                (name, strength)
+                for name, strength in resolved
+                if name != self.edit_lora_name
+            ]
+            resolved.append(
+                (self.edit_lora_name, self.edit_lora_strength)
+            )
+        return resolved
+
+    @property
+    def edit_enabled(self) -> bool:
+        return self.edit_image is not None
 
     def resolve_seedvr2(self) -> SeedVR2Config:
         model_dir = self.seedvr2.model_dir or os.path.join(
@@ -146,6 +205,14 @@ class WorkflowConfig:
             device=self.device,
             dtype=str(self.dtype).removeprefix("torch."),
         )
+
+
+@dataclass(frozen=True)
+class LoadedInput:
+    """Decoded input tensor paired with the exact bytes used to identify it."""
+
+    tensor: Tensor
+    identifier: dict[str, str]
 
 
 @dataclass
@@ -306,6 +373,24 @@ def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
     )
 
 
+def _load_input_image(path: str) -> LoadedInput:
+    data = Path(path).expanduser().read_bytes()
+    with Image.open(io.BytesIO(data)) as image:
+        tensor = imageutil.pil_to_tensor(
+            ImageOps.exif_transpose(image).convert("RGB")
+        )
+    return LoadedInput(tensor, metadata.input_id(path, data))
+
+
+def _load_input_mask(path: str) -> LoadedInput:
+    data = Path(path).expanduser().read_bytes()
+    with Image.open(io.BytesIO(data)) as image:
+        mask = imageutil.pil_to_tensor(
+            ImageOps.exif_transpose(image).convert("L")
+        )
+    return LoadedInput(mask[..., 0], metadata.input_id(path, data))
+
+
 def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
     """Execute the pipeline and return the final image plus intermediates."""
@@ -322,25 +407,136 @@ def run_workflow(config: WorkflowConfig | None = None,
     say(f"base resolution: {width}x{height}")
 
     pipe = _cached_pipeline(cfg)
+    loaded_references = (
+        [
+            _load_input_image(path)
+            for path in (cfg.edit_image, cfg.edit_image_b)
+            if path is not None
+        ]
+        if cfg.edit_enabled
+        else []
+    )
+    references = [reference.tensor for reference in loaded_references]
+    reference_ids = [
+        reference.identifier for reference in loaded_references
+    ]
+    reference_cache_keys = tuple(
+        identifier["sha256"] for identifier in reference_ids
+    )
+    edit_mask_id: dict[str, str] | None = None
 
     # Loading the DiT is dominated by file IO and host->device copies, which
     # release the GIL, so it overlaps almost perfectly with the (CPU bound)
     # ``import transformers`` that the text encoder triggers.
-    prefetch = _prefetch(lambda: pipe.dit)
+    prefetch = (
+        (lambda: None)
+        if cfg.edit_enabled
+        else _prefetch(lambda: pipe.dit)
+    )
 
     say("[1/6] encoding prompt")
     with _stage(timings, "text_encode", cfg, width, height):
-        cond = pipe.encode_prompt(prompt)
+        if cfg.edit_enabled:
+            cond = pipe.encode_grounded(
+                prompt,
+                references,
+                cfg.edit_grounding_px,
+                cfg.edit_system_prompt,
+                reference_keys=reference_cache_keys,
+            )
+            negative_cond = (
+                pipe.encode_grounded(
+                    cfg.negative_prompt,
+                    references,
+                    cfg.edit_grounding_px,
+                    cfg.edit_system_prompt,
+                    reference_keys=reference_cache_keys,
+                )
+                if cfg.cfg != 1.0
+                else None
+            )
+        else:
+            cond = pipe.encode_prompt(prompt)
+            negative_cond = (
+                pipe.encode_prompt(cfg.negative_prompt)
+                if cfg.cfg != 1.0
+                else None
+            )
+        if cfg.seed_variance_strength:
+            cond = enhancers.apply_seed_variance(
+                cond,
+                batch_size=cfg.batch_size,
+                seed=cfg.seed,
+                strength=cfg.seed_variance_strength,
+                randomize_percent=cfg.seed_variance_percent,
+                distribution=cfg.seed_variance_distribution,
+                granularity=cfg.seed_variance_granularity,
+                mask_percent=cfg.seed_variance_mask_percent,
+                mask_starts_at=cfg.seed_variance_mask_starts_at,
+            )
+    if cfg.edit_enabled:
+        say(
+            f"preparing {len(references)} edit reference"
+            f"{'s' if len(references) != 1 else ''}"
+        )
+        with _stage(timings, "edit_source_encode", cfg, width, height):
+            source_latents, native_fit = pipe.prepare_edit_sources(
+                references,
+                width,
+                height,
+                cfg.edit_fit_mode,
+                reference_keys=reference_cache_keys,
+            )
+            if cfg.edit_ref_boost_mask:
+                loaded_mask = _load_input_mask(cfg.edit_ref_boost_mask)
+                ref_boost_mask = pipe.prepare_edit_mask(
+                    loaded_mask.tensor,
+                    references[-1],
+                    width,
+                    height,
+                    cfg.edit_fit_mode,
+                )
+                edit_mask_id = loaded_mask.identifier
+            else:
+                ref_boost_mask = None
     prefetch()
 
     say(f"[2/6] sampling {cfg.steps} steps @ {width}x{height} (seed {cfg.seed})")
     with _stage(timings, "base_sample", cfg, width, height):
         latent = pipe.empty_latent(width, height, cfg.batch_size)
-        samples = pipe.sample(
-            cond, latent, cfg.seed, cfg.steps, cfg.cfg,
-            cfg.sampler_name, cfg.scheduler,
-            latent_is_empty=True,
-        )
+        if cfg.edit_enabled:
+            samples = pipe.sample_edit(
+                cond,
+                source_latents,
+                latent,
+                cfg.seed,
+                cfg.steps,
+                cfg.cfg,
+                cfg.sampler_name,
+                cfg.scheduler,
+                negative_cond=negative_cond,
+                native_fit=native_fit,
+                ref_boost=cfg.edit_ref_boost,
+                ref_boost_a=cfg.edit_ref_boost_a,
+                ref_boost_mask=ref_boost_mask,
+                prompt_adherence_strength=cfg.prompt_adherence_strength,
+                prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
+                source_cache_key=(
+                    reference_cache_keys,
+                    width,
+                    height,
+                    cfg.edit_fit_mode,
+                ),
+            )
+        else:
+            samples = pipe.sample(
+                cond, latent, cfg.seed, cfg.steps, cfg.cfg,
+                cfg.sampler_name, cfg.scheduler,
+                latent_is_empty=True,
+                prompt_adherence_strength=cfg.prompt_adherence_strength,
+                prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
+                negative_cond=negative_cond,
+            )
         base = pipe.vae_decode(samples)
     stages["base"] = base
 
@@ -443,7 +639,14 @@ def run_workflow(config: WorkflowConfig | None = None,
                 prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
                 cfg.seed, width, height, cfg.unet_name,
             )
-            manifest = metadata.build_generation_manifest(cfg, prompt, width, height)
+            manifest = metadata.build_generation_manifest(
+                cfg,
+                prompt,
+                width,
+                height,
+                edit_reference_ids=reference_ids,
+                edit_mask_id=edit_mask_id,
+            )
             paths = nodes.save_image(
                 final, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
                 cfg.quality, cfg.time_format, metadata=meta,

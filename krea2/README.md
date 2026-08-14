@@ -72,6 +72,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
 | `loras/atmospheric photography.safetensors` | Default LoRA (strength 0.5) |
+| `loras/krea2_identity_edit_v1_2.safetensors` | Optional Krea2 Identity Edit adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
@@ -88,6 +89,8 @@ base = result.stages["base"]    # every intermediate stage is kept
 | Shared quantized layers and adapters | `quantization.py`, `marlin.py`, `int8.py` |
 | Qwen3-VL text conditioning | `models/text_encoder.py` |
 | Krea 2 sampling and VAE | `pipeline.py`, `sampling.py`, `models/{dit,vae}.py` |
+| Seed variance and prompt adherence | `enhancers.py` |
+| Grounded identity editing | `edit.py`, `models/text_encoder.py` |
 | Resolution, metadata, and image saving | `nodes.py` |
 | Optional standalone color transfer | `color_match.py` |
 | Optional model upscale and final blend | `blend.py` |
@@ -319,6 +322,131 @@ batch-1 DiT numerics. The saver writes `_00`, `_01`, … suffixes.
 
 The batch-4 result was verified as `(4, 4096, 4096, 3)`. Every image is encoded
 as an independent one-frame VAE input and receives tile diffusion.
+
+### Conditioning diversity and prompt adherence
+
+Two independent, opt-in conditioning controls are available. Their defaults
+preserve the original pipeline exactly:
+
+* `seed-variance-*` ports the conditioning-noise method from
+  [KreaSeedVarianceEnhancer](https://github.com/harukimix/KreaSeedVarianceEnhancer/tree/1515d23a5b399a44ccd97482e1105a43937268ae).
+  It measures the real-token conditioning standard deviation and perturbs a
+  configurable percentage of values or complete token vectors. Krea2Pipe
+  derives seeds `base seed + batch index` modulo 2^64, so every image in a
+  batch receives a different deterministic perturbation and batch prefixes
+  remain reproducible.
+* `prompt-adherence-*` ports the text-fusion activation profile and 75% relative
+  RMS cap from
+  [ComfyUI-Krea2T-Enhancer](https://github.com/capitan01R/ComfyUI-Krea2T-Enhancer/tree/6666ffb729b2afc8ecdffd3cb6f121555ec948cb).
+  The standalone pipeline computes text fusion once before denoising, so the
+  enhancement is applied once to that cached context rather than monkey-patched
+  into every sampler call. Its MIT notice is preserved under
+  `src/krea2pipe/third_party/`.
+
+For batch diversity without changing the adherence path, start with:
+
+```toml
+batch-size = 4
+seed-variance-strength = 1.0
+seed-variance-percent = 50.0
+seed-variance-distribution = "uniform"
+seed-variance-granularity = "values"
+seed-variance-mask-percent = 0.0
+seed-variance-mask-starts-at = "beginning"
+
+prompt-adherence-strength = 0.0
+prompt-adherence-text-scale = 1.0
+```
+
+`seed-variance-strength = 1.0` means one measured conditioning standard
+deviation; `0` disables the feature. `uniform` and `gaussian` use matched
+variance. `tokens` makes the percentage select whole token vectors instead of
+individual scalar values. To combine both methods, begin conservatively with
+`prompt-adherence-strength = 0.5` and keep `prompt-adherence-text-scale = 1.0`;
+the upstream profile is intentionally aggressive at full strength.
+
+### Krea2 identity edit
+
+Krea2Pipe ports
+[`lbouaraba/comfyui-krea2edit`](https://github.com/lbouaraba/comfyui-krea2edit/tree/86f886dac23013d88996e3a2e99093ba44d322fb)
+as an opt-in standalone path. It is not ordinary img2img: the reference enters
+Qwen3-VL with the instruction for semantic grounding and also enters the DiT as
+clean VAE tokens. Source tokens use RoPE frame 1 (and optional frame 2), while
+the noisy target remains frame 0.
+
+```toml
+# Omit edit-image to keep normal text-to-image behavior.
+edit-image = "/data/krea2/faces/reference.jpg"
+# edit-image-b = "/data/krea2/faces/subject.jpg" # optional two-reference mode
+edit-lora = "krea2_identity_edit_v1_2.safetensors"
+edit-lora-strength = 1.0
+edit-fit-mode = "fit"
+edit-grounding-px = 768
+edit-ref-boost = 4.0
+edit-ref-boost-a = 1.0
+edit-prompt-prefix = "Use only the reference person's facial identity for the main female character"
+# edit-ref-boost-mask = "/data/krea2/faces/reference-mask.png"
+
+# Avoid unrelated style adapters unless combining them intentionally.
+loras = []
+width = 1024
+height = 1024
+steps = 10
+cfg = 1.0
+sampler = "euler"
+scheduler = "simple"
+run-usdu = false
+```
+
+The identity adapter is added automatically when `edit-image` is set. In
+two-reference mode, `edit-image` is the scene and `edit-image-b` is the
+subject. One reference image is broadcast across the configured output batch.
+`fit` is the training-matched v1.2 pixel-space geometry; use `crop` only with
+v1/v1.1 adapters. `edit-ref-boost = 1` is neutral, `4` is the upstream strong
+likeness preset, and values above 10 tend to over-copy. A grayscale boost mask
+restricts the last-reference boost to selected regions and receives the same
+pixel-space fit/crop transform as that reference. Neutral boost also retains
+the fused FlashAttention path; non-neutral boost requires an additive attention
+bias and is materially slower at native 2048-class resolutions.
+
+Grounding at 384–768 px is in-distribution; 512 can improve stubborn scene
+changes, while 1024 can improve face detail. Keep generation at or below about
+2 MP. Euler is recommended because SDE noise can disrupt the reference-copy
+channel. Turbo normally uses CFG 1; Raw supports CFG above 1 and Krea2Pipe
+automatically grounds the negative prompt on the same references. The edit
+path currently rejects UltimateSDUpscale because its tiled diffusion pass does
+not carry source tokens; SeedVR2 and the final non-diffusion blend remain
+available.
+
+Use a concise restaging instruction such as `Create a photo of this person at
+a night market.` Describe the intended change rather than adding repeated
+identity, pose, or background-preservation clauses; unspecified content is
+preserved by the edit conditioning. For a substantial pose change, state the
+framing and action explicitly. If the source pose dominates, lowering
+`edit-ref-boost` from 4 to 3 and `edit-grounding-px` from 768 to 512 gives the
+target more freedom.
+
+The built-in edit system prompt tells Qwen to focus on stable facial structure
+and ignore expression, gaze, hair, accessories, makeup, pose, body, clothing,
+background, lighting, camera angle, and composition. The generation prompt
+controls all of those ignored attributes. Set `edit-system-prompt` to a
+non-empty string only to override this behavior.
+
+While edit mode is enabled, `edit-prompt-prefix` is prepended once before Qwen
+encoding to assign only the reference facial identity to the main female
+character. Set it to an empty string to disable automatic prefixing. Normal
+text-to-image prompts are never changed. The DiT still receives VAE tokens for
+the complete reference, so use a tightly cropped face reference when strict
+face-only transfer is required.
+
+A native 2048×2048 edit is 4.19 MP and exceeds the recommended range, which can
+produce split or duplicated subjects. For a final 2048×2048 image, generate at
+1408×1408 (1.98 MP) and enable SeedVR2 with a 2048 px target instead.
+
+The Qwen checkpoint must include `model.visual.*` tensors. Vision weights are
+loaded lazily only when edit mode is enabled, so text-to-image startup and VRAM
+behavior are unchanged. The port preserves the upstream Apache-2.0 license at
+`src/krea2pipe/third_party/ComfyUI-Krea2Edit.LICENSE`.
 
 ### Corrected ComfyUI comparison
 
@@ -774,7 +902,9 @@ intermediate contains two forms of metadata:
 
 PNG stores these as `parameters` and `krea2pipe` text chunks. JPEG and WebP
 store the parameters in EXIF `UserComment` and the JSON manifest in EXIF
-`ImageDescription`. Read the structured manifest directly:
+`ImageDescription`. PNG uses fast level-1 lossless compression so saving a
+4096-class output does not dominate generation time. Read the structured
+manifest directly:
 
 ```python
 import socket
@@ -838,6 +968,7 @@ src/krea2pipe/
   pipeline.py      Krea2Pipeline: encode / sample / decode
   sampling.py      ModelSamplingFlux, schedulers, euler & euler_ancestral
   models/          dit.py (Krea 2 single-stream DiT), vae.py (Wan VAE), text_encoder.py
+  edit.py          grounded-reference fitting, RoPE, attention bias, and edit forward
   loaders.py       model-root checkpoint loading
   lora.py          LoRA weight merging
   nodes.py         resolution, arithmetic, metadata, and saving utilities

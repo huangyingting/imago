@@ -221,7 +221,12 @@ def save_image(
                     info.add_text("parameters", metadata)
                 if manifest_text:
                     info.add_itxt(image_metadata.PNG_KEY, manifest_text, zip=True)
-                img.save(temporary, format="PNG", pnginfo=info, optimize=True)
+                img.save(
+                    temporary,
+                    format="PNG",
+                    pnginfo=info,
+                    compress_level=1,
+                )
             else:
                 image_format = "JPEG" if extension in {"jpg", "jpeg"} else extension.upper()
                 img.save(temporary, format=image_format, optimize=True, quality=quality)

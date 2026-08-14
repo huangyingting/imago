@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import os
 import re
+import math
+import threading
+from collections.abc import Sequence
 
 import torch
 import torch.nn.functional as F
@@ -30,6 +33,18 @@ KREA2_TEMPLATE = (
     "quantity, text, spatial relationships of the objects and background:<|im_end|>\n"
     "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
 )
+
+KREA2_EDIT_SYSTEM_PROMPT = (
+    "Focus exclusively on the reference person's stable facial identity features: "
+    "facial structure and proportions, face shape, eyes, eyebrows, nose, lips, "
+    "jawline, skin tone, and distinctive facial details. Ignore expression, gaze, "
+    "hairstyle, hair color, hair accessories, makeup, jewelry, pose, body, clothing, "
+    "background, lighting, camera angle, and composition. Follow the user's generation "
+    "prompt for everything except facial identity."
+)
+VISION_START = "<|vision_start|>"
+VISION_END = "<|vision_end|>"
+IMAGE_PAD = "<|image_pad|>"
 
 IM_START = 151644
 TOKEN_USER = 872
@@ -85,6 +100,177 @@ QWEN3VL_4B_CONFIG = {
 }
 
 
+def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
+    """Build the grounded edit chat template."""
+    if image_count < 1:
+        raise ValueError("grounded edit conditioning requires at least one image")
+    system = system_prompt.strip() or KREA2_EDIT_SYSTEM_PROMPT
+    vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
+    return (
+        f"<|im_start|>system\n{system}<|im_end|>\n"
+        f"<|im_start|>user\n{vision}"
+        "{}<|im_end|>\n<|im_start|>assistant\n"
+    )
+
+
+def prepare_grounding_image(
+    image: torch.Tensor,
+    grounding_px: int = 768,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Prepare one BHWC image exactly like ComfyUI's Qwen3-VL Krea2 path."""
+    if image.ndim != 4 or image.shape[0] != 1 or image.shape[-1] < 3:
+        raise ValueError("each grounding reference must be one BHWC RGB image")
+    samples = image[..., :3].movedim(-1, 1).float()
+    height, width = samples.shape[-2:]
+    if grounding_px and max(height, width) > grounding_px:
+        scale = grounding_px / max(height, width)
+        samples = F.interpolate(
+            samples,
+            size=(round(height * scale), round(width * scale)),
+            mode="area",
+        )
+        height, width = samples.shape[-2:]
+
+    patch_size = 16
+    temporal_patch_size = 2
+    merge_size = 2
+    factor = patch_size * merge_size
+    min_pixels = 3136
+    max_pixels = 12845056
+    resized_height = round(height / factor) * factor
+    resized_width = round(width / factor) * factor
+    if resized_height * resized_width > max_pixels:
+        scale = math.sqrt((height * width) / max_pixels)
+        resized_height = max(
+            factor,
+            math.floor(height / scale / factor) * factor,
+        )
+        resized_width = max(
+            factor,
+            math.floor(width / scale / factor) * factor,
+        )
+    elif resized_height * resized_width < min_pixels:
+        scale = math.sqrt(min_pixels / (height * width))
+        resized_height = math.ceil(height * scale / factor) * factor
+        resized_width = math.ceil(width * scale / factor) * factor
+
+    samples = F.interpolate(
+        samples,
+        size=(resized_height, resized_width),
+        mode="bilinear",
+        align_corners=False,
+    )[0]
+    samples = samples * 2.0 - 1.0
+    grid_height = resized_height // patch_size
+    grid_width = resized_width // patch_size
+    grid = torch.tensor(
+        [[1, grid_height, grid_width]],
+        dtype=torch.long,
+        device=samples.device,
+    )
+
+    patches = samples.unsqueeze(0).repeat(temporal_patch_size, 1, 1, 1)
+    patches = patches.reshape(
+        1,
+        temporal_patch_size,
+        3,
+        grid_height // merge_size,
+        merge_size,
+        patch_size,
+        grid_width // merge_size,
+        merge_size,
+        patch_size,
+    )
+    patches = patches.permute(0, 3, 6, 4, 7, 2, 1, 5, 8)
+    patches = patches.reshape(
+        grid_height * grid_width,
+        3 * temporal_patch_size * patch_size * patch_size,
+    )
+    return patches, grid
+
+
+def multimodal_position_ids(
+    input_ids: torch.Tensor,
+    image_grids: Sequence[torch.Tensor],
+    image_token_id: int,
+    spatial_merge_size: int = 2,
+) -> torch.Tensor:
+    """Build Qwen3-VL 3-axis MRoPE positions for one multimodal prompt."""
+    if input_ids.ndim != 2 or input_ids.shape[0] != 1:
+        raise ValueError("grounded conditioning currently supports one prompt")
+    tokens = input_ids[0]
+    parts: list[torch.Tensor] = []
+    start = 0
+    for grid in image_grids:
+        matches = torch.nonzero(
+            tokens[start:] == image_token_id,
+            as_tuple=True,
+        )[0]
+        if matches.numel() == 0:
+            raise ValueError("grounded prompt is missing an image token span")
+        image_start = start + int(matches[0])
+        time, height, width = (
+            int(grid[0, 0]),
+            int(grid[0, 1]) // spatial_merge_size,
+            int(grid[0, 2]) // spatial_merge_size,
+        )
+        image_length = time * height * width
+        if not torch.all(
+            tokens[image_start : image_start + image_length] == image_token_id
+        ):
+            raise ValueError("grounded prompt image-token count does not match its grid")
+
+        offset = int(parts[-1].max()) + 1 if parts else 0
+        text_length = image_start - start
+        if text_length:
+            parts.append(
+                torch.arange(
+                    text_length,
+                    device=tokens.device,
+                    dtype=torch.long,
+                ).view(1, -1).expand(3, -1)
+                + offset
+            )
+            offset += text_length
+        time_ids = (
+            torch.arange(time, device=tokens.device)
+            .view(-1, 1)
+            .expand(-1, height * width)
+            .flatten()
+        )
+        height_ids = (
+            torch.arange(height, device=tokens.device)
+            .view(1, -1, 1)
+            .expand(time, -1, width)
+            .flatten()
+        )
+        width_ids = (
+            torch.arange(width, device=tokens.device)
+            .view(1, 1, -1)
+            .expand(time, height, -1)
+            .flatten()
+        )
+        parts.append(
+            torch.stack([time_ids, height_ids, width_ids]).long() + offset
+        )
+        start = image_start + image_length
+
+    offset = int(parts[-1].max()) + 1 if parts else 0
+    if start < tokens.numel():
+        parts.append(
+            torch.arange(
+                tokens.numel() - start,
+                device=tokens.device,
+                dtype=torch.long,
+            ).view(1, -1).expand(3, -1)
+            + offset
+        )
+    positions = torch.cat(parts, dim=1)
+    if positions.shape[1] != input_ids.shape[1]:
+        raise ValueError("grounded position IDs do not cover the full prompt")
+    return positions.unsqueeze(1)
+
+
 class Krea2TextEncoder(torch.nn.Module):
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
                  tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
@@ -97,10 +283,14 @@ class Krea2TextEncoder(torch.nn.Module):
         self.dtype = dtype
         self.tokenizer = Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR)
         self.lm_head = None
+        self.checkpoint = checkpoint
+        self.config = Qwen3VLConfig(**QWEN3VL_4B_CONFIG)
+        self._visual = None
+        self._visual_on_device = False
+        self._visual_lock = threading.Lock()
 
-        config = Qwen3VLConfig(**QWEN3VL_4B_CONFIG)
         with torch.device("meta"):
-            model = Qwen3VLTextModel(config.text_config)
+            model = Qwen3VLTextModel(self.config.text_config)
         model = model.to(dtype)
 
         from .. import loaders
@@ -254,7 +444,7 @@ class Krea2TextEncoder(torch.nn.Module):
             model = model.to(dtype=dtype)
             self._on_device = bool(text_int8_specs)
         # Non-persistent RoPE buffers stay on meta after assign loading.
-        model.rotary_emb = type(model.rotary_emb)(config.text_config)
+        model.rotary_emb = type(model.rotary_emb)(self.config.text_config)
         if backend == "marlin" or text_int8_specs:
             model.rotary_emb.to(self.device)
         meta = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
@@ -266,6 +456,72 @@ class Krea2TextEncoder(torch.nn.Module):
         if text_int8_specs and reservation is not None:
             reservation.release()
             self._conversion_reservation = None
+
+    def _load_visual(self):
+        if self._visual is not None:
+            return self._visual
+        with self._visual_lock:
+            if self._visual is not None:
+                return self._visual
+            from transformers.models.qwen3_vl.modeling_qwen3_vl import (
+                Qwen3VLVisionModel,
+            )
+
+            from ..quantization import parse_quantized_checkpoint
+
+            with torch.device("meta"):
+                visual = Qwen3VLVisionModel(self.config.vision_config)
+            visual = visual.to(self.dtype)
+            expected_keys = set(visual.state_dict())
+            checkpoint = parse_quantized_checkpoint(
+                load_file(self.checkpoint),
+                label="Qwen",
+                allow_mixed=True,
+            ).select_prefix(
+                "model.visual.",
+                expected_keys,
+                label="Qwen vision tower",
+            )
+            if checkpoint.kind != "compute":
+                raise ValueError(
+                    "grounded editing currently requires compute-dtype Qwen "
+                    "vision weights"
+                )
+            converted = {
+                key: value.to(dtype=self.dtype)
+                for key, value in checkpoint.state.items()
+            }
+            missing, unexpected = visual.load_state_dict(
+                converted,
+                strict=False,
+                assign=True,
+            )
+            if missing or unexpected:
+                raise RuntimeError(
+                    "Qwen vision weight mismatch: "
+                    f"missing={missing[:5]} unexpected={unexpected[:5]}"
+                )
+            head_dim = (
+                self.config.vision_config.hidden_size
+                // self.config.vision_config.num_heads
+            )
+            visual.rotary_pos_emb = type(visual.rotary_pos_emb)(
+                head_dim // 2
+            )
+            meta = [
+                name
+                for name, tensor in (
+                    list(visual.named_parameters())
+                    + list(visual.named_buffers())
+                )
+                if tensor.is_meta
+            ]
+            if meta:
+                raise RuntimeError(
+                    f"Qwen vision tensors left on meta device: {meta[:5]}"
+                )
+            self._visual = visual.eval().requires_grad_(False)
+            return self._visual
 
     def to_device(self):
         if not self._on_device:
@@ -283,6 +539,14 @@ class Krea2TextEncoder(torch.nn.Module):
                 if reservation is not None:
                     reservation.release()
                     self._conversion_reservation = None
+        visual = getattr(self, "_visual", None)
+        if visual is not None and not getattr(
+            self,
+            "_visual_on_device",
+            False,
+        ):
+            visual.to(self.device)
+            self._visual_on_device = True
 
     def offload(self):
         if self._on_device and not self.keep_loaded:
@@ -291,6 +555,13 @@ class Krea2TextEncoder(torch.nn.Module):
                 lm_head.to("cpu")
             torch.cuda.empty_cache()
             self._on_device = False
+        if (
+            getattr(self, "_visual", None) is not None
+            and getattr(self, "_visual_on_device", False)
+            and not self.keep_loaded
+        ):
+            self._visual.to("cpu")
+            self._visual_on_device = False
 
     def tokenize(self, prompt: str) -> list[int]:
         return self.tokenizer(KREA2_TEMPLATE.format(prompt), add_special_tokens=False)["input_ids"]
@@ -332,6 +603,115 @@ class Krea2TextEncoder(torch.nn.Module):
         cond = stacked.reshape(b, seq, n * h)
         self.offload()
         return cond
+
+    @torch.no_grad()
+    def encode_grounded(
+        self,
+        prompt: str,
+        images: Sequence[torch.Tensor],
+        grounding_px: int = 768,
+        system_prompt: str = "",
+    ) -> torch.Tensor:
+        """Encode an edit instruction together with one or two source images."""
+        if not images:
+            return self.encode(prompt)
+        if len(images) > 2:
+            raise ValueError("Krea2 Edit supports at most two reference images")
+        visual = self._load_visual()
+        self.to_device()
+
+        image_features: list[torch.Tensor] = []
+        image_grids: list[torch.Tensor] = []
+        deepstack_features: list[list[torch.Tensor]] = []
+        image_lengths: list[int] = []
+        for image in images:
+            patches, grid = prepare_grounding_image(image, grounding_px)
+            grid = grid.to(self.device)
+            patches = patches.to(
+                self.device,
+                dtype=next(visual.parameters()).dtype,
+            )
+            merged, deepstack = visual(patches, grid_thw=grid)
+            image_features.append(merged)
+            image_grids.append(grid)
+            deepstack_features.append(deepstack)
+            image_lengths.append(
+                int(grid.prod()) // self.config.vision_config.spatial_merge_size**2
+            )
+
+        template = krea2_edit_template(len(images), system_prompt)
+        conversation = template.format(prompt)
+        placeholder = "<|krea2_image_placeholder|>"
+        for image_length in image_lengths:
+            conversation = conversation.replace(
+                IMAGE_PAD,
+                placeholder * image_length,
+                1,
+            )
+        conversation = conversation.replace(placeholder, IMAGE_PAD)
+        tokens = self.tokenizer(
+            conversation,
+            add_special_tokens=False,
+        )["input_ids"]
+        input_ids = torch.tensor(
+            [tokens],
+            dtype=torch.long,
+            device=self.device,
+        )
+        image_mask = input_ids == self.config.image_token_id
+        merged_features = torch.cat(image_features, dim=0).to(
+            self.device,
+            self.dtype,
+        )
+        if int(image_mask.sum()) != merged_features.shape[0]:
+            raise ValueError(
+                "Qwen image features and image-token placeholders do not match"
+            )
+
+        inputs_embeds = self.model.embed_tokens(input_ids)
+        inputs_embeds = inputs_embeds.masked_scatter(
+            image_mask.unsqueeze(-1).expand_as(inputs_embeds),
+            merged_features,
+        )
+        visual_positions = image_mask
+        deepstack = [
+            torch.cat(
+                [features[index] for features in deepstack_features],
+                dim=0,
+            ).to(self.device, self.dtype)
+            for index in range(len(deepstack_features[0]))
+        ]
+        position_ids = multimodal_position_ids(
+            input_ids,
+            image_grids,
+            self.config.image_token_id,
+            self.config.vision_config.spatial_merge_size,
+        )
+        attention_mask = torch.ones_like(input_ids)
+        output = self.model(
+            input_ids=None,
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            position_ids=position_ids,
+            visual_pos_masks=visual_positions,
+            deepstack_visual_embeds=deepstack,
+            output_hidden_states=True,
+            use_cache=False,
+        )
+        stacked = torch.stack(
+            [output.hidden_states[index] for index in self.tap_layers],
+            dim=2,
+        )
+        template_end = self._template_end(tokens)
+        stacked = stacked[:, template_end:]
+        batch, sequence, layers, hidden = stacked.shape
+        conditioning = stacked.reshape(
+            batch,
+            sequence,
+            layers * hidden,
+        )
+        self.offload()
+        return conditioning
 
     @torch.inference_mode()
     def generate_prompt(
