@@ -156,10 +156,10 @@ def parse_quantized_checkpoint(
 ) -> QuantizedCheckpoint:
     """Extract supported quantization metadata into one shared representation."""
     from .int8 import extract_int8_convrot
-    from .marlin import extract_comfy_fp8_scales
+    from .marlin import extract_fp8_scale_metadata
 
     cleaned, int8_specs = extract_int8_convrot(state)
-    cleaned, fp8_scales, scaled_fp8 = extract_comfy_fp8_scales(cleaned)
+    cleaned, fp8_scales, scaled_fp8 = extract_fp8_scale_metadata(cleaned)
     return _build_quantized_checkpoint(
         cleaned,
         fp8_scales,

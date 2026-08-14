@@ -28,7 +28,11 @@ def tensor_to_pil(image: Tensor, index: int = 0) -> Image.Image:
 
 # --- resizing ----------------------------------------------------------------------
 
-def lanczos(samples: Tensor, width: int, height: int) -> Tensor:
+def resize_lanczos_bchw(
+    samples: Tensor,
+    width: int,
+    height: int,
+) -> Tensor:
     """PIL-based Lanczos resize operating on BCHW tensors."""
     def resize_one(image: Tensor) -> Tensor:
         array = np.clip(
@@ -53,7 +57,13 @@ def lanczos(samples: Tensor, width: int, height: int) -> Tensor:
     return result.to(samples.device, samples.dtype)
 
 
-def common_upscale(samples: Tensor, width: int, height: int, upscale_method: str, crop: str) -> Tensor:
+def resize_bchw(
+    samples: Tensor,
+    width: int,
+    height: int,
+    method: str,
+    crop: str,
+) -> Tensor:
     """Resize a 4D BCHW tensor with optional center cropping."""
     if crop == "center":
         old_width = samples.shape[-1]
@@ -69,13 +79,23 @@ def common_upscale(samples: Tensor, width: int, height: int, upscale_method: str
     else:
         s = samples
 
-    if upscale_method == "lanczos":
-        return lanczos(s, width, height)
-    return torch.nn.functional.interpolate(s, size=(height, width), mode=upscale_method)
+    if method == "lanczos":
+        return resize_lanczos_bchw(s, width, height)
+    return torch.nn.functional.interpolate(
+        s,
+        size=(height, width),
+        mode=method,
+    )
 
 
-def image_scale(image: Tensor, upscale_method: str, width: int, height: int, crop: str = "disabled") -> Tensor:
-    """``ImageScale`` node (nodes.py) - BHWC in, BHWC out."""
+def resize_bhwc(
+    image: Tensor,
+    method: str,
+    width: int,
+    height: int,
+    crop: str = "disabled",
+) -> Tensor:
+    """Resize a BHWC image batch, preserving aspect when one dimension is zero."""
     if width == 0 and height == 0:
         return image
     samples = image.movedim(-1, 1)
@@ -83,18 +103,18 @@ def image_scale(image: Tensor, upscale_method: str, width: int, height: int, cro
         width = max(1, round(samples.shape[3] * height / samples.shape[2]))
     elif height == 0:
         height = max(1, round(samples.shape[2] * width / samples.shape[3]))
-    return common_upscale(samples, width, height, upscale_method, crop).movedim(1, -1)
+    return resize_bchw(samples, width, height, method, crop).movedim(1, -1)
 
 
-def get_image_size(image: Tensor) -> tuple[int, int, int]:
-    """``GetImageSize`` node -> (width, height, batch_size)."""
+def image_dimensions(image: Tensor) -> tuple[int, int, int]:
+    """Return ``(width, height, batch_size)`` for a BHWC image tensor."""
     return int(image.shape[2]), int(image.shape[1]), int(image.shape[0])
 
 
 # --- tiled upscale-model inference --------------------------------------------------
 
 @torch.no_grad()
-def tiled_scale(
+def tiled_upscale(
     samples: Tensor,
     function: Callable[[Tensor], Tensor],
     tile_x: int = 64,
@@ -152,7 +172,13 @@ def tiled_scale(
     return out / out_div
 
 
-def get_tiled_scale_steps(width, height, tile_x, tile_y, overlap) -> int:
+def count_upscale_tiles(
+    width: int,
+    height: int,
+    tile_x: int,
+    tile_y: int,
+    overlap: int,
+) -> int:
     rows = math.ceil((height - overlap) / (tile_y - overlap))
     cols = math.ceil((width - overlap) / (tile_x - overlap))
     return rows * cols

@@ -93,7 +93,7 @@ def test_upscale_model_is_4x(model_root):
     from krea2pipe import loaders, upscale
 
     model = loaders.load_upscale_model("4xNomosWebPhoto_RealPLKSR.pth")
-    out = upscale.image_upscale_with_model(model, torch.rand(1, 64, 64, 3))
+    out = upscale.upscale_with_model(model, torch.rand(1, 64, 64, 3))
     assert out.shape == (1, 256, 256, 3)
 
 
@@ -431,8 +431,8 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
     pipeline = Krea2Pipeline(
         Krea2Models(
             model_root=model_root,
-            unet_name=dit.name,
-            clip_name=qwen.name,
+            dit_model_name=dit.name,
+            text_encoder_model_name=qwen.name,
             loras=[(lora.name, 0.6)],
             int8_backend="auto",
         )
@@ -458,11 +458,13 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
 
 @pytest.fixture(scope="module")
 def seedvr2_input():
-    from krea2pipe import imageutil
+    from krea2pipe import image_ops
 
     path = REPO / "tests" / "data" / "seedvr2_input.png"
     if path.exists():
-        return imageutil.pil_to_tensor(__import__("PIL.Image", fromlist=["Image"]).open(path))
+        return image_ops.pil_to_tensor(
+            __import__("PIL.Image", fromlist=["Image"]).open(path)
+        )
     torch.manual_seed(0)
     base = torch.rand(1, 3, 16, 16)
     return torch.nn.functional.interpolate(

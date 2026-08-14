@@ -420,8 +420,8 @@ def test_int8_conversion_size_expands_only_marked_weights():
     ) == 8 * 256 * 2 + 256 * 2 + 16 * 8
 
 
-def test_comfy_scaled_fp8_metadata_is_extracted():
-    from krea2pipe.marlin import extract_comfy_fp8_scales
+def test_legacy_scaled_fp8_metadata_is_extracted():
+    from krea2pipe.marlin import extract_fp8_scale_metadata
 
     state = {
         "model.scaled_fp8": torch.ones(2),
@@ -433,15 +433,15 @@ def test_comfy_scaled_fp8_metadata_is_extracted():
         "model.norm.weight": torch.ones(64),
     }
 
-    cleaned, scales, scaled = extract_comfy_fp8_scales(state)
+    cleaned, scales, scaled = extract_fp8_scale_metadata(state)
 
     assert scaled
     assert set(cleaned) == {"model.layer.weight", "model.norm.weight"}
     assert scales == {"model.layer.weight": torch.tensor(0.25)}
 
 
-def test_modern_comfy_scaled_fp8_metadata_is_extracted():
-    from krea2pipe.marlin import extract_comfy_fp8_scales
+def test_embedded_scaled_fp8_metadata_is_extracted():
+    from krea2pipe.marlin import extract_fp8_scale_metadata
 
     config = torch.tensor(
         list(json.dumps({
@@ -459,7 +459,7 @@ def test_modern_comfy_scaled_fp8_metadata_is_extracted():
         "model.norm.weight": torch.ones(64),
     }
 
-    cleaned, scales, scaled = extract_comfy_fp8_scales(state)
+    cleaned, scales, scaled = extract_fp8_scale_metadata(state)
 
     assert scaled
     assert set(cleaned) == {"model.layer.weight", "model.norm.weight"}
@@ -467,7 +467,7 @@ def test_modern_comfy_scaled_fp8_metadata_is_extracted():
 
 
 def test_file_metadata_style_weight_scales_mark_checkpoint_as_scaled():
-    from krea2pipe.marlin import extract_comfy_fp8_scales
+    from krea2pipe.marlin import extract_fp8_scale_metadata
 
     state = {
         "model.layer.weight": torch.ones(
@@ -476,7 +476,7 @@ def test_file_metadata_style_weight_scales_mark_checkpoint_as_scaled():
         "model.layer.weight_scale": torch.tensor(0.125),
     }
 
-    cleaned, scales, scaled = extract_comfy_fp8_scales(state)
+    cleaned, scales, scaled = extract_fp8_scale_metadata(state)
 
     assert scaled
     assert set(cleaned) == {"model.layer.weight"}
@@ -484,7 +484,7 @@ def test_file_metadata_style_weight_scales_mark_checkpoint_as_scaled():
 
 
 def test_scaled_fp8_metadata_requires_every_matrix_scale():
-    from krea2pipe.marlin import extract_comfy_fp8_scales
+    from krea2pipe.marlin import extract_fp8_scale_metadata
 
     state = {
         "model.first.weight": torch.ones(
@@ -497,7 +497,7 @@ def test_scaled_fp8_metadata_requires_every_matrix_scale():
     }
 
     with pytest.raises(RuntimeError, match="missing weight scales"):
-        extract_comfy_fp8_scales(state)
+        extract_fp8_scale_metadata(state)
 
 
 def test_scaled_fp8_embedding_dequantizes_selected_rows_only():

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 # Seed variance adapts harukimix/KreaSeedVarianceEnhancer (MIT-0, 1515d23).
-# Text fusion adapts capitan01R/ComfyUI-Krea2T-Enhancer (MIT, 6666ffb);
-# see third_party/ComfyUI-Krea2T-Enhancer.LICENSE.
+# Text fusion adapts capitan01R/Krea2T-Enhancer (MIT, 6666ffb);
+# see third_party/Krea2T-Enhancer.LICENSE.
 
 import math
 

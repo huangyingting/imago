@@ -28,12 +28,21 @@ from PIL import Image, ImageDraw, ImageFilter
 from torch import Tensor
 from tqdm.auto import tqdm
 
-from .imageutil import pil_to_tensor, tensor_to_pil
-from .upscale import image_upscale_with_model
+from .image_ops import pil_to_tensor, tensor_to_pil
+from .upscale import upscale_with_model
 
 logger = logging.getLogger(__name__)
 
 MODEL_UPSCALE_TILE = 512
+
+
+def calculate_tile_dimension(
+    base_dimension: int,
+    upscale_by: float,
+    padding: int = 96,
+) -> int:
+    """Choose a redraw tile spanning half the padded upscaled dimension."""
+    return round((base_dimension * upscale_by + padding * 2) / 2)
 
 
 def _parallel_map(function, values):
@@ -159,7 +168,7 @@ class UltimateSDUpscale:
         scale_factor = math.ceil(max(target) / max(images[0].width, images[0].height))
         tensor = torch.cat(_parallel_map(pil_to_tensor, images), dim=0)
         for _ in get_factors(scale_factor):
-            tensor = image_upscale_with_model(
+            tensor = upscale_with_model(
                 self.upscale_model,
                 tensor,
                 tile=MODEL_UPSCALE_TILE,

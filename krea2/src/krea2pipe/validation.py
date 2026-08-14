@@ -13,7 +13,15 @@ from typing import TYPE_CHECKING
 import torch
 from safetensors import safe_open
 
-from . import blend, color_match, edit, enhancers, loaders, nodes, sampling
+from . import (
+    blend,
+    color_match,
+    edit,
+    enhancers,
+    image_output,
+    loaders,
+    sampling,
+)
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .quantization import parse_quantized_checkpoint
@@ -53,8 +61,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     """Validate values without touching the filesystem or loading models."""
     for option, value in (
         ("model-root", cfg.model_root),
-        ("unet", cfg.unet_name),
-        ("clip", cfg.clip_name),
+        ("dit-model", cfg.dit_model_name),
+        ("text-encoder-model", cfg.text_encoder_model_name),
         ("vae", cfg.vae_name),
         ("upscale-model", cfg.upscale_model_name),
         ("blend-upscale-model", cfg.blend_upscale_model_name),
@@ -370,8 +378,8 @@ def _validate_edit_vision_weights(text_encoder: Path) -> None:
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
     relative_models = [
-        cfg.unet_name,
-        cfg.clip_name,
+        cfg.dit_model_name,
+        cfg.text_encoder_model_name,
         cfg.vae_name,
         *(name for name, strength in cfg.resolve_loras() if strength),
     ]
@@ -386,11 +394,16 @@ def validate_models(cfg: WorkflowConfig) -> None:
         if not root.is_dir():
             raise FileNotFoundError(f"model-root directory not found: {root}")
 
-    _required_model(cfg, "diffusion_models", cfg.unet_name, "Krea 2 checkpoint")
+    _required_model(
+        cfg,
+        "diffusion_models",
+        cfg.dit_model_name,
+        "Krea 2 checkpoint",
+    )
     text_encoder = _required_model(
         cfg,
         "text_encoders",
-        cfg.clip_name,
+        cfg.text_encoder_model_name,
         "text encoder",
     )
     _required_model(cfg, "vae", cfg.vae_name, "image VAE")
@@ -482,7 +495,7 @@ def prepare_output(cfg: WorkflowConfig) -> None:
     _prepare_writable_directory(cfg.state_dir, "state-dir")
     path = _prepare_writable_directory(cfg.output_dir, "output-dir")
     width, height = cfg.resolve_size()
-    target, _basename = nodes.resolve_output_target(
+    target, _basename = image_output.resolve_output_target(
         str(path),
         cfg.filename,
         cfg.subdir,

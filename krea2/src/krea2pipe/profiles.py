@@ -36,8 +36,8 @@ _COMMON = {
     "seed-variance-mask-starts-at": "beginning",
     "prompt-adherence-strength": 0.0,
     "prompt-adherence-text-scale": 1.0,
-    "unet": "moodyKrea2Mix_v50BF16.safetensors",
-    "clip": "qwen3vl_4b_bf16.safetensors",
+    "dit-model": "moodyKrea2Mix_v50BF16.safetensors",
+    "text-encoder-model": "qwen3vl_4b_bf16.safetensors",
     "vae": "qwen_image_vae.safetensors",
     "fp8-backend": "auto",
     "int8-backend": "auto",
@@ -135,6 +135,8 @@ PROFILE_MANAGED_KEYS = frozenset(
         *_IDENTITY_EDIT.keys(),
         "lora",
         "lora-strength",
+        "unet",
+        "clip",
     }
 )
 
