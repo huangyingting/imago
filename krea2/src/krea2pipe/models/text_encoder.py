@@ -16,6 +16,7 @@ import re
 import math
 import threading
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
@@ -41,6 +42,17 @@ KREA2_EDIT_SYSTEM_PROMPT = (
     "hairstyle, hair color, hair accessories, makeup, jewelry, pose, body, clothing, "
     "background, lighting, camera angle, and composition. Follow the user's generation "
     "prompt for everything except facial identity."
+)
+IMAGE_ANALYSIS_SYSTEM_PROMPT = (
+    "You are a meticulous image-quality reviewer. Describe only visible evidence "
+    "and do not invent details. Evaluate subject matter, composition, lighting, "
+    "color, focus, anatomy, object integrity, text rendering, repeated or merged "
+    "elements, edge artifacts, and overall realism. When the user supplies the "
+    "generation prompt, compare the image against it without paraphrasing that prompt. "
+    "Complete all four sections in at most 220 words: DESCRIPTION (at most 80 words), "
+    "ISSUES (at most six concise bullets), PROMPT ADHERENCE (at most 60 words), and "
+    "VERDICT (one sentence). For every issue, state where it appears and why it is a "
+    "defect; write 'None observed' when appropriate."
 )
 VISION_START = "<|vision_start|>"
 VISION_END = "<|vision_end|>"
@@ -111,6 +123,30 @@ def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
         f"<|im_start|>user\n{vision}"
         "{}<|im_end|>\n<|im_start|>assistant\n"
     )
+
+
+def image_analysis_template(image_count: int, system_prompt: str = "") -> str:
+    """Build a Qwen3-VL image-analysis chat template."""
+    if image_count < 1:
+        raise ValueError("image analysis requires at least one image")
+    system = system_prompt.strip() or IMAGE_ANALYSIS_SYSTEM_PROMPT
+    vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
+    return (
+        f"<|im_start|>system\n{system}<|im_end|>\n"
+        f"<|im_start|>user\n{vision}"
+        "{}<|im_end|>\n<|im_start|>assistant\n"
+    )
+
+
+@dataclass(frozen=True)
+class _MultimodalPrompt:
+    tokens: list[int]
+    input_ids: torch.Tensor
+    inputs_embeds: torch.Tensor
+    attention_mask: torch.Tensor
+    position_ids: torch.Tensor
+    visual_positions: torch.Tensor
+    deepstack_visual_embeds: list[torch.Tensor]
 
 
 def prepare_grounding_image(
@@ -604,22 +640,21 @@ class Krea2TextEncoder(torch.nn.Module):
         self.offload()
         return cond
 
-    @torch.no_grad()
-    def encode_grounded(
+    def _prepare_multimodal_prompt(
         self,
-        prompt: str,
+        conversation: str,
         images: Sequence[torch.Tensor],
-        grounding_px: int = 768,
-        system_prompt: str = "",
-    ) -> torch.Tensor:
-        """Encode an edit instruction together with one or two source images."""
+        grounding_px: int,
+    ) -> _MultimodalPrompt:
         if not images:
-            return self.encode(prompt)
-        if len(images) > 2:
-            raise ValueError("Krea2 Edit supports at most two reference images")
+            raise ValueError("multimodal prompting requires at least one image")
+        if conversation.count(IMAGE_PAD) != len(images):
+            raise ValueError(
+                "multimodal prompt must contain exactly one image slot per image"
+            )
+
         visual = self._load_visual()
         self.to_device()
-
         image_features: list[torch.Tensor] = []
         image_grids: list[torch.Tensor] = []
         deepstack_features: list[list[torch.Tensor]] = []
@@ -636,11 +671,10 @@ class Krea2TextEncoder(torch.nn.Module):
             image_grids.append(grid)
             deepstack_features.append(deepstack)
             image_lengths.append(
-                int(grid.prod()) // self.config.vision_config.spatial_merge_size**2
+                int(grid.prod())
+                // self.config.vision_config.spatial_merge_size**2
             )
 
-        template = krea2_edit_template(len(images), system_prompt)
-        conversation = template.format(prompt)
         placeholder = "<|krea2_image_placeholder|>"
         for image_length in image_lengths:
             conversation = conversation.replace(
@@ -673,7 +707,6 @@ class Krea2TextEncoder(torch.nn.Module):
             image_mask.unsqueeze(-1).expand_as(inputs_embeds),
             merged_features,
         )
-        visual_positions = image_mask
         deepstack = [
             torch.cat(
                 [features[index] for features in deepstack_features],
@@ -687,14 +720,43 @@ class Krea2TextEncoder(torch.nn.Module):
             self.config.image_token_id,
             self.config.vision_config.spatial_merge_size,
         )
-        attention_mask = torch.ones_like(input_ids)
+        return _MultimodalPrompt(
+            tokens=tokens,
+            input_ids=input_ids,
+            inputs_embeds=inputs_embeds,
+            attention_mask=torch.ones_like(input_ids),
+            position_ids=position_ids,
+            visual_positions=image_mask,
+            deepstack_visual_embeds=deepstack,
+        )
+
+    @torch.no_grad()
+    def encode_grounded(
+        self,
+        prompt: str,
+        images: Sequence[torch.Tensor],
+        grounding_px: int = 768,
+        system_prompt: str = "",
+    ) -> torch.Tensor:
+        """Encode an edit instruction together with one or two source images."""
+        if not images:
+            return self.encode(prompt)
+        if len(images) > 2:
+            raise ValueError("Krea2 Edit supports at most two reference images")
+
+        template = krea2_edit_template(len(images), system_prompt)
+        prepared = self._prepare_multimodal_prompt(
+            template.format(prompt),
+            images,
+            grounding_px,
+        )
         output = self.model(
             input_ids=None,
-            inputs_embeds=inputs_embeds,
-            attention_mask=attention_mask,
-            position_ids=position_ids,
-            visual_pos_masks=visual_positions,
-            deepstack_visual_embeds=deepstack,
+            inputs_embeds=prepared.inputs_embeds,
+            attention_mask=prepared.attention_mask,
+            position_ids=prepared.position_ids,
+            visual_pos_masks=prepared.visual_positions,
+            deepstack_visual_embeds=prepared.deepstack_visual_embeds,
             output_hidden_states=True,
             use_cache=False,
         )
@@ -702,7 +764,7 @@ class Krea2TextEncoder(torch.nn.Module):
             [output.hidden_states[index] for index in self.tap_layers],
             dim=2,
         )
-        template_end = self._template_end(tokens)
+        template_end = self._template_end(prepared.tokens)
         stacked = stacked[:, template_end:]
         batch, sequence, layers, hidden = stacked.shape
         conditioning = stacked.reshape(
@@ -712,6 +774,165 @@ class Krea2TextEncoder(torch.nn.Module):
         )
         self.offload()
         return conditioning
+
+    def _select_token(
+        self,
+        hidden: torch.Tensor,
+        generated: list[int],
+        generator: torch.Generator | None,
+        temperature: float,
+        top_k: int,
+        top_p: float,
+        repetition_penalty: float,
+    ) -> torch.Tensor:
+        lm_head = getattr(self, "lm_head", None)
+        logits = (
+            lm_head(hidden)
+            if lm_head is not None
+            else F.linear(hidden, self.model.embed_tokens.weight)
+        ).float()
+        if generated:
+            previous = torch.tensor(
+                sorted(set(generated)),
+                device=self.device,
+                dtype=torch.long,
+            )
+            scores = logits[:, previous]
+            logits[:, previous] = torch.where(
+                scores < 0,
+                scores * repetition_penalty,
+                scores / repetition_penalty,
+            )
+        if temperature == 0:
+            return logits.argmax(dim=-1, keepdim=True)
+        logits /= temperature
+        values, indices = torch.topk(
+            logits,
+            min(top_k, logits.shape[-1]),
+            dim=-1,
+        )
+        probabilities = torch.softmax(values, dim=-1)
+        cumulative = probabilities.cumsum(dim=-1)
+        excluded = cumulative > top_p
+        excluded[:, 1:] = excluded[:, :-1].clone()
+        excluded[:, 0] = False
+        probabilities.masked_fill_(excluded, 0)
+        probabilities /= probabilities.sum(dim=-1, keepdim=True)
+        selected = torch.multinomial(
+            probabilities,
+            1,
+            generator=generator,
+        )
+        return indices.gather(-1, selected)
+
+    @torch.inference_mode()
+    def analyze_images(
+        self,
+        images: Sequence[torch.Tensor],
+        prompt: str,
+        *,
+        grounding_px: int = 768,
+        max_new_tokens: int = 384,
+        seed: int = 0,
+        temperature: float = 0.0,
+        top_k: int = 50,
+        top_p: float = 0.9,
+        repetition_penalty: float = 1.05,
+        system_prompt: str = IMAGE_ANALYSIS_SYSTEM_PROMPT,
+    ) -> str:
+        """Describe images and identify visible quality or prompt-adherence issues."""
+        if not images:
+            raise ValueError("image analysis requires at least one image")
+        if len(images) > 4:
+            raise ValueError("image analysis supports at most four images")
+        if not prompt.strip():
+            raise ValueError("analysis prompt must not be empty")
+        if max_new_tokens < 1:
+            raise ValueError("max_new_tokens must be positive")
+        if temperature < 0:
+            raise ValueError("temperature must be non-negative")
+        if top_k < 1:
+            raise ValueError("top_k must be positive")
+        if not 0 < top_p <= 1:
+            raise ValueError("top_p must be in (0, 1]")
+        if repetition_penalty <= 0:
+            raise ValueError("repetition_penalty must be positive")
+        if not system_prompt.strip():
+            raise ValueError("system prompt must not be empty")
+
+        template = image_analysis_template(len(images), system_prompt)
+        prepared = self._prepare_multimodal_prompt(
+            template.format(prompt),
+            images,
+            grounding_px,
+        )
+        generator = (
+            torch.Generator(device=self.device).manual_seed(seed)
+            if temperature > 0
+            else None
+        )
+        generated: list[int] = []
+        output = self.model(
+            input_ids=None,
+            inputs_embeds=prepared.inputs_embeds,
+            attention_mask=prepared.attention_mask,
+            position_ids=prepared.position_ids,
+            visual_pos_masks=prepared.visual_positions,
+            deepstack_visual_embeds=prepared.deepstack_visual_embeds,
+            use_cache=True,
+        )
+        next_position = int(prepared.position_ids.max()) + 1
+
+        try:
+            for _ in range(max_new_tokens):
+                token = self._select_token(
+                    output.last_hidden_state[:, -1],
+                    generated,
+                    generator,
+                    temperature,
+                    top_k,
+                    top_p,
+                    repetition_penalty,
+                )
+                token_id = int(token.item())
+                if token_id == self.tokenizer.eos_token_id:
+                    break
+                generated.append(token_id)
+                position = next_position + len(generated) - 1
+                output = self.model(
+                    input_ids=token,
+                    past_key_values=output.past_key_values,
+                    position_ids=torch.full(
+                        (3, 1, 1),
+                        position,
+                        dtype=torch.long,
+                        device=self.device,
+                    ),
+                    use_cache=True,
+                )
+        finally:
+            self.offload()
+
+        text = self.tokenizer.decode(
+            generated,
+            skip_special_tokens=True,
+        ).strip()
+        text = re.sub(
+            r"<think>.*?</think>",
+            "",
+            text,
+            flags=re.DOTALL,
+        ).strip()
+        if "</think>" in text:
+            text = text.rsplit("</think>", 1)[-1].strip()
+        text = "\n".join(
+            line.rstrip()
+            for line in text.splitlines()
+            if line.strip()
+        )
+        if not text:
+            raise RuntimeError("Qwen returned an empty image analysis")
+        return text
 
     @torch.inference_mode()
     def generate_prompt(
@@ -751,34 +972,15 @@ class Krea2TextEncoder(torch.nn.Module):
                 use_cache=True,
             )
             past_key_values = output.past_key_values
-            hidden = output.last_hidden_state[:, -1]
-            lm_head = getattr(self, "lm_head", None)
-            logits = (
-                lm_head(hidden)
-                if lm_head is not None
-                else F.linear(hidden, self.model.embed_tokens.weight)
-            ).float()
-            if generated:
-                previous = torch.tensor(
-                    sorted(set(generated)), device=self.device, dtype=torch.long
-                )
-                scores = logits[:, previous]
-                logits[:, previous] = torch.where(
-                    scores < 0,
-                    scores * repetition_penalty,
-                    scores / repetition_penalty,
-                )
-            logits /= temperature
-            values, indices = torch.topk(logits, min(top_k, logits.shape[-1]), dim=-1)
-            probabilities = torch.softmax(values, dim=-1)
-            cumulative = probabilities.cumsum(dim=-1)
-            excluded = cumulative > top_p
-            excluded[:, 1:] = excluded[:, :-1].clone()
-            excluded[:, 0] = False
-            probabilities.masked_fill_(excluded, 0)
-            probabilities /= probabilities.sum(dim=-1, keepdim=True)
-            selected = torch.multinomial(probabilities, 1, generator=generator)
-            token = indices.gather(-1, selected)
+            token = self._select_token(
+                output.last_hidden_state[:, -1],
+                generated,
+                generator,
+                temperature,
+                top_k,
+                top_p,
+                repetition_penalty,
+            )
             token_id = int(token.item())
             if token_id == self.tokenizer.eos_token_id:
                 break
