@@ -24,6 +24,7 @@ from . import (
 )
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .profiles import CONFIG_SCHEMA
 from .quantization import parse_quantized_checkpoint
 from .seedvr2 import FP8_BACKENDS
 
@@ -59,6 +60,8 @@ def _string(value: object, option: str, *, allow_empty: bool = False) -> None:
 
 def validate_settings(cfg: WorkflowConfig) -> None:
     """Validate values without touching the filesystem or loading models."""
+    if cfg.config_schema != CONFIG_SCHEMA:
+        raise ValueError(f"config-schema must be {CONFIG_SCHEMA}")
     for option, value in (
         ("model-root", cfg.model_root),
         ("dit-model", cfg.dit_model_name),
@@ -92,9 +95,9 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     _string(cfg.subdir, "subdir", allow_empty=True)
     _string(cfg.edit_system_prompt, "edit-system-prompt", allow_empty=True)
     for option, value in (
-        ("edit-image", cfg.edit_image),
-        ("edit-image-b", cfg.edit_image_b),
-        ("edit-ref-boost-mask", cfg.edit_ref_boost_mask),
+        ("edit-subject-image", cfg.edit_subject_image),
+        ("edit-scene-image", cfg.edit_scene_image),
+        ("edit-subject-boost-mask", cfg.edit_subject_boost_mask),
     ):
         if value is not None:
             _string(value, option)
@@ -145,8 +148,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("prompt-adherence-strength", cfg.prompt_adherence_strength),
         ("prompt-adherence-text-scale", cfg.prompt_adherence_text_scale),
         ("edit-lora-strength", cfg.edit_lora_strength),
-        ("edit-ref-boost", cfg.edit_ref_boost),
-        ("edit-ref-boost-a", cfg.edit_ref_boost_a),
+        ("edit-subject-boost", cfg.edit_subject_boost),
+        ("edit-scene-boost", cfg.edit_scene_boost),
         ("color-match-strength", cfg.color_match_strength),
         ("blend-factor", cfg.blend_factor),
     ):
@@ -223,14 +226,16 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "edit-lora-strength must be greater than zero in edit mode"
         )
-    if not 0 <= cfg.edit_ref_boost <= 1000:
-        raise ValueError("edit-ref-boost must be between 0 and 1000")
-    if not 0 <= cfg.edit_ref_boost_a <= 1000:
-        raise ValueError("edit-ref-boost-a must be between 0 and 1000")
-    if cfg.edit_image_b is not None and not cfg.edit_enabled:
-        raise ValueError("edit-image-b requires edit-image")
-    if cfg.edit_ref_boost_mask is not None and not cfg.edit_enabled:
-        raise ValueError("edit-ref-boost-mask requires edit-image")
+    if not 0 <= cfg.edit_subject_boost <= 1000:
+        raise ValueError("edit-subject-boost must be between 0 and 1000")
+    if not 0 <= cfg.edit_scene_boost <= 1000:
+        raise ValueError("edit-scene-boost must be between 0 and 1000")
+    if cfg.edit_scene_image is not None and not cfg.edit_enabled:
+        raise ValueError("edit-scene-image requires edit-subject-image")
+    if cfg.edit_subject_boost_mask is not None and not cfg.edit_enabled:
+        raise ValueError(
+            "edit-subject-boost-mask requires edit-subject-image"
+        )
     if cfg.edit_enabled and cfg.run_usdu:
         raise ValueError(
             "UltimateSDUpscale is not supported in Krea2 Edit mode"
@@ -411,13 +416,13 @@ def validate_models(cfg: WorkflowConfig) -> None:
         if strength:
             _required_model(cfg, "loras", name, f"LoRA {name!r}")
     if cfg.edit_enabled:
-        _required_input_file(cfg.edit_image, "edit image")
-        if cfg.edit_image_b is not None:
-            _required_input_file(cfg.edit_image_b, "second edit image")
-        if cfg.edit_ref_boost_mask is not None:
+        _required_input_file(cfg.edit_subject_image, "edit subject image")
+        if cfg.edit_scene_image is not None:
+            _required_input_file(cfg.edit_scene_image, "edit scene image")
+        if cfg.edit_subject_boost_mask is not None:
             _required_input_file(
-                cfg.edit_ref_boost_mask,
-                "edit reference mask",
+                cfg.edit_subject_boost_mask,
+                "edit subject boost mask",
             )
         _validate_edit_vision_weights(text_encoder)
     if cfg.run_usdu:

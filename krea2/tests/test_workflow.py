@@ -13,21 +13,21 @@ def test_edit_prompt_prefix_is_applied_once_and_is_edit_only():
     assert (
         workflow.WorkflowConfig(
             prompt=original,
-            edit_image="reference.png",
+            edit_subject_image="reference.png",
         ).resolve_prompt()
         == f"{prefix}. {original}"
     )
     assert (
         workflow.WorkflowConfig(
             prompt=f"{prefix}. {original}",
-            edit_image="reference.png",
+            edit_subject_image="reference.png",
         ).resolve_prompt()
         == f"{prefix}. {original}"
     )
     assert (
         workflow.WorkflowConfig(
             prompt=original,
-            edit_image="reference.png",
+            edit_subject_image="reference.png",
             edit_prompt_prefix="",
         ).resolve_prompt()
         == original
@@ -115,8 +115,10 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     tmp_path,
     monkeypatch,
 ):
-    source = tmp_path / "source.png"
-    Image.new("RGB", (24, 16), (20, 40, 60)).save(source)
+    subject = tmp_path / "subject.png"
+    scene = tmp_path / "scene.png"
+    Image.new("RGB", (24, 16), (0, 0, 255)).save(subject)
+    Image.new("RGB", (24, 16), (255, 0, 0)).save(scene)
     calls = []
 
     class EditPipeline:
@@ -129,7 +131,16 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             **_kwargs,
         ):
             calls.append(
-                ("ground", prompt, len(references), grounding_px, system)
+                (
+                    "ground",
+                    prompt,
+                    tuple(
+                        int(reference[0, 0, 0].argmax())
+                        for reference in references
+                    ),
+                    grounding_px,
+                    system,
+                )
             )
             return torch.zeros(1, 2, 8)
 
@@ -149,7 +160,9 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             return torch.zeros(batch_size, 16, height // 8, width // 8)
 
         def sample_edit(self, *_args, **kwargs):
-            calls.append(("sample", kwargs["ref_boost"], kwargs["native_fit"]))
+            calls.append(
+                ("sample", kwargs["subject_boost"], kwargs["native_fit"])
+            )
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
@@ -165,8 +178,9 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     )
     cfg = workflow.WorkflowConfig(
         prompt="Change her coat to red.",
-        edit_image=str(source),
-        edit_ref_boost=4.0,
+        edit_subject_image=str(subject),
+        edit_scene_image=str(scene),
+        edit_subject_boost=4.0,
         width=32,
         height=32,
         loras=[],
@@ -186,11 +200,11 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
         (
             "ground",
             f"{workflow.DEFAULT_EDIT_PROMPT_PREFIX}. Change her coat to red.",
-            1,
+            (0, 2),
             768,
             "",
         ),
-        ("prepare", 1, 32, 32, "fit"),
+        ("prepare", 2, 32, 32, "fit"),
         ("sample", 4.0, True),
     ]
 
@@ -200,10 +214,13 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
     monkeypatch,
 ):
     source = tmp_path / "source.png"
+    scene = tmp_path / "scene.png"
     mask = tmp_path / "mask.png"
     Image.new("RGB", (24, 16), (20, 40, 60)).save(source)
+    Image.new("RGB", (24, 16), (60, 40, 20)).save(scene)
     Image.new("L", (24, 16), 255).save(mask)
     expected_source = workflow.metadata.input_id(str(source))
+    expected_scene = workflow.metadata.input_id(str(scene))
     expected_mask = workflow.metadata.input_id(str(mask))
     saved_manifest = None
 
@@ -264,8 +281,9 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
     )
     cfg = workflow.WorkflowConfig(
         prompt="Change her coat to red.",
-        edit_image=str(source),
-        edit_ref_boost_mask=str(mask),
+        edit_subject_image=str(source),
+        edit_scene_image=str(scene),
+        edit_subject_boost_mask=str(mask),
         width=32,
         height=32,
         loras=[],
@@ -280,5 +298,11 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
 
     workflow.run_workflow(cfg)
 
-    assert saved_manifest["base"]["edit"]["references"] == [expected_source]
-    assert saved_manifest["base"]["edit"]["ref_boost_mask"] == expected_mask
+    assert saved_manifest["base"]["edit"]["references"] == {
+        "subject": expected_source,
+        "scene": expected_scene,
+    }
+    assert (
+        saved_manifest["base"]["edit"]["subject_boost_mask"]
+        == expected_mask
+    )

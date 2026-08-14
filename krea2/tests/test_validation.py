@@ -119,25 +119,36 @@ def test_settings_reject_invalid_values(changes, message):
         validation.validate_settings(cfg)
 
 
-def test_edit_settings_require_primary_image_and_supported_stages():
-    with pytest.raises(ValueError, match="edit-image-b requires edit-image"):
+def test_edit_settings_require_subject_image_and_supported_stages():
+    with pytest.raises(
+        ValueError,
+        match="edit-scene-image requires edit-subject-image",
+    ):
         validation.validate_settings(
-            WorkflowConfig(edit_image_b="subject.jpg")
+            WorkflowConfig(edit_scene_image="scene.jpg")
         )
     with pytest.raises(
         ValueError,
         match="UltimateSDUpscale is not supported",
     ):
         validation.validate_settings(
-            WorkflowConfig(edit_image="source.jpg", run_usdu=True)
+            WorkflowConfig(
+                edit_subject_image="subject.jpg",
+                run_usdu=True,
+            )
         )
+
+
+def test_settings_reject_config_schema_v1():
+    with pytest.raises(ValueError, match="config-schema must be 2"):
+        validation.validate_settings(WorkflowConfig(config_schema=1))
 
 
 def _edit_preflight_config(tmp_path):
     cfg = _minimal_model_root(tmp_path)
     source = tmp_path / "source.png"
     source.touch()
-    cfg.edit_image = str(source)
+    cfg.edit_subject_image = str(source)
     cfg.edit_lora_name = "identity.safetensors"
     lora = tmp_path / "loras" / cfg.edit_lora_name
     lora.parent.mkdir()

@@ -140,9 +140,9 @@ stateDiagram-v2
 
 ### Configuration
 
-`config.py` parses only TOML, rejects unknown keys, permits only the
-`[pipeline-overrides]` table, and supports legacy flat configuration. It
-resolves profile values before constructing the workflow configuration.
+`config.py` parses only schema-2 TOML, rejects unknown keys, permits only the
+`[pipeline-overrides]` table, and requires pinned profile metadata. It resolves
+profile values before constructing the workflow configuration.
 
 Profile application is a separate mutation operation:
 
@@ -161,6 +161,9 @@ Profile application is a separate mutation operation:
 `PROFILE_MANAGED_KEYS` is the boundary used by parsing and migration. Canonical
 model keys are `dit-model` and `text-encoder-model`; old `unet` and `clip`
 spellings are accepted only as migration aliases.
+
+Identity Edit accepts only role-based `edit-subject-*` and `edit-scene-*`
+keys, which propagate unchanged into the workflow.
 
 Three profiles are exposed publicly. `identity-seedvr2-blend@1` is a
 first-class profile whose implementation composes the shared no-USDU settings
