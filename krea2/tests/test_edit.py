@@ -5,7 +5,9 @@ from krea2pipe import edit
 from krea2pipe.models.dit import Krea2Config, SingleStreamDiT
 from krea2pipe.models.text_encoder import (
     IMAGE_PAD,
+    IMAGE_ANALYSIS_SYSTEM_PROMPT,
     KREA2_EDIT_SYSTEM_PROMPT,
+    image_analysis_template,
     krea2_edit_template,
     multimodal_position_ids,
     prepare_grounding_image,
@@ -84,6 +86,17 @@ def test_grounded_template_defaults_to_face_identity_system_prompt():
     assert KREA2_EDIT_SYSTEM_PROMPT in template
     assert "stable facial identity features" in template
     assert "Follow the user's generation prompt" in template
+
+
+def test_image_analysis_template_has_one_slot_per_image():
+    template = image_analysis_template(2)
+
+    assert template.count(IMAGE_PAD) == 2
+    assert IMAGE_ANALYSIS_SYSTEM_PROMPT in template
+    assert "PROMPT ADHERENCE" in template
+    assert template.endswith(
+        "{}<|im_end|>\n<|im_start|>assistant\n"
+    )
 
 
 def test_multimodal_positions_cover_image_grid_and_trailing_text():

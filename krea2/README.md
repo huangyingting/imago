@@ -42,6 +42,22 @@ krea2pipe --config krea2pipe.toml --prompt \
 For a standalone checkout of `krea2`, `uv sync` and `uv run` continue to work
 normally with a project-local environment.
 
+### Image analysis
+
+The bundled Qwen3-VL-4B vision tower can describe generated images, compare
+them with the generation prompt embedded by krea2pipe, and report visible
+quality issues to JSONL:
+
+```bash
+krea2-analyze /data/krea2/output/AIID \
+  --limit 10 \
+  --output /data/krea2/output/AIID-analysis.jsonl
+```
+
+Use explicit image paths instead of a directory to select a representative
+sample. The stock `qwen3vl_4b_bf16.safetensors` checkpoint is the default and
+recommended reviewer; `--temperature 0` makes the report deterministic.
+
 ## Engineering documentation
 
 - [Design](docs/design.md): goals, constraints, configuration ownership, and

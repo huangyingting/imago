@@ -183,6 +183,15 @@ class Krea2Pipeline:
         """Generate one image prompt with the same resident Qwen model used for encoding."""
         return self.text_encoder.generate_prompt(theme, seed, system_prompt=system_prompt)
 
+    def analyze_images(
+        self,
+        images: list[Tensor],
+        prompt: str,
+        **kwargs,
+    ) -> str:
+        """Describe images and identify visible or prompt-adherence issues."""
+        return self.text_encoder.analyze_images(images, prompt, **kwargs)
+
     @staticmethod
     def empty_latent(width: int, height: int, batch_size: int = 1) -> Tensor:
         """Create an empty 16-channel latent batch."""

@@ -38,6 +38,7 @@ dev = [
 
 [project.scripts]
 krea2pipe = "krea2pipe.cli:main"
+krea2-analyze = "krea2pipe.image_analysis:main"
 
 [build-system]
 requires = ["hatchling"]
