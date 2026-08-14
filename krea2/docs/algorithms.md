@@ -411,7 +411,7 @@ reference tokens.
 
 ```mermaid
 flowchart LR
-    I[Edit reference BHWC] --> G[Fit or crop geometry]
+    I[Subject and optional scene BHWC] --> G[Fit or crop geometry]
     G --> V[VAE encode clean reference]
     G --> Q[Qwen3-VL vision patches]
     P[Prompt] --> Q
@@ -478,12 +478,12 @@ version, and latent geometry.
 The edit-aware DiT sequence is:
 
 ```text
-[text | clean reference A | optional clean reference B | noisy target]
+[text | optional clean scene | clean subject | noisy target]
 ```
 
 The forward pass returns only the target-token suffix. Optional attention bias
-increases attention to selected reference columns. A grayscale boost mask can
-limit the final reference's boosted region.
+uses independent scene and subject multipliers for their reference columns. A
+grayscale subject boost mask can limit the subject reference's boosted region.
 
 ## Model loading and LoRA application
 
@@ -808,9 +808,12 @@ PNG stores text chunks and uses lossless compression level 1. JPEG and WebP
 store parameters in EXIF `UserComment` and JSON in EXIF `ImageDescription`.
 JPEG and WebP honor configured quality.
 
-The run manifest records all pixel-affecting settings. Edit-reference and mask
-identifiers hash exact loaded bytes rather than only paths. Each file adds
-stage name, batch index, dimensions, and actual format.
+The schema-2 run manifest records all pixel-affecting settings. Edit references
+are keyed by `subject` and `scene`; their independent boosts and the subject
+boost mask use the same role names. Existing schema-2 manifests with ordered
+references remain readable. Reference and mask identifiers hash exact loaded
+bytes rather than only paths. Each file adds stage name, batch index,
+dimensions, and actual format.
 
 Absolute model paths are reduced to basenames. Input references are recorded as
 basename plus SHA-256, avoiding machine-local path disclosure while preserving

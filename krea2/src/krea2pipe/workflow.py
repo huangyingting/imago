@@ -31,6 +31,11 @@ from . import (
 )
 from .image_ops import image_dimensions
 from .pipeline import Krea2Models, Krea2Pipeline
+from .profiles import (
+    CONFIG_SCHEMA,
+    DEFAULT_PROFILE,
+    DEFAULT_PROFILE_REVISION,
+)
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .seedvr2 import SeedVR2Config
 from .validation import preflight
@@ -52,9 +57,9 @@ class WorkflowConfig:
     """Configuration for every standalone pipeline stage."""
 
     # --- profile provenance ---
-    config_schema: int = 1
-    pipeline_profile: str | None = None
-    profile_revision: int | None = None
+    config_schema: int = CONFIG_SCHEMA
+    pipeline_profile: str = DEFAULT_PROFILE
+    profile_revision: int = DEFAULT_PROFILE_REVISION
 
     # --- prompt ---
     prompt: Optional[str] = None
@@ -104,14 +109,14 @@ class WorkflowConfig:
     prompt_adherence_text_scale: float = 1.0
 
     # --- Krea2 Edit ---
-    edit_image: str | None = None
-    edit_image_b: str | None = None
+    edit_subject_image: str | None = None
+    edit_scene_image: str | None = None
     edit_lora_name: str = "krea2_identity_edit_v1_2.safetensors"
     edit_lora_strength: float = 1.0
     edit_fit_mode: str = "fit"
-    edit_ref_boost: float = 1.0
-    edit_ref_boost_a: float = 1.0
-    edit_ref_boost_mask: str | None = None
+    edit_subject_boost: float = 1.0
+    edit_scene_boost: float = 1.0
+    edit_subject_boost_mask: str | None = None
     edit_grounding_px: int = 768
     edit_system_prompt: str = ""
     edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
@@ -213,7 +218,7 @@ class WorkflowConfig:
 
     @property
     def edit_enabled(self) -> bool:
-        return self.edit_image is not None
+        return self.edit_subject_image is not None
 
     def resolve_seedvr2(self) -> SeedVR2Config:
         model_dir = self.seedvr2.model_dir or os.path.join(
@@ -427,21 +432,32 @@ def run_workflow(config: WorkflowConfig | None = None,
     say(f"base resolution: {width}x{height}")
 
     pipe = _cached_pipeline(cfg)
-    loaded_references = (
-        [
-            _load_input_image(path)
-            for path in (cfg.edit_image, cfg.edit_image_b)
-            if path is not None
-        ]
-        if cfg.edit_enabled
-        else []
+    loaded_subject = (
+        _load_input_image(cfg.edit_subject_image)
+        if cfg.edit_subject_image is not None
+        else None
     )
-    references = [reference.tensor for reference in loaded_references]
-    reference_ids = [
-        reference.identifier for reference in loaded_references
+    loaded_scene = (
+        _load_input_image(cfg.edit_scene_image)
+        if cfg.edit_scene_image is not None
+        else None
+    )
+    loaded_references = [
+        reference
+        for reference in (loaded_scene, loaded_subject)
+        if reference is not None
     ]
+    references = [reference.tensor for reference in loaded_references]
+    reference_ids = {
+        role: reference.identifier
+        for role, reference in (
+            ("scene", loaded_scene),
+            ("subject", loaded_subject),
+        )
+        if reference is not None
+    }
     reference_cache_keys = tuple(
-        identifier["sha256"] for identifier in reference_ids
+        reference.identifier["sha256"] for reference in loaded_references
     )
     edit_mask_id: dict[str, str] | None = None
 
@@ -507,9 +523,9 @@ def run_workflow(config: WorkflowConfig | None = None,
                 cfg.edit_fit_mode,
                 reference_keys=reference_cache_keys,
             )
-            if cfg.edit_ref_boost_mask:
-                loaded_mask = _load_input_mask(cfg.edit_ref_boost_mask)
-                ref_boost_mask = pipe.prepare_edit_mask(
+            if cfg.edit_subject_boost_mask:
+                loaded_mask = _load_input_mask(cfg.edit_subject_boost_mask)
+                subject_boost_mask = pipe.prepare_edit_mask(
                     loaded_mask.tensor,
                     references[-1],
                     width,
@@ -518,7 +534,7 @@ def run_workflow(config: WorkflowConfig | None = None,
                 )
                 edit_mask_id = loaded_mask.identifier
             else:
-                ref_boost_mask = None
+                subject_boost_mask = None
     prefetch()
 
     say(f"[2/6] sampling {cfg.steps} steps @ {width}x{height} (seed {cfg.seed})")
@@ -536,9 +552,9 @@ def run_workflow(config: WorkflowConfig | None = None,
                 cfg.scheduler,
                 negative_cond=negative_cond,
                 native_fit=native_fit,
-                ref_boost=cfg.edit_ref_boost,
-                ref_boost_a=cfg.edit_ref_boost_a,
-                ref_boost_mask=ref_boost_mask,
+                subject_boost=cfg.edit_subject_boost,
+                scene_boost=cfg.edit_scene_boost,
+                subject_boost_mask=subject_boost_mask,
                 prompt_adherence_strength=cfg.prompt_adherence_strength,
                 prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
                 source_cache_key=(

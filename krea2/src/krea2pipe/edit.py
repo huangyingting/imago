@@ -379,9 +379,9 @@ def prepare_edit(
     text_length: int,
     *,
     native_fit: bool,
-    ref_boost: float = 1.0,
-    ref_boost_a: float = 1.0,
-    ref_boost_mask: Tensor | None = None,
+    subject_boost: float = 1.0,
+    scene_boost: float = 1.0,
+    subject_boost_mask: Tensor | None = None,
     prepared_sources: PreparedSources | None = None,
 ) -> PreparedEdit:
     """Build an edit layout, optionally reusing projected source tokens."""
@@ -438,16 +438,16 @@ def prepare_edit(
 
     source_lengths = [tokens.shape[1] for tokens in sources.source_tokens]
     attention_bias = None
-    if ref_boost != 1.0 or (
-        len(sources.source_tokens) > 1 and ref_boost_a != 1.0
+    if subject_boost != 1.0 or (
+        len(sources.source_tokens) > 1 and scene_boost != 1.0
     ):
         boosts = (
-            [ref_boost_a] * (len(sources.source_tokens) - 1)
-            + [ref_boost]
+            [scene_boost] * (len(sources.source_tokens) - 1)
+            + [subject_boost]
         )
         attention_bias = _reference_attention_bias(
             boosts,
-            ref_boost_mask,
+            subject_boost_mask,
             text_length,
             source_lengths,
             sources.target_tokens,

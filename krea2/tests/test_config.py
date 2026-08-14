@@ -10,12 +10,64 @@ from types import SimpleNamespace
 import pytest
 
 import krea2pipe.cli as cli
+from krea2pipe import config as config_module
 from krea2pipe.cli import config_from_args, main, parse_args
+from krea2pipe.profiles import PROFILE_MANAGED_KEYS
+
+
+_PROFILE_METADATA = {
+    "config-schema",
+    "pipeline-profile",
+    "profile-revision",
+    "identity-edit",
+}
+
+
+def _write_config(file: Path, text: str) -> None:
+    """Write concise test input as a complete schema-2 configuration."""
+    raw = tomllib.loads(text)
+    normalized_keys = {
+        config_module._normalized_key(key)
+        for key in raw
+    }
+    if normalized_keys & _PROFILE_METADATA:
+        Path.write_text(file, text)
+        return
+
+    overrides = {
+        key: value
+        for key, value in raw.items()
+        if config_module._normalized_key(key) in PROFILE_MANAGED_KEYS
+    }
+    operational = {
+        key: value
+        for key, value in raw.items()
+        if key not in overrides
+    }
+    identity_edit = bool(
+        normalized_keys
+        & {
+            "edit-subject-image",
+            "edit-scene-image",
+        }
+    )
+    values = {
+        "config-schema": 2,
+        "pipeline-profile": "seedvr2-blend",
+        "profile-revision": 1,
+        "identity-edit": identity_edit,
+        **operational,
+    }
+    Path.write_text(
+        file,
+        config_module._render_mapping(values, overrides or None),
+    )
 
 
 def test_toml_config_supplies_service_options(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         'source = "/data/prompts"\n'
         'output-dir = "/data/output"\n'
@@ -31,7 +83,8 @@ def test_toml_config_supplies_service_options(tmp_path):
 
 def test_one_shot_prompt_keeps_toml_generation_settings(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         'source = "/config/prompts"\n'
         "reconcile-interval = 30\n"
@@ -46,15 +99,26 @@ def test_one_shot_prompt_keeps_toml_generation_settings(tmp_path):
 
 def test_config_rejects_unknown_options(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text("stpes = 8\n")
+    _write_config(file, "stpes = 8\n")
     with pytest.raises(SystemExit, match="unknown option 'stpes'"):
         parse_args(["--config", str(file)])
 
 
 def test_config_rejects_non_toml_files(tmp_path):
     file = tmp_path / "krea2pipe.yaml"
-    file.write_text("source: /data/prompts\n")
+    Path.write_text(file, "source: /data/prompts\n")
     with pytest.raises(SystemExit, match=r"configuration must be a \.toml file"):
+        parse_args(["--config", str(file)])
+
+
+def test_config_rejects_implicit_schema_v1(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    Path.write_text(file, 'output-dir = "output"\n')
+
+    with pytest.raises(
+        SystemExit,
+        match="schema-2 configuration requires",
+    ):
         parse_args(["--config", str(file)])
 
 
@@ -160,7 +224,8 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
 def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
@@ -182,7 +247,8 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
 
 def test_profile_rejects_managed_setting_at_top_level(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
@@ -201,17 +267,18 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
         "identity-edit = false\n",
     ],
 )
-def test_profile_metadata_requires_profile_name(tmp_path, metadata):
+def test_profile_metadata_requires_complete_schema_2_header(tmp_path, metadata):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(metadata)
+    _write_config(file, metadata)
 
-    with pytest.raises(SystemExit, match="requires pipeline-profile"):
+    with pytest.raises(SystemExit, match="schema-2 configuration requires"):
         parse_args(["--config", str(file)])
 
 
 def test_profile_metadata_accepts_underscore_aliases(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config_schema = 2\n"
         'pipeline_profile = "seedvr2-blend"\n'
         "profile_revision = 1\n"
@@ -225,11 +292,12 @@ def test_profile_metadata_accepts_underscore_aliases(tmp_path):
     assert args.profile_revision == 1
 
 
-def test_apply_profile_migrates_pipeline_keys_and_preserves_operations(
+def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     tmp_path,
 ):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'output-dir = "kept-output"\n'
         'log-level = "DEBUG"\n'
         'unet = "legacy-dit.safetensors"\n'
@@ -259,11 +327,27 @@ def test_apply_profile_migrates_pipeline_keys_and_preserves_operations(
     assert parse_args(["--config", str(file)]).run_usdu is False
 
 
+def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    Path.write_text(file, 'output-dir = "output"\n')
+
+    with pytest.raises(
+        SystemExit,
+        match="schema-2 configuration requires",
+    ):
+        main([
+            "--config",
+            str(file),
+            "--apply-profile",
+            "seedvr2-blend",
+        ])
+
+
 def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('output-dir = "output"\n')
+    _write_config(file, 'output-dir = "output"\n')
 
     assert main([
         "--config",
@@ -278,7 +362,7 @@ def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
     cfg = config_from_args(args)
     assert args.pipeline_profile == "identity-seedvr2-blend"
     assert args.identity_edit is True
-    assert cfg.edit_image == str(reference)
+    assert cfg.edit_subject_image == str(reference)
     assert cfg.sampler_name == "euler"
     assert cfg.loras == []
     assert cfg.edit_grounding_px == 512
@@ -301,17 +385,20 @@ def test_identity_profile_is_first_class_and_composed(capsys):
     assert shown["settings"]["edit-lora"] == (
         "krea2_identity_edit_v1_2.safetensors"
     )
+    assert shown["settings"]["edit-subject-boost"] == 1.0
+    assert shown["settings"]["edit-scene-boost"] == 1.0
 
 
 def test_identity_profile_infers_identity_metadata(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
-        f'edit-image = "{reference}"\n'
+        f'edit-subject-image = "{reference}"\n'
     )
 
     args = parse_args(["--config", str(file)])
@@ -319,14 +406,15 @@ def test_identity_profile_infers_identity_metadata(tmp_path):
 
     assert args.identity_edit is True
     assert cfg.pipeline_profile == "identity-seedvr2-blend"
-    assert cfg.edit_image == str(reference)
+    assert cfg.edit_subject_image == str(reference)
     assert cfg.sampler_name == "euler"
     assert cfg.run_usdu is False
 
 
 def test_identity_profile_rejects_false_identity_metadata(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
@@ -339,9 +427,9 @@ def test_identity_profile_rejects_false_identity_metadata(tmp_path):
 
 def test_apply_identity_profile_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('output-dir = "output"\n')
+    _write_config(file, 'output-dir = "output"\n')
 
-    with pytest.raises(SystemExit, match="requires edit-image"):
+    with pytest.raises(SystemExit, match="requires edit-subject-image"):
         main([
             "--config",
             str(file),
@@ -350,12 +438,16 @@ def test_apply_identity_profile_requires_reference(tmp_path):
         ])
 
 
-def test_apply_identity_profile_uses_existing_reference(tmp_path):
-    reference = tmp_path / "reference.jpg"
-    reference.write_bytes(b"reference")
+def test_apply_identity_profile_keeps_role_based_references(tmp_path):
+    scene = tmp_path / "scene.jpg"
+    subject = tmp_path / "subject.jpg"
+    scene.write_bytes(b"scene")
+    subject.write_bytes(b"subject")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
-        f'edit-image = "{reference}"\n'
+    _write_config(
+        file,
+        f'edit-scene-image = "{scene}"\n'
+        f'edit-subject-image = "{subject}"\n'
         'output-dir = "output"\n'
     )
 
@@ -369,21 +461,24 @@ def test_apply_identity_profile_uses_existing_reference(tmp_path):
     stored = tomllib.loads(file.read_text())
     assert stored["pipeline-profile"] == "identity-seedvr2-blend"
     assert stored["identity-edit"] is True
+    assert stored["edit-subject-image"] == str(subject)
+    assert stored["edit-scene-image"] == str(scene)
     assert config_from_args(
         parse_args(["--config", str(file)])
-    ).edit_image == str(reference)
+    ).edit_subject_image == str(subject)
 
 
 def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
-        f'edit-image = "{reference}"\n'
+        f'edit-subject-image = "{reference}"\n'
     )
 
     assert main([
@@ -395,20 +490,26 @@ def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
     stored = tomllib.loads(file.read_text())
     assert stored["pipeline-profile"] == "seedvr2-blend"
     assert stored["identity-edit"] is False
-    assert stored["edit-image"] == str(reference)
-    assert config_from_args(parse_args(["--config", str(file)])).edit_image is None
+    assert stored["edit-subject-image"] == str(reference)
+    assert (
+        config_from_args(
+            parse_args(["--config", str(file)])
+        ).edit_subject_image
+        is None
+    )
 
 
 def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
-        f'edit-image = "{reference}"\n'
+        f'edit-subject-image = "{reference}"\n'
     )
 
     assert main([
@@ -421,14 +522,14 @@ def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
     stored = tomllib.loads(file.read_text())
     assert stored["pipeline-profile"] == "seedvr2-blend"
     assert stored["identity-edit"] is False
-    assert stored["edit-image"] == str(reference)
+    assert stored["edit-subject-image"] == str(reference)
 
 
 def test_usdu_profile_rejects_identity_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('output-dir = "output"\n')
+    _write_config(file, 'output-dir = "output"\n')
 
     with pytest.raises(SystemExit, match="does not support Identity Edit"):
         main([
@@ -441,16 +542,17 @@ def test_usdu_profile_rejects_identity_reference(tmp_path):
         ])
 
 
-def test_upgrade_normalizes_legacy_identity_layer_to_profile(tmp_path, capsys):
+def test_upgrade_normalizes_identity_layer_to_profile(tmp_path, capsys):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
-        f'edit-image = "{reference}"\n'
+        f'edit-subject-image = "{reference}"\n'
     )
 
     assert main(["--config", str(file), "--upgrade-profile"]) == 0
@@ -458,12 +560,14 @@ def test_upgrade_normalizes_legacy_identity_layer_to_profile(tmp_path, capsys):
     stored = tomllib.loads(file.read_text())
     assert stored["pipeline-profile"] == "identity-seedvr2-blend"
     assert stored["identity-edit"] is True
+    assert stored["edit-subject-image"] == str(reference)
     assert "identity-seedvr2-blend@1" in capsys.readouterr().out
 
 
 def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
@@ -481,20 +585,22 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
 
 def test_profile_identity_edit_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "config-schema = 2\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
     )
 
-    with pytest.raises(SystemExit, match="requires edit-image"):
+    with pytest.raises(SystemExit, match="requires edit-subject-image"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
 def test_toml_configures_conditioning_enhancers(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "seed-variance-strength = 1.25\n"
         "seed-variance-percent = 60\n"
         'seed-variance-distribution = "gaussian"\n'
@@ -519,7 +625,8 @@ def test_toml_configures_conditioning_enhancers(tmp_path):
 
 def test_toml_configures_loopback_http_service(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "service-mode = true\n"
         'api-host = "127.0.0.2"\n'
         "api-port = 9876\n"
@@ -543,7 +650,7 @@ def test_toml_configures_loopback_http_service(tmp_path):
 )
 def test_http_service_rejects_unsafe_settings(tmp_path, setting, message):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(setting)
+    _write_config(file, setting)
 
     with pytest.raises(SystemExit, match=message):
         config_from_args(parse_args(["--config", str(file)]))
@@ -553,7 +660,8 @@ def test_service_mode_requires_persistent_source_watching(tmp_path):
     source = tmp_path / "prompts"
     source.mkdir()
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "service-mode = true\n"
         'prompt-mode = "source"\n'
         f'sources = ["{source}"]\n'
@@ -568,10 +676,11 @@ def test_service_mode_requires_persistent_source_watching(tmp_path):
 
 def test_generate_config_refuses_to_overwrite(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text("steps = 4\n")
+    _write_config(file, "steps = 4\n")
+    before = file.read_text()
     with pytest.raises(SystemExit, match="refusing to overwrite"):
         main(["--generate-config", str(file)])
-    assert file.read_text() == "steps = 4\n"
+    assert file.read_text() == before
 
 
 def test_generate_config_requires_toml_filename(tmp_path):
@@ -598,7 +707,8 @@ def test_generate_config_uses_default_filename():
 
 def test_toml_accepts_legacy_model_aliases(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'sampler = "euler"\n'
         'unet = "custom.safetensors"\n'
         'clip = "legacy-text.safetensors"\n'
@@ -613,7 +723,8 @@ def test_toml_accepts_legacy_model_aliases(tmp_path):
 
 def test_toml_accepts_semantic_model_names(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'dit-model = "dit.safetensors"\n'
         'text-encoder-model = "qwen.safetensors"\n'
     )
@@ -626,7 +737,8 @@ def test_toml_accepts_semantic_model_names(tmp_path):
 
 def test_effective_config_uses_semantic_model_names(tmp_path, capsys):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'dit-model = "dit.safetensors"\n'
         'text-encoder-model = "qwen.safetensors"\n'
         'model-root = "/models"\n'
@@ -647,7 +759,8 @@ def test_toml_accepts_unified_source_patterns(tmp_path):
     second = tmp_path / "second.txt"
     second.write_text("prompt\n")
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         f'sources = ["{first}/**/*.txt", "{second}", "!{first}/archive/**"]\n'
     )
@@ -664,7 +777,8 @@ def test_toml_accepts_unified_source_patterns(tmp_path):
 
 def test_toml_accepts_legacy_source_and_watch_keys(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         'source = "/data/prompts"\n'
         "watch = 45\n"
@@ -678,7 +792,8 @@ def test_toml_accepts_legacy_source_and_watch_keys(tmp_path):
 
 def test_toml_rejects_source_alias_with_sources(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'source = "/data/prompts"\n'
         'sources = ["/data/other"]\n'
     )
@@ -688,7 +803,8 @@ def test_toml_rejects_source_alias_with_sources(tmp_path):
 
 def test_source_mode_rejects_source_list_without_an_include(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         f'sources = ["!{tmp_path}/archive/**"]\n'
     )
@@ -701,7 +817,8 @@ def test_source_mode_rejects_source_list_without_an_include(tmp_path):
 
 def test_toml_supports_random_seeds(tmp_path, monkeypatch):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'seed = "random"\nusdu-seed = "random"\nseedvr2-seed = "random"\n'
     )
     values = iter([123, 456, 789])
@@ -723,7 +840,7 @@ def test_toml_supports_random_seeds(tmp_path, monkeypatch):
 
 def test_seedvr2_rejects_a_seed_above_the_numpy_limit(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(f"seedvr2-seed = {1 << 32}\n")
+    _write_config(file, f"seedvr2-seed = {1 << 32}\n")
     with pytest.raises(SystemExit, match=r"seedvr2-seed: must be between 0 and 4294967295"):
         config_from_args(parse_args(["--config", str(file)]))
 
@@ -858,7 +975,8 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
 
 def test_prompt_mode_selects_source_and_ignores_theme_settings(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         'source = "/data/prompts"\n'
         "reconcile-interval = 0\n"
@@ -875,14 +993,15 @@ def test_prompt_mode_selects_source_and_ignores_theme_settings(tmp_path):
 
 def test_toml_rejects_cli_only_prompt(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('prompt = "fox"\n')
+    _write_config(file, 'prompt = "fox"\n')
     with pytest.raises(SystemExit, match="'prompt' is CLI-only"):
         parse_args(["--config", str(file)])
 
 
 def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         'source = "/does/not/exist"\n'
         f'state-dir = "{tmp_path / "state"}"\n'
@@ -906,7 +1025,8 @@ def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
 
 def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "invalid-but-ignored"\n'
         'theme = "forest"\n'
         "prompt-count = -1\n"
@@ -951,7 +1071,8 @@ def test_main_routes_configured_input_mode(
     tmp_path, monkeypatch, mode_config, expected_mode, expected_value
 ):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         mode_config
         + f'state-dir = "{tmp_path / "state"}"\n'
         + f'output-dir = "{tmp_path / "output"}"\n'
@@ -979,7 +1100,7 @@ def test_main_routes_configured_input_mode(
 
 def test_source_mode_reconciles_periodically_by_default(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('prompt-mode = "source"\nsource = "/data/prompts"\n')
+    _write_config(file, 'prompt-mode = "source"\nsource = "/data/prompts"\n')
     args = parse_args(["--config", str(file)])
 
     assert cli._resolve_input_mode(args) == "source"
@@ -1023,7 +1144,7 @@ def test_source_fallback_reconciles_while_backlog_remains(monkeypatch):
 
 def test_theme_mode_runs_continuously_by_default(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('prompt-mode = "theme"\ntheme = "forest"\n')
+    _write_config(file, 'prompt-mode = "theme"\ntheme = "forest"\n')
     args = parse_args(["--config", str(file)])
 
     assert cli._resolve_input_mode(args) == "theme"
@@ -1043,21 +1164,22 @@ def test_one_shot_prompt_requires_a_config_file():
 
 def test_config_requires_a_mode_without_one_shot_prompt(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text("steps = 6\n")
+    _write_config(file, "steps = 6\n")
     with pytest.raises(SystemExit, match="prompt-mode is 'source'"):
         main(["--config", str(file)])
 
 
 def test_prompt_mode_rejects_unknown_value(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('prompt-mode = "other"\nsource = "/data/prompts"\n')
+    _write_config(file, 'prompt-mode = "other"\nsource = "/data/prompts"\n')
     with pytest.raises(SystemExit, match="prompt-mode: unsupported value"):
         main(["--config", str(file)])
 
 
 def test_theme_mode_ignores_source_settings(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "theme"\n'
         'theme = "forest"\n'
         "prompt-count = 1\n"
@@ -1073,7 +1195,8 @@ def test_theme_mode_ignores_source_settings(tmp_path):
 
 def test_theme_system_prompt_is_configurable(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "theme"\n'
         'theme = "forest"\n'
         'theme-system-prompt = "Write a concise Chinese image prompt."\n'
@@ -1096,7 +1219,8 @@ def test_reset_status_cli_clears_source_completion(tmp_path):
         queue.mark(queue.next_pending())
 
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "source"\n'
         f'sources = ["{source}"]\n'
         f'state-dir = "{state}"\n'
@@ -1124,7 +1248,8 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
     )
     progress.mark_completed(0)
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'prompt-mode = "theme"\n'
         'theme = "quiet forest"\n'
         f'state-dir = "{state}"\n'
@@ -1143,7 +1268,8 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
 
 def test_toml_supports_multiple_loras_and_usdu_sampling(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         'loras = [\n'
         '  { name = "first.safetensors", strength = 0.4 },\n'
         '  { name = "second.safetensors", strength = 0.75 },\n'
@@ -1164,10 +1290,11 @@ def test_toml_supports_multiple_loras_and_usdu_sampling(tmp_path):
 
 def test_toml_enables_edit_mode_and_adds_identity_adapter(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
-        'edit-image = "/data/reference.jpg"\n'
+    _write_config(
+        file,
+        'edit-subject-image = "/data/reference.jpg"\n'
         'edit-lora = "identity.safetensors"\n'
-        "edit-ref-boost = 4\n"
+        "edit-subject-boost = 4\n"
         'edit-fit-mode = "fit"\n'
         'edit-prompt-prefix = "Use this identity for the lead."\n'
         "loras = []\n"
@@ -1176,10 +1303,48 @@ def test_toml_enables_edit_mode_and_adds_identity_adapter(tmp_path):
     cfg = config_from_args(parse_args(["--config", str(file)]))
 
     assert cfg.edit_enabled
-    assert cfg.edit_image == "/data/reference.jpg"
-    assert cfg.edit_ref_boost == 4
+    assert cfg.edit_subject_image == "/data/reference.jpg"
+    assert cfg.edit_subject_boost == 4
     assert cfg.edit_prompt_prefix == "Use this identity for the lead."
     assert cfg.resolve_loras() == [("identity.safetensors", 1.0)]
+
+
+def test_toml_uses_canonical_subject_and_scene_controls(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        'edit-subject-image = "/data/subject.jpg"\n'
+        'edit-scene-image = "/data/scene.jpg"\n'
+        "edit-subject-boost = 4\n"
+        "edit-scene-boost = 2\n"
+        'edit-subject-boost-mask = "/data/subject-mask.png"\n'
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.edit_subject_image == "/data/subject.jpg"
+    assert cfg.edit_scene_image == "/data/scene.jpg"
+    assert cfg.edit_subject_boost == 4
+    assert cfg.edit_scene_boost == 2
+    assert cfg.edit_subject_boost_mask == "/data/subject-mask.png"
+
+
+@pytest.mark.parametrize(
+    "removed_option",
+    [
+        "edit-image",
+        "edit-image-b",
+        "edit-ref-boost",
+        "edit-ref-boost-a",
+        "edit-ref-boost-mask",
+    ],
+)
+def test_toml_rejects_removed_edit_options(tmp_path, removed_option):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(file, f'{removed_option} = "removed"\n')
+
+    with pytest.raises(SystemExit, match=f"unknown option '{removed_option}'"):
+        parse_args(["--config", str(file)])
 
 
 def test_public_cli_rejects_lora_overrides():
@@ -1189,21 +1354,22 @@ def test_public_cli_rejects_lora_overrides():
 
 def test_toml_rejects_malformed_lora(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('loras = [{ name = "missing-strength.safetensors" }]\n')
+    _write_config(file, 'loras = [{ name = "missing-strength.safetensors" }]\n')
     with pytest.raises(SystemExit, match="expected only 'name' and 'strength'"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
 def test_toml_rejects_unsupported_usdu_sampler(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('usdu-sampler = "not-a-sampler"\n')
+    _write_config(file, 'usdu-sampler = "not-a-sampler"\n')
     with pytest.raises(SystemExit, match="usdu-sampler: unsupported value"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
 def test_toml_controls_color_match_and_blend_modules(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text(
+    _write_config(
+        file,
         "run-color-match = false\n"
         'color-match-method = "reinhard"\n'
         "color-match-strength = 0.5\n"
@@ -1264,14 +1430,14 @@ def test_documentation_uses_current_queue_and_service_terms():
 
 def test_config_rejects_relative_model_root(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('model-root = "relative/models"\n')
+    _write_config(file, 'model-root = "relative/models"\n')
     with pytest.raises(SystemExit, match="model-root must be an absolute path"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
 def test_config_rejects_wrong_scalar_types(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('batch-size = "four"\n')
+    _write_config(file, 'batch-size = "four"\n')
     with pytest.raises(SystemExit) as exc:
         config_from_args(parse_args(["--config", str(file)]))
     assert exc.value.code == 2
@@ -1279,6 +1445,6 @@ def test_config_rejects_wrong_scalar_types(tmp_path):
 
 def test_config_rejects_invalid_log_level(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    file.write_text('log-level = "TRACE"\n')
+    _write_config(file, 'log-level = "TRACE"\n')
     with pytest.raises(SystemExit, match="log-level must be"):
         main(["--config", str(file)])

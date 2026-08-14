@@ -79,8 +79,8 @@ _IDENTITY_EDIT = {
     "edit-lora": "krea2_identity_edit_v1_2.safetensors",
     "edit-lora-strength": 1.0,
     "edit-fit-mode": "fit",
-    "edit-ref-boost": 1.0,
-    "edit-ref-boost-a": 1.0,
+    "edit-subject-boost": 1.0,
+    "edit-scene-boost": 1.0,
     "edit-grounding-px": 512,
     "edit-system-prompt": "",
     "edit-prompt-prefix": (

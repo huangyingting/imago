@@ -378,9 +378,9 @@ class Krea2Pipeline:
         source_latents: list[Tensor],
         *,
         native_fit: bool,
-        ref_boost: float,
-        ref_boost_a: float,
-        ref_boost_mask: Tensor | None,
+        subject_boost: float,
+        scene_boost: float,
+        subject_boost_mask: Tensor | None,
         prompt_adherence_strength: float,
         prompt_adherence_text_scale: float,
         prepared_sources: edit.PreparedSources | None = None,
@@ -397,9 +397,9 @@ class Krea2Pipeline:
             latent,
             context.shape[1],
             native_fit=native_fit,
-            ref_boost=ref_boost,
-            ref_boost_a=ref_boost_a,
-            ref_boost_mask=ref_boost_mask,
+            subject_boost=subject_boost,
+            scene_boost=scene_boost,
+            subject_boost_mask=subject_boost_mask,
             prepared_sources=prepared_sources,
         )
 
@@ -586,7 +586,7 @@ class Krea2Pipeline:
         height: int,
         fit_mode: str = "fit",
     ) -> Tensor:
-        """Apply the last reference's pixel geometry to its fidelity mask."""
+        """Apply the subject reference's pixel geometry to its fidelity mask."""
         target = self.empty_latent(width, height)
         return edit.fit_reference_mask(
             mask,
@@ -610,9 +610,9 @@ class Krea2Pipeline:
         *,
         negative_cond: Tensor | None = None,
         native_fit: bool = True,
-        ref_boost: float = 1.0,
-        ref_boost_a: float = 1.0,
-        ref_boost_mask: Tensor | None = None,
+        subject_boost: float = 1.0,
+        scene_boost: float = 1.0,
+        subject_boost_mask: Tensor | None = None,
         disable_pbar: bool = False,
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
@@ -625,9 +625,9 @@ class Krea2Pipeline:
         def make_denoiser(latent_image: Tensor):
             options = {
                 "native_fit": native_fit,
-                "ref_boost": ref_boost,
-                "ref_boost_a": ref_boost_a,
-                "ref_boost_mask": ref_boost_mask,
+                "subject_boost": subject_boost,
+                "scene_boost": scene_boost,
+                "subject_boost_mask": subject_boost_mask,
                 "prompt_adherence_strength": prompt_adherence_strength,
                 "prompt_adherence_text_scale": prompt_adherence_text_scale,
             }

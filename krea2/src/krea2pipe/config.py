@@ -15,9 +15,8 @@ versioned profile, e.g.::
     [pipeline-overrides]
     steps = 8
 
-Legacy flat files remain readable. Applying a profile migrates their
-pixel-affecting settings into versioned profile intent while preserving
-operational values.
+Schema 2 is mandatory. Applying a profile replaces versioned profile intent
+while preserving operational values.
 ``krea2pipe --generate-config`` derives a complete template from the same
 argument parser, keeping the template and runtime defaults in sync.
 """
@@ -87,9 +86,9 @@ _PLACEHOLDERS: dict[str, Any] = {
     "width": 1248,
     "height": 1248,
     "log_file": "/data/krea2/logs/krea2pipe.log",
-    "edit_image": "/data/krea2/reference.jpg",
-    "edit_image_b": "/data/krea2/subject.jpg",
-    "edit_ref_boost_mask": "/data/krea2/reference-mask.png",
+    "edit_subject_image": "/data/krea2/subject.jpg",
+    "edit_scene_image": "/data/krea2/scene.jpg",
+    "edit_subject_boost_mask": "/data/krea2/subject-boost-mask.png",
 }
 _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "config_schema": CONFIG_SCHEMA,
@@ -106,9 +105,9 @@ _HELP_OVERRIDES = {
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, upscale_models, and SEEDVR2",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
-    "edit_image": "KREA2 EDIT ONLY: source image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
-    "edit_image_b": "KREA2 EDIT ONLY: optional second subject image; the first image is treated as the scene",
-    "edit_ref_boost_mask": "KREA2 EDIT ONLY: optional grayscale mask limiting the last-reference fidelity boost",
+    "edit_subject_image": "KREA2 EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
+    "edit_scene_image": "KREA2 EDIT ONLY: optional scene image placed before the required subject reference",
+    "edit_subject_boost_mask": "KREA2 EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
     "edit_prompt_prefix": "KREA2 EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
     "output_dir": "Image output root; it may be removed while the service is idle without losing queue completion state; relative paths resolve from the working directory",
@@ -128,7 +127,7 @@ _HELP_OVERRIDES = {
 _GROUP_INTROS = {
     "pipeline profile": (
         "Profiles own pixel-affecting generation and enhancement settings.",
-        "Identity Edit is an independent layer and requires edit-image when enabled.",
+        "Identity Edit is an independent layer and requires edit-subject-image when enabled.",
         "Use [pipeline-overrides] at the end of this file for intentional deviations.",
     ),
     "input mode": (
@@ -152,8 +151,8 @@ _GROUP_INTROS = {
     ),
     "Krea2 Edit": (
         "Edit mode is opt-in and automatically adds the configured identity-edit adapter.",
-        "The source image enters both Qwen3-VL for semantic grounding and the DiT as clean RoPE-frame reference tokens.",
-        "Use one reference for ordinary edits or scene first plus subject second for two-image placement.",
+        "The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean RoPE-frame reference tokens.",
+        "Add edit-scene-image for two-reference placement; runtime ordering is scene first, subject last.",
     ),
     "models": (
         "Model-root must be absolute; individual checkpoint values may be absolute or relative to their category folder.",
@@ -429,30 +428,24 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
         profile_metadata[normalized] = raw.pop(key)
 
     profile_name = profile_metadata.get("pipeline-profile")
-    if profile_name is None:
-        if profile_metadata:
-            key = next(iter(profile_metadata))
-            raise SystemExit(
-                f"{file}: '{key}' requires pipeline-profile"
-            )
-        if overrides is not None:
-            raise SystemExit(
-                f"{file}: [pipeline-overrides] requires pipeline-profile"
-            )
-        out = _map_entries(raw, aliases, file, context="top level")
-        # Legacy files enabled Identity Edit by the presence of edit-image.
-        out["identity_edit"] = bool(out.get("edit_image"))
-        out["config_schema"] = 1
-        out["pipeline_profile"] = None
-        out["profile_revision"] = None
-        return out
+    required_metadata = {
+        "config-schema",
+        "pipeline-profile",
+        "profile-revision",
+    }
+    missing_metadata = required_metadata - profile_metadata.keys()
+    if missing_metadata:
+        missing = ", ".join(sorted(missing_metadata))
+        raise SystemExit(
+            f"{file}: schema-2 configuration requires {missing}"
+        )
 
     schema = profile_metadata.get("config-schema")
     revision = profile_metadata.get("profile-revision")
     configured_identity = profile_metadata.get("identity-edit")
     if schema != CONFIG_SCHEMA:
         raise SystemExit(
-            f"{file}: config-schema must be {CONFIG_SCHEMA} for profile configs"
+            f"{file}: config-schema must be {CONFIG_SCHEMA}"
         )
     if not isinstance(profile_name, str) or not profile_name:
         raise SystemExit(f"{file}: pipeline-profile must be a non-empty string")
@@ -558,6 +551,7 @@ def apply_pipeline_profile(
 ) -> AppliedProfile:
     """Atomically apply profile intent while preserving operational values."""
     file = Path(path).expanduser()
+    configured = load_config(str(file), valid)
     raw = _read(file)
     if enable_identity_edit and disable_identity_edit:
         raise SystemExit("cannot enable and disable Identity Edit together")
@@ -566,29 +560,12 @@ def apply_pipeline_profile(
             "identity-reference cannot be combined with disable-identity-edit"
         )
 
-    existing_profile = raw.get("pipeline-profile")
+    existing_profile = configured["pipeline_profile"]
     explicit_profile = profile_name is not None
     if profile_name is None:
-        profile_name = (
-            existing_profile
-            if isinstance(existing_profile, str)
-            else DEFAULT_PROFILE
-        )
+        profile_name = existing_profile
 
-    existing_identity = raw.get("identity-edit")
-    if not isinstance(existing_identity, bool):
-        existing_identity = bool(raw.get("edit-image"))
-    if isinstance(existing_profile, str):
-        try:
-            existing_identity = (
-                existing_identity
-                or profile_uses_identity_edit(
-                    existing_profile,
-                    raw.get("profile-revision"),
-                )
-            )
-        except ValueError:
-            pass
+    existing_identity = configured["identity_edit"]
 
     enable_requested = identity_reference is not None or enable_identity_edit
     profile_before_identity = profile_name
@@ -615,10 +592,10 @@ def apply_pipeline_profile(
         reference = Path(identity_reference).expanduser()
         if not reference.is_file():
             raise SystemExit(f"identity reference not found: {reference}")
-        raw["edit-image"] = str(reference)
-    if identity_edit and not isinstance(raw.get("edit-image"), str):
+        raw["edit-subject-image"] = str(reference)
+    if identity_edit and not isinstance(raw.get("edit-subject-image"), str):
         raise SystemExit(
-            f"pipeline profile {profile_name!r} requires edit-image "
+            f"pipeline profile {profile_name!r} requires edit-subject-image "
             "or --identity-reference"
         )
 
@@ -644,7 +621,10 @@ def apply_pipeline_profile(
 
     existing_overrides = raw.pop("pipeline-overrides", None)
     overrides = existing_overrides if keep_overrides else None
-    if overrides is not None and not isinstance(overrides, dict):
+    if existing_overrides is not None and not isinstance(
+        existing_overrides,
+        dict,
+    ):
         raise SystemExit(f"{file}: pipeline-overrides must be a table")
 
     for key in (
