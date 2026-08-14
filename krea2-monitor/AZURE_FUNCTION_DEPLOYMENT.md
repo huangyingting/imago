@@ -50,14 +50,14 @@ power action.
 VM starts have a separate durable retry contract. Before a `job_check`-approved
 start, the monitor saves a start intent. Spot-capacity errors including
 `OverconstrainedAllocationRequest`, transient ARM responses, and timeouts keep
-that intent pending. A later timer invocation may retry the idempotent start
-after `global.start_retry_interval_seconds` (900 seconds by default), even if
-the failed allocation temporarily leaves Azure reporting no power state or
-`PowerState/unknown`. The five-minute timer can continue health polling without
-issuing a start on every cycle. Unknown power states without a previously
-persisted retryable intent remain fail-closed. Recovery lockout, permanent
-disable, and a `job_check` that no longer reports work cancel or block the
-retry.
+that intent pending. Later timer invocations retry the idempotent start with
+capped backoff: 900 seconds after the first failure, then 1800 seconds for
+later failures by default. This works even if the failed allocation
+temporarily leaves Azure reporting no power state or `PowerState/unknown`.
+The five-minute timer can continue health polling without issuing a start on
+every cycle. Unknown power states without a previously persisted retryable
+intent remain fail-closed. Recovery lockout, permanent disable, and a
+`job_check` that no longer reports work cancel or block the retry.
 
 This is a governance-compatible deployment for subscriptions that require
 Storage public network access to be disabled. The Function routes outbound
@@ -152,19 +152,19 @@ grants one recovery per incident:
 "global": {
   "poll_interval_seconds": 300,
   "start_retry_interval_seconds": 900,
+  "start_retry_max_interval_seconds": 1800,
   "recovery_timeout_seconds": 900,
   "max_concurrent_vms": 1,
   "service_name": "krea2pipe"
 }
 ```
 
-`start_retry_interval_seconds` and `recovery_timeout_seconds` must be positive
-integers. The start retry interval limits retryable Azure VM start requests;
-with the five-minute timer and a value of 900, one start is attempted every
-third cycle. The recovery timeout starts when the Function reserves the cloud
-recovery and applies only to known non-active states such as `activating`,
-`inactive`, or `deactivating`. Time spent with an `unknown` result never
-triggers containment.
+The retry intervals and `recovery_timeout_seconds` must be positive integers,
+and the maximum retry interval cannot be lower than the initial interval. The
+defaults retry after 15 minutes, then every 30 minutes. The recovery timeout
+starts when the Function reserves the cloud recovery and applies only to known
+non-active states such as `activating`, `inactive`, or `deactivating`. Time
+spent with an `unknown` result never triggers containment.
 
 Assign every VM to that credential. The checked-in example contains two VMs:
 

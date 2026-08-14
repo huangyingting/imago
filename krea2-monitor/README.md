@@ -14,10 +14,10 @@ subscriptions** and the `krea2` systemd service running on each of them.
    - Before a job-gated start, the monitor durably records a start intent.
      Azure Spot-capacity failures such as `OverconstrainedAllocationRequest`,
      transient ARM failures, and indeterminate timeouts remain pending and are
-     retried after `global.start_retry_interval_seconds` (15 minutes by
-     default). Health polls may remain more frequent. This remains safe even
-     when the failed allocation temporarily leaves Azure reporting no power
-     state or `PowerState/unknown`.
+     retried with capped backoff: 15 minutes after the first failure, then 30
+     minutes for later failures by default. Health polls may remain more
+     frequent. This remains safe even when the failed allocation temporarily
+     leaves Azure reporting no power state or `PowerState/unknown`.
    - An unrelated unknown power state without that durable intent remains
      fail-closed and never causes a start.
 2. **Two-layer service recovery** — on every running VM, the monitor uses

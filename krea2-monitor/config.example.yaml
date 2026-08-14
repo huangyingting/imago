@@ -4,7 +4,8 @@
 # ---------------------------------------------------------------------------
 global:
   poll_interval_seconds: 300       # how often to check every VM
-  start_retry_interval_seconds: 900 # retry failed Azure VM starts every 15 minutes
+  start_retry_interval_seconds: 900 # first retry after 15 minutes
+  start_retry_max_interval_seconds: 1800 # later retries capped at 30 minutes
   state_file: /var/lib/krea2-monitor/state.json
   log_file: /var/log/krea2-monitor/monitor.log
   log_level: INFO
