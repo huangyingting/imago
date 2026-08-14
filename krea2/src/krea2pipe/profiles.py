@@ -1,0 +1,189 @@
+"""Versioned, composable pipeline profiles."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+CONFIG_SCHEMA = 2
+DEFAULT_PROFILE = "seedvr2-blend"
+DEFAULT_PROFILE_REVISION = 1
+
+
+@dataclass(frozen=True)
+class PipelineProfile:
+    """A versioned set of pixel-affecting pipeline defaults."""
+
+    name: str
+    revision: int
+    description: str
+    values: dict[str, Any]
+
+
+_COMMON = {
+    "aspect-ratio": "1:1",
+    "megapixels": 4.0,
+    "multiple-of": 32,
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "er_sde",
+    "scheduler": "simple",
+    "seed-variance-strength": 0.0,
+    "seed-variance-percent": 50.0,
+    "seed-variance-distribution": "uniform",
+    "seed-variance-granularity": "values",
+    "seed-variance-mask-percent": 0.0,
+    "seed-variance-mask-starts-at": "beginning",
+    "prompt-adherence-strength": 0.0,
+    "prompt-adherence-text-scale": 1.0,
+    "unet": "moodyKrea2Mix_v50BF16.safetensors",
+    "clip": "qwen3vl_4b_bf16.safetensors",
+    "vae": "qwen_image_vae.safetensors",
+    "fp8-backend": "auto",
+    "int8-backend": "auto",
+    "loras": [
+        {"name": "atmospheric photography.safetensors", "strength": 0.5},
+    ],
+    "upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
+    "run-color-match": False,
+    "color-match-method": "hm-mkl-hm",
+    "color-match-strength": 0.22,
+    "run-seedvr2": True,
+    "seedvr2-resolution": 4096,
+    "seedvr2-max-resolution": 4096,
+    "seedvr2-model": "seedvr2_ema_7b_fp16.safetensors",
+    "seedvr2-fp8-backend": "auto",
+    "seedvr2-color-correction": "lab",
+    "run-blend": True,
+    "blend-upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
+    "blend-refiner-model": "1xSkinContrast-SuperUltraCompact.pth",
+    "blend-factor": 0.4,
+    "blend-mode": "normal",
+}
+
+_USDU = {
+    "usdu-upscale-by": 2.0,
+    "usdu-steps": 2,
+    "usdu-sampler": "euler",
+    "usdu-scheduler": "simple",
+    "usdu-denoise": 0.1,
+    "usdu-mode": "Chess",
+}
+
+_IDENTITY_EDIT = {
+    "sampler": "euler",
+    "scheduler": "simple",
+    "loras": [],
+    "edit-lora": "krea2_identity_edit_v1_2.safetensors",
+    "edit-lora-strength": 1.0,
+    "edit-fit-mode": "fit",
+    "edit-ref-boost": 1.0,
+    "edit-ref-boost-a": 1.0,
+    "edit-grounding-px": 512,
+    "edit-system-prompt": "",
+    "edit-prompt-prefix": (
+        "Use only the reference person's facial identity "
+        "for the main female character"
+    ),
+}
+
+_PROFILES: dict[str, dict[int, PipelineProfile]] = {
+    "seedvr2-blend": {
+        1: PipelineProfile(
+            name="seedvr2-blend",
+            revision=1,
+            description=(
+                "2048-class base generation, no USDU, SeedVR2 to 4096, "
+                "then Nomos plus skin-refiner blend"
+            ),
+            values={
+                **_COMMON,
+                **_USDU,
+                "run-usdu": False,
+            },
+        ),
+    },
+    "usdu-seedvr2-blend": {
+        1: PipelineProfile(
+            name="usdu-seedvr2-blend",
+            revision=1,
+            description=(
+                "2048-class base generation, 2x USDU, SeedVR2 at 4096, "
+                "then Nomos plus skin-refiner blend"
+            ),
+            values={
+                **_COMMON,
+                **_USDU,
+                "run-usdu": True,
+            },
+        ),
+    },
+}
+
+# Width/height must be removed when applying a profile so its 4 MP selector wins.
+# Reference paths remain user-owned and are deliberately not profile-managed.
+PROFILE_MANAGED_KEYS = frozenset(
+    {
+        "width",
+        "height",
+        *{
+            key
+            for revisions in _PROFILES.values()
+            for profile in revisions.values()
+            for key in profile.values
+        },
+        *_IDENTITY_EDIT.keys(),
+        "lora",
+        "lora-strength",
+    }
+)
+
+
+def profile_names() -> tuple[str, ...]:
+    """Return stable profile names."""
+    return tuple(sorted(_PROFILES))
+
+
+def latest_revision(name: str) -> int:
+    """Return the newest packaged revision for ``name``."""
+    revisions = _PROFILES.get(name)
+    if revisions is None:
+        choices = ", ".join(profile_names())
+        raise ValueError(f"unknown pipeline profile {name!r}; choose one of: {choices}")
+    return max(revisions)
+
+
+def get_profile(name: str, revision: int | None = None) -> PipelineProfile:
+    """Resolve a named profile revision."""
+    if revision is None:
+        revision = latest_revision(name)
+    revisions = _PROFILES.get(name)
+    if revisions is None:
+        latest_revision(name)
+        raise AssertionError("unreachable")
+    profile = revisions.get(revision)
+    if profile is None:
+        available = ", ".join(str(item) for item in sorted(revisions))
+        raise ValueError(
+            f"pipeline profile {name!r} has no revision {revision}; "
+            f"available revisions: {available}"
+        )
+    return profile
+
+
+def resolve_profile(
+    name: str,
+    revision: int | None = None,
+    *,
+    identity_edit: bool = False,
+) -> dict[str, Any]:
+    """Return a mutable effective profile mapping."""
+    values = dict(get_profile(name, revision).values)
+    if identity_edit:
+        values.update(_IDENTITY_EDIT)
+    return values
+
+
+def identity_edit_values() -> dict[str, Any]:
+    """Return the packaged Identity Edit layer for inspection."""
+    return dict(_IDENTITY_EDIT)

@@ -36,7 +36,7 @@ def test_service_installer_provisions_requested_paths():
     assert "DEBIAN_FRONTEND=noninteractive apt-get install" in script
     assert "--no-install-recommends" in script
     assert "python3-dev" in script
-    assert script.index("python3-dev") < script.index('"${APP_HOME}/bin/uv" sync')
+    assert script.index("python3-dev") < script.rindex('"${APP_HOME}/bin/uv" sync')
     assert 'UV_VERSION="${UV_VERSION:-0.12.3}"' in script
     assert 'elif [[ -x "${APP_HOME}/bin/uv" ]]' in script
     assert '"${sudo_home}/.local/bin/uv"' in script
@@ -50,12 +50,21 @@ def test_service_installer_provisions_requested_paths():
     assert 'chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"' in script
     assert "install -d -m 2770" in script
     assert '"${APP_HOME}/state"' in script
-    assert 'set_config_value "state-dir" \'"/data/krea2/state"\'' in script
-    assert 'set_config_value "subdir" \'"%hostname"\'' in script
-    assert 'set_config_value "service-mode" "true"' in script
-    assert 'set_config_value "api-host" \'"127.0.0.1"\'' in script
-    assert 'set_config_value "api-port" "8787"' in script
-    assert "reconcile-interval = 300" in script
+    assert "set_config_value" not in script
+    assert "--pipeline PROFILE" in script
+    assert "--upgrade-profile" in script
+    assert "--identity-reference FILE" in script
+    assert "--enable-identity-edit" in script
+    assert "--disable-identity-edit" in script
+    assert 'PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")' in script
+    assert '"${APP_HOME}/.venv/bin/krea2pipe" \\' in script
+    assert "--show-effective-config >/dev/null" in script
+    assert 'print(f"http://{args.api_host}:{args.api_port}/health")' in script
+    assert "urllib.request.urlopen" in script
+    assert "health check failed" in script
+    assert script.index('"${APP_HOME}/bin/uv" sync') < script.index(
+        'PROFILE_COMMAND=('
+    )
     assert '"${APP_HOME}/bin/uv" sync' in script
     assert 'SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"' in script
     assert 'install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"' in script
