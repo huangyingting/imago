@@ -71,7 +71,7 @@ _TEMPLATE_SKIP = {
     "disable_identity_edit",
     "keep_pipeline_overrides",
 }
-_TEMPLATE_HIDE = {"lora_name", "lora_strength"}
+_TEMPLATE_HIDE: set[str] = set()
 _TEMPLATE_COMMENTED_DEFAULTS: set[str] = set()
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
@@ -190,20 +190,12 @@ def _preferred_key(action: argparse.Action) -> str:
 
 
 def config_options(parser: argparse.ArgumentParser) -> dict[str, str]:
-    """Map accepted TOML keys to argparse destination names."""
+    """Map canonical TOML keys to argparse destination names."""
     options: dict[str, str] = {}
     for action in parser._actions:
         if action.dest in _TEMPLATE_SKIP:
             continue
-        options[_canonical_key(action.dest)] = action.dest
         options[_preferred_key(action)] = action.dest
-        for option in action.option_strings:
-            if option.startswith("--"):
-                options[_normalized_key(option)] = action.dest
-        if action.dest == "sources":
-            options["source"] = action.dest
-        if action.dest == "reconcile_interval":
-            options["watch"] = action.dest
     return options
 
 
@@ -351,41 +343,31 @@ def _read(path: Path) -> dict[str, Any]:
         return tomllib.load(fh)
 
 
-def _normalized_key(key: str) -> str:
-    return key.lstrip("-").replace("_", "-")
-
-
 def _map_entries(
     entries: dict[str, Any],
-    aliases: dict[str, str],
+    options: dict[str, str],
     file: Path,
     *,
     context: str,
 ) -> dict[str, Any]:
     mapped: dict[str, Any] = {}
     for key, value in entries.items():
-        normalized = _normalized_key(key)
-        if normalized == "prompt":
+        if key == "prompt":
             raise SystemExit(
                 f"{file}: 'prompt' is CLI-only; pass it with --prompt"
             )
-        dest = aliases.get(normalized)
+        dest = options.get(key)
         if dest is None:
             raise SystemExit(f"{file}: unknown option '{key}' in {context}")
-        if dest in mapped:
-            raise SystemExit(
-                f"{file}: options '{key}' and another alias configure "
-                f"the same setting '{_canonical_key(dest)}'"
-            )
         mapped[dest] = value
     return mapped
 
 
-def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
+def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
     """Read ``path`` and return it keyed by argparse destination names.
 
-    ``valid`` is the set of known destinations; anything else is rejected so a
-    typo in a service config fails loudly at startup instead of being ignored.
+    ``valid`` maps known TOML keys to destinations; anything else is rejected
+    so a typo in a service config fails loudly instead of being ignored.
     """
     file = Path(path).expanduser()
     if not file.exists():
@@ -394,11 +376,6 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise SystemExit(f"{file}: expected a table of options at the top level")
 
-    aliases = (
-        {_canonical_key(item): item for item in valid}
-        if isinstance(valid, set)
-        else valid
-    )
     overrides = raw.pop("pipeline-overrides", None)
     unexpected_tables = [
         key for key, value in raw.items() if isinstance(value, dict)
@@ -417,21 +394,16 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
         "identity-edit",
     }
     for key in tuple(raw):
-        normalized = _normalized_key(key)
-        if normalized not in metadata_keys:
+        if key not in metadata_keys:
             continue
-        if normalized in profile_metadata:
-            raise SystemExit(
-                f"{file}: options '{key}' and another alias configure "
-                f"the same setting '{normalized}'"
-            )
-        profile_metadata[normalized] = raw.pop(key)
+        profile_metadata[key] = raw.pop(key)
 
     profile_name = profile_metadata.get("pipeline-profile")
     required_metadata = {
         "config-schema",
         "pipeline-profile",
         "profile-revision",
+        "identity-edit",
     }
     missing_metadata = required_metadata - profile_metadata.keys()
     if missing_metadata:
@@ -442,7 +414,7 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
 
     schema = profile_metadata.get("config-schema")
     revision = profile_metadata.get("profile-revision")
-    configured_identity = profile_metadata.get("identity-edit")
+    configured_identity = profile_metadata["identity-edit"]
     if schema != CONFIG_SCHEMA:
         raise SystemExit(
             f"{file}: config-schema must be {CONFIG_SCHEMA}"
@@ -451,24 +423,18 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
         raise SystemExit(f"{file}: pipeline-profile must be a non-empty string")
     if isinstance(revision, bool) or not isinstance(revision, int):
         raise SystemExit(f"{file}: profile-revision must be an integer")
-    if configured_identity is not None and not isinstance(
-        configured_identity,
-        bool,
-    ):
+    if not isinstance(configured_identity, bool):
         raise SystemExit(f"{file}: identity-edit must be true or false")
     try:
         profile_identity = profile_uses_identity_edit(profile_name, revision)
-        if profile_identity and configured_identity is False:
+        if configured_identity is not profile_identity:
             raise SystemExit(
-                f"{file}: identity-edit must be true for pipeline-profile "
+                f"{file}: identity-edit must be "
+                f"{str(profile_identity).lower()} for pipeline-profile "
                 f"{profile_name!r}"
             )
-        identity_edit = profile_identity or bool(configured_identity)
-        profile_values = resolve_profile(
-            profile_name,
-            revision,
-            identity_edit=identity_edit,
-        )
+        identity_edit = profile_identity
+        profile_values = resolve_profile(profile_name, revision)
     except ValueError as exc:
         raise SystemExit(f"{file}: {exc}") from exc
 
@@ -477,8 +443,7 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
     if not isinstance(overrides, dict):
         raise SystemExit(f"{file}: pipeline-overrides must be a table")
     for key, value in overrides.items():
-        normalized = _normalized_key(key)
-        if normalized not in PROFILE_MANAGED_KEYS:
+        if key not in PROFILE_MANAGED_KEYS:
             raise SystemExit(
                 f"{file}: '{key}' is not a pipeline setting and cannot appear "
                 "in [pipeline-overrides]"
@@ -488,17 +453,17 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
                 f"{file}: nested tables are not allowed in [pipeline-overrides]"
             )
     for key in raw:
-        if _normalized_key(key) in PROFILE_MANAGED_KEYS:
+        if key in PROFILE_MANAGED_KEYS:
             raise SystemExit(
                 f"{file}: profile-owned setting '{key}' must be moved to "
                 "[pipeline-overrides]"
             )
 
-    out = _map_entries(profile_values, aliases, file, context="pipeline profile")
+    out = _map_entries(profile_values, valid, file, context="pipeline profile")
     out.update(
-        _map_entries(overrides, aliases, file, context="pipeline-overrides")
+        _map_entries(overrides, valid, file, context="pipeline-overrides")
     )
-    out.update(_map_entries(raw, aliases, file, context="top level"))
+    out.update(_map_entries(raw, valid, file, context="top level"))
     out.update(
         {
             "config_schema": schema,
@@ -540,7 +505,7 @@ def _render_mapping(
 
 def apply_pipeline_profile(
     path: str,
-    valid: set[str] | dict[str, str],
+    valid: dict[str, str],
     *,
     profile_name: str | None = None,
     revision: int | None = None,
@@ -561,11 +526,8 @@ def apply_pipeline_profile(
         )
 
     existing_profile = configured["pipeline_profile"]
-    explicit_profile = profile_name is not None
     if profile_name is None:
         profile_name = existing_profile
-
-    existing_identity = configured["identity_edit"]
 
     enable_requested = identity_reference is not None or enable_identity_edit
     profile_before_identity = profile_name
@@ -574,8 +536,6 @@ def apply_pipeline_profile(
             profile_name = profile_with_identity_edit(profile_name, True)
         elif disable_identity_edit:
             profile_name = profile_with_identity_edit(profile_name, False)
-        elif not explicit_profile and existing_identity:
-            profile_name = profile_with_identity_edit(profile_name, True)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 
@@ -599,22 +559,10 @@ def apply_pipeline_profile(
             "or --identity-reference"
         )
 
-    aliases = (
-        {_canonical_key(item): item for item in valid}
-        if isinstance(valid, set)
-        else valid
-    )
-    managed_aliases = {
-        key
-        for key, dest in aliases.items()
-        if _canonical_key(dest) in PROFILE_MANAGED_KEYS
-        or key in PROFILE_MANAGED_KEYS
-    }
     removed = tuple(
         key
         for key in raw
-        if _normalized_key(key) in managed_aliases
-        or _normalized_key(key) in PROFILE_MANAGED_KEYS
+        if key in PROFILE_MANAGED_KEYS
     )
     for key in removed:
         raw.pop(key, None)

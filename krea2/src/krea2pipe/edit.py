@@ -22,9 +22,6 @@ from torch import Tensor
 
 from .models.dit import SingleStreamDiT, timestep_embedding
 
-FIT_MODES = {"fit", "crop"}
-
-
 @dataclass(frozen=True)
 class ReferenceGeometry:
     """Pixel-space crop and resize shared by a reference and its boost mask."""
@@ -37,7 +34,6 @@ class ReferenceGeometry:
     crop_width: int
     resized_height: int
     resized_width: int
-    native_fit: bool
 
 
 @dataclass(frozen=True)
@@ -88,74 +84,51 @@ def _offset_image_ids(
     return ids.reshape(1, height * width, 3).expand(batch_size, -1, -1)
 
 
-def fit_source_latent(source: Tensor, height: int, width: int) -> Tensor:
-    """Legacy fallback: center-crop a source latent before resizing it."""
-    source_height, source_width = source.shape[-2:]
-    if (source_height, source_width) == (height, width):
-        return source
-    scale = max(height / source_height, width / source_width)
-    crop_height = min(source_height, int(round(height / scale)))
-    crop_width = min(source_width, int(round(width / scale)))
-    y = (source_height - crop_height) // 2
-    x = (source_width - crop_width) // 2
-    source = source[..., y : y + crop_height, x : x + crop_width]
-    return F.interpolate(source.float(), size=(height, width), mode="bilinear")
-
-
 def _reference_geometry(
     image_height: int,
     image_width: int,
     pixel_height: int,
     pixel_width: int,
-    fit_mode: str,
 ) -> ReferenceGeometry:
-    if fit_mode not in FIT_MODES:
-        raise ValueError(f"unsupported edit fit mode {fit_mode!r}")
     if min(image_height, image_width, pixel_height, pixel_width) <= 0:
         raise ValueError("reference and target dimensions must be positive")
 
-    if fit_mode == "fit":
-        scale = min(pixel_height / image_height, pixel_width / image_width)
-        crop_tolerance = 0.08
-        if (
-            image_height * scale >= pixel_height * (1 - crop_tolerance)
-            and image_width * scale >= pixel_width * (1 - crop_tolerance)
-        ):
-            fill_scale = max(
-                pixel_height / image_height,
-                pixel_width / image_width,
-            )
-            crop_height = min(
-                image_height,
-                int(round(pixel_height / fill_scale)),
-            )
-            crop_width = min(
-                image_width,
-                int(round(pixel_width / fill_scale)),
-            )
-            resized_height, resized_width = pixel_height, pixel_width
-        else:
-            resized_height = min(
-                max(16, int(image_height * scale) // 16 * 16),
-                max(16, pixel_height // 16 * 16),
-            )
-            resized_width = min(
-                max(16, int(image_width * scale) // 16 * 16),
-                max(16, pixel_width // 16 * 16),
-            )
-            crop_height = min(
-                image_height,
-                max(1, int(round(resized_height / scale))),
-            )
-            crop_width = min(
-                image_width,
-                max(1, int(round(resized_width / scale))),
-            )
-    else:
-        scale = max(pixel_height / image_height, pixel_width / image_width)
-        crop_height = min(image_height, int(round(pixel_height / scale)))
-        crop_width = min(image_width, int(round(pixel_width / scale)))
+    scale = min(pixel_height / image_height, pixel_width / image_width)
+    crop_tolerance = 0.08
+    if (
+        image_height * scale >= pixel_height * (1 - crop_tolerance)
+        and image_width * scale >= pixel_width * (1 - crop_tolerance)
+    ):
+        fill_scale = max(
+            pixel_height / image_height,
+            pixel_width / image_width,
+        )
+        crop_height = min(
+            image_height,
+            int(round(pixel_height / fill_scale)),
+        )
+        crop_width = min(
+            image_width,
+            int(round(pixel_width / fill_scale)),
+        )
         resized_height, resized_width = pixel_height, pixel_width
+    else:
+        resized_height = min(
+            max(16, int(image_height * scale) // 16 * 16),
+            max(16, pixel_height // 16 * 16),
+        )
+        resized_width = min(
+            max(16, int(image_width * scale) // 16 * 16),
+            max(16, pixel_width // 16 * 16),
+        )
+        crop_height = min(
+            image_height,
+            max(1, int(round(resized_height / scale))),
+        )
+        crop_width = min(
+            image_width,
+            max(1, int(round(resized_width / scale))),
+        )
 
     return ReferenceGeometry(
         source_height=image_height,
@@ -166,7 +139,6 @@ def _reference_geometry(
         crop_width=crop_width,
         resized_height=resized_height,
         resized_width=resized_width,
-        native_fit=fit_mode == "fit",
     )
 
 
@@ -174,8 +146,7 @@ def fit_reference_pixels(
     image: Tensor,
     latent_height: int,
     latent_width: int,
-    fit_mode: str = "fit",
-) -> tuple[Tensor, bool]:
+) -> Tensor:
     """Prepare BHWC source pixels with the geometry used to train edit v1.2."""
     if image.ndim != 4 or image.shape[0] != 1 or image.shape[-1] < 3:
         raise ValueError("each edit reference must be one BHWC RGB image")
@@ -188,7 +159,6 @@ def fit_reference_pixels(
         image_width,
         pixel_height,
         pixel_width,
-        fit_mode,
     )
     y, x = geometry.crop_top, geometry.crop_left
     samples = samples[
@@ -203,7 +173,7 @@ def fit_reference_pixels(
         mode="bicubic",
         antialias=True,
     )
-    return samples.movedim(1, -1).clamp(0, 1), geometry.native_fit
+    return samples.movedim(1, -1).clamp(0, 1)
 
 
 def fit_reference_mask(
@@ -211,9 +181,8 @@ def fit_reference_mask(
     reference: Tensor,
     latent_height: int,
     latent_width: int,
-    fit_mode: str = "fit",
 ) -> Tensor:
-    """Apply the reference's exact fit/crop geometry to a BHW boost mask."""
+    """Apply the reference's exact fitted geometry to a BHW boost mask."""
     if reference.ndim != 4 or reference.shape[0] != 1:
         raise ValueError("the masked edit reference must be one BHWC image")
     if mask.ndim == 2:
@@ -227,7 +196,6 @@ def fit_reference_mask(
         image_width,
         latent_height * 8,
         latent_width * 8,
-        fit_mode,
     )
     mask_height, mask_width = mask.shape[-2:]
     y0 = round(geometry.crop_top * mask_height / image_height)
@@ -323,14 +291,11 @@ def project_edit_sources(
     model: SingleStreamDiT,
     source_latents: Sequence[Tensor],
     target_latent: Tensor,
-    *,
-    native_fit: bool,
 ) -> PreparedSources:
     """Project clean source latents once for positive and negative CFG layouts."""
     if not source_latents:
         raise ValueError("Krea2 Edit requires at least one source latent")
     batch_size = target_latent.shape[0]
-    target_height, target_width = target_latent.shape[-2:]
     compute_dtype = model.first.weight.dtype
     _, grid_height, grid_width = model.process_img(
         target_latent,
@@ -347,15 +312,6 @@ def project_edit_sources(
         )
         if source.shape[0] != batch_size:
             source = source[:1].expand(batch_size, *source.shape[1:])
-        if not native_fit and source.shape[-2:] != (
-            target_height,
-            target_width,
-        ):
-            source = fit_source_latent(
-                source,
-                target_height,
-                target_width,
-            ).to(compute_dtype)
         patches, source_height, source_width = model.process_img(
             source,
             padding_mode="replicate",
@@ -378,7 +334,6 @@ def prepare_edit(
     target_latent: Tensor,
     text_length: int,
     *,
-    native_fit: bool,
     subject_boost: float = 1.0,
     scene_boost: float = 1.0,
     subject_boost_mask: Tensor | None = None,
@@ -389,35 +344,22 @@ def prepare_edit(
         model,
         source_latents,
         target_latent,
-        native_fit=native_fit,
     )
     batch_size = target_latent.shape[0]
     grid_height, grid_width = sources.target_grid
     device = target_latent.device
-    if native_fit:
-        reference_ids = [
-            _offset_image_ids(
-                batch_size,
-                index + 1,
-                height,
-                width,
-                grid_height,
-                grid_width,
-                device,
-            )
-            for index, (height, width) in enumerate(sources.source_grids)
-        ]
-    else:
-        reference_ids = [
-            _image_ids(
-                batch_size,
-                index + 1,
-                height,
-                width,
-                device,
-            )
-            for index, (height, width) in enumerate(sources.source_grids)
-        ]
+    reference_ids = [
+        _offset_image_ids(
+            batch_size,
+            index + 1,
+            height,
+            width,
+            grid_height,
+            grid_width,
+            device,
+        )
+        for index, (height, width) in enumerate(sources.source_grids)
+    ]
     text_ids = torch.zeros(
         batch_size,
         text_length,

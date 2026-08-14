@@ -130,22 +130,6 @@ def test_preflight_consolidates_mount_and_cuda_readiness():
     assert 'sleep "${RETRY_INTERVAL}"' in preflight
 
 
-def test_legacy_deployment_assets_are_consolidated():
-    assert not (ROOT / "deploy" / "krea2pipe.service").exists()
-    assert not (ROOT / "deploy" / "krea2pipe-retry.service").exists()
-    assert not (ROOT / "deploy" / "krea2pipe-wait-for-cuda").exists()
-
-
-def test_installer_removes_legacy_monitor_recovery_dropin():
-    script = INSTALLER.read_text()
-
-    assert (
-        'LEGACY_RECOVERY_DROPIN="/etc/systemd/system/'
-        '${SERVICE_NAME}.service.d/10-recovery-policy.conf"'
-    ) in script
-    assert '"${LEGACY_RECOVERY_DROPIN}"' in script
-
-
 def test_installer_resets_only_an_existing_failed_service():
     script = INSTALLER.read_text()
 

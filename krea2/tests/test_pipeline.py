@@ -354,16 +354,14 @@ def test_prepare_edit_sources_encodes_pixel_fit_before_sampling(monkeypatch):
         return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
 
     monkeypatch.setattr(pipe, "vae_encode", encode)
-    sources, native = pipe.prepare_edit_sources(
+    sources = pipe.prepare_edit_sources(
         [torch.rand(1, 800, 400, 3)],
         width=1024,
         height=1024,
-        fit_mode="fit",
     )
 
     assert encoded_shapes == [(1, 1024, 512, 3)]
     assert sources[0].shape == (1, 16, 128, 64)
-    assert native
 
 
 def test_grounded_conditioning_cache_uses_reference_hashes():
@@ -412,13 +410,13 @@ def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
 
     monkeypatch.setattr(pipe, "vae_encode", encode)
     reference = torch.rand(1, 800, 400, 3)
-    first, first_native = pipe.prepare_edit_sources(
+    first = pipe.prepare_edit_sources(
         [reference],
         1024,
         1024,
         reference_keys=("sha256-a",),
     )
-    second, second_native = pipe.prepare_edit_sources(
+    second = pipe.prepare_edit_sources(
         [reference.clone()],
         1024,
         1024,
@@ -427,7 +425,6 @@ def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
 
     assert calls == 1
     assert second[0] is first[0]
-    assert first_native and second_native
 
 
 def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):

@@ -16,7 +16,6 @@ from safetensors import safe_open
 from . import (
     blend,
     color_match,
-    edit,
     enhancers,
     image_output,
     loaders,
@@ -78,7 +77,6 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("color-match-method", cfg.color_match_method),
         ("blend-mode", cfg.blend_mode),
         ("edit-lora", cfg.edit_lora_name),
-        ("edit-fit-mode", cfg.edit_fit_mode),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
         ("filename", cfg.filename),
@@ -118,17 +116,13 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("prompt seed must be an unsigned 64-bit integer")
     if "/" in cfg.time_format or "\\" in cfg.time_format:
         raise ValueError("time-format must not contain path separators")
-    if cfg.loras is not None:
-        if not isinstance(cfg.loras, list):
-            raise ValueError("loras must be a list of (name, strength) pairs")
-        for index, item in enumerate(cfg.loras, start=1):
-            if not isinstance(item, (list, tuple)) or len(item) != 2:
-                raise ValueError(f"LoRA {index} must be a (name, strength) pair")
-            _string(item[0], f"LoRA {index} name")
-            _number(item[1], f"LoRA {index} strength")
-    else:
-        _string(cfg.lora_name, "lora-name")
-        _number(cfg.lora_strength, "lora-strength")
+    if not isinstance(cfg.loras, list):
+        raise ValueError("loras must be a list of (name, strength) pairs")
+    for index, item in enumerate(cfg.loras, start=1):
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise ValueError(f"LoRA {index} must be a (name, strength) pair")
+        _string(item[0], f"LoRA {index} name")
+        _number(item[1], f"LoRA {index} strength")
     for option, value in (
         ("batch-size", cfg.batch_size),
         ("steps", cfg.steps),
@@ -216,8 +210,6 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError("prompt-adherence-strength must be between 0 and 2")
     if not 0.25 <= cfg.prompt_adherence_text_scale <= 4:
         raise ValueError("prompt-adherence-text-scale must be between 0.25 and 4")
-    if cfg.edit_fit_mode not in edit.FIT_MODES:
-        raise ValueError("edit-fit-mode must be fit or crop")
     if not 0 <= cfg.edit_grounding_px <= 4096:
         raise ValueError("edit-grounding-px must be between 0 and 4096")
     if cfg.edit_lora_strength < 0:

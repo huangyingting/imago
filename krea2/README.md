@@ -409,12 +409,12 @@ and `edit-scene-*` controls are accepted.
 In two-reference mode, `edit-scene-image` is optional and
 `edit-subject-image` remains required. The runtime orders the scene first and
 the subject last. One subject reference is broadcast across the configured
-output batch. `fit` is the training-matched v1.2 pixel-space geometry; use
-`crop` only with v1/v1.1 adapters. `edit-subject-boost = 1` is neutral, `4` is
+output batch. References use the training-matched v1.2 pixel-space geometry.
+`edit-subject-boost = 1` is neutral, `4` is
 the upstream strong likeness preset, and values above 10 tend to over-copy.
 `edit-scene-boost` independently controls the scene reference. A grayscale
 subject boost mask restricts subject fidelity to selected regions and receives
-the same pixel-space fit/crop transform as the subject. Neutral boosts retain
+the same pixel-space transform as the subject. Neutral boosts retain
 the fused FlashAttention path; non-neutral boosts require an additive attention
 bias and are materially slower at native 2048-class resolutions.
 
@@ -585,7 +585,7 @@ The public CLI has generation, inspection, and profile-management forms:
 | `krea2pipe --list-profiles` | List packaged profiles and revisions |
 | `krea2pipe --show-profile NAME` | Inspect a packaged profile and its Identity Edit layer |
 | `krea2pipe --config FILE --show-effective-config` | Print the fully resolved TOML |
-| `krea2pipe --config FILE --apply-profile NAME` | Migrate or switch to the latest named profile |
+| `krea2pipe --config FILE --apply-profile NAME` | Apply or switch to the latest named profile |
 | `krea2pipe --config FILE --upgrade-profile` | Upgrade the pinned profile revision |
 
 Generation always requires `--config FILE`; only template generation does not.
@@ -655,9 +655,6 @@ matching and can therefore select other extensions. Relative entries resolve
 from the process working directory. For reliable ingestion, write a temporary
 file and atomically rename it to a matched path when complete.
 
-Legacy `source = "PATH"` and `watch = SECONDS` settings remain accepted as
-aliases for a one-item `sources` list and `reconcile-interval`.
-
 ### Resident-Qwen theme mode
 
 Instead of supplying prompt files, provide a theme and let the same Qwen3-VL
@@ -725,8 +722,8 @@ the service without starting it. The deployment script targets a Debian/Ubuntu
 systemd host; the `azureuser` account and `/data/ComfyUI/models` must already
 exist.
 
-Deployment does not change the selected pipeline unless requested. To migrate
-or switch profiles after installing the new code:
+Deployment does not change the selected pipeline unless requested. To switch
+profiles after installing the new code:
 
 ```bash
 sudo deploy/install-krea2pipe-service.sh --pipeline seedvr2-blend
@@ -825,7 +822,7 @@ active. When a finite theme reaches `prompt-count`, generation becomes idle but
 the API continues running.
 The installer enforces `service-mode = true` and `api-host = "127.0.0.1"`.
 It preserves a configured API port and changes an explicit finite
-`reconcile-interval = 0` (or legacy `watch = 0`) to 300 seconds so the deployed
+`reconcile-interval = 0` to 300 seconds so the deployed
 source watcher remains persistent.
 
 | Endpoint | Behavior |

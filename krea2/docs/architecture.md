@@ -98,7 +98,7 @@ flowchart TB
 - an internal settings parser that defines TOML keys, defaults, types, and
   effective-config rendering.
 
-The TOML loader maps accepted long-option aliases to one parser destination.
+The TOML loader maps canonical long-option keys to parser destinations.
 This prevents separate CLI and configuration schemas from drifting. Generation
 settings cannot be supplied ad hoc on the public CLI; one-shot `--prompt` is
 the intentional exception.
@@ -148,7 +148,7 @@ Profile application is a separate mutation operation:
 
 1. Read the current file.
 2. Select the target profile revision and Identity Edit state.
-3. Remove managed legacy and canonical keys.
+3. Remove managed profile keys.
 4. Optionally preserve existing pipeline overrides.
 5. render a temporary schema-2 file;
 6. parse the temporary file;
@@ -158,17 +158,16 @@ Profile application is a separate mutation operation:
 ### Profiles
 
 `profiles.py` owns immutable profile data and the reusable Identity Edit layer.
-`PROFILE_MANAGED_KEYS` is the boundary used by parsing and migration. Canonical
-model keys are `dit-model` and `text-encoder-model`; old `unet` and `clip`
-spellings are accepted only as migration aliases.
+`PROFILE_MANAGED_KEYS` is the boundary used by parsing and profile updates.
+Model keys are `dit-model` and `text-encoder-model`.
 
 Identity Edit accepts only role-based `edit-subject-*` and `edit-scene-*`
 keys, which propagate unchanged into the workflow.
 
 Three profiles are exposed publicly. `identity-seedvr2-blend@1` is a
 first-class profile whose implementation composes the shared no-USDU settings
-with the Identity Edit layer. Profile-management compatibility commands map
-between it and `seedvr2-blend`; the USDU profile has no identity variant.
+with the Identity Edit layer. Profile-management commands map between it and
+`seedvr2-blend`; the USDU profile has no identity variant.
 
 ### Validation and preflight
 

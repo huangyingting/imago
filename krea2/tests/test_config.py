@@ -26,18 +26,15 @@ _PROFILE_METADATA = {
 def _write_config(file: Path, text: str) -> None:
     """Write concise test input as a complete schema-2 configuration."""
     raw = tomllib.loads(text)
-    normalized_keys = {
-        config_module._normalized_key(key)
-        for key in raw
-    }
-    if normalized_keys & _PROFILE_METADATA:
+    keys = set(raw)
+    if keys & _PROFILE_METADATA:
         Path.write_text(file, text)
         return
 
     overrides = {
         key: value
         for key, value in raw.items()
-        if config_module._normalized_key(key) in PROFILE_MANAGED_KEYS
+        if key in PROFILE_MANAGED_KEYS
     }
     operational = {
         key: value
@@ -45,15 +42,20 @@ def _write_config(file: Path, text: str) -> None:
         if key not in overrides
     }
     identity_edit = bool(
-        normalized_keys
+        keys
         & {
             "edit-subject-image",
             "edit-scene-image",
         }
     )
+    profile = (
+        "identity-seedvr2-blend"
+        if identity_edit
+        else "seedvr2-blend"
+    )
     values = {
         "config-schema": 2,
-        "pipeline-profile": "seedvr2-blend",
+        "pipeline-profile": profile,
         "profile-revision": 1,
         "identity-edit": identity_edit,
         **operational,
@@ -69,13 +71,13 @@ def test_toml_config_supplies_service_options(tmp_path):
     _write_config(
         file,
         'prompt-mode = "source"\n'
-        'source = "/data/prompts"\n'
+        'sources = ["/data/prompts"]\n'
         'output-dir = "/data/output"\n'
         "reconcile-interval = 30\n"
         "steps = 6\n"
     )
     args = parse_args(["--config", str(file)])
-    assert args.sources == "/data/prompts"
+    assert args.sources == ["/data/prompts"]
     assert args.output_dir == "/data/output"
     assert args.reconcile_interval == 30
     assert args.steps == 6
@@ -86,12 +88,12 @@ def test_one_shot_prompt_keeps_toml_generation_settings(tmp_path):
     _write_config(
         file,
         'prompt-mode = "source"\n'
-        'source = "/config/prompts"\n'
+        'sources = ["/config/prompts"]\n'
         "reconcile-interval = 30\n"
         "steps = 6\n"
     )
     args = parse_args(["--config", str(file), "--prompt", "a fox"])
-    assert args.sources == "/config/prompts"
+    assert args.sources == ["/config/prompts"]
     assert args.reconcile_interval == 30
     assert args.steps == 6
     assert args.prompt == "a fox"
@@ -252,6 +254,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
         "config-schema = 2\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
+        "identity-edit = false\n"
         "steps = 6\n"
     )
 
@@ -275,7 +278,7 @@ def test_profile_metadata_requires_complete_schema_2_header(tmp_path, metadata):
         parse_args(["--config", str(file)])
 
 
-def test_profile_metadata_accepts_underscore_aliases(tmp_path):
+def test_profile_metadata_rejects_underscore_spellings(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
@@ -285,11 +288,8 @@ def test_profile_metadata_accepts_underscore_aliases(tmp_path):
         "identity_edit = false\n"
     )
 
-    args = parse_args(["--config", str(file)])
-
-    assert args.config_schema == 2
-    assert args.pipeline_profile == "seedvr2-blend"
-    assert args.profile_revision == 1
+    with pytest.raises(SystemExit, match="unknown option 'config_schema'"):
+        parse_args(["--config", str(file)])
 
 
 def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
@@ -300,8 +300,8 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
         file,
         'output-dir = "kept-output"\n'
         'log-level = "DEBUG"\n'
-        'unet = "legacy-dit.safetensors"\n'
-        'clip = "legacy-text.safetensors"\n'
+        'dit-model = "custom-dit.safetensors"\n'
+        'text-encoder-model = "custom-text.safetensors"\n'
         "steps = 3\n"
         "run-usdu = true\n"
     )
@@ -319,8 +319,8 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     assert migrated["profile-revision"] == 1
     assert migrated["output-dir"] == "kept-output"
     assert migrated["log-level"] == "DEBUG"
-    assert "unet" not in migrated
-    assert "clip" not in migrated
+    assert "dit-model" not in migrated
+    assert "text-encoder-model" not in migrated
     assert "steps" not in migrated
     assert "run-usdu" not in migrated
     assert len(list(tmp_path.glob("krea2pipe.toml.bak.*"))) == 1
@@ -398,6 +398,7 @@ def test_identity_profile_infers_identity_metadata(tmp_path):
         "config-schema = 2\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
+        "identity-edit = true\n"
         f'edit-subject-image = "{reference}"\n'
     )
 
@@ -542,28 +543,6 @@ def test_usdu_profile_rejects_identity_reference(tmp_path):
         ])
 
 
-def test_upgrade_normalizes_identity_layer_to_profile(tmp_path, capsys):
-    reference = tmp_path / "reference.jpg"
-    reference.write_bytes(b"reference")
-    file = tmp_path / "krea2pipe.toml"
-    _write_config(
-        file,
-        "config-schema = 2\n"
-        'pipeline-profile = "seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = true\n"
-        f'edit-subject-image = "{reference}"\n'
-    )
-
-    assert main(["--config", str(file), "--upgrade-profile"]) == 0
-
-    stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "identity-seedvr2-blend"
-    assert stored["identity-edit"] is True
-    assert stored["edit-subject-image"] == str(reference)
-    assert "identity-seedvr2-blend@1" in capsys.readouterr().out
-
-
 def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
@@ -588,7 +567,7 @@ def test_profile_identity_edit_requires_reference(tmp_path):
     _write_config(
         file,
         "config-schema = 2\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
     )
@@ -705,20 +684,13 @@ def test_generate_config_uses_default_filename():
     assert args.generate_config == "krea2pipe.toml"
 
 
-def test_toml_accepts_legacy_model_aliases(tmp_path):
+@pytest.mark.parametrize("removed_option", ["unet", "clip"])
+def test_toml_rejects_removed_model_options(tmp_path, removed_option):
     file = tmp_path / "krea2pipe.toml"
-    _write_config(
-        file,
-        'sampler = "euler"\n'
-        'unet = "custom.safetensors"\n'
-        'clip = "legacy-text.safetensors"\n'
-        "run-usdu = false\n"
-    )
-    args = parse_args(["--config", str(file)])
-    assert args.sampler_name == "euler"
-    assert args.dit_model_name == "custom.safetensors"
-    assert args.text_encoder_model_name == "legacy-text.safetensors"
-    assert args.run_usdu is False
+    _write_config(file, f'{removed_option} = "removed.safetensors"\n')
+
+    with pytest.raises(SystemExit, match=f"unknown option '{removed_option}'"):
+        parse_args(["--config", str(file)])
 
 
 def test_toml_accepts_semantic_model_names(tmp_path):
@@ -775,29 +747,23 @@ def test_toml_accepts_unified_source_patterns(tmp_path):
     )
 
 
-def test_toml_accepts_legacy_source_and_watch_keys(tmp_path):
+@pytest.mark.parametrize(
+    ("removed_option", "value"),
+    [("source", '"/data/prompts"'), ("watch", "45")],
+)
+def test_toml_rejects_removed_source_options(
+    tmp_path,
+    removed_option,
+    value,
+):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
         'prompt-mode = "source"\n'
-        'source = "/data/prompts"\n'
-        "watch = 45\n"
+        f"{removed_option} = {value}\n"
     )
-    args = parse_args(["--config", str(file)])
 
-    assert cli._resolve_input_mode(args) == "source"
-    assert args.sources == ["/data/prompts"]
-    assert args.reconcile_interval == 45
-
-
-def test_toml_rejects_source_alias_with_sources(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    _write_config(
-        file,
-        'source = "/data/prompts"\n'
-        'sources = ["/data/other"]\n'
-    )
-    with pytest.raises(SystemExit, match="same setting 'sources'"):
+    with pytest.raises(SystemExit, match=f"unknown option '{removed_option}'"):
         parse_args(["--config", str(file)])
 
 
@@ -978,7 +944,7 @@ def test_prompt_mode_selects_source_and_ignores_theme_settings(tmp_path):
     _write_config(
         file,
         'prompt-mode = "source"\n'
-        'source = "/data/prompts"\n'
+        'sources = ["/data/prompts"]\n'
         "reconcile-interval = 0\n"
         'theme = "forest"\n'
         "prompt-count = -1\n"
@@ -1003,7 +969,7 @@ def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
     _write_config(
         file,
         'prompt-mode = "source"\n'
-        'source = "/does/not/exist"\n'
+        'sources = ["/does/not/exist"]\n'
         f'state-dir = "{tmp_path / "state"}"\n'
         f'output-dir = "{tmp_path / "output"}"\n'
     )
@@ -1048,7 +1014,7 @@ def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):
     [
         (
             'prompt-mode = "source"\n'
-            'source = "/data/prompts"\n'
+            'sources = ["/data/prompts"]\n'
             "reconcile-interval = 0\n"
             'theme = "ignored theme"\n'
             "prompt-count = -1\n",
@@ -1100,7 +1066,10 @@ def test_main_routes_configured_input_mode(
 
 def test_source_mode_reconciles_periodically_by_default(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    _write_config(file, 'prompt-mode = "source"\nsource = "/data/prompts"\n')
+    _write_config(
+        file,
+        'prompt-mode = "source"\nsources = ["/data/prompts"]\n',
+    )
     args = parse_args(["--config", str(file)])
 
     assert cli._resolve_input_mode(args) == "source"
@@ -1171,7 +1140,10 @@ def test_config_requires_a_mode_without_one_shot_prompt(tmp_path):
 
 def test_prompt_mode_rejects_unknown_value(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    _write_config(file, 'prompt-mode = "other"\nsource = "/data/prompts"\n')
+    _write_config(
+        file,
+        'prompt-mode = "other"\nsources = ["/data/prompts"]\n',
+    )
     with pytest.raises(SystemExit, match="prompt-mode: unsupported value"):
         main(["--config", str(file)])
 
@@ -1183,7 +1155,7 @@ def test_theme_mode_ignores_source_settings(tmp_path):
         'prompt-mode = "theme"\n'
         'theme = "forest"\n'
         "prompt-count = 1\n"
-        "source = 123\n"
+        "sources = 123\n"
         'reconcile-interval = "not-a-number"\n'
     )
     args = parse_args(["--config", str(file)])
@@ -1295,7 +1267,6 @@ def test_toml_enables_edit_mode_and_adds_identity_adapter(tmp_path):
         'edit-subject-image = "/data/reference.jpg"\n'
         'edit-lora = "identity.safetensors"\n'
         "edit-subject-boost = 4\n"
-        'edit-fit-mode = "fit"\n'
         'edit-prompt-prefix = "Use this identity for the lead."\n'
         "loras = []\n"
     )

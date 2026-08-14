@@ -345,7 +345,7 @@ def test_dit_assign_loading_finishes_on_the_configured_device_and_dtype(monkeypa
 )
 def test_seedvr2_auto_conversion_expands_preserved_fp8_state(monkeypatch):
     import krea2pipe.seedvr2.infer as infer
-    import krea2pipe.seedvr2.marlin as seed_marlin
+    import krea2pipe.marlin as marlin
 
     class TinyDit(nn.Linear):
         def set_gradient_checkpointing(self, enabled):
@@ -370,7 +370,7 @@ def test_seedvr2_auto_conversion_expands_preserved_fp8_state(monkeypatch):
     )
     monkeypatch.setattr(infer, "device_supports_float8", lambda _device: False)
     monkeypatch.setattr(
-        seed_marlin,
+        marlin,
         "device_supports_marlin",
         lambda _device, _dtype=None: True,
     )
@@ -431,7 +431,7 @@ def test_float8_capability_requires_cuda_89_or_newer(monkeypatch):
 
 def test_float8_backend_auto_prefers_native_then_fastest_backend_that_fits(monkeypatch):
     import krea2pipe.seedvr2.infer as infer
-    import krea2pipe.seedvr2.marlin as marlin
+    import krea2pipe.marlin as marlin
 
     monkeypatch.setattr(infer, "device_supports_float8", lambda _device: True)
     monkeypatch.setattr(
@@ -473,7 +473,7 @@ def test_float8_backend_auto_prefers_native_then_fastest_backend_that_fits(monke
 
 def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
     import krea2pipe.seedvr2.infer as infer
-    import krea2pipe.seedvr2.marlin as marlin
+    import krea2pipe.marlin as marlin
 
     monkeypatch.setattr(infer, "device_supports_float8", lambda _device: False)
     monkeypatch.setattr(
@@ -490,7 +490,7 @@ def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
 
 
 def test_marlin_fp8_scale_bias_adjustment():
-    from krea2pipe.seedvr2.marlin import _fuse_fp8_exponent_bias
+    from krea2pipe.marlin import _fuse_fp8_exponent_bias
 
     bf16 = _fuse_fp8_exponent_bias(torch.ones(1, dtype=torch.bfloat16))
     fp16 = _fuse_fp8_exponent_bias(torch.ones(1, dtype=torch.float16))

@@ -149,20 +149,17 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             references,
             width,
             height,
-            fit_mode,
             **_kwargs,
         ):
-            calls.append(("prepare", len(references), width, height, fit_mode))
-            return [torch.zeros(1, 16, height // 8, width // 8)], True
+            calls.append(("prepare", len(references), width, height))
+            return [torch.zeros(1, 16, height // 8, width // 8)]
 
         @staticmethod
         def empty_latent(width, height, batch_size):
             return torch.zeros(batch_size, 16, height // 8, width // 8)
 
         def sample_edit(self, *_args, **kwargs):
-            calls.append(
-                ("sample", kwargs["subject_boost"], kwargs["native_fit"])
-            )
+            calls.append(("sample", kwargs["subject_boost"]))
             return torch.zeros(1, 16, 4, 4)
 
         @staticmethod
@@ -204,8 +201,8 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             768,
             "",
         ),
-        ("prepare", 2, 32, 32, "fit"),
-        ("sample", 4.0, True),
+        ("prepare", 2, 32, 32),
+        ("sample", 4.0),
     ]
 
 
@@ -234,10 +231,9 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
             _references,
             _width,
             _height,
-            _fit_mode,
             **_kwargs,
         ):
-            return [torch.zeros(1, 16, 4, 4)], True
+            return [torch.zeros(1, 16, 4, 4)]
 
         @staticmethod
         def prepare_edit_mask(
@@ -245,7 +241,6 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
             _reference,
             _width,
             _height,
-            _fit_mode,
         ):
             mask.unlink()
             return loaded_mask

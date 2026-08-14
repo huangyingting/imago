@@ -78,7 +78,6 @@ _IDENTITY_EDIT = {
     "loras": [],
     "edit-lora": "krea2_identity_edit_v1_2.safetensors",
     "edit-lora-strength": 1.0,
-    "edit-fit-mode": "fit",
     "edit-subject-boost": 1.0,
     "edit-scene-boost": 1.0,
     "edit-grounding-px": 512,
@@ -151,10 +150,6 @@ PROFILE_MANAGED_KEYS = frozenset(
             for key in profile.values
         },
         *_IDENTITY_EDIT.keys(),
-        "lora",
-        "lora-strength",
-        "unet",
-        "clip",
     }
 )
 
@@ -194,13 +189,11 @@ def get_profile(name: str, revision: int | None = None) -> PipelineProfile:
 def resolve_profile(
     name: str,
     revision: int | None = None,
-    *,
-    identity_edit: bool = False,
 ) -> dict[str, Any]:
     """Return a mutable effective profile mapping."""
     profile = get_profile(name, revision)
     values = dict(profile.values)
-    if profile.identity_edit or identity_edit:
+    if profile.identity_edit:
         values.update(_IDENTITY_EDIT)
     return values
 

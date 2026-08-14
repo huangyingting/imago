@@ -10,8 +10,6 @@ SERVICE_USER="azureuser"
 SERVICE_GROUP="${SERVICE_USER}"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"
-LEGACY_RETRY_UNIT="/etc/systemd/system/${SERVICE_NAME}-retry.service"
-LEGACY_RECOVERY_DROPIN="/etc/systemd/system/${SERVICE_NAME}.service.d/10-recovery-policy.conf"
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
@@ -477,10 +475,6 @@ runuser -u "${SERVICE_USER}" -- env \
 install -d -m 0755 /usr/local/libexec
 install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
 install -m 0644 <(render_unit) "${UNIT_PATH}"
-rm -f \
-    "${LEGACY_RETRY_UNIT}" \
-    "${LEGACY_RECOVERY_DROPIN}" \
-    "${APP_HOME}/bin/krea2pipe-wait-for-cuda"
 systemctl daemon-reload
 if systemctl is-failed --quiet "${SERVICE_NAME}.service"; then
     systemctl reset-failed "${SERVICE_NAME}.service"
