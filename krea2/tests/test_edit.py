@@ -4,6 +4,7 @@ import torch
 from krea2pipe import edit
 from krea2pipe.models.dit import Krea2Config, SingleStreamDiT
 from krea2pipe.models.text_encoder import (
+    ANATOMY_VERIFICATION_SYSTEM_PROMPT,
     IMAGE_PAD,
     IMAGE_ANALYSIS_SYSTEM_PROMPT,
     KREA2_EDIT_SYSTEM_PROMPT,
@@ -93,7 +94,18 @@ def test_image_analysis_template_has_one_slot_per_image():
 
     assert template.count(IMAGE_PAD) == 2
     assert IMAGE_ANALYSIS_SYSTEM_PROMPT in template
-    assert "PROMPT ADHERENCE" in template
+    assert "RESULT: PASS" in template
+    assert "more than two arms" in template
+    assert "obvious stump" in template
+    assert "Never infer a missing limb" in template
+    assert "isolated human head" in template
+    assert "external genitalia attached to the chest" in template
+    assert "flag a penis only when its" in template
+    assert "another person's overlapping body must pass" in template
+    assert "Another person's overlapping anatomy" in template
+    assert "skeptical false-positive reviewer" in ANATOMY_VERIFICATION_SYSTEM_PROMPT
+    assert "VERIFICATION: REJECTED" in ANATOMY_VERIFICATION_SYSTEM_PROMPT
+    assert "multiple normal people" in template
     assert template.endswith(
         "{}<|im_end|>\n<|im_start|>assistant\n"
     )

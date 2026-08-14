@@ -13,16 +13,17 @@ import torch
 from PIL import Image, ImageOps
 
 from . import image_ops, loaders
-from .metadata import read_generation_manifest
+from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT
 
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 DEFAULT_INSTRUCTION = (
-    "Describe this generated image precisely, compare it with the original "
-    "generation prompt when provided, and identify visible quality problems. "
-    "Prioritize incorrect anatomy, malformed hands or faces, duplicate or merged "
-    "objects, implausible geometry, unintended blur, halos, seams, text errors, "
-    "lighting inconsistencies, and important missing or contradictory prompt details."
+    "Check only whether one visible body has more than two attached arms, more "
+    "than two attached legs, more than one attached head, or an unmistakably "
+    "terminated missing arm or leg; or whether a fully visible head is clearly "
+    "detached, or a major external organ such as a penis has an unobstructed root "
+    "connected to a grossly impossible non-groin body region. Apply the strict "
+    "ownership and visibility rules and exact PASS/FLAG response format."
 )
 
 
@@ -58,42 +59,38 @@ def discover_images(
     return images[:limit] if limit else images
 
 
-def generation_prompt(path: Path) -> str | None:
-    """Return the embedded positive generation prompt when available."""
-    manifest = read_generation_manifest(path)
-    if manifest is None:
-        return None
-    prompt = manifest.get("prompt")
-    if not isinstance(prompt, dict):
-        return None
-    positive = prompt.get("positive")
-    return positive.strip() if isinstance(positive, str) and positive.strip() else None
+def parse_anatomy_flag(analysis: str) -> bool:
+    """Parse the required anatomy result without treating malformed output as a pass."""
+    first_line = analysis.lstrip().splitlines()[0] if analysis.strip() else ""
+    if first_line == "RESULT: PASS":
+        return False
+    if first_line == "RESULT: FLAG":
+        return True
+    raise RuntimeError(
+        "Qwen anatomy analysis did not start with RESULT: PASS or RESULT: FLAG"
+    )
 
 
-def build_analysis_prompt(
-    instruction: str,
-    original_prompt: str | None,
-) -> str:
-    """Combine the review instruction with optional generation provenance."""
-    instruction = instruction.strip()
-    if not instruction:
-        raise ValueError("instruction must not be empty")
-    if original_prompt:
-        return (
-            f"{instruction}\n\n"
-            "ORIGINAL GENERATION PROMPT:\n"
-            f"{original_prompt}"
-        )
-    return (
-        f"{instruction}\n\n"
-        "No original generation prompt was embedded; mark prompt adherence as unavailable."
+def parse_anatomy_verification(verification: str) -> bool:
+    """Parse the mandatory second-pass verdict for a candidate flag."""
+    first_line = (
+        verification.lstrip().splitlines()[0]
+        if verification.strip()
+        else ""
+    )
+    if first_line == "VERIFICATION: CONFIRMED":
+        return True
+    if first_line == "VERIFICATION: REJECTED":
+        return False
+    raise RuntimeError(
+        "Qwen anatomy verification did not return CONFIRMED or REJECTED"
     )
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Describe generated images and identify visible issues with Qwen3-VL."
+            "Flag only proven severe extra, missing, detached, or displaced anatomy."
         )
     )
     parser.add_argument("inputs", nargs="+", help="image files or directories")
@@ -132,7 +129,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-new-tokens",
         type=int,
-        default=384,
+        default=128,
         help="maximum generated analysis tokens",
     )
     parser.add_argument(
@@ -145,12 +142,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--instruction",
         default=DEFAULT_INSTRUCTION,
-        help="review instruction sent with each image",
-    )
-    parser.add_argument(
-        "--ignore-generation-prompt",
-        action="store_true",
-        help="do not compare against embedded generation metadata",
+        help="anatomy-check instruction sent with each image",
     )
     return parser
 
@@ -164,6 +156,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     output = Path(args.output).expanduser()
     output.parent.mkdir(parents=True, exist_ok=True)
+    instruction = args.instruction.strip()
+    if not instruction:
+        raise ValueError("instruction must not be empty")
     encoder = loaders.load_text_encoder(
         args.text_encoder_model,
         device="cuda",
@@ -178,30 +173,44 @@ def main(argv: Sequence[str] | None = None) -> int:
                 image = image_ops.pil_to_tensor(
                     ImageOps.exif_transpose(opened).convert("RGB")
                 )
-            original_prompt = (
-                None
-                if args.ignore_generation_prompt
-                else generation_prompt(path)
-            )
-            prompt = build_analysis_prompt(
-                args.instruction,
-                original_prompt,
-            )
             analysis = encoder.analyze_images(
                 [image],
-                prompt,
+                instruction,
                 grounding_px=args.grounding_px,
                 max_new_tokens=args.max_new_tokens,
                 seed=args.seed + index - 1,
                 temperature=args.temperature,
             )
+            flagged = parse_anatomy_flag(analysis)
+            verification = None
+            if flagged:
+                candidate = analysis
+                verification = encoder.analyze_images(
+                    [image],
+                    (
+                        "CANDIDATE FINDING TO VERIFY:\n"
+                        f"{candidate}\n\n"
+                        "Reject this finding unless its exact severe anatomical "
+                        "claim is unambiguously proven by visible connections."
+                    ),
+                    grounding_px=args.grounding_px,
+                    max_new_tokens=min(args.max_new_tokens, 64),
+                    seed=args.seed + index - 1,
+                    temperature=0.0,
+                    system_prompt=ANATOMY_VERIFICATION_SYSTEM_PROMPT,
+                )
+                flagged = parse_anatomy_verification(verification)
+                if not flagged:
+                    analysis = "RESULT: PASS"
             record = {
                 "analysis": analysis,
                 "elapsed_seconds": round(time.monotonic() - started, 3),
+                "flagged": flagged,
                 "image": str(path),
                 "model": args.text_encoder_model,
-                "original_prompt": original_prompt,
             }
+            if verification is not None:
+                record["verification"] = verification
             report.write(
                 json.dumps(
                     record,

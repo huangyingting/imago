@@ -189,7 +189,7 @@ class Krea2Pipeline:
         prompt: str,
         **kwargs,
     ) -> str:
-        """Describe images and identify visible or prompt-adherence issues."""
+        """Flag only proven severe extra, missing, detached, or displaced anatomy."""
         return self.text_encoder.analyze_images(images, prompt, **kwargs)
 
     @staticmethod
