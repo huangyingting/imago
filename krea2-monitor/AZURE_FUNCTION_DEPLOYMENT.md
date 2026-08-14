@@ -8,6 +8,12 @@ Deploy one Function App per Microsoft Entra tenant. The Function can monitor
 VMs across several subscriptions in that tenant, but managed identities cannot
 directly cross tenant boundaries.
 
+For system intent and runtime behavior, start with the
+[engineering documentation](docs/README.md), especially
+[Design](docs/design.md), [Architecture](docs/architecture.md), and
+[Core flow](docs/core-flow.md). Use [Operations](docs/operations.md) for the
+post-deployment verification and incident-response runbook.
+
 ## What the deployment creates
 
 - Azure Functions Flex Consumption plan

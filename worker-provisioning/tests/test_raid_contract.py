@@ -365,6 +365,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("force: false", SHELL_TASKS)
         self.assertIn("ansible.builtin.copy:", SHELL_TASKS)
         self.assertIn("content: |", SHELL_TASKS)
+        self.assertIn("* text=auto eol=lf", GITATTRIBUTES)
         self.assertIn("*.j2 text eol=lf", GITATTRIBUTES)
         self.assertIn("shell: /usr/bin/zsh", SHELL_TASKS)
         self.assertIn("/usr/bin/zsh\n      - -n", SHELL_TASKS)

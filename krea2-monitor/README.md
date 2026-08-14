@@ -1,7 +1,28 @@
 # krea2-monitor
 
 Monitors Azure VMs spread across **multiple Azure AD tenants and
-subscriptions** and the `krea2` systemd service running on each of them.
+subscriptions** and a configured Linux systemd service running on each of
+them. The code default is `krea2`; this repository's production deployment
+uses `krea2pipe`.
+
+## Engineering documentation
+
+The focused engineering guides separate policy, runtime structure, state
+transitions, and operations:
+
+- [Documentation index](docs/README.md): reading order, terminology, and
+  authoritative source map
+- [Design](docs/design.md): goals, safety invariants, retry policy, and
+  containment decisions
+- [Architecture](docs/architecture.md): components, identity, networking,
+  state backends, and trust boundaries
+- [Core flow](docs/core-flow.md): per-poll VM and service state machines
+- [Operations](docs/operations.md): deployment verification, incident
+  response, reset procedures, and rollback
+
+Use [Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md) for the complete
+provisioning procedure and [Device-code setup](DEVICE_CODE_SETUP.md) for
+multi-account interactive authentication.
 
 ## What it does
 
@@ -333,9 +354,10 @@ token cannot be replayed against a future lockout.
 - Blob state updates use ETags and fail closed on concurrent modification.
 - Unknown and transitional VM power states do not trigger service or power
   operations unless an earlier job-gated start left a durable, retryable start
-  intent. That narrow case may reissue the idempotent start after
-  `start_retry_interval_seconds`; lockout, permanent disable, and a cleared
-  `job_check` still block it.
+  intent. That narrow case may reissue the idempotent start after the capped
+  backoff derived from `start_retry_interval_seconds` and
+  `start_retry_max_interval_seconds`; lockout, permanent disable, and a
+  cleared `job_check` still block it.
 
 Run the exception-path regression tests with:
 
