@@ -67,7 +67,7 @@ sequenceDiagram
     participant A as Internal parser
     participant V as validation.py
 
-    CLI->>C: load_config(path, accepted aliases)
+    CLI->>C: load_config(path, canonical keys)
     C->>P: resolve_profile(name, revision)
     P-->>C: packaged pixel-affecting values
     C->>C: overlay pipeline-overrides
@@ -78,7 +78,7 @@ sequenceDiagram
     V-->>CLI: valid or explicit error
 ```
 
-Unknown keys, duplicate aliases, nested tables, and misplaced profile-owned
+Unknown keys, nested tables, and misplaced profile-owned
 settings fail before model loading.
 
 ## One-shot prompt flow
@@ -288,7 +288,7 @@ semantics:
 
 1. Validate the required subject, optional scene, and optional subject mask.
 2. Add the packaged Identity Edit LoRA layer.
-3. Fit or crop references to the target geometry.
+3. Fit references to the target geometry.
 4. Encode image grounding with Qwen3-VL.
 5. Encode clean reference latents with the VAE.
 6. Construct edit-aware RoPE frame IDs and optional reference attention bias.
@@ -296,7 +296,7 @@ semantics:
 8. Continue through enabled post-processing stages.
 
 Identity Edit and USDU are intentionally rejected together in the current
-configuration. Applying identity compatibility commands selects
+configuration. Applying identity profile commands selects
 `identity-seedvr2-blend`; disabling selects `seedvr2-blend` and retains the
 subject and scene paths.
 

@@ -101,7 +101,7 @@ def test_upscale_model_is_4x(model_root):
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
 def test_marlin_fp8_linear_matches_compute_dtype(dtype):
-    from krea2pipe.seedvr2.marlin import (
+    from krea2pipe.marlin import (
         MarlinFP8Linear,
         device_supports_marlin,
     )

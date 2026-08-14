@@ -29,8 +29,6 @@ from .prompting import EXPANSION_SYSTEM_PROMPT
 #: Text extensions considered prompt files when a folder is given.
 PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")
 
-#: Legacy resume log imported into the SQLite queue during upgrade.
-PROGRESS_NAME = ".krea2pipe-progress.tsv"
 SOURCE_QUEUE_NAME = ".krea2pipe-source.sqlite3"
 THEME_PROGRESS_NAME = ".krea2pipe-theme-progress.json"
 
@@ -41,7 +39,6 @@ EMPTY_CONTENT_HASH = blake2b(b"", digest_size=16).digest()
 __all__ = [
     "AlreadyRunningError",
     "OutputLock",
-    "Progress",
     "Prompt",
     "SourceQueue",
     "SourceQueueSchemaError",
@@ -157,34 +154,6 @@ def iter_prompts(path: str | os.PathLike) -> Iterator[Prompt]:
                 text = raw.strip()
                 if text and not text.startswith("#"):
                     yield Prompt(file.resolve(), number, text)
-
-
-class Progress:
-    """Append-only record of the prompts that have already been rendered."""
-
-    def __init__(self, output_dir: str | os.PathLike):
-        self.path = Path(output_dir).expanduser() / PROGRESS_NAME
-        self._done: set[str] = set()
-        if self.path.exists():
-            with open(self.path, encoding="utf-8") as fh:
-                self._done = {line.rstrip("\n") for line in fh if line.strip()}
-
-    def __contains__(self, prompt: Prompt) -> bool:
-        return prompt.key in self._done
-
-    def __len__(self) -> int:
-        return len(self._done)
-
-    def mark(self, prompt: Prompt) -> None:
-        """Record ``prompt`` as done, durably enough to survive a power cut."""
-        if prompt.key in self._done:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.path, "a", encoding="utf-8") as fh:
-            fh.write(prompt.key + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        self._done.add(prompt.key)
 
 
 class _FileChangedDuringIndex(RuntimeError):

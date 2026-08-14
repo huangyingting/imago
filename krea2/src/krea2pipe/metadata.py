@@ -171,7 +171,6 @@ def build_generation_manifest(
                     if cfg.edit_enabled
                     else {"subject": None, "scene": None}
                 ),
-                "fit_mode": cfg.edit_fit_mode,
                 "grounding_px": cfg.edit_grounding_px,
                 "prompt_prefix": cfg.edit_prompt_prefix,
                 "system_prompt": edit_system_prompt,

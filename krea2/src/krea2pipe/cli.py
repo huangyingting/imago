@@ -127,7 +127,6 @@ class _AppendLoRA(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         if not getattr(namespace, "_cli_loras", False):
             setattr(namespace, self.dest, [])
-            namespace.lora_name = None
             namespace._cli_loras = True
         getattr(namespace, self.dest).append(values)
 
@@ -259,9 +258,6 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--edit-lora-strength", type=float,
                    default=d.edit_lora_strength,
                    help="identity-edit adapter strength")
-    g.add_argument("--edit-fit-mode", default=d.edit_fit_mode,
-                   choices=["fit", "crop"],
-                   help="fit uses v1.2 centered geometry; crop is for legacy v1/v1.1 adapters")
     g.add_argument(
         "--edit-subject-boost",
         type=float,
@@ -293,14 +289,12 @@ def build_config_parser() -> argparse.ArgumentParser:
                         "vae, loras, upscale_models, and SEEDVR2")
     g.add_argument(
         "--dit-model",
-        "--unet",
         dest="dit_model_name",
         default=d.dit_model_name,
         help="Krea 2 checkpoint under model-root/diffusion_models",
     )
     g.add_argument(
         "--text-encoder-model",
-        "--clip",
         dest="text_encoder_model_name",
         default=d.text_encoder_model_name,
         help="Qwen text encoder under model-root/text_encoders",
@@ -316,10 +310,6 @@ def build_config_parser() -> argparse.ArgumentParser:
                    choices=INT8_BACKENDS,
                    help="INT8 ConvRot execution: auto uses optimized W8A8 kernels "
                         "when supported and compute-dtype conversion elsewhere")
-    g.add_argument("--lora", dest="lora_name", default=None,
-                   help="legacy single LoRA; prefer --add-lora or TOML 'loras'")
-    g.add_argument("--lora-strength", type=float, default=d.lora_strength,
-                   help="0 disables the LoRA entirely")
     g.add_argument(
         "--add-lora", dest="loras", action=_AppendLoRA, nargs=2,
         metavar=("FILE", "STRENGTH"), default=None,
@@ -533,10 +523,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     loras = _parse_loras(args.loras)
-    if args.lora_name is not None:
-        loras = [(args.lora_name, args.lora_strength)]
-    elif loras is None:
-        loras = [(defaults.lora_name, args.lora_strength)]
+    if loras is None:
+        loras = list(defaults.loras)
     sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
     scheduler = _require_choice(args.scheduler, sampling.SCHEDULERS, "scheduler")
     usdu_sampler = _require_choice(
@@ -575,8 +563,6 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         vae_name=args.vae_name,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
-        lora_name=args.lora_name or defaults.lora_name,
-        lora_strength=args.lora_strength,
         loras=loras,
         upscale_model_name=args.upscale_model_name,
         blend_upscale_model_name=args.blend_upscale_model_name,
@@ -608,7 +594,6 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         ),
         edit_lora_name=args.edit_lora_name,
         edit_lora_strength=args.edit_lora_strength,
-        edit_fit_mode=args.edit_fit_mode,
         edit_subject_boost=args.edit_subject_boost,
         edit_scene_boost=args.edit_scene_boost,
         edit_subject_boost_mask=args.edit_subject_boost_mask,
@@ -1122,7 +1107,6 @@ def main(argv: list[str] | None = None) -> int:
         profile_name = args.apply_profile
         configured_profile = None
         configured_revision = None
-        configured_identity = False
         if args.upgrade_profile or identity_update and not args.apply_profile:
             configured = load_config(
                 args.config,
@@ -1131,7 +1115,6 @@ def main(argv: list[str] | None = None) -> int:
             profile_name = configured.get("pipeline_profile")
             configured_profile = profile_name
             configured_revision = configured.get("profile_revision")
-            configured_identity = configured.get("identity_edit", False)
             if args.upgrade_profile and not profile_name:
                 raise SystemExit(
                     "--upgrade-profile requires a config that already selects a profile"
@@ -1147,8 +1130,6 @@ def main(argv: list[str] | None = None) -> int:
                     profile_name or DEFAULT_PROFILE,
                     False,
                 )
-            elif args.upgrade_profile and configured_identity:
-                profile_name = profile_with_identity_edit(profile_name, True)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
         revision = (
@@ -1168,12 +1149,10 @@ def main(argv: list[str] | None = None) -> int:
                 current = resolve_profile(
                     configured_profile,
                     configured_revision,
-                    identity_edit=configured_identity,
                 )
                 target = resolve_profile(
                     profile_name,
                     revision,
-                    identity_edit=configured_identity,
                 )
                 print(
                     f"upgrading {configured_profile}@{configured_revision} "
@@ -1218,7 +1197,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"backup: {result.backup}")
         if result.removed_pipeline_keys:
             print(
-                "replaced legacy pipeline keys: "
+                "  replaced pipeline keys: "
                 + ", ".join(result.removed_pipeline_keys)
             )
         return 0

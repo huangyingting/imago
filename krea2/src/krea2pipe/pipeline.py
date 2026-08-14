@@ -377,7 +377,6 @@ class Krea2Pipeline:
         latent: Tensor,
         source_latents: list[Tensor],
         *,
-        native_fit: bool,
         subject_boost: float,
         scene_boost: float,
         subject_boost_mask: Tensor | None,
@@ -396,7 +395,6 @@ class Krea2Pipeline:
             source_latents,
             latent,
             context.shape[1],
-            native_fit=native_fit,
             subject_boost=subject_boost,
             scene_boost=scene_boost,
             subject_boost_mask=subject_boost_mask,
@@ -539,44 +537,39 @@ class Krea2Pipeline:
         references: list[Tensor],
         width: int,
         height: int,
-        fit_mode: str = "fit",
         *,
         reference_keys: tuple[str, ...] | None = None,
-    ) -> tuple[list[Tensor], bool]:
+    ) -> list[Tensor]:
         """Pixel-fit and VAE-encode clean reference latents before sampling."""
-        cache_key = (reference_keys, width, height, fit_mode)
+        cache_key = (reference_keys, width, height)
         if reference_keys is not None:
             with self._sampler_cache_lock:
                 cached = self._edit_source_cache.get(cache_key)
                 if cached is not None:
                     self._edit_source_cache.move_to_end(cache_key)
-                    sources, native_fit = cached
-                    return list(sources), native_fit
+                    return list(cached)
         target = self.empty_latent(width, height)
         source_latents: list[Tensor] = []
-        native_fit = fit_mode == "fit"
         for reference in references:
-            fitted, source_is_native = edit.fit_reference_pixels(
+            fitted = edit.fit_reference_pixels(
                 reference,
                 target.shape[-2],
                 target.shape[-1],
-                fit_mode,
             )
             source = self.vae_encode(fitted)
             source = vae_module.process_latent_in(
                 source.to(self.device)
             ).to(self.dtype)
             source_latents.append(source)
-            native_fit = native_fit and source_is_native
         if reference_keys is not None:
             with self._sampler_cache_lock:
                 self._remember(
                     self._edit_source_cache,
                     cache_key,
-                    (tuple(source_latents), native_fit),
+                    tuple(source_latents),
                     max_entries=4,
                 )
-        return source_latents, native_fit
+        return source_latents
 
     def prepare_edit_mask(
         self,
@@ -584,7 +577,6 @@ class Krea2Pipeline:
         reference: Tensor,
         width: int,
         height: int,
-        fit_mode: str = "fit",
     ) -> Tensor:
         """Apply the subject reference's pixel geometry to its fidelity mask."""
         target = self.empty_latent(width, height)
@@ -593,7 +585,6 @@ class Krea2Pipeline:
             reference,
             target.shape[-2],
             target.shape[-1],
-            fit_mode,
         )
 
     @torch.no_grad()
@@ -609,7 +600,6 @@ class Krea2Pipeline:
         scheduler: str = "simple",
         *,
         negative_cond: Tensor | None = None,
-        native_fit: bool = True,
         subject_boost: float = 1.0,
         scene_boost: float = 1.0,
         subject_boost_mask: Tensor | None = None,
@@ -624,7 +614,6 @@ class Krea2Pipeline:
 
         def make_denoiser(latent_image: Tensor):
             options = {
-                "native_fit": native_fit,
                 "subject_boost": subject_boost,
                 "scene_boost": scene_boost,
                 "subject_boost_mask": subject_boost_mask,
@@ -635,7 +624,6 @@ class Krea2Pipeline:
                 source_cache_key,
                 tuple(latent_image.shape),
                 str(latent_image.device),
-                native_fit,
             )
             prepared_sources = None
             if source_cache_key is not None:
@@ -650,7 +638,6 @@ class Krea2Pipeline:
                     self.dit,
                     source_latents,
                     latent_image,
-                    native_fit=native_fit,
                 )
                 if source_cache_key is not None:
                     with self._sampler_cache_lock:

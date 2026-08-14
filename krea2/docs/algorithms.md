@@ -411,7 +411,7 @@ reference tokens.
 
 ```mermaid
 flowchart LR
-    I[Subject and optional scene BHWC] --> G[Fit or crop geometry]
+    I[Subject and optional scene BHWC] --> G[Training-matched fit geometry]
     G --> V[VAE encode clean reference]
     G --> Q[Qwen3-VL vision patches]
     P[Prompt] --> Q
@@ -427,8 +427,6 @@ flowchart LR
 
 For source size `(h_s, w_s)` and target `(h_t, w_t)`:
 
-#### Fit mode
-
 Start with:
 
 ```text
@@ -439,17 +437,6 @@ This preserves the complete source. When the scaled image is within eight
 percent of both target sides, the implementation uses a fill-scale crop path.
 Otherwise, resized dimensions are rounded to multiples of 16 and a centered
 crop is derived.
-
-#### Crop mode
-
-Use:
-
-```text
-scale = max(h_t / h_s, w_t / w_s)
-```
-
-The source is center-cropped to the target aspect ratio and resized to the
-exact target dimensions.
 
 Masks use the same geometry as their corresponding reference, with bilinear
 antialiased resizing. Images use bicubic antialiased resizing.

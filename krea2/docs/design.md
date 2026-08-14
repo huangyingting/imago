@@ -38,7 +38,6 @@ are retained only where interoperability requires them:
 
 - the `comfy-kitchen` package and `torch.ops.comfy_kitchen` operator namespace;
 - the serialized `.comfy_quant` checkpoint metadata suffix;
-- legacy TOML aliases `unet` and `clip`;
 - the installed `/data/ComfyUI/models` model-library path;
 - upstream attribution and the optional comparison harness.
 
@@ -138,9 +137,8 @@ The public profile set is:
 The default avoids USDU. Identity Edit is exposed as its own profile for
 operator clarity, but internally composes a reusable Identity Edit layer with
 the no-USDU profile. This avoids duplicated settings and prevents selection of
-the unsupported Identity Edit plus USDU combination. Legacy schema-2 files
-that select `seedvr2-blend` with `identity-edit = true` remain readable and are
-normalized when a profile-management command is applied.
+the unsupported Identity Edit plus USDU combination. The serialized
+`identity-edit` value must match the selected profile.
 
 ## Stage composition
 
@@ -212,7 +210,7 @@ lost work.
 
 ### Atomic files
 
-Configuration migration, theme progress, images, and thumbnails use temporary
+Configuration updates, theme progress, images, and thumbnails use temporary
 files followed by replacement. Partial files are not treated as completed
 artifacts.
 

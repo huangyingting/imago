@@ -74,9 +74,11 @@ class WorkflowConfig:
     dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
     text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
-    lora_name: str = "atmospheric photography.safetensors"
-    lora_strength: float = 0.5
-    loras: list[tuple[str, float]] | None = None
+    loras: list[tuple[str, float]] = field(
+        default_factory=lambda: [
+            ("atmospheric photography.safetensors", 0.5),
+        ]
+    )
     upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_refiner_model_name: str | None = (
@@ -113,7 +115,6 @@ class WorkflowConfig:
     edit_scene_image: str | None = None
     edit_lora_name: str = "krea2_identity_edit_v1_2.safetensors"
     edit_lora_strength: float = 1.0
-    edit_fit_mode: str = "fit"
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
     edit_subject_boost_mask: str | None = None
@@ -193,18 +194,11 @@ class WorkflowConfig:
         )
 
     def resolve_loras(self) -> list[tuple[str, float]]:
-        if self.loras is not None:
-            resolved = [
-                (name, strength)
-                for name, strength in self.loras
-                if strength
-            ]
-        else:
-            resolved = (
-                [(self.lora_name, self.lora_strength)]
-                if self.lora_strength
-                else []
-            )
+        resolved = [
+            (name, strength)
+            for name, strength in self.loras
+            if strength
+        ]
         if self.edit_enabled and self.edit_lora_strength:
             resolved = [
                 (name, strength)
@@ -516,11 +510,10 @@ def run_workflow(config: WorkflowConfig | None = None,
             f"{'s' if len(references) != 1 else ''}"
         )
         with _stage(timings, "edit_source_encode", cfg, width, height):
-            source_latents, native_fit = pipe.prepare_edit_sources(
+            source_latents = pipe.prepare_edit_sources(
                 references,
                 width,
                 height,
-                cfg.edit_fit_mode,
                 reference_keys=reference_cache_keys,
             )
             if cfg.edit_subject_boost_mask:
@@ -530,7 +523,6 @@ def run_workflow(config: WorkflowConfig | None = None,
                     references[-1],
                     width,
                     height,
-                    cfg.edit_fit_mode,
                 )
                 edit_mask_id = loaded_mask.identifier
             else:
@@ -551,7 +543,6 @@ def run_workflow(config: WorkflowConfig | None = None,
                 cfg.sampler_name,
                 cfg.scheduler,
                 negative_cond=negative_cond,
-                native_fit=native_fit,
                 subject_boost=cfg.edit_subject_boost,
                 scene_boost=cfg.edit_scene_boost,
                 subject_boost_mask=subject_boost_mask,
@@ -561,7 +552,6 @@ def run_workflow(config: WorkflowConfig | None = None,
                     reference_cache_keys,
                     width,
                     height,
-                    cfg.edit_fit_mode,
                 ),
             )
         else:
