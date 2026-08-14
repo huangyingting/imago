@@ -72,7 +72,6 @@ class AreaRandomCrop:
         Returns:
             tuple: params (i, j, h, w) to be passed to ``crop`` for random crop.
         """
-        # w, h = _get_image_size(img)
         h, w = input_size
         th, tw = output_size
         if w <= tw and h <= th:

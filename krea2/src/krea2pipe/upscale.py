@@ -8,7 +8,7 @@ import torch
 from torch import Tensor
 from tqdm.auto import tqdm
 
-from .imageutil import get_tiled_scale_steps, tiled_scale
+from .image_ops import count_upscale_tiles, tiled_upscale
 
 logger = logging.getLogger(__name__)
 
@@ -16,8 +16,13 @@ DEFAULT_TILE = 1024
 
 
 @torch.no_grad()
-def image_upscale_with_model(upscale_model, image: Tensor, tile: int = DEFAULT_TILE,
-                             overlap: int = 32, device: str = "cuda") -> Tensor:
+def upscale_with_model(
+    upscale_model,
+    image: Tensor,
+    tile: int = DEFAULT_TILE,
+    overlap: int = 32,
+    device: str = "cuda",
+) -> Tensor:
     """BHWC [0,1] -> BHWC [0,1] upscaled by ``upscale_model.scale``."""
     upscale_model.to(device)
     in_img = image.movedim(-1, -3).to(device)
@@ -27,10 +32,10 @@ def image_upscale_with_model(upscale_model, image: Tensor, tile: int = DEFAULT_T
     while oom:
         bar = None
         try:
-            steps = in_img.shape[0] * get_tiled_scale_steps(
+            steps = in_img.shape[0] * count_upscale_tiles(
                 in_img.shape[3], in_img.shape[2], tile_x=tile, tile_y=tile, overlap=overlap)
             bar = tqdm(total=steps, desc="upscale", leave=False)
-            s = tiled_scale(in_img, lambda a: upscale_model(
+            s = tiled_upscale(in_img, lambda a: upscale_model(
                                 a.float().contiguous(memory_format=torch.channels_last)),
                             tile_x=tile, tile_y=tile,
                             overlap=overlap, upscale_amount=upscale_model.scale,

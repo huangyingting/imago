@@ -92,8 +92,8 @@ def build_generation_manifest(
         },
         "prompt": prompt_metadata,
         "models": {
-            "diffusion": _model_id(cfg.unet_name),
-            "text_encoder": _model_id(cfg.clip_name),
+            "diffusion": _model_id(cfg.dit_model_name),
+            "text_encoder": _model_id(cfg.text_encoder_model_name),
             "vae": _model_id(cfg.vae_name),
             "loras": [
                 {"name": _model_id(name), "strength": strength}

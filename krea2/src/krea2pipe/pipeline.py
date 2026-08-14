@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Krea2Models:
     model_root: str = loaders.DEFAULT_MODEL_ROOT
-    unet_name: str = "moodyKrea2Mix_v50BF16.safetensors"
-    clip_name: str = "qwen3vl_4b_bf16.safetensors"
+    dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
+    text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
     device: str = "cuda"
@@ -37,13 +37,13 @@ class Krea2Models:
 
 
 class Krea2Pipeline:
-    """Holds the DiT / VAE / text-encoder and exposes node-level operations."""
+    """Own the lazily loaded models and expose generation operations."""
 
     def __init__(self, config: Krea2Models | None = None):
         self.config = config or Krea2Models()
         self.device = self.config.device
         self.dtype = self.config.dtype
-        self.model_sampling = sampling.ModelSamplingFlux(shift=1.15)
+        self.model_sampling = sampling.FlowModelSampling(shift=1.15)
         self._dit: SingleStreamDiT | None = None
         self._dit_lock = threading.Lock()
         self._vae: WanVAE | None = None
@@ -73,7 +73,7 @@ class Krea2Pipeline:
             if self._dit is not None:
                 return self._dit
             dit = loaders.load_dit(
-                self.config.unet_name,
+                self.config.dit_model_name,
                 self.device,
                 self.dtype,
                 self.config.model_root,
@@ -115,7 +115,7 @@ class Krea2Pipeline:
     def text_encoder(self):
         if self._text_encoder is None:
             self._text_encoder = loaders.load_text_encoder(
-                self.config.clip_name,
+                self.config.text_encoder_model_name,
                 self.device,
                 self.dtype,
                 self.config.model_root,
@@ -131,9 +131,9 @@ class Krea2Pipeline:
             gc.collect()
             torch.cuda.empty_cache()
 
-    # --- nodes -----------------------------------------------------------------
+    # --- conditioning and latent operations -----------------------------------
     def encode_prompt(self, prompt: str) -> Tensor:
-        """``CLIPTextEncode`` -> (1, seq, txtlayers*txtdim) conditioning."""
+        """Encode text to ``(1, seq, txtlayers*txtdim)`` conditioning."""
         return self.text_encoder.encode(prompt)
 
     def encode_grounded(
@@ -185,12 +185,12 @@ class Krea2Pipeline:
 
     @staticmethod
     def empty_latent(width: int, height: int, batch_size: int = 1) -> Tensor:
-        """``EmptyLatentImage`` (+ ``fix_empty_latent_channels`` -> 16 channels)."""
+        """Create an empty 16-channel latent batch."""
         return torch.zeros([batch_size, 16, height // 8, width // 8], dtype=torch.float32)
 
     @torch.no_grad()
     def vae_encode(self, image: Tensor) -> Tensor:
-        """``VAEEncode``: BHWC [0,1] -> latent (B, 16, h, w)."""
+        """Encode BHWC pixels in ``[0, 1]`` to ``(B, 16, h, w)`` latents."""
         pixels = image[:, :, :, :3]
         h = (pixels.shape[1] // 8) * 8
         w = (pixels.shape[2] // 8) * 8
@@ -205,7 +205,7 @@ class Krea2Pipeline:
 
     @torch.no_grad()
     def vae_decode(self, latent: Tensor) -> Tensor:
-        """``VAEDecode``: latent (B, 16, h, w) -> BHWC [0,1]."""
+        """Decode ``(B, 16, h, w)`` latents to BHWC pixels in ``[0, 1]``."""
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)

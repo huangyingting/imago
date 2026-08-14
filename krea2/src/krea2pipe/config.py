@@ -196,6 +196,9 @@ def config_options(parser: argparse.ArgumentParser) -> dict[str, str]:
             continue
         options[_canonical_key(action.dest)] = action.dest
         options[_preferred_key(action)] = action.dest
+        for option in action.option_strings:
+            if option.startswith("--"):
+                options[_normalized_key(option)] = action.dest
         if action.dest == "sources":
             options["source"] = action.dest
         if action.dest == "reconcile_interval":

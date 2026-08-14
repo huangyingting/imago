@@ -12,7 +12,7 @@ from krea2pipe import lora, sampling
 from krea2pipe.models.dit import Attention, Krea2Config, SingleStreamDiT
 
 
-# --- ModelSamplingFlux --------------------------------------------------------------
+# --- flow model sampling -------------------------------------------------------------
 
 
 def test_krea_attention_uses_native_grouped_query_attention(monkeypatch):
@@ -65,7 +65,7 @@ def test_prepared_krea_inputs_match_direct_forward():
 
 
 def test_model_sampling_flux_range():
-    ms = sampling.ModelSamplingFlux(shift=1.15)
+    ms = sampling.FlowModelSampling(shift=1.15)
     assert float(ms.sigma_min) == pytest.approx(0.0, abs=1e-3)
     assert float(ms.sigma_max) == pytest.approx(1.0, abs=1e-6)
     assert ms.sigmas.shape == (10000,)
@@ -73,7 +73,7 @@ def test_model_sampling_flux_range():
 
 
 def test_model_sampling_flux_percent_to_sigma():
-    ms = sampling.ModelSamplingFlux(shift=1.15)
+    ms = sampling.FlowModelSampling(shift=1.15)
     assert ms.percent_to_sigma(0.0) == 1.0
     assert ms.percent_to_sigma(1.0) == 0.0
     assert ms.percent_to_sigma(1e-4) == pytest.approx(0.999968, abs=1e-6)
@@ -86,7 +86,7 @@ def test_flux_time_shift_matches_reference_formula():
 
 
 def test_const_noise_scaling_round_trip():
-    ms = sampling.ModelSamplingFlux()
+    ms = sampling.FlowModelSampling()
     latent = torch.randn(1, 16, 8, 8)
     noise = torch.randn_like(latent)
     sigma = torch.tensor([0.3])
@@ -121,7 +121,7 @@ def test_ancestral_sampler_uses_precomputed_zero_steps(monkeypatch):
 
 
 def test_calculate_denoised_is_a_flow_step():
-    ms = sampling.ModelSamplingFlux()
+    ms = sampling.FlowModelSampling()
     x = torch.randn(1, 16, 4, 4)
     v = torch.randn_like(x)
     out = ms.calculate_denoised(torch.tensor([0.25]), v, x)
@@ -132,7 +132,7 @@ def test_calculate_denoised_is_a_flow_step():
 
 @pytest.mark.parametrize("scheduler", sorted(sampling.SCHEDULERS))
 def test_scheduler_shapes_and_endpoints(scheduler):
-    ms = sampling.ModelSamplingFlux()
+    ms = sampling.FlowModelSampling()
     sigmas = sampling.calculate_sigmas(ms, scheduler, 8)
     assert sigmas.shape == (9,)                       # steps + 1
     assert float(sigmas[0]) == pytest.approx(1.0, abs=1e-3)
@@ -141,15 +141,23 @@ def test_scheduler_shapes_and_endpoints(scheduler):
 
 
 def test_sgm_uniform_matches_reference_values():
-    """8-step sgm_uniform sigmas of ModelSamplingFlux(shift=1.15)."""
-    sigmas = sampling.calculate_sigmas(sampling.ModelSamplingFlux(), "sgm_uniform", 8)
-    # Golden values for ModelSamplingFlux(shift=1.15), sgm_uniform, 8 steps.
+    """Eight-step flow-model sigmas with shift 1.15."""
+    sigmas = sampling.calculate_sigmas(
+        sampling.FlowModelSampling(),
+        "sgm_uniform",
+        8,
+    )
+    # Golden values for shift=1.15 with sgm_uniform and eight steps.
     expected = torch.tensor([1.0000, 0.9567, 0.9046, 0.8404, 0.7596, 0.6548, 0.5132, 0.3114, 0.0])
     assert torch.allclose(sigmas, expected, atol=1e-3)
 
 
-def test_beta_matches_comfyui_reference_values():
-    sigmas = sampling.calculate_sigmas(sampling.ModelSamplingFlux(), "beta", 8)
+def test_beta_matches_reference_scheduler_values():
+    sigmas = sampling.calculate_sigmas(
+        sampling.FlowModelSampling(),
+        "beta",
+        8,
+    )
     expected = torch.tensor(
         [1.0000, 0.9812, 0.9368, 0.8655, 0.7596, 0.6080, 0.4025, 0.1610, 0.0]
     )
@@ -157,7 +165,7 @@ def test_beta_matches_comfyui_reference_values():
 
 
 def test_denoise_shortens_the_schedule():
-    ms = sampling.ModelSamplingFlux()
+    ms = sampling.FlowModelSampling()
     full = sampling.calculate_sigmas(ms, "simple", 2, denoise=1.0)
     partial = sampling.calculate_sigmas(ms, "simple", 2, denoise=0.1)
     assert partial.shape == (3,)
@@ -169,7 +177,11 @@ def test_denoise_shortens_the_schedule():
 
 
 def test_slice_sigmas_start_and_end():
-    sigmas = sampling.calculate_sigmas(sampling.ModelSamplingFlux(), "sgm_uniform", 8)
+    sigmas = sampling.calculate_sigmas(
+        sampling.FlowModelSampling(),
+        "sgm_uniform",
+        8,
+    )
     sliced = sampling.slice_sigmas(sigmas, 0, 9999, force_full_denoise=True)
     assert torch.equal(sliced, sigmas)
     sliced = sampling.slice_sigmas(sigmas, 2, 4, force_full_denoise=False)
@@ -231,7 +243,7 @@ def test_er_sde_is_seed_deterministic_and_finite():
 
     sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
     x = torch.randn(1, 4, 4, 4)
-    kwargs = {"model_sampling": sampling.ModelSamplingFlux()}
+    kwargs = {"model_sampling": sampling.FlowModelSampling()}
     a = sampling.sample_er_sde(
         model, x.clone(), sigmas, seed=3, disable=True, **kwargs
     )
@@ -269,7 +281,7 @@ def test_er_sde_does_not_convert_sigma_to_host_scalar():
         sigmas,
         seed=3,
         disable=True,
-        model_sampling=sampling.ModelSamplingFlux(),
+        model_sampling=sampling.FlowModelSampling(),
     )
 
     assert torch.isfinite(output).all()
@@ -281,7 +293,7 @@ def test_er_sde_rejects_invalid_stage():
             lambda x, sigma: x,
             torch.ones(1),
             torch.tensor([1.0, 0.0]),
-            model_sampling=sampling.ModelSamplingFlux(),
+            model_sampling=sampling.FlowModelSampling(),
             max_stage=4,
         )
 

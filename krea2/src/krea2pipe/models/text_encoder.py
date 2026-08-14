@@ -5,8 +5,8 @@
 * the ``<|im_start|>system ... <|im_start|>user\\n`` prefix is stripped,
 * the stack is flattened to ``(B, seq, 12*2560)`` which is what the DiT consumes.
 
-Single-file Hugging Face (``model.language_model.*``) and ComfyUI
-(``model.*`` plus ``.comfy_quant`` scales) checkpoints are supported.
+Both ``model.language_model.*`` and compact ``model.*`` checkpoint key layouts
+are supported, including embedded ``.comfy_quant`` scale metadata.
 """
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ def prepare_grounding_image(
     image: torch.Tensor,
     grounding_px: int = 768,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Prepare one BHWC image exactly like ComfyUI's Qwen3-VL Krea2 path."""
+    """Prepare one BHWC image for Qwen3-VL grounding."""
     if image.ndim != 4 or image.shape[0] != 1 or image.shape[-1] < 3:
         raise ValueError("each grounding reference must be one BHWC RGB image")
     samples = image[..., :3].movedim(-1, 1).float()

@@ -1,4 +1,4 @@
-"""Standalone color transfer stage corresponding to the KJNodes ColorMatch node."""
+"""Standalone statistical color-transfer stage."""
 
 from __future__ import annotations
 

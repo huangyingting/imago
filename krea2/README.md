@@ -91,10 +91,10 @@ base = result.stages["base"]    # every intermediate stage is kept
 | Krea 2 sampling and VAE | `pipeline.py`, `sampling.py`, `models/{dit,vae}.py` |
 | Seed variance and prompt adherence | `enhancers.py` |
 | Grounded identity editing | `edit.py`, `models/text_encoder.py` |
-| Resolution, metadata, and image saving | `nodes.py` |
+| Resolution and image output | `resolution.py`, `image_output.py` |
 | Optional standalone color transfer | `color_match.py` |
 | Optional model upscale and final blend | `blend.py` |
-| Tiled image upscaling | `imageutil.py`, `upscale.py`, `usdu.py` |
+| Tensor conversion, resizing, and tiled scaling | `image_ops.py`, `upscale.py`, `usdu.py` |
 | SeedVR2 diffusion upscaling | `seedvr2/` |
 
 `workflow.py` orchestrates these independent stages. `WorkflowConfig` contains
@@ -123,10 +123,10 @@ aligned linear layers with `sgl-kernel` Marlin W8A16; unsupported devices use
 conversion because they have no packed-kernel alternative. `marlin` and
 `convert` force either behavior. Concurrent DiT/Qwen loading reserves projected
 conversion storage atomically so both decisions cannot overcommit the same free
-VRAM. Raw unit-scale tensors and ComfyUI's scaled format are both supported:
+VRAM. Raw unit-scale tensors and scaled FP8 checkpoint conventions are supported:
 legacy scale markers, per-layer `.comfy_quant`, and standalone `weight_scale`
-tensors are recognized; every scale is required and applied. The Hugging Face
-and ComfyUI Qwen key layouts are accepted.
+tensors are recognized; every scale is required and applied. Both full
+`model.language_model.*` and compact `model.*` Qwen key layouts are accepted.
 
 | File | Source | SHA-256 |
 | --- | --- | --- |
@@ -134,9 +134,9 @@ and ComfyUI Qwen key layouts are accepted.
 | `qwen3vl_4b_fp8_scaled.safetensors` | [`AlperKTS/Krea2_FP8`](https://huggingface.co/AlperKTS/Krea2_FP8) | `54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094` |
 
 The clean scaled DiT converts all 256 FP8 core linears to Marlin and retains
-its eight support projections in BF16 as stored. Its file-level ComfyUI
-metadata marks 96 linears for full-precision matrix multiplication, which in
-ComfyUI disables activation quantization. Marlin is already W8A16, so it
+its eight support projections in BF16 as stored. Its file-level quantization
+metadata marks 96 linears for full-precision matrix multiplication. Marlin is
+already W8A16, so it
 preserves that activation-precision boundary while consuming the scaled FP8
 weights directly. Scaled Qwen converts all 252 transformer linears; its tied
 token embedding remains BF16 as stored by the checkpoint.
@@ -171,10 +171,10 @@ when other allocations leave insufficient headroom.
 
 ### Krea2 and Qwen INT8 ConvRot
 
-`int8-backend = "auto"` recognizes ComfyUI's tensorwise INT8 ConvRot
+`int8-backend = "auto"` recognizes tensorwise INT8 ConvRot
 serialization independently in the Krea2 DiT and Qwen text encoder. It reads
 the per-row `weight_scale`, `convrot`, `convrot_groupsize`, and optional format
-metadata directly from safetensors without importing ComfyUI. The packed path
+metadata directly from safetensors. The packed path
 uses `comfy-kitchen` W8A8 tensor-core kernels: each input is rotated and
 dynamically row-quantized while the checkpoint remains INT8. `convert`
 reconstructs BF16/FP16 weights with the inverse regular Hadamard rotation.
@@ -253,15 +253,15 @@ and the official SeedVR2 implementation:
 
 | Stage | Metric | Result |
 | --- | --- | --- |
-| `CLIPTextEncode` | cosine similarity of the conditioning | **0.999985** |
+| Qwen text conditioning | cosine similarity of the conditioning | **0.999985** |
 | Diffusion sampler (1 step) | latent cosine similarity | **0.99995** (1248²) |
 | base image (8 steps) | mean abs pixel difference | **3.97 / 255** |
 | `UltimateSDUpscale` | mean abs pixel difference | **0.35 / 255** |
 | scheduler sigmas | `sgm_uniform`, `simple`, `normal`, `beta`, … | exact match |
 | SeedVR2 DiT (identical latents + noise) | latent correlation | **0.9970** |
 | SeedVR2 decoded pixels | mean abs pixel difference | **0.45 / 255** |
-| SeedVR2 VAE encode | all 83 module outputs vs the node | **bit-exact** |
-| SeedVR2 VAE decode (including tiled) | mean abs difference vs the node | **0.0000 / 255** |
+| SeedVR2 VAE encode | all 83 module outputs vs the reference | **bit-exact** |
+| SeedVR2 VAE decode (including tiled) | mean abs difference vs the reference | **0.0000 / 255** |
 
 The residuals are bf16 accumulation-order noise (different attention batching,
 different RMSNorm kernels); an 8-step sampling chain amplifies the per-step
@@ -281,9 +281,9 @@ These commands assume the monorepo root `.venv` is active. In a standalone
 
 GPU tests are skipped automatically when CUDA or `KREA2_MODEL_ROOT` is absent.
 
-CPU tests cover the node maths (ResolutionSelector → 1248², `SimpleMath+` tile
-sizes, prompt-line wraparound, blend modes, colour matching, EXIF metadata),
-scheduler/sampler/LoRA maths, the USDU tiling helpers, and the rewritten SeedVR2
+CPU tests cover dimension selection, tiled-upscale sizing, blend modes, colour
+matching, EXIF metadata, scheduler/sampler/LoRA maths, the USDU tiling helpers,
+and the rewritten SeedVR2
 pieces (`sdpa_varlen_func` vs a naive attention loop, LAB round-trip, wavelet
 reconstruction, `NaResize` semantics). GPU tests run the real models and assert
 determinism, shapes, ranges and the tolerances above.
@@ -308,10 +308,10 @@ compiled kernels must be loaded. Resident runs are approximately **47–48 s**.
 The one-time compile from source takes longer on the very first run, but
 Inductor's disk cache is persistent in the supplied service.
 
-`batch-size=N` follows the graph's `EmptyLatentImage` semantics: one prompt
+`batch-size=N` creates one independent latent per requested image: one prompt
 produces N different deterministic images. Krea2 samples the latent batch
 together, enabled USDU runs batch corresponding tiles, and SeedVR2 batches its
-parity-safe VAE work while preserving the node's independent batch-1 DiT
+parity-safe VAE work while preserving independent batch-1 DiT
 numerics. The saver writes `_00`, `_01`, … suffixes.
 
 ### Conditioning diversity and prompt adherence
@@ -430,7 +430,7 @@ produce split or duplicated subjects. For a final 2048×2048 image, generate at
 The Qwen checkpoint must include `model.visual.*` tensors. Vision weights are
 loaded lazily only when edit mode is enabled, so text-to-image startup and VRAM
 behavior are unchanged. The port preserves the upstream Apache-2.0 license at
-`src/krea2pipe/third_party/ComfyUI-Krea2Edit.LICENSE`.
+`src/krea2pipe/third_party/Krea2Edit.LICENSE`.
 
 ### Corrected ComfyUI comparison
 
@@ -976,16 +976,17 @@ src/krea2pipe/
   config.py        TOML service configuration
   accel.py         transparent backend tuning and regional torch.compile
   pipeline.py      Krea2Pipeline: encode / sample / decode
-  sampling.py      ModelSamplingFlux, schedulers, euler & euler_ancestral
+  sampling.py      flow-model schedules and Euler-family samplers
   models/          dit.py (Krea 2 single-stream DiT), vae.py (Wan VAE), text_encoder.py
   edit.py          grounded-reference fitting, RoPE, attention bias, and edit forward
   loaders.py       model-root checkpoint loading
   lora.py          LoRA weight merging
-  nodes.py         resolution, arithmetic, metadata, and saving utilities
+  resolution.py    aspect-ratio-aware image dimension selection
+  image_output.py  atomic image saving and portable parameters
   metadata.py      versioned image generation manifests and extraction
   prompting.py     official Krea 2 prompt-expansion system instructions
-  imageutil.py     tensor/PIL helpers, common_upscale, tiled_scale
-  upscale.py       ImageUpscaleWithModel (spandrel + tiling)
+  image_ops.py     tensor/PIL conversion, resizing, and tiled scaling
+  upscale.py       spandrel model upscaling with tiled inference
   usdu.py          UltimateSDUpscale
   conv3d_compat.py cuDNN Conv3d fast path (see "Where the time went")
   seedvr2/         embedded official SeedVR2 implementation (Apache-2.0)

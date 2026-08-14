@@ -274,10 +274,20 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--model-root", default=d.model_root,
                    help="absolute root containing diffusion_models, text_encoders, "
                         "vae, loras, upscale_models, and SEEDVR2")
-    g.add_argument("--unet", dest="unet_name", default=d.unet_name,
-                   help="Krea 2 checkpoint under model-root/diffusion_models")
-    g.add_argument("--clip", dest="clip_name", default=d.clip_name,
-                   help="Qwen text encoder under model-root/text_encoders")
+    g.add_argument(
+        "--dit-model",
+        "--unet",
+        dest="dit_model_name",
+        default=d.dit_model_name,
+        help="Krea 2 checkpoint under model-root/diffusion_models",
+    )
+    g.add_argument(
+        "--text-encoder-model",
+        "--clip",
+        dest="text_encoder_model_name",
+        default=d.text_encoder_model_name,
+        help="Qwen text encoder under model-root/text_encoders",
+    )
     g.add_argument("--vae", dest="vae_name", default=d.vae_name,
                    help="Qwen Image VAE under model-root/vae")
     g.add_argument("--fp8-backend", default=d.fp8_backend,
@@ -543,8 +553,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         prompt=args.prompt,
         theme_system_prompt=args.theme_system_prompt,
         model_root=model_root,
-        unet_name=args.unet_name,
-        clip_name=args.clip_name,
+        dit_model_name=args.dit_model_name,
+        text_encoder_model_name=args.text_encoder_model_name,
         vae_name=args.vae_name,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,

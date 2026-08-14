@@ -89,6 +89,8 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
         "scheduler",
         "seed-variance-strength",
         "prompt-adherence-strength",
+        "dit-model",
+        "text-encoder-model",
         "loras",
         "run-usdu",
         "run-seedvr2",
@@ -229,6 +231,8 @@ def test_apply_profile_migrates_pipeline_keys_and_preserves_operations(
     file.write_text(
         'output-dir = "kept-output"\n'
         'log-level = "DEBUG"\n'
+        'unet = "legacy-dit.safetensors"\n'
+        'clip = "legacy-text.safetensors"\n'
         "steps = 3\n"
         "run-usdu = true\n"
     )
@@ -246,6 +250,8 @@ def test_apply_profile_migrates_pipeline_keys_and_preserves_operations(
     assert migrated["profile-revision"] == 1
     assert migrated["output-dir"] == "kept-output"
     assert migrated["log-level"] == "DEBUG"
+    assert "unet" not in migrated
+    assert "clip" not in migrated
     assert "steps" not in migrated
     assert "run-usdu" not in migrated
     assert len(list(tmp_path.glob("krea2pipe.toml.bak.*"))) == 1
@@ -411,17 +417,49 @@ def test_generate_config_uses_default_filename():
     assert args.generate_config == "krea2pipe.toml"
 
 
-def test_toml_accepts_cli_option_aliases(tmp_path):
+def test_toml_accepts_legacy_model_aliases(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     file.write_text(
         'sampler = "euler"\n'
         'unet = "custom.safetensors"\n'
+        'clip = "legacy-text.safetensors"\n'
         "run-usdu = false\n"
     )
     args = parse_args(["--config", str(file)])
     assert args.sampler_name == "euler"
-    assert args.unet_name == "custom.safetensors"
+    assert args.dit_model_name == "custom.safetensors"
+    assert args.text_encoder_model_name == "legacy-text.safetensors"
     assert args.run_usdu is False
+
+
+def test_toml_accepts_semantic_model_names(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        'dit-model = "dit.safetensors"\n'
+        'text-encoder-model = "qwen.safetensors"\n'
+    )
+
+    args = parse_args(["--config", str(file)])
+
+    assert args.dit_model_name == "dit.safetensors"
+    assert args.text_encoder_model_name == "qwen.safetensors"
+
+
+def test_effective_config_uses_semantic_model_names(tmp_path, capsys):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        'dit-model = "dit.safetensors"\n'
+        'text-encoder-model = "qwen.safetensors"\n'
+        'model-root = "/models"\n'
+    )
+
+    assert main(["--config", str(file), "--show-effective-config"]) == 0
+
+    rendered = capsys.readouterr().out
+    assert 'dit-model = "dit.safetensors"' in rendered
+    assert 'text-encoder-model = "qwen.safetensors"' in rendered
+    assert "\nunet = " not in rendered
+    assert "\nclip = " not in rendered
 
 
 def test_toml_accepts_unified_source_patterns(tmp_path):
