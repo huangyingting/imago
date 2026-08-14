@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
-import tomllib
 
 import pytest
 
@@ -275,11 +276,189 @@ def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
 
     args = parse_args(["--config", str(file)])
     cfg = config_from_args(args)
+    assert args.pipeline_profile == "identity-seedvr2-blend"
     assert args.identity_edit is True
     assert cfg.edit_image == str(reference)
     assert cfg.sampler_name == "euler"
     assert cfg.loras == []
     assert cfg.edit_grounding_px == 512
+
+
+def test_identity_profile_is_first_class_and_composed(capsys):
+    assert main(["--list-profiles"]) == 0
+    listed = capsys.readouterr().out
+    assert "seedvr2-blend@1 (default)" in listed
+    assert "identity-seedvr2-blend@1" in listed
+    assert "usdu-seedvr2-blend@1" in listed
+
+    assert main(["--show-profile", "identity-seedvr2-blend"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["identity_edit"] is True
+    assert shown["settings"]["run-usdu"] is False
+    assert shown["settings"]["sampler"] == "euler"
+    assert shown["settings"]["scheduler"] == "simple"
+    assert shown["settings"]["loras"] == []
+    assert shown["settings"]["edit-lora"] == (
+        "krea2_identity_edit_v1_2.safetensors"
+    )
+
+
+def test_identity_profile_infers_identity_metadata(tmp_path):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"reference")
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "identity-seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        f'edit-image = "{reference}"\n'
+    )
+
+    args = parse_args(["--config", str(file)])
+    cfg = config_from_args(args)
+
+    assert args.identity_edit is True
+    assert cfg.pipeline_profile == "identity-seedvr2-blend"
+    assert cfg.edit_image == str(reference)
+    assert cfg.sampler_name == "euler"
+    assert cfg.run_usdu is False
+
+
+def test_identity_profile_rejects_false_identity_metadata(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "identity-seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n"
+    )
+
+    with pytest.raises(SystemExit, match="identity-edit must be true"):
+        parse_args(["--config", str(file)])
+
+
+def test_apply_identity_profile_requires_reference(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text('output-dir = "output"\n')
+
+    with pytest.raises(SystemExit, match="requires edit-image"):
+        main([
+            "--config",
+            str(file),
+            "--apply-profile",
+            "identity-seedvr2-blend",
+        ])
+
+
+def test_apply_identity_profile_uses_existing_reference(tmp_path):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"reference")
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        f'edit-image = "{reference}"\n'
+        'output-dir = "output"\n'
+    )
+
+    assert main([
+        "--config",
+        str(file),
+        "--apply-profile",
+        "identity-seedvr2-blend",
+    ]) == 0
+
+    stored = tomllib.loads(file.read_text())
+    assert stored["pipeline-profile"] == "identity-seedvr2-blend"
+    assert stored["identity-edit"] is True
+    assert config_from_args(
+        parse_args(["--config", str(file)])
+    ).edit_image == str(reference)
+
+
+def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"reference")
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "identity-seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = true\n"
+        f'edit-image = "{reference}"\n'
+    )
+
+    assert main([
+        "--config",
+        str(file),
+        "--disable-identity-edit",
+    ]) == 0
+
+    stored = tomllib.loads(file.read_text())
+    assert stored["pipeline-profile"] == "seedvr2-blend"
+    assert stored["identity-edit"] is False
+    assert stored["edit-image"] == str(reference)
+    assert config_from_args(parse_args(["--config", str(file)])).edit_image is None
+
+
+def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"reference")
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "identity-seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = true\n"
+        f'edit-image = "{reference}"\n'
+    )
+
+    assert main([
+        "--config",
+        str(file),
+        "--apply-profile",
+        "seedvr2-blend",
+    ]) == 0
+
+    stored = tomllib.loads(file.read_text())
+    assert stored["pipeline-profile"] == "seedvr2-blend"
+    assert stored["identity-edit"] is False
+    assert stored["edit-image"] == str(reference)
+
+
+def test_usdu_profile_rejects_identity_reference(tmp_path):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"reference")
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text('output-dir = "output"\n')
+
+    with pytest.raises(SystemExit, match="does not support Identity Edit"):
+        main([
+            "--config",
+            str(file),
+            "--apply-profile",
+            "usdu-seedvr2-blend",
+            "--identity-reference",
+            str(reference),
+        ])
+
+
+def test_upgrade_normalizes_legacy_identity_layer_to_profile(tmp_path, capsys):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"reference")
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = true\n"
+        f'edit-image = "{reference}"\n'
+    )
+
+    assert main(["--config", str(file), "--upgrade-profile"]) == 0
+
+    stored = tomllib.loads(file.read_text())
+    assert stored["pipeline-profile"] == "identity-seedvr2-blend"
+    assert stored["identity-edit"] is True
+    assert "identity-seedvr2-blend@1" in capsys.readouterr().out
 
 
 def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):

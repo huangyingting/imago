@@ -8,6 +8,7 @@ from typing import Any
 CONFIG_SCHEMA = 2
 DEFAULT_PROFILE = "seedvr2-blend"
 DEFAULT_PROFILE_REVISION = 1
+IDENTITY_PROFILE = "identity-seedvr2-blend"
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,7 @@ class PipelineProfile:
     revision: int
     description: str
     values: dict[str, Any]
+    identity_edit: bool = False
 
 
 _COMMON = {
@@ -103,6 +105,22 @@ _PROFILES: dict[str, dict[int, PipelineProfile]] = {
             },
         ),
     },
+    "identity-seedvr2-blend": {
+        1: PipelineProfile(
+            name="identity-seedvr2-blend",
+            revision=1,
+            description=(
+                "2048-class Identity Edit, no USDU, SeedVR2 to 4096, "
+                "then Nomos plus skin-refiner blend"
+            ),
+            values={
+                **_COMMON,
+                **_USDU,
+                "run-usdu": False,
+            },
+            identity_edit=True,
+        ),
+    },
     "usdu-seedvr2-blend": {
         1: PipelineProfile(
             name="usdu-seedvr2-blend",
@@ -180,10 +198,32 @@ def resolve_profile(
     identity_edit: bool = False,
 ) -> dict[str, Any]:
     """Return a mutable effective profile mapping."""
-    values = dict(get_profile(name, revision).values)
-    if identity_edit:
+    profile = get_profile(name, revision)
+    values = dict(profile.values)
+    if profile.identity_edit or identity_edit:
         values.update(_IDENTITY_EDIT)
     return values
+
+
+def profile_uses_identity_edit(name: str, revision: int | None = None) -> bool:
+    """Return whether Identity Edit is intrinsic to a profile."""
+    return get_profile(name, revision).identity_edit
+
+
+def profile_with_identity_edit(name: str, enabled: bool) -> str:
+    """Return the named profile's supported Identity Edit variant."""
+    get_profile(name)
+    if enabled:
+        if name == IDENTITY_PROFILE:
+            return name
+        if name == DEFAULT_PROFILE:
+            return IDENTITY_PROFILE
+        raise ValueError(
+            f"pipeline profile {name!r} does not support Identity Edit"
+        )
+    if name == IDENTITY_PROFILE:
+        return DEFAULT_PROFILE
+    return name
 
 
 def identity_edit_values() -> dict[str, Any]:

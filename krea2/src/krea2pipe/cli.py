@@ -33,10 +33,12 @@ from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
+    DEFAULT_PROFILE,
     get_profile,
     identity_edit_values,
     latest_revision,
     profile_names,
+    profile_with_identity_edit,
     resolve_profile,
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
@@ -1064,7 +1066,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_profiles:
         for name in profile_names():
             profile = get_profile(name)
-            default = " (default)" if name == "seedvr2-blend" else ""
+            default = " (default)" if name == DEFAULT_PROFILE else ""
             print(f"{name}@{profile.revision}{default}: {profile.description}")
         return 0
     if args.show_profile:
@@ -1078,6 +1080,7 @@ def main(argv: list[str] | None = None) -> int:
                     "name": profile.name,
                     "revision": profile.revision,
                     "description": profile.description,
+                    "identity_edit": profile.identity_edit,
                     "settings": resolve_profile(
                         profile.name,
                         profile.revision,
@@ -1098,6 +1101,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.config:
             raise SystemExit("profile updates require --config FILE")
         profile_name = args.apply_profile
+        configured_profile = None
         configured_revision = None
         configured_identity = False
         if args.upgrade_profile or identity_update and not args.apply_profile:
@@ -1106,25 +1110,44 @@ def main(argv: list[str] | None = None) -> int:
                 config_options(build_config_parser()),
             )
             profile_name = configured.get("pipeline_profile")
+            configured_profile = profile_name
             configured_revision = configured.get("profile_revision")
             configured_identity = configured.get("identity_edit", False)
             if args.upgrade_profile and not profile_name:
                 raise SystemExit(
                     "--upgrade-profile requires a config that already selects a profile"
                 )
+        try:
+            if args.identity_reference or args.enable_identity_edit:
+                profile_name = profile_with_identity_edit(
+                    profile_name or DEFAULT_PROFILE,
+                    True,
+                )
+            elif args.disable_identity_edit:
+                profile_name = profile_with_identity_edit(
+                    profile_name or DEFAULT_PROFILE,
+                    False,
+                )
+            elif args.upgrade_profile and configured_identity:
+                profile_name = profile_with_identity_edit(profile_name, True)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         revision = (
             latest_revision(profile_name)
             if args.apply_profile or args.upgrade_profile
             else configured_revision
         )
         if args.upgrade_profile:
-            if configured_revision == revision:
+            if (
+                configured_profile == profile_name
+                and configured_revision == revision
+            ):
                 print(f"{profile_name}@{revision} is already the latest revision")
                 if not identity_update:
                     return 0
             else:
                 current = resolve_profile(
-                    profile_name,
+                    configured_profile,
                     configured_revision,
                     identity_edit=configured_identity,
                 )
@@ -1134,7 +1157,7 @@ def main(argv: list[str] | None = None) -> int:
                     identity_edit=configured_identity,
                 )
                 print(
-                    f"upgrading {profile_name}@{configured_revision} "
+                    f"upgrading {configured_profile}@{configured_revision} "
                     f"to {profile_name}@{revision}:"
                 )
                 for key in sorted(current.keys() | target.keys()):
