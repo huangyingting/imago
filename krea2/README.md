@@ -44,9 +44,19 @@ normally with a project-local environment.
 
 ### Image analysis
 
-The bundled Qwen3-VL-4B vision tower can describe generated images, compare
-them with the generation prompt embedded by krea2pipe, and report visible
-quality issues to JSONL:
+The bundled Qwen3-VL-4B vision tower can conservatively flag severe anatomy
+defects: extra attached arms or legs, multiple heads on one body, an entire
+limb unmistakably absent with a visible stump, a fully detached isolated head,
+or a major external organ visibly connected to a grossly impossible body
+region. The displaced-organ check requires the torso, pelvis, organ, and point
+of origin to be unobstructed; for example, a penis must visibly emerge from a
+non-groin location such as the chest, upper abdomen, arm, knee, or outer thigh.
+Multiple overlapping people, occlusion, cropping, merely unseen limbs, props,
+reflections, hands, joints, pose, and every ambiguous case pass. Results are
+written to JSONL with a `flagged` boolean and the model's short `RESULT: PASS`
+or `RESULT: FLAG` finding. Every initial flag is automatically checked by a
+second skeptical vision pass; any plausible overlap, occlusion, or ownership
+ambiguity downgrades it to a pass:
 
 ```bash
 krea2-analyze /data/krea2/output/VM01 \
