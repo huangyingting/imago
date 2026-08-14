@@ -145,6 +145,16 @@ class ConfigValidationTests(unittest.TestCase):
         ):
             monitor.validate_config(config)
 
+    def test_rejects_start_retry_max_below_initial_interval(self):
+        config = valid_config()
+        config["global"]["start_retry_interval_seconds"] = 900
+        config["global"]["start_retry_max_interval_seconds"] = 899
+
+        with self.assertRaisesRegex(
+            monitor.ConfigError, "start_retry_max_interval_seconds"
+        ):
+            monitor.validate_config(config)
+
     def test_validates_deprecated_restart_attempt_setting(self):
         config = valid_config()
         config["global"]["max_restart_attempts"] = 0
@@ -732,7 +742,7 @@ class RuntimeSafetyTests(unittest.TestCase):
         with (
             patch("monitor.VmController", return_value=controller),
             patch("monitor.has_pending_job") as has_pending_job,
-            patch("monitor.time.time", return_value=1899),
+            patch("monitor.time.time", return_value=1898),
         ):
             monitor.process_vm(
                 self.vm_config,
@@ -751,8 +761,33 @@ class RuntimeSafetyTests(unittest.TestCase):
         global_config.pop("start_retry_interval_seconds")
         state = {"start_retry_last_attempt_at": 1000}
 
-        self.assertFalse(monitor._start_retry_due(state, global_config, 1899))
-        self.assertTrue(monitor._start_retry_due(state, global_config, 1900))
+        self.assertFalse(monitor._start_retry_due(state, global_config, 1898))
+        self.assertTrue(monitor._start_retry_due(state, global_config, 1899))
+
+    def test_start_retry_backoff_caps_at_thirty_minutes(self):
+        global_config = {
+            "start_retry_interval_seconds": 900,
+            "start_retry_max_interval_seconds": 1800,
+        }
+
+        self.assertEqual(
+            monitor._start_retry_delay_seconds(
+                {"start_retry_attempts": 1}, global_config
+            ),
+            900,
+        )
+        self.assertEqual(
+            monitor._start_retry_delay_seconds(
+                {"start_retry_attempts": 2}, global_config
+            ),
+            1800,
+        )
+        self.assertEqual(
+            monitor._start_retry_delay_seconds(
+                {"start_retry_attempts": 20}, global_config
+            ),
+            1800,
+        )
 
     def test_pending_start_retry_is_cancelled_when_work_clears(self):
         controller = Mock()
@@ -769,7 +804,7 @@ class RuntimeSafetyTests(unittest.TestCase):
         with (
             patch("monitor.VmController", return_value=controller),
             patch("monitor.has_pending_job", return_value=False),
-            patch("monitor.time.time", return_value=1900),
+            patch("monitor.time.time", return_value=2800),
         ):
             monitor.process_vm(
                 self.vm_config,
