@@ -1,0 +1,282 @@
+# Operations
+
+This page is the day-two runbook for configuration, deployment verification,
+and incident response. For complete infrastructure creation commands and Bicep
+details, use [Azure Functions deployment](../AZURE_FUNCTION_DEPLOYMENT.md).
+For behavior and action ordering, use [Core flow](core-flow.md).
+
+## Supported operating modes
+
+| Mode | Configuration | State | Authentication |
+| --- | --- | --- | --- |
+| Local/VM daemon | YAML file | Local atomic JSON | All supported credential types |
+| Azure Function | JSON app setting | Private Azure Blob | Managed identity |
+
+Use one Azure Function per Microsoft Entra tenant. It can monitor several
+subscriptions and resource groups in that tenant when its identity has the
+required RBAC assignments.
+
+## Configuration checklist
+
+Before enabling actions, confirm:
+
+- every VM `name` is unique and stable because it is the durable-state key;
+- `vm_name`, resource group, and subscription identify the intended resource;
+- the configured credential belongs to the correct tenant;
+- the service name matches the installed systemd unit (`krea2pipe` in this
+  repository's normal deployment, although the code default is `krea2`);
+- `job_check` represents real pending work;
+- `work_check` represents useful progress, not merely process existence;
+- initial start retry, maximum start retry, and recovery timeout are positive;
+- maximum start retry is not below initial retry;
+- commissioning VMs use `observe_only: true` until checks are verified; and
+- secrets are injected through environment variables or a secret manager, not
+  committed into YAML or Function settings.
+
+Recommended production timing with a five-minute Function schedule:
+
+```json
+{
+  "poll_interval_seconds": 300,
+  "start_retry_interval_seconds": 900,
+  "start_retry_max_interval_seconds": 1800,
+  "recovery_timeout_seconds": 900
+}
+```
+
+The Function does not use `poll_interval_seconds` to schedule itself, but the
+field remains part of shared configuration. Its timer is controlled by
+`KREA2_MONITOR_SCHEDULE`.
+
+## Pre-deployment validation
+
+From the monorepo root, use the shared Python 3.12 environment and run:
+
+```powershell
+.\setup-dev.ps1
+.\.venv\Scripts\Activate.ps1
+Set-Location krea2-monitor
+python -m unittest discover -s tests -v
+```
+
+A production code update should also satisfy:
+
+- no diagnostics in changed Python, JSON, YAML, or Bicep files;
+- `git diff --check` reports no whitespace errors;
+- `infra/main.bicep` still declares the intended Python runtime;
+- `infra/deploy.ps1` and `infra/deploy.sh` both include every runtime file in
+  the minimal package; and
+- the Function configuration validates before infrastructure changes begin.
+
+## Azure Function deployment
+
+The normal deployment scripts are the source of truth because they update
+infrastructure, settings, RBAC scopes, deployment-storage identity binding, and
+code together:
+
+- PowerShell: [`infra/deploy.ps1`](../infra/deploy.ps1)
+- Bash: [`infra/deploy.sh`](../infra/deploy.sh)
+
+For a code-only publication to an already-correct Flex app, the package must
+still include:
+
+- `azure_client.py`;
+- `blob_state_store.py`;
+- `function_app.py`;
+- `host.json`;
+- `monitor.py`;
+- `requirements.txt`;
+- `state_store.py`; and
+- `hooks/__init__.py`.
+
+Use Azure Functions Core Tools remote build so binary dependencies match the
+live Linux Python runtime. Generic App Service zip-deploy paths are not a
+substitute for the Flex One Deploy flow.
+
+## Post-deployment verification
+
+Do not stop at a successful upload. Verify all of the following:
+
+1. Function App state is `Running`.
+2. Runtime is Python 3.12.
+3. `monitor_timer` is registered and not disabled.
+4. The app setting still contains the intended VM count and inventory.
+5. The timer schedule is the intended six-field NCRONTAB expression.
+6. The state Blob remains accessible through managed identity.
+7. A later invocation updates or reads state without ETag conflict.
+8. Each VM power state can be read.
+9. Running VMs accept the systemd RunCommand check.
+10. No VM action occurred outside configured hooks and policy.
+
+A Flex publication can occasionally finish before a changed runtime has fully
+propagated, resulting in an empty function list. Treat zero registered
+functions as a failed verification even if the host endpoint reports
+`Running`. Once runtime configuration has settled, rebuild and republish, then
+verify trigger discovery again.
+
+## Routine health checks
+
+### Function and timer
+
+Use Azure control-plane queries to confirm app state, runtime, and registered
+functions. The Function host being `Running` is necessary but not sufficient;
+the timer must also be discoverable and enabled.
+
+### Durable state
+
+Inspect `monitor-state/state.json` using an identity with Blob data access.
+Each configured VM should have a top-level object. Pay attention to:
+
+- `recovery_lockout` and its reason;
+- `permanently_disabled` and its reason;
+- `cloud_recovery_issued` and `recovery_started_at`;
+- `start_retry_pending`, attempts, timestamp, and error code; and
+- last observed power state.
+
+Do not hand-edit production Blob state while a Function invocation may be
+running. ETag protection will reject a collision, but manual mutation can still
+violate policy assumptions.
+
+### Guest recovery policy
+
+On every Linux worker, verify the effective systemd policy:
+
+```bash
+sudo systemctl show krea2pipe.service \
+  -p Restart -p RestartUSec -p StartLimitIntervalUSec \
+  -p StartLimitBurst -p OnFailure
+```
+
+The repository policy expects `Restart=on-failure`, `RestartUSec=30s`, a
+five-minute start-limit interval, burst 5, and no legacy `OnFailure` helper.
+
+## Incident response matrix
+
+| Observation | Meaning | Operator action |
+| --- | --- | --- |
+| `OverconstrainedAllocationRequest` with pending retry | Spot capacity unavailable; safe intent retained | Wait for capped backoff or change VM capacity strategy |
+| Start retry absent after authorization failure | Error is not classified safe to retry | Correct RBAC/configuration, then allow a new job-gated start |
+| `cloud_recovery_issued=true` | The incident's one cloud restart is consumed | Inspect later service state; do not manually cause duplicate cloud recovery |
+| `recovery_lockout=true` | Cloud recovery failed or timed out | Repair service/VM, then perform explicit reset |
+| `permanently_disabled=true` | Active service conclusively failed useful-work check | Fix workload signal, then explicitly enable |
+| Unknown power state without start intent | Azure state is indeterminate | Investigate Azure/VM agent; monitor intentionally does nothing |
+| Unknown service state | RunCommand/status is indeterminate | Fix VM agent or command path; monitor intentionally does nothing |
+| Blob ETag conflict | Another writer changed state | Identify duplicate invocation/process or manual writer before retrying |
+| Corrupt state | Safety history is unreadable | Restore a known-good state backup; do not delete blindly |
+| Function `Running` but no functions listed | Worker indexing/package issue | Rebuild, republish, and verify trigger registration |
+
+## Recovery lockout procedure
+
+### Local JSON backend
+
+1. Diagnose and repair the guest service.
+2. Inspect state with `admin_cli.py list`.
+3. Clear only the service incident with `unlock-recovery VM_NAME`.
+4. Use `enable VM_NAME` when permanent disable must also be cleared.
+5. Run one monitored cycle and verify the result.
+
+`reset-attempts` is only a deprecated alias for `unlock-recovery`.
+
+### Azure Function Blob backend
+
+`admin_cli.py` does not modify the production Blob. Instead:
+
+1. diagnose and repair the service or VM;
+2. optionally set `observe_only: true` for a cautious first cycle;
+3. add or change `recovery_reset_token` for only the affected VM;
+4. use a new generation value, for example `generation-4`;
+5. redeploy configuration through the normal infrastructure script;
+6. confirm the changed-token log and inspect Blob state;
+7. remove observation mode only after checks are trustworthy.
+
+A changed token can clear lockout and allow a job-gated start in the same poll.
+It is an operator generation, not a secret. Never reuse an old generation.
+
+Permanent disable is not cleared by `recovery_reset_token`. If production Blob
+state requires that reset, use a controlled state-management procedure during
+a disabled timer window, preserve the Blob ETag and backup, and change only the
+intended VM fields. Prefer adding a purpose-built, tested Blob admin path before
+this becomes a common operation.
+
+## Spot capacity incidents
+
+For retryable allocation failure, state records an attempt and error before the
+next poll. Defaults produce:
+
+- 15 minutes from the first failure to the second attempt;
+- 30 minutes between subsequent attempts.
+
+The five-minute timer still observes the fleet between attempts. Do not shorten
+backoff merely to make the logs more active; repeated requests do not create
+capacity and increase control-plane noise.
+
+If capacity is operationally urgent, choose an explicit infrastructure action:
+
+- move from Spot to regular priority;
+- use an available SKU or zone;
+- use a capacity reservation where appropriate; or
+- distribute acceptable SKUs/regions through a scheduler outside this monitor.
+
+## Observation-only commissioning
+
+Observation mode is a safety tool, not a read-only mode. It still permits a
+stopped VM to start when `job_check` is true. It suppresses:
+
+- service restart;
+- recovery lockout creation;
+- permanent-disable creation; and
+- VM stop/deallocation actions.
+
+Commission in this order:
+
+1. validate identity and instance-view access;
+2. validate `job_check` without unintended starts where possible;
+3. validate RunCommand and exact service name;
+4. validate `work_check` output and failure semantics;
+5. inspect several timer cycles;
+6. remove observation mode only after all signals are reliable.
+
+## Authentication operations
+
+For managed identity, validate role assignments and tenant boundaries. RBAC can
+take several minutes to propagate after deployment.
+
+For interactive multi-account deployments, follow
+[Multi-account device-code setup](../DEVICE_CODE_SETUP.md). Authenticate as the
+same service user that runs the daemon because token caches and authentication
+records are user-scoped.
+
+## Telemetry and audit limits
+
+The default Bicep intentionally creates no Application Insights or Log
+Analytics workspace. Azure platform metrics and deployment diagnostics remain
+available, but application traces are not retained by default.
+
+For stronger auditability, add a deliberate telemetry design that includes:
+
+- retention and cost limits;
+- redaction of resource identifiers and error messages where required;
+- alerts for missing timer invocations, lockout, permanent disable, and state
+  failures; and
+- a deployment version or source hash so live code can be compared directly to
+  a Git revision.
+
+Until a deployment version marker exists, verify live code by publishing the
+tested current package and recording the source commit and package hash in the
+change record.
+
+## Rollback
+
+A code rollback must consider state compatibility, not only package content.
+Before rollback:
+
+1. preserve the current state Blob or local state file;
+2. confirm the older code understands every state field or safely ignores it;
+3. keep recovery lockout and permanent-disable fields intact;
+4. avoid rolling back to code that lacks durable start intent after a pending
+   allocation failure; and
+5. rerun the full exception-path test suite for the target revision.
+
+Infrastructure rollback should not re-enable Storage public access, shared
+keys, or anonymous Blob access. Keep managed-identity bindings and private
+networking unless a separately reviewed migration replaces them.
