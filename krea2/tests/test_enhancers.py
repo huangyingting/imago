@@ -1,0 +1,144 @@
+"""Conditioning variance and Krea 2 text-fusion enhancer tests."""
+
+from __future__ import annotations
+
+import torch
+
+from krea2pipe import enhancers
+
+
+def test_seed_variance_is_deterministic_and_independent_per_batch_item():
+    conditioning = torch.linspace(-1, 1, 4 * 24).reshape(1, 4, 24)
+
+    first = enhancers.apply_seed_variance(
+        conditioning,
+        batch_size=3,
+        seed=123,
+        strength=1.0,
+    )
+    second = enhancers.apply_seed_variance(
+        conditioning,
+        batch_size=3,
+        seed=123,
+        strength=1.0,
+    )
+    prefix = enhancers.apply_seed_variance(
+        conditioning,
+        batch_size=2,
+        seed=123,
+        strength=1.0,
+    )
+
+    assert torch.equal(first, second)
+    assert torch.equal(first[:2], prefix)
+    assert first.shape == (3, 4, 24)
+    assert not torch.equal(first[0], first[1])
+    assert not torch.equal(first[1], first[2])
+
+
+def test_seed_variance_domain_separates_adjacent_noise_and_mask_streams(
+    monkeypatch,
+):
+    conditioning = torch.linspace(-1, 1, 3 * 8).reshape(1, 3, 8)
+    observed_seeds = []
+    original_rand = torch.rand
+
+    def recording_rand(*args, **kwargs):
+        observed_seeds.append(kwargs["generator"].initial_seed())
+        return original_rand(*args, **kwargs)
+
+    monkeypatch.setattr(enhancers.torch, "rand", recording_rand)
+
+    enhancers.apply_seed_variance(
+        conditioning,
+        batch_size=2,
+        seed=123,
+        strength=1.0,
+    )
+
+    assert observed_seeds == [123, 124, 125, 126]
+    assert observed_seeds[1] != observed_seeds[2]
+
+
+def test_seed_variance_preserves_global_rng_padding_and_protected_tokens():
+    real = torch.linspace(-1, 1, 4 * 12).reshape(1, 4, 12)
+    conditioning = torch.cat((real, torch.zeros(1, 2, 12)), dim=1)
+    torch.manual_seed(9)
+    expected_rng = torch.rand(4)
+    torch.manual_seed(9)
+
+    varied = enhancers.apply_seed_variance(
+        conditioning,
+        batch_size=2,
+        seed=(1 << 64) - 1,
+        strength=1.0,
+        randomize_percent=100,
+        granularity="tokens",
+        mask_percent=50,
+        mask_starts_at="beginning",
+    )
+
+    assert torch.equal(torch.rand(4), expected_rng)
+    assert torch.equal(varied[:, :2], conditioning.expand(2, -1, -1)[:, :2])
+    assert torch.equal(varied[:, 4:], torch.zeros(2, 2, 12))
+    assert not torch.equal(varied[0, 2:4], varied[1, 2:4])
+
+
+def test_zero_seed_variance_is_an_exact_noop():
+    conditioning = torch.randn(1, 3, 8)
+
+    varied = enhancers.apply_seed_variance(
+        conditioning,
+        batch_size=4,
+        seed=1,
+        strength=0.0,
+    )
+
+    assert varied is conditioning
+
+
+class _SumFusion(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def forward(self, context):
+        self.calls += 1
+        return context.sum(dim=2)
+
+
+def test_prompt_adherence_is_capped_and_text_scale_is_applied():
+    fusion = _SumFusion()
+    context = torch.linspace(0.1, 2.4, 24).reshape(1, 1, 12, 2)
+    reference = context.sum(dim=2)
+
+    enhanced = enhancers.enhanced_text_context(
+        fusion,
+        torch.nn.Identity(),
+        context,
+        strength=1.0,
+        text_scale=1.5,
+    )
+
+    unscaled = enhanced / 1.5
+    delta_rms = (unscaled - reference).float().square().mean(dim=-1).sqrt()
+    reference_rms = reference.float().square().mean(dim=-1).sqrt()
+    assert fusion.calls == 2
+    assert not torch.equal(unscaled, reference)
+    assert torch.all(delta_rms / reference_rms <= 0.750001)
+
+
+def test_disabled_prompt_adherence_runs_one_exact_fusion_pass():
+    fusion = _SumFusion()
+    context = torch.randn(2, 3, 12, 2)
+
+    result = enhancers.enhanced_text_context(
+        fusion,
+        torch.nn.Identity(),
+        context,
+        strength=0.0,
+        text_scale=1.0,
+    )
+
+    assert fusion.calls == 1
+    assert torch.equal(result, context.sum(dim=2))

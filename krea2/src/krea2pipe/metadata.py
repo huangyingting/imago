@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import torch
 from PIL import Image
 
-from . import __version__
+from . import __version__, enhancers
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
@@ -27,14 +28,38 @@ def _model_id(name: str) -> str:
     return expanded.name if expanded.is_absolute() else name
 
 
+def input_id(name: str, data: bytes | None = None) -> dict[str, str]:
+    """Identify input bytes without embedding their machine-specific path."""
+    path = Path(name).expanduser()
+    digest = hashlib.sha256()
+    if data is None:
+        with path.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+    else:
+        digest.update(data)
+    return {
+        "name": path.name,
+        "sha256": digest.hexdigest(),
+    }
+
+
 def build_generation_manifest(
     cfg: WorkflowConfig,
     prompt: str,
     width: int,
     height: int,
+    *,
+    edit_reference_ids: Sequence[Mapping[str, str]] | None = None,
+    edit_mask_id: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Capture all settings that affect generated pixels in a JSON-safe mapping."""
     seedvr2 = cfg.seedvr2
+    edit_system_prompt = cfg.edit_system_prompt
+    if cfg.edit_enabled and not edit_system_prompt.strip():
+        from .models.text_encoder import KREA2_EDIT_SYSTEM_PROMPT
+
+        edit_system_prompt = KREA2_EDIT_SYSTEM_PROMPT
     prompt_metadata: dict[str, Any] = {
         "positive": prompt,
         "negative": cfg.negative_prompt,
@@ -94,6 +119,70 @@ def build_generation_manifest(
             "dtype": str(cfg.dtype).removeprefix("torch."),
             "fp8_backend": cfg.fp8_backend,
             "int8_backend": cfg.int8_backend,
+            "seed_variance": {
+                "enabled": bool(cfg.seed_variance_strength),
+                "strength": cfg.seed_variance_strength,
+                "randomize_percent": cfg.seed_variance_percent,
+                "distribution": cfg.seed_variance_distribution,
+                "granularity": cfg.seed_variance_granularity,
+                "mask_percent": cfg.seed_variance_mask_percent,
+                "mask_starts_at": cfg.seed_variance_mask_starts_at,
+                "batch_seeds": (
+                    enhancers.seed_variance_seeds(cfg.seed, cfg.batch_size)
+                    if cfg.seed_variance_strength
+                    else []
+                ),
+            },
+            "prompt_adherence": {
+                "enabled": bool(
+                    cfg.prompt_adherence_strength
+                    or cfg.prompt_adherence_text_scale != 1.0
+                ),
+                "strength": cfg.prompt_adherence_strength,
+                "text_scale": cfg.prompt_adherence_text_scale,
+            },
+            "edit": {
+                "enabled": cfg.edit_enabled,
+                "references": (
+                    [
+                        dict(identifier)
+                        for identifier in (
+                            edit_reference_ids
+                            if edit_reference_ids is not None
+                            else [
+                                input_id(name)
+                                for name in (
+                                    cfg.edit_image,
+                                    cfg.edit_image_b,
+                                )
+                                if name is not None
+                            ]
+                        )
+                    ]
+                    if cfg.edit_enabled
+                    else []
+                ),
+                "fit_mode": cfg.edit_fit_mode,
+                "grounding_px": cfg.edit_grounding_px,
+                "prompt_prefix": cfg.edit_prompt_prefix,
+                "system_prompt": edit_system_prompt,
+                "system_prompt_source": (
+                    "krea2pipe"
+                    if cfg.edit_enabled and not cfg.edit_system_prompt.strip()
+                    else None
+                ),
+                "ref_boost": cfg.edit_ref_boost,
+                "ref_boost_a": cfg.edit_ref_boost_a,
+                "ref_boost_mask": (
+                    (
+                        dict(edit_mask_id)
+                        if edit_mask_id is not None
+                        else input_id(cfg.edit_ref_boost_mask)
+                    )
+                    if cfg.edit_ref_boost_mask is not None
+                    else None
+                ),
+            },
         },
         "stages": {
             "usdu": {

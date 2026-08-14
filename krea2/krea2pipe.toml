@@ -116,6 +116,23 @@ sampler = "er_sde"
 # Base scheduler: beta, normal, sgm_uniform, or simple
 scheduler = "simple"
 
+# --- Krea2 Edit ---
+# Edit mode is disabled unless edit-image is set. The source is used for both
+# Qwen3-VL semantic grounding and clean DiT reference tokens.
+# edit-image = "/data/krea2/reference.jpg"
+# edit-image-b = "/data/krea2/subject.jpg"
+edit-lora = "krea2_identity_edit_v1_2.safetensors"
+edit-lora-strength = 1.0
+edit-fit-mode = "fit"
+# Neutral and fastest; higher values force stronger but slower reference copying
+edit-ref-boost = 1.0
+edit-ref-boost-a = 1.0
+# edit-ref-boost-mask = "/data/krea2/reference-mask.png"
+edit-grounding-px = 768
+# Empty uses Krea2Pipe's built-in face-identity-focused system prompt
+edit-system-prompt = ""
+# edit-prompt-prefix = "Use only the reference person's facial identity for the main female character"
+
 # --- Models ---
 # Model-root must be absolute; individual checkpoint values may be absolute or
 # relative to their category folder.

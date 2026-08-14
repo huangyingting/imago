@@ -11,10 +11,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
+from safetensors import safe_open
 
-from . import blend, color_match, loaders, nodes, sampling
+from . import blend, color_match, edit, enhancers, loaders, nodes, sampling
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .quantization import parse_quantized_checkpoint
 from .seedvr2 import FP8_BACKENDS
 
 if TYPE_CHECKING:
@@ -64,6 +66,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("usdu-mode", cfg.usdu_mode),
         ("color-match-method", cfg.color_match_method),
         ("blend-mode", cfg.blend_mode),
+        ("edit-lora", cfg.edit_lora_name),
+        ("edit-fit-mode", cfg.edit_fit_mode),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
         ("filename", cfg.filename),
@@ -78,6 +82,14 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     if cfg.blend_refiner_model_name is not None:
         _string(cfg.blend_refiner_model_name, "blend-refiner-model")
     _string(cfg.subdir, "subdir", allow_empty=True)
+    _string(cfg.edit_system_prompt, "edit-system-prompt", allow_empty=True)
+    for option, value in (
+        ("edit-image", cfg.edit_image),
+        ("edit-image-b", cfg.edit_image_b),
+        ("edit-ref-boost-mask", cfg.edit_ref_boost_mask),
+    ):
+        if value is not None:
+            _string(value, option)
     if cfg.prompt is not None:
         _string(cfg.prompt, "prompt", allow_empty=True)
     _string(cfg.negative_prompt, "negative-prompt", allow_empty=True)
@@ -113,11 +125,20 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("quality", cfg.quality),
         ("seed", cfg.seed),
         ("api-port", cfg.api_port),
+        ("edit-grounding-px", cfg.edit_grounding_px),
     ):
         _integer(value, option)
     for option, value in (
         ("megapixels", cfg.megapixels),
         ("cfg", cfg.cfg),
+        ("seed-variance-strength", cfg.seed_variance_strength),
+        ("seed-variance-percent", cfg.seed_variance_percent),
+        ("seed-variance-mask-percent", cfg.seed_variance_mask_percent),
+        ("prompt-adherence-strength", cfg.prompt_adherence_strength),
+        ("prompt-adherence-text-scale", cfg.prompt_adherence_text_scale),
+        ("edit-lora-strength", cfg.edit_lora_strength),
+        ("edit-ref-boost", cfg.edit_ref_boost),
+        ("edit-ref-boost-a", cfg.edit_ref_boost_a),
         ("color-match-strength", cfg.color_match_strength),
         ("blend-factor", cfg.blend_factor),
     ):
@@ -143,8 +164,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     _positive(cfg.quality, "quality")
     if cfg.quality > 100:
         raise ValueError("quality must be between 1 and 100")
-    if cfg.cfg != 1.0:
-        raise ValueError("cfg must be 1.0; this Krea 2 pipeline has no negative pass")
+    _positive(cfg.cfg, "cfg")
     if cfg.dtype not in {torch.bfloat16, torch.float16, torch.float32}:
         raise ValueError(f"unsupported model dtype {cfg.dtype}")
     if cfg.fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
@@ -165,6 +185,48 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(f"unsupported sampler {cfg.sampler_name!r}")
     if cfg.scheduler not in sampling.SCHEDULERS:
         raise ValueError(f"unsupported scheduler {cfg.scheduler!r}")
+    if not 0 <= cfg.seed_variance_strength <= 100:
+        raise ValueError("seed-variance-strength must be between 0 and 100")
+    if not 0 < cfg.seed_variance_percent <= 100:
+        raise ValueError("seed-variance-percent must be greater than 0 and at most 100")
+    if not 0 <= cfg.seed_variance_mask_percent < 100:
+        raise ValueError("seed-variance-mask-percent must be at least 0 and below 100")
+    if cfg.seed_variance_distribution not in enhancers.SEED_VARIANCE_DISTRIBUTIONS:
+        raise ValueError(
+            "seed-variance-distribution must be uniform or gaussian"
+        )
+    if cfg.seed_variance_granularity not in enhancers.SEED_VARIANCE_GRANULARITIES:
+        raise ValueError("seed-variance-granularity must be values or tokens")
+    if cfg.seed_variance_mask_starts_at not in enhancers.SEED_VARIANCE_MASK_POSITIONS:
+        raise ValueError(
+            "seed-variance-mask-starts-at must be beginning or end"
+        )
+    if not 0 <= cfg.prompt_adherence_strength <= 2:
+        raise ValueError("prompt-adherence-strength must be between 0 and 2")
+    if not 0.25 <= cfg.prompt_adherence_text_scale <= 4:
+        raise ValueError("prompt-adherence-text-scale must be between 0.25 and 4")
+    if cfg.edit_fit_mode not in edit.FIT_MODES:
+        raise ValueError("edit-fit-mode must be fit or crop")
+    if not 0 <= cfg.edit_grounding_px <= 4096:
+        raise ValueError("edit-grounding-px must be between 0 and 4096")
+    if cfg.edit_lora_strength < 0:
+        raise ValueError("edit-lora-strength must be non-negative")
+    if cfg.edit_enabled and cfg.edit_lora_strength == 0:
+        raise ValueError(
+            "edit-lora-strength must be greater than zero in edit mode"
+        )
+    if not 0 <= cfg.edit_ref_boost <= 1000:
+        raise ValueError("edit-ref-boost must be between 0 and 1000")
+    if not 0 <= cfg.edit_ref_boost_a <= 1000:
+        raise ValueError("edit-ref-boost-a must be between 0 and 1000")
+    if cfg.edit_image_b is not None and not cfg.edit_enabled:
+        raise ValueError("edit-image-b requires edit-image")
+    if cfg.edit_ref_boost_mask is not None and not cfg.edit_enabled:
+        raise ValueError("edit-ref-boost-mask requires edit-image")
+    if cfg.edit_enabled and cfg.run_usdu:
+        raise ValueError(
+            "UltimateSDUpscale is not supported in Krea2 Edit mode"
+        )
     if not 0 <= cfg.seed <= (1 << 64) - 1:
         raise ValueError("seed must be an unsigned 64-bit integer")
     for index, (name, strength) in enumerate(cfg.resolve_loras(), start=1):
@@ -268,6 +330,43 @@ def _required_seedvr2_model(cfg: WorkflowConfig, name: str, label: str) -> Path:
     return path
 
 
+def _required_input_file(name: str, label: str) -> Path:
+    path = Path(name).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"{label} not found: {path}")
+    if not os.access(path, os.R_OK):
+        raise PermissionError(f"{label} is not readable: {path}")
+    return path
+
+
+def _validate_edit_vision_weights(text_encoder: Path) -> None:
+    prefix = "model.visual."
+    with safe_open(text_encoder, framework="pt", device="cpu") as checkpoint:
+        visual_keys = [
+            key for key in checkpoint.keys()
+            if key.startswith(prefix)
+        ]
+        if not visual_keys:
+            raise ValueError(
+                "Krea2 Edit requires a Qwen3-VL checkpoint with vision weights"
+            )
+        visual_state = {
+            key: checkpoint.get_tensor(key)
+            for key in visual_keys
+        }
+
+    visual_checkpoint = parse_quantized_checkpoint(
+        visual_state,
+        label="Qwen vision tower",
+        allow_mixed=True,
+    )
+    if visual_checkpoint.kind != "compute":
+        raise ValueError(
+            "grounded editing currently requires compute-dtype Qwen "
+            "vision weights"
+        )
+
+
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
     relative_models = [
@@ -288,11 +387,26 @@ def validate_models(cfg: WorkflowConfig) -> None:
             raise FileNotFoundError(f"model-root directory not found: {root}")
 
     _required_model(cfg, "diffusion_models", cfg.unet_name, "Krea 2 checkpoint")
-    _required_model(cfg, "text_encoders", cfg.clip_name, "text encoder")
+    text_encoder = _required_model(
+        cfg,
+        "text_encoders",
+        cfg.clip_name,
+        "text encoder",
+    )
     _required_model(cfg, "vae", cfg.vae_name, "image VAE")
     for name, strength in cfg.resolve_loras():
         if strength:
             _required_model(cfg, "loras", name, f"LoRA {name!r}")
+    if cfg.edit_enabled:
+        _required_input_file(cfg.edit_image, "edit image")
+        if cfg.edit_image_b is not None:
+            _required_input_file(cfg.edit_image_b, "second edit image")
+        if cfg.edit_ref_boost_mask is not None:
+            _required_input_file(
+                cfg.edit_ref_boost_mask,
+                "edit reference mask",
+            )
+        _validate_edit_vision_weights(text_encoder)
     if cfg.run_usdu:
         _required_model(
             cfg, "upscale_models", cfg.upscale_model_name, "USDU upscale model"

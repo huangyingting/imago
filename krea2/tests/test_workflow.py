@@ -1,7 +1,37 @@
 import pytest
 import torch
+from PIL import Image
 
 from krea2pipe import workflow
+
+
+def test_edit_prompt_prefix_is_applied_once_and_is_edit_only():
+    original = "Three people walking through a rainy city."
+    prefix = workflow.DEFAULT_EDIT_PROMPT_PREFIX
+
+    assert workflow.WorkflowConfig(prompt=original).resolve_prompt() == original
+    assert (
+        workflow.WorkflowConfig(
+            prompt=original,
+            edit_image="reference.png",
+        ).resolve_prompt()
+        == f"{prefix}. {original}"
+    )
+    assert (
+        workflow.WorkflowConfig(
+            prompt=f"{prefix}. {original}",
+            edit_image="reference.png",
+        ).resolve_prompt()
+        == f"{prefix}. {original}"
+    )
+    assert (
+        workflow.WorkflowConfig(
+            prompt=original,
+            edit_image="reference.png",
+            edit_prompt_prefix="",
+        ).resolve_prompt()
+        == original
+    )
 
 
 def test_prefetch_retains_and_reraises_worker_exception():
@@ -79,3 +109,172 @@ def test_workflow_does_not_sample_after_prefetch_failure(monkeypatch):
         workflow.run_workflow(cfg)
 
     assert pipe.sample_called is False
+
+
+def test_workflow_routes_grounded_references_through_edit_sampler(
+    tmp_path,
+    monkeypatch,
+):
+    source = tmp_path / "source.png"
+    Image.new("RGB", (24, 16), (20, 40, 60)).save(source)
+    calls = []
+
+    class EditPipeline:
+        def encode_grounded(
+            self,
+            prompt,
+            references,
+            grounding_px,
+            system,
+            **_kwargs,
+        ):
+            calls.append(
+                ("ground", prompt, len(references), grounding_px, system)
+            )
+            return torch.zeros(1, 2, 8)
+
+        def prepare_edit_sources(
+            self,
+            references,
+            width,
+            height,
+            fit_mode,
+            **_kwargs,
+        ):
+            calls.append(("prepare", len(references), width, height, fit_mode))
+            return [torch.zeros(1, 16, height // 8, width // 8)], True
+
+        @staticmethod
+        def empty_latent(width, height, batch_size):
+            return torch.zeros(batch_size, 16, height // 8, width // 8)
+
+        def sample_edit(self, *_args, **kwargs):
+            calls.append(("sample", kwargs["ref_boost"], kwargs["native_fit"]))
+            return torch.zeros(1, 16, 4, 4)
+
+        @staticmethod
+        def vae_decode(_samples):
+            return torch.zeros(1, 32, 32, 3)
+
+    monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg: EditPipeline(),
+    )
+    cfg = workflow.WorkflowConfig(
+        prompt="Change her coat to red.",
+        edit_image=str(source),
+        edit_ref_boost=4.0,
+        width=32,
+        height=32,
+        loras=[],
+        save=False,
+        run_usdu=False,
+        run_color_match=False,
+        run_seedvr2=False,
+        run_blend=False,
+        device="cpu",
+        dtype=torch.float32,
+    )
+
+    result = workflow.run_workflow(cfg)
+
+    assert result.image.shape == (1, 32, 32, 3)
+    assert calls == [
+        (
+            "ground",
+            f"{workflow.DEFAULT_EDIT_PROMPT_PREFIX}. Change her coat to red.",
+            1,
+            768,
+            "",
+        ),
+        ("prepare", 1, 32, 32, "fit"),
+        ("sample", 4.0, True),
+    ]
+
+
+def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
+    tmp_path,
+    monkeypatch,
+):
+    source = tmp_path / "source.png"
+    mask = tmp_path / "mask.png"
+    Image.new("RGB", (24, 16), (20, 40, 60)).save(source)
+    Image.new("L", (24, 16), 255).save(mask)
+    expected_source = workflow.metadata.input_id(str(source))
+    expected_mask = workflow.metadata.input_id(str(mask))
+    saved_manifest = None
+
+    class EditPipeline:
+        def encode_grounded(self, *_args, **_kwargs):
+            source.unlink()
+            return torch.zeros(1, 2, 8)
+
+        @staticmethod
+        def prepare_edit_sources(
+            _references,
+            _width,
+            _height,
+            _fit_mode,
+            **_kwargs,
+        ):
+            return [torch.zeros(1, 16, 4, 4)], True
+
+        @staticmethod
+        def prepare_edit_mask(
+            loaded_mask,
+            _reference,
+            _width,
+            _height,
+            _fit_mode,
+        ):
+            mask.unlink()
+            return loaded_mask
+
+        @staticmethod
+        def empty_latent(width, height, batch_size):
+            return torch.zeros(batch_size, 16, height // 8, width // 8)
+
+        @staticmethod
+        def sample_edit(*_args, **_kwargs):
+            return torch.zeros(1, 16, 4, 4)
+
+        @staticmethod
+        def vae_decode(_samples):
+            return torch.zeros(1, 32, 32, 3)
+
+    def save_image(*_args, generation_manifest, **_kwargs):
+        nonlocal saved_manifest
+        saved_manifest = generation_manifest
+        return ["output.png"]
+
+    monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg: EditPipeline(),
+    )
+    monkeypatch.setattr(workflow.nodes, "save_image", save_image)
+    cfg = workflow.WorkflowConfig(
+        prompt="Change her coat to red.",
+        edit_image=str(source),
+        edit_ref_boost_mask=str(mask),
+        width=32,
+        height=32,
+        loras=[],
+        save=True,
+        run_usdu=False,
+        run_color_match=False,
+        run_seedvr2=False,
+        run_blend=False,
+        device="cpu",
+        dtype=torch.float32,
+    )
+
+    workflow.run_workflow(cfg)
+
+    assert saved_manifest["base"]["edit"]["references"] == [expected_source]
+    assert saved_manifest["base"]["edit"]["ref_boost_mask"] == expected_mask

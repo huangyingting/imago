@@ -259,6 +259,29 @@ def test_save_image_is_atomic_and_leaves_no_temporary_file(tmp_path):
     assert [item.name for item in tmp_path.iterdir()] == ["atomic.png"]
 
 
+def test_save_image_uses_fast_lossless_png_compression(tmp_path, monkeypatch):
+    from PIL import Image
+
+    options = {}
+    original_save = Image.Image.save
+
+    def capture_save(image, file, *args, **kwargs):
+        options.update(kwargs)
+        return original_save(image, file, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "save", capture_save)
+
+    nodes.save_image(
+        torch.rand(1, 8, 8, 3),
+        str(tmp_path),
+        "fast-png",
+        extension="png",
+    )
+
+    assert options["compress_level"] == 1
+    assert "optimize" not in options
+
+
 def test_save_image_rejects_a_subdirectory_outside_output_root(tmp_path):
     with pytest.raises(ValueError, match="escapes output-dir"):
         nodes.save_image(
@@ -324,6 +347,8 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         }
         assert restored["base"]["seed"] == 101
         assert restored["base"]["scheduler"] == "simple"
+        assert restored["base"]["seed_variance"]["enabled"] is False
+        assert restored["base"]["prompt_adherence"]["enabled"] is False
         assert restored["stages"]["usdu"]["seed"] == 202
         assert restored["stages"]["color_match"]["method"] == "mkl"
         assert restored["stages"]["blend"]["factor"] == 0.3
@@ -341,6 +366,45 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
             exif = piexif.load(path)
             user_comment = exif["Exif"][piexif.ExifIFD.UserComment]
             assert piexif.helper.UserComment.load(user_comment) == parameters
+
+
+def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path):
+    from krea2pipe.workflow import WorkflowConfig
+
+    source = tmp_path / "private" / "reference.png"
+    source.parent.mkdir()
+    source.write_bytes(b"reference pixels")
+    cfg = WorkflowConfig(
+        prompt="edit instruction",
+        edit_image=str(source),
+        loras=[],
+    )
+
+    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 512, 512)
+    encoded = metadata.encode_manifest(manifest)
+
+    assert str(source.parent) not in encoded
+    assert manifest["base"]["edit"]["enabled"]
+    assert (
+        manifest["base"]["edit"]["prompt_prefix"]
+        == "Use only the reference person's facial identity "
+        "for the main female character"
+    )
+    assert manifest["base"]["edit"]["references"] == [
+        {
+            "name": "reference.png",
+            "sha256": (
+                "d67d33dcda6257789075099e71dcada6fd9de719ff92805afa"
+                "dd9a575cd789cd"
+            ),
+        }
+    ]
+    assert manifest["models"]["loras"] == [
+        {
+            "name": "krea2_identity_edit_v1_2.safetensors",
+            "strength": 1.0,
+        }
+    ]
 
 
 def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):

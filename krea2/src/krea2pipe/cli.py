@@ -18,7 +18,7 @@ from pathlib import Path
 
 import torch
 
-from . import batch, blend, color_match, loaders, sampling
+from . import batch, blend, color_match, enhancers, loaders, sampling
 from .config import config_options, load_config, write_config_template
 from .http_api import HttpApiServer, ImageCatalog, RuntimeStatus
 from .int8 import INT8_BACKENDS
@@ -184,6 +184,66 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="base sampler: er_sde (opt-in), euler, or euler_ancestral")
     g.add_argument("--scheduler", default=d.scheduler, choices=sorted(sampling.SCHEDULERS),
                    help="base scheduler: beta, normal, sgm_uniform, or simple")
+
+    g = p.add_argument_group("conditioning enhancers")
+    g.add_argument("--seed-variance-strength", type=float,
+                   default=d.seed_variance_strength,
+                   help="conditioning-noise strength as a multiple of its measured standard "
+                        "deviation; 0 disables it")
+    g.add_argument("--seed-variance-percent", type=float,
+                   default=d.seed_variance_percent,
+                   help="percentage of conditioning values or tokens to perturb")
+    g.add_argument("--seed-variance-distribution",
+                   default=d.seed_variance_distribution,
+                   choices=sorted(enhancers.SEED_VARIANCE_DISTRIBUTIONS),
+                   help="uniform or variance-matched gaussian conditioning noise")
+    g.add_argument("--seed-variance-granularity",
+                   default=d.seed_variance_granularity,
+                   choices=sorted(enhancers.SEED_VARIANCE_GRANULARITIES),
+                   help="perturb independent values or whole token vectors")
+    g.add_argument("--seed-variance-mask-percent", type=float,
+                   default=d.seed_variance_mask_percent,
+                   help="percentage of real tokens protected from perturbation")
+    g.add_argument("--seed-variance-mask-starts-at",
+                   default=d.seed_variance_mask_starts_at,
+                   choices=sorted(enhancers.SEED_VARIANCE_MASK_POSITIONS),
+                   help="protect tokens at the beginning or end of the prompt")
+    g.add_argument("--prompt-adherence-strength", type=float,
+                   default=d.prompt_adherence_strength,
+                   help="Krea 2 text-fusion enhancement from 0 (off) to 2")
+    g.add_argument("--prompt-adherence-text-scale", type=float,
+                   default=d.prompt_adherence_text_scale,
+                   help="post-fusion text scale from 0.25 to 4")
+
+    g = p.add_argument_group("Krea2 Edit")
+    g.add_argument("--edit-image", default=d.edit_image,
+                   help="source image for grounded Krea2 identity editing; omitted disables edit mode")
+    g.add_argument("--edit-image-b", default=d.edit_image_b,
+                   help="optional second subject reference; edit-image is the scene reference")
+    g.add_argument("--edit-lora", dest="edit_lora_name",
+                   default=d.edit_lora_name,
+                   help="identity-edit adapter under model-root/loras")
+    g.add_argument("--edit-lora-strength", type=float,
+                   default=d.edit_lora_strength,
+                   help="identity-edit adapter strength")
+    g.add_argument("--edit-fit-mode", default=d.edit_fit_mode,
+                   choices=["fit", "crop"],
+                   help="fit uses v1.2 centered geometry; crop is for legacy v1/v1.1 adapters")
+    g.add_argument("--edit-ref-boost", type=float,
+                   default=d.edit_ref_boost,
+                   help="target-to-last-reference attention multiplier")
+    g.add_argument("--edit-ref-boost-a", type=float,
+                   default=d.edit_ref_boost_a,
+                   help="target-to-scene-reference multiplier in two-image edits")
+    g.add_argument("--edit-ref-boost-mask", default=d.edit_ref_boost_mask,
+                   help="optional grayscale region mask for the last reference")
+    g.add_argument("--edit-grounding-px", type=int,
+                   default=d.edit_grounding_px,
+                   help="Qwen grounding longest-side cap; 0 keeps native resolution")
+    g.add_argument("--edit-system-prompt", default=d.edit_system_prompt,
+                   help="optional Qwen image-grounding system prompt override")
+    g.add_argument("--edit-prompt-prefix", default=d.edit_prompt_prefix,
+                   help="text prepended once to prompts while edit mode is enabled")
 
     g = p.add_argument_group("models")
     g.add_argument("--model-root", default=d.model_root,
@@ -429,6 +489,25 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         cfg=args.cfg,
         sampler_name=sampler_name,
         scheduler=scheduler,
+        seed_variance_strength=args.seed_variance_strength,
+        seed_variance_percent=args.seed_variance_percent,
+        seed_variance_distribution=args.seed_variance_distribution,
+        seed_variance_granularity=args.seed_variance_granularity,
+        seed_variance_mask_percent=args.seed_variance_mask_percent,
+        seed_variance_mask_starts_at=args.seed_variance_mask_starts_at,
+        prompt_adherence_strength=args.prompt_adherence_strength,
+        prompt_adherence_text_scale=args.prompt_adherence_text_scale,
+        edit_image=args.edit_image,
+        edit_image_b=args.edit_image_b,
+        edit_lora_name=args.edit_lora_name,
+        edit_lora_strength=args.edit_lora_strength,
+        edit_fit_mode=args.edit_fit_mode,
+        edit_ref_boost=args.edit_ref_boost,
+        edit_ref_boost_a=args.edit_ref_boost_a,
+        edit_ref_boost_mask=args.edit_ref_boost_mask,
+        edit_grounding_px=args.edit_grounding_px,
+        edit_system_prompt=args.edit_system_prompt,
+        edit_prompt_prefix=args.edit_prompt_prefix,
         usdu_seed=_resolve_seed(args.usdu_seed, "usdu-seed"),
         usdu_steps=args.usdu_steps,
         usdu_sampler_name=usdu_sampler,
