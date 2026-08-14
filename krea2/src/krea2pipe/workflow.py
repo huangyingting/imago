@@ -40,6 +40,11 @@ DEFAULT_EDIT_PROMPT_PREFIX = (
 class WorkflowConfig:
     """Configuration for every standalone pipeline stage."""
 
+    # --- profile provenance ---
+    config_schema: int = 1
+    pipeline_profile: str | None = None
+    profile_revision: int | None = None
+
     # --- prompt ---
     prompt: Optional[str] = None
     negative_prompt: str = ""

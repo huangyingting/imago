@@ -295,6 +295,9 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     from krea2pipe.workflow import WorkflowConfig
 
     cfg = WorkflowConfig(
+        config_schema=2,
+        pipeline_profile="seedvr2-blend",
+        profile_revision=1,
         prompt="portable prompt",
         prompt_theme="future city",
         prompt_index=7,
@@ -331,6 +334,11 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
         assert restored["schema_version"] == 2
+        assert restored["profile"] == {
+            "config_schema": 2,
+            "name": "seedvr2-blend",
+            "revision": 1,
+        }
         assert (
             restored["prompt"]["expansion"]["system_prompt"]
             == "Use a compact cinematic style."

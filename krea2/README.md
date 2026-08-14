@@ -4,14 +4,13 @@ A **standalone Python Krea 2 image-generation and 4K upscaling application**.
 It runs directly as a library, CLI, or persistent system service:
 
 ```
-prompt ─▶ Krea 2 txt2img (1248²) ─▶ UltimateSDUpscale ×2 (2496²) ─▶ ColorMatch
-                                                                       │
-                              ┌────────────────────────────────────────┤
-                              ▼                                        ▼
-                    SeedVR2 upscaler (4096²)              4×NomosWebPhoto + Lanczos
-                              └──────────────▶ ImageBlend 0.4 ◀────────┘
-                                                    │
-                                              4096×4096 JPEG
+prompt ─▶ Krea 2 txt2img (2048²) ───────────────▶ SeedVR2 (4096²)
+                  │                                      │
+                  └─▶ 4×NomosWebPhoto + Lanczos ─────────┤
+                                                         ▼
+                                              ImageBlend 0.4
+                                                         │
+                                                   4096² JPEG
 ```
 
 Model weights are loaded from the configurable `model-root` directory in their
@@ -57,8 +56,9 @@ base = result.stages["base"]    # every intermediate stage is kept
 ### Requirements
 
 * Python ≥ 3.12 and < 3.13, CUDA GPU. Developed and tested on an **NVIDIA A100 80 GB**
-  (the full 4096² run peaks at **55 GB**; set `seedvr2-resolution = 2048` or
-  `run-seedvr2 = false` in TOML on smaller cards).
+  (the full 4096² run peaks at **55 GB**; override
+  `seedvr2-resolution = 2048` or `run-seedvr2 = false` under
+  `[pipeline-overrides]` on smaller cards).
 * A model library containing these category directories. Set its absolute path
   with `model-root` in TOML:
 
@@ -290,38 +290,29 @@ determinism, shapes, ranges and the tolerances above.
 
 ---
 
-## Performance (A100 80 GB, defaults)
+## Performance (A100 80 GB, default profile)
 
 | Stage | Output | Warm time |
 | --- | --- | ---: |
 | text encode (resident Qwen) | — | 0.05 s |
-| Krea 2 sampling + VAE decode | 1248² | 6.9 s |
-| Ultimate SD upscale ×2 (Chess, 1344² tiles) | 2496² | 14.1 s |
-| ColorMatch (hm-mkl-hm, 0.22) | 2496² | 2.2 s |
-| SeedVR2 (7B) | 4096² | 19.3 s |
-| 4× model upscale + Lanczos + blend 0.4 | 4096² | 7.4 s |
-| **total** | **4096²** | **~50.4 s**, ~55 GB |
+| Krea 2 sampling + VAE decode | 2048² | ~35 s |
+| Ultimate SD upscale | skipped | — |
+| ColorMatch | skipped | — |
+| SeedVR2 (7B) | 4096² | ~9.5 s |
+| 4× model upscale + Lanczos + blend 0.4 | 4096² | ~3 s |
+| JPEG save (quality 100) | 4096² | ~0.3 s |
+| **resident total** | **4096²** | **~47–48 s**, ~55 GB |
 
-The first image after service startup is about **78 s** because checkpoints and
-compiled kernels must be loaded. Every later image is about **50.4 s**. The
-one-time compile from source takes longer on the very first run, but Inductor's
-disk cache is persistent in the supplied service. A real three-prompt batch
-completed in **3m04s**; its final image took **50.7 s**.
+The first image after service startup is about **69 s** because checkpoints and
+compiled kernels must be loaded. Resident runs are approximately **47–48 s**.
+The one-time compile from source takes longer on the very first run, but
+Inductor's disk cache is persistent in the supplied service.
 
 `batch-size=N` follows the graph's `EmptyLatentImage` semantics: one prompt
 produces N different deterministic images. Krea2 samples the latent batch
-together, USDU batches corresponding tiles from every image, and SeedVR2
-batches its parity-safe VAE work while preserving the node's independent
-batch-1 DiT numerics. The saver writes `_00`, `_01`, … suffixes.
-
-| Batch | Warm total | Per image | Peak VRAM |
-| ---: | ---: | ---: | ---: |
-| 1 | ~50.4 s | ~50.4 s | ~55 GB |
-| 2 | **95.7 s** | **47.9 s** | 55.0 GB |
-| 4 | ~190.6 s | ~47.7 s | ~61 GB |
-
-The batch-4 result was verified as `(4, 4096, 4096, 3)`. Every image is encoded
-as an independent one-frame VAE input and receives tile diffusion.
+together, enabled USDU runs batch corresponding tiles, and SeedVR2 batches its
+parity-safe VAE work while preserving the node's independent batch-1 DiT
+numerics. The saver writes `_00`, `_01`, … suffixes.
 
 ### Conditioning diversity and prompt adherence
 
@@ -347,6 +338,8 @@ For batch diversity without changing the adherence path, start with:
 
 ```toml
 batch-size = 4
+
+[pipeline-overrides]
 seed-variance-strength = 1.0
 seed-variance-percent = 50.0
 seed-variance-distribution = "uniform"
@@ -375,31 +368,22 @@ clean VAE tokens. Source tokens use RoPE frame 1 (and optional frame 2), while
 the noisy target remains frame 0.
 
 ```toml
-# Omit edit-image to keep normal text-to-image behavior.
+config-schema = 2
+pipeline-profile = "seedvr2-blend"
+profile-revision = 1
+identity-edit = true
 edit-image = "/data/krea2/faces/reference.jpg"
 # edit-image-b = "/data/krea2/faces/subject.jpg" # optional two-reference mode
-edit-lora = "krea2_identity_edit_v1_2.safetensors"
-edit-lora-strength = 1.0
-edit-fit-mode = "fit"
-edit-grounding-px = 768
-edit-ref-boost = 4.0
-edit-ref-boost-a = 1.0
-edit-prompt-prefix = "Use only the reference person's facial identity for the main female character"
 # edit-ref-boost-mask = "/data/krea2/faces/reference-mask.png"
-
-# Avoid unrelated style adapters unless combining them intentionally.
-loras = []
-width = 1024
-height = 1024
-steps = 10
-cfg = 1.0
-sampler = "euler"
-scheduler = "simple"
-run-usdu = false
 ```
 
-The identity adapter is added automatically when `edit-image` is set. In
-two-reference mode, `edit-image` is the scene and `edit-image-b` is the
+The profile's Identity Edit layer selects Euler/simple, disables unrelated
+style LoRAs, and applies the v1.2 adapter with fit geometry, 512 px grounding,
+and neutral reference boost. Use
+`krea2pipe --config FILE --identity-reference FILE` to enable it atomically, or
+`--disable-identity-edit` to return to text-to-image while retaining the
+reference path. Legacy flat configs still infer edit mode from `edit-image`.
+In two-reference mode, `edit-image` is the scene and `edit-image-b` is the
 subject. One reference image is broadcast across the configured output batch.
 `fit` is the training-matched v1.2 pixel-space geometry; use `crop` only with
 v1/v1.1 adapters. `edit-ref-boost = 1` is neutral, `4` is the upstream strong
@@ -565,7 +549,7 @@ slower than the 1024 px default, consumed more VRAM, and changed decoded pixels.
 
 ## Batch queue and service
 
-The public CLI has four invocation forms:
+The public CLI has generation, inspection, and profile-management forms:
 
 | Command | Behavior |
 | --- | --- |
@@ -573,6 +557,11 @@ The public CLI has four invocation forms:
 | `krea2pipe --config FILE --prompt TEXT` | Generate `TEXT` once; configured source/theme queue settings are ignored |
 | `krea2pipe --config FILE --reset-status` | Clear completion state for the selected mode and exit |
 | `krea2pipe --generate-config [FILE]` | Write a complete documented TOML template and exit |
+| `krea2pipe --list-profiles` | List packaged profiles and revisions |
+| `krea2pipe --show-profile NAME` | Inspect a packaged profile and its Identity Edit layer |
+| `krea2pipe --config FILE --show-effective-config` | Print the fully resolved TOML |
+| `krea2pipe --config FILE --apply-profile NAME` | Migrate or switch to the latest named profile |
+| `krea2pipe --config FILE --upgrade-profile` | Upgrade the pinned profile revision |
 
 Generation always requires `--config FILE`; only template generation does not.
 All model, sampling, resolution, stage, output, batch, queue, and logging
@@ -711,6 +700,23 @@ the service without starting it. The deployment script targets a Debian/Ubuntu
 systemd host; the `azadmin` account and `/data/ComfyUI/models` must already
 exist.
 
+Deployment does not change the selected pipeline unless requested. To migrate
+or switch profiles after installing the new code:
+
+```bash
+sudo deploy/install-krea2pipe-service.sh --pipeline seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh --pipeline usdu-seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh --upgrade-profile
+sudo deploy/install-krea2pipe-service.sh \
+  --pipeline seedvr2-blend \
+  --identity-reference /data/krea2/faces/reference.jpg
+```
+
+Profile application is atomic, creates a timestamped TOML backup, preserves
+operational settings, validates the effective configuration, and only then
+starts the service. Existing source, state, output, API, service-mode, and
+logging values are never rewritten by deployment.
+
 The installer is also the service launcher, so deployment, readiness handling,
 and runtime paths stay in one versioned file. Its privileged preflight retries
 the `/data` mount and GPU initialization every 30 seconds without creating a
@@ -837,42 +843,46 @@ automatically regenerate; use `--reset-status` when regeneration is intended.
 `--generate-config` writes `krea2pipe.toml` in the current directory. Pass a
 path to write elsewhere, for example
 `krea2pipe --generate-config /etc/krea2pipe.toml`. The generated file contains
-every supported default with comments; optional `sources`, `theme`, `width`,
-and `height` entries are left commented. Existing files are never overwritten.
+every operational default with comments plus a pinned pipeline selector;
+profile-owned values stay in packaged, versioned definitions. Optional
+`sources`, `theme`, and edit-reference entries are left commented. Existing
+files are never overwritten.
 Set `prompt-mode` to select one configured block; the other block is ignored.
 A one-shot `--prompt` ignores both blocks but retains every generation setting
 from the file.
 
-The default portrait preset uses a 2048-class base, direct SeedVR2 upscaling,
-and a lightly restored reference blended at 40%. It avoids the slower USDU and
-standalone ColorMatch stages:
+The default `seedvr2-blend@1` profile uses a 2048-class base, direct SeedVR2
+upscaling, and a lightly restored reference blended at 40%. It avoids the
+slower USDU and standalone ColorMatch stages:
 
 ```toml
-model-root = "/data/ComfyUI/models"
-fp8-backend = "auto"
-int8-backend = "auto"
-aspect-ratio = "1:1"
-megapixels = 4.0
-seed = "random"
-sampler = "er_sde"
-scheduler = "simple"
+config-schema = 2
+pipeline-profile = "seedvr2-blend"
+profile-revision = 1
+identity-edit = false
+```
 
-loras = [
-  { name = "atmospheric photography.safetensors", strength = 0.5 },
-]
+Profiles are pinned: installing newer code does not silently change an
+existing file. `--upgrade-profile` prints the packaged-setting diff, explicitly
+moves the pin to the newest revision, and retains `[pipeline-overrides]`;
+applying a named profile
+uses its latest revision and clears old overrides unless
+`--keep-pipeline-overrides` is supplied. Effective precedence is packaged
+profile, then the optional Identity Edit layer, then `[pipeline-overrides]`,
+then operational settings. Inspect before generation with:
 
-run-usdu = false
-run-color-match = false
-run-seedvr2 = true
-seedvr2-resolution = 4096
-seedvr2-max-resolution = 4096
-seedvr2-model = "seedvr2_ema_7b_fp16.safetensors"
+```bash
+krea2pipe --list-profiles
+krea2pipe --show-profile seedvr2-blend
+krea2pipe --config krea2pipe.toml --show-effective-config
+```
 
-run-blend = true
-blend-upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
-blend-refiner-model = "1xSkinContrast-SuperUltraCompact.pth"
-blend-mode = "normal"
-blend-factor = 0.4
+Intentional pixel-affecting deviations belong only in the final table:
+
+```toml
+[pipeline-overrides]
+steps = 10
+sampler = "euler"
 ```
 
 Supported aspect ratios are `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `9:16`,
@@ -896,7 +906,7 @@ intermediate contains two forms of metadata:
 - An A1111-compatible `parameters` record with the prompt, negative prompt,
   steps, sampler, CFG, seed, base size, and diffusion model.
 - A versioned `krea2pipe.generation` JSON manifest with all pixel-affecting
-  settings: model identifiers and LoRAs, resolved seeds, base dimensions,
+  settings and profile provenance: model identifiers and LoRAs, resolved seeds, base dimensions,
   sampler and scheduler, USDU, ColorMatch, SeedVR2, blend, dtype, batch index,
   image stage, output dimensions, and software versions.
 
