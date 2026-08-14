@@ -383,7 +383,7 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
     source.write_bytes(b"reference pixels")
     cfg = WorkflowConfig(
         prompt="edit instruction",
-        edit_image=str(source),
+        edit_subject_image=str(source),
         loras=[],
     )
 
@@ -397,15 +397,16 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
         == "Use only the reference person's facial identity "
         "for the main female character"
     )
-    assert manifest["base"]["edit"]["references"] == [
-        {
+    assert manifest["base"]["edit"]["references"] == {
+        "subject": {
             "name": "reference.png",
             "sha256": (
                 "d67d33dcda6257789075099e71dcada6fd9de719ff92805afa"
                 "dd9a575cd789cd"
             ),
-        }
-    ]
+        },
+        "scene": None,
+    }
     assert manifest["models"]["loras"] == [
         {
             "name": "krea2_identity_edit_v1_2.safetensors",
@@ -437,6 +438,29 @@ def test_manifest_reader_returns_none_for_an_unrelated_image(tmp_path):
         torch.rand(1, 8, 8, 3), str(tmp_path), "plain", extension="png"
     )
     assert metadata.read_generation_manifest(path) is None
+
+
+def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
+    from PIL import Image, PngImagePlugin
+
+    legacy = {
+        "schema": metadata.SCHEMA,
+        "schema_version": 2,
+        "base": {
+            "edit": {
+                "references": [],
+                "ref_boost": 1.0,
+                "ref_boost_a": 1.0,
+                "ref_boost_mask": None,
+            },
+        },
+    }
+    pnginfo = PngImagePlugin.PngInfo()
+    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(legacy))
+    path = tmp_path / "schema-2.png"
+    Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
+
+    assert metadata.read_generation_manifest(path) == legacy
 
 
 def test_a1111_parameters_format():
@@ -514,11 +538,16 @@ def test_config_parses_workflow_defaults(tmp_path):
 
     file = tmp_path / "settings.toml"
     file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n"
+        "save = false\n"
+        "\n[pipeline-overrides]\n"
         "width = 512\n"
         "height = 512\n"
         "run-usdu = false\n"
         "run-seedvr2 = false\n"
-        "save = false\n"
         "seedvr2-resolution = 1024\n"
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))
@@ -531,6 +560,12 @@ def test_config_dtype_choice(tmp_path):
     from krea2pipe.cli import config_from_args, parse_args
 
     file = tmp_path / "settings.toml"
-    file.write_text('dtype = "float32"\n')
+    file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n"
+        'dtype = "float32"\n'
+    )
     cfg = config_from_args(parse_args(["--config", str(file)]))
     assert cfg.dtype is torch.float32

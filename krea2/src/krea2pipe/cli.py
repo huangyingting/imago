@@ -161,14 +161,14 @@ def build_config_parser() -> argparse.ArgumentParser:
     d = WorkflowConfig()
 
     g = p.add_argument_group("pipeline profile")
-    g.add_argument("--config-schema", type=int, default=1,
-                   help="configuration schema version; profile configs use version 2")
-    g.add_argument("--pipeline-profile", default=None,
+    g.add_argument("--config-schema", type=int, default=d.config_schema,
+                   help="configuration schema version; must be 2")
+    g.add_argument("--pipeline-profile", default=d.pipeline_profile,
                    help="versioned packaged profile controlling pixel-affecting settings")
-    g.add_argument("--profile-revision", type=int, default=None,
+    g.add_argument("--profile-revision", type=int, default=d.profile_revision,
                    help="pinned packaged profile revision")
     g.add_argument("--identity-edit", action="store_true",
-                   help="enable the Identity Edit layer; requires edit-image")
+                   help="enable the Identity Edit layer; requires edit-subject-image")
 
     g = p.add_argument_group("input mode")
     g.add_argument("--prompt-mode", default="source",
@@ -243,10 +243,16 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="post-fusion text scale from 0.25 to 4")
 
     g = p.add_argument_group("Krea2 Edit")
-    g.add_argument("--edit-image", default=d.edit_image,
-                   help="source image for grounded Krea2 identity editing; omitted disables edit mode")
-    g.add_argument("--edit-image-b", default=d.edit_image_b,
-                   help="optional second subject reference; edit-image is the scene reference")
+    g.add_argument(
+        "--edit-subject-image",
+        default=d.edit_subject_image,
+        help="subject reference for grounded Krea2 identity editing; omitted disables edit mode",
+    )
+    g.add_argument(
+        "--edit-scene-image",
+        default=d.edit_scene_image,
+        help="optional scene reference used before the subject reference",
+    )
     g.add_argument("--edit-lora", dest="edit_lora_name",
                    default=d.edit_lora_name,
                    help="identity-edit adapter under model-root/loras")
@@ -256,14 +262,23 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--edit-fit-mode", default=d.edit_fit_mode,
                    choices=["fit", "crop"],
                    help="fit uses v1.2 centered geometry; crop is for legacy v1/v1.1 adapters")
-    g.add_argument("--edit-ref-boost", type=float,
-                   default=d.edit_ref_boost,
-                   help="target-to-last-reference attention multiplier")
-    g.add_argument("--edit-ref-boost-a", type=float,
-                   default=d.edit_ref_boost_a,
-                   help="target-to-scene-reference multiplier in two-image edits")
-    g.add_argument("--edit-ref-boost-mask", default=d.edit_ref_boost_mask,
-                   help="optional grayscale region mask for the last reference")
+    g.add_argument(
+        "--edit-subject-boost",
+        type=float,
+        default=d.edit_subject_boost,
+        help="target-to-subject-reference attention multiplier",
+    )
+    g.add_argument(
+        "--edit-scene-boost",
+        type=float,
+        default=d.edit_scene_boost,
+        help="target-to-scene-reference multiplier in two-reference edits",
+    )
+    g.add_argument(
+        "--edit-subject-boost-mask",
+        default=d.edit_subject_boost_mask,
+        help="optional grayscale region mask for the subject reference",
+    )
     g.add_argument("--edit-grounding-px", type=int,
                    default=d.edit_grounding_px,
                    help="Qwen grounding longest-side cap; 0 keeps native resolution")
@@ -489,17 +504,17 @@ def build_parser() -> argparse.ArgumentParser:
     identity.add_argument(
         "--identity-reference",
         metavar="FILE",
-        help="enable Identity Edit with this reference while applying a profile",
+        help="enable Identity Edit with this subject reference while applying a profile",
     )
     identity.add_argument(
         "--enable-identity-edit",
         action="store_true",
-        help="enable Identity Edit using the configured edit-image",
+        help="enable Identity Edit using the configured edit-subject-image",
     )
     identity.add_argument(
         "--disable-identity-edit",
         action="store_true",
-        help="disable Identity Edit while preserving its configured reference path",
+        help="disable Identity Edit while preserving configured reference paths",
     )
     p.add_argument(
         "--keep-pipeline-overrides",
@@ -511,8 +526,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     defaults = WorkflowConfig()
-    if args.identity_edit and not args.edit_image:
-        raise SystemExit("identity-edit requires edit-image")
+    if args.identity_edit and not args.edit_subject_image:
+        raise SystemExit("identity-edit requires edit-subject-image")
     try:
         model_root = loaders.normalize_model_root(args.model_root)
     except ValueError as exc:
@@ -585,14 +600,18 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         seed_variance_mask_starts_at=args.seed_variance_mask_starts_at,
         prompt_adherence_strength=args.prompt_adherence_strength,
         prompt_adherence_text_scale=args.prompt_adherence_text_scale,
-        edit_image=args.edit_image if args.identity_edit else None,
-        edit_image_b=args.edit_image_b if args.identity_edit else None,
+        edit_subject_image=(
+            args.edit_subject_image if args.identity_edit else None
+        ),
+        edit_scene_image=(
+            args.edit_scene_image if args.identity_edit else None
+        ),
         edit_lora_name=args.edit_lora_name,
         edit_lora_strength=args.edit_lora_strength,
         edit_fit_mode=args.edit_fit_mode,
-        edit_ref_boost=args.edit_ref_boost,
-        edit_ref_boost_a=args.edit_ref_boost_a,
-        edit_ref_boost_mask=args.edit_ref_boost_mask,
+        edit_subject_boost=args.edit_subject_boost,
+        edit_scene_boost=args.edit_scene_boost,
+        edit_subject_boost_mask=args.edit_subject_boost_mask,
         edit_grounding_px=args.edit_grounding_px,
         edit_system_prompt=args.edit_system_prompt,
         edit_prompt_prefix=args.edit_prompt_prefix,

@@ -84,7 +84,7 @@ Krea2Pipe uses one external TOML file with two ownership domains.
 
 | Domain | Examples | Owner |
 | --- | --- | --- |
-| Profile metadata | `pipeline-profile`, `profile-revision`, compatibility `identity-edit` | User selects; code defines revisions |
+| Profile metadata | `pipeline-profile`, `profile-revision`, `identity-edit` | User selects; code defines revisions |
 | Profile values | models, sampler, resolution, stages, blend | Packaged profile |
 | Pipeline overrides | `steps`, `width`, `run-seedvr2` | Explicit user deviation |
 | Operational settings | sources, state, output, API, logging | User installation |
@@ -107,9 +107,13 @@ profile-owned keys in a schema-2 file are rejected at the top level. This makes
 ownership visible and prevents a profile application from accidentally
 rewriting paths, queue state, API settings, or logging.
 
-Legacy flat TOML remains readable. Applying a profile migrates managed keys,
-creates a timestamped backup, writes through a temporary file, validates the
-new file, and atomically replaces the original.
+Schema-2 profile metadata is mandatory. Applying a profile replaces managed
+profile intent, creates a timestamped backup, writes through a temporary file,
+validates the new file, and atomically replaces the original.
+
+Identity references are role-based: the required subject and optional scene
+are explicit in configuration, workflow state, and metadata. Positional
+reference aliases are not accepted.
 
 ## Why profiles are versioned
 

@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping
 
 import torch
 from PIL import Image
@@ -50,7 +50,7 @@ def build_generation_manifest(
     width: int,
     height: int,
     *,
-    edit_reference_ids: Sequence[Mapping[str, str]] | None = None,
+    edit_reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     edit_mask_id: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Capture all settings that affect generated pixels in a JSON-safe mapping."""
@@ -149,23 +149,27 @@ def build_generation_manifest(
             "edit": {
                 "enabled": cfg.edit_enabled,
                 "references": (
-                    [
-                        dict(identifier)
-                        for identifier in (
-                            edit_reference_ids
+                    {
+                        "subject": (
+                            dict(edit_reference_ids["subject"])
                             if edit_reference_ids is not None
-                            else [
-                                input_id(name)
-                                for name in (
-                                    cfg.edit_image,
-                                    cfg.edit_image_b,
-                                )
-                                if name is not None
-                            ]
-                        )
-                    ]
+                            else input_id(cfg.edit_subject_image)
+                        ),
+                        "scene": (
+                            dict(edit_reference_ids["scene"])
+                            if (
+                                edit_reference_ids is not None
+                                and "scene" in edit_reference_ids
+                            )
+                            else (
+                                input_id(cfg.edit_scene_image)
+                                if cfg.edit_scene_image is not None
+                                else None
+                            )
+                        ),
+                    }
                     if cfg.edit_enabled
-                    else []
+                    else {"subject": None, "scene": None}
                 ),
                 "fit_mode": cfg.edit_fit_mode,
                 "grounding_px": cfg.edit_grounding_px,
@@ -176,15 +180,15 @@ def build_generation_manifest(
                     if cfg.edit_enabled and not cfg.edit_system_prompt.strip()
                     else None
                 ),
-                "ref_boost": cfg.edit_ref_boost,
-                "ref_boost_a": cfg.edit_ref_boost_a,
-                "ref_boost_mask": (
+                "subject_boost": cfg.edit_subject_boost,
+                "scene_boost": cfg.edit_scene_boost,
+                "subject_boost_mask": (
                     (
                         dict(edit_mask_id)
                         if edit_mask_id is not None
-                        else input_id(cfg.edit_ref_boost_mask)
+                        else input_id(cfg.edit_subject_boost_mask)
                     )
-                    if cfg.edit_ref_boost_mask is not None
+                    if cfg.edit_subject_boost_mask is not None
                     else None
                 ),
             },

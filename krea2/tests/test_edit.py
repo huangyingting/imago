@@ -141,7 +141,7 @@ def test_prepare_edit_assigns_reference_frame_and_attention_boost():
         target,
         text_length=3,
         native_fit=True,
-        ref_boost=4.0,
+        subject_boost=4.0,
     )
 
     assert prepared.source_length == 4
@@ -193,7 +193,7 @@ def test_prepare_edit_uses_bfloat16_dit_compute_dtype():
         target,
         text_length=3,
         native_fit=True,
-        ref_boost=4.0,
+        subject_boost=4.0,
     )
 
     assert prepared.source_tokens[0].dtype == torch.bfloat16

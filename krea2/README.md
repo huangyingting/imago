@@ -383,9 +383,9 @@ config-schema = 2
 pipeline-profile = "identity-seedvr2-blend"
 profile-revision = 1
 identity-edit = true
-edit-image = "/data/krea2/faces/reference.jpg"
-# edit-image-b = "/data/krea2/faces/subject.jpg" # optional two-reference mode
-# edit-ref-boost-mask = "/data/krea2/faces/reference-mask.png"
+edit-subject-image = "/data/krea2/faces/subject.jpg"
+# edit-scene-image = "/data/krea2/scenes/scene.jpg" # optional two-reference mode
+# edit-subject-boost-mask = "/data/krea2/faces/subject-mask.png"
 ```
 
 The first-class Identity Edit profile composes the no-USDU enhancement path
@@ -400,20 +400,23 @@ krea2pipe --config FILE \
 ```
 
 `--identity-reference`, `--enable-identity-edit`, and
-`--disable-identity-edit` remain compatibility shortcuts: they switch between
+`--disable-identity-edit` are profile-management shortcuts: they switch between
 `seedvr2-blend` and `identity-seedvr2-blend` while retaining the configured
-reference path when disabling. Legacy flat configs still infer edit mode from
-`edit-image`, and legacy `seedvr2-blend` plus `identity-edit = true` remains
-readable.
-In two-reference mode, `edit-image` is the scene and `edit-image-b` is the
-subject. One reference image is broadcast across the configured output batch.
-`fit` is the training-matched v1.2 pixel-space geometry; use `crop` only with
-v1/v1.1 adapters. `edit-ref-boost = 1` is neutral, `4` is the upstream strong
-likeness preset, and values above 10 tend to over-copy. A grayscale boost mask
-restricts the last-reference boost to selected regions and receives the same
-pixel-space fit/crop transform as that reference. Neutral boost also retains
-the fused FlashAttention path; non-neutral boost requires an additive attention
-bias and is materially slower at native 2048-class resolutions.
+reference path when disabling. Schema-2 files that select `seedvr2-blend` plus
+`identity-edit = true` remain readable. Only the canonical `edit-subject-*`
+and `edit-scene-*` controls are accepted.
+
+In two-reference mode, `edit-scene-image` is optional and
+`edit-subject-image` remains required. The runtime orders the scene first and
+the subject last. One subject reference is broadcast across the configured
+output batch. `fit` is the training-matched v1.2 pixel-space geometry; use
+`crop` only with v1/v1.1 adapters. `edit-subject-boost = 1` is neutral, `4` is
+the upstream strong likeness preset, and values above 10 tend to over-copy.
+`edit-scene-boost` independently controls the scene reference. A grayscale
+subject boost mask restricts subject fidelity to selected regions and receives
+the same pixel-space fit/crop transform as the subject. Neutral boosts retain
+the fused FlashAttention path; non-neutral boosts require an additive attention
+bias and are materially slower at native 2048-class resolutions.
 
 Grounding at 384–768 px is in-distribution; 512 can improve stubborn scene
 changes, while 1024 can improve face detail. Keep generation at or below about
@@ -428,9 +431,9 @@ Use a concise restaging instruction such as `Create a photo of this person at
 a night market.` Describe the intended change rather than adding repeated
 identity, pose, or background-preservation clauses; unspecified content is
 preserved by the edit conditioning. For a substantial pose change, state the
-framing and action explicitly. If the source pose dominates, lowering
-`edit-ref-boost` from 4 to 3 and `edit-grounding-px` from 768 to 512 gives the
-target more freedom.
+framing and action explicitly. If the subject reference pose dominates, lowering
+`edit-subject-boost` from 4 to 3 and `edit-grounding-px` from 768 to 512 gives
+the target more freedom.
 
 The built-in edit system prompt tells Qwen to focus on stable facial structure
 and ignore expression, gaze, hair, accessories, makeup, pose, body, clothing,
@@ -872,6 +875,9 @@ files are never overwritten.
 Set `prompt-mode` to select one configured block; the other block is ignored.
 A one-shot `--prompt` ignores both blocks but retains every generation setting
 from the file.
+
+Configuration schema 2 and all three profile header fields are mandatory;
+implicit schema-1 flat files are rejected.
 
 Krea2Pipe provides three profiles:
 

@@ -29,16 +29,16 @@
 
 # --- Pipeline profile ---
 # Profiles own pixel-affecting generation and enhancement settings.
-# Identity Edit is an independent layer and requires edit-image when enabled.
+# Identity Edit is an independent layer and requires edit-subject-image when enabled.
 # Use [pipeline-overrides] at the end of this file for intentional deviations.
 #
-# Configuration schema version; profile configs use version 2
+# Configuration schema version; must be 2
 config-schema = 2
 # Versioned packaged profile controlling pixel-affecting settings
 pipeline-profile = "seedvr2-blend"
 # Pinned packaged profile revision
 profile-revision = 1
-# Enable the Identity Edit layer; requires edit-image
+# Enable the Identity Edit layer; requires edit-subject-image
 identity-edit = false
 
 # --- Input mode ---
@@ -114,19 +114,19 @@ seed = "random"
 
 # --- Krea2 Edit ---
 # Edit mode is opt-in and automatically adds the configured identity-edit adapter.
-# The source image enters both Qwen3-VL for semantic grounding and the DiT as clean
+# The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean
 # RoPE-frame reference tokens.
-# Use one reference for ordinary edits or scene first plus subject second for two-
-# image placement.
+# Add edit-scene-image for two-reference placement; runtime ordering is scene first,
+# subject last.
 #
-# KREA2 EDIT ONLY: source image used for both clean VAE reference tokens and Qwen3-VL
+# KREA2 EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL
 # grounding; omitted disables edit mode
-# edit-image = "/data/krea2/reference.jpg"
-# KREA2 EDIT ONLY: optional second subject image; the first image is treated as the
-# scene
-# edit-image-b = "/data/krea2/subject.jpg"
-# KREA2 EDIT ONLY: optional grayscale mask limiting the last-reference fidelity boost
-# edit-ref-boost-mask = "/data/krea2/reference-mask.png"
+# edit-subject-image = "/data/krea2/subject.jpg"
+# KREA2 EDIT ONLY: optional scene image placed before the required subject reference
+# edit-scene-image = "/data/krea2/scene.jpg"
+# KREA2 EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity
+# boost
+# edit-subject-boost-mask = "/data/krea2/subject-boost-mask.png"
 
 # --- Models ---
 # Model-root must be absolute; individual checkpoint values may be absolute or

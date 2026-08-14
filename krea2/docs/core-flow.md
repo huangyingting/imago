@@ -245,7 +245,9 @@ USDU and standalone color matching are disabled in this profile.
 `identity-seedvr2-blend@1` uses the same post-processing flow but replaces the
 base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
 Euler/simple, no style LoRAs, the v1.2 edit adapter, fit geometry, 512 px
-grounding, and neutral reference boost. It requires a top-level `edit-image`.
+grounding, and neutral reference boost. It requires a top-level
+`edit-subject-image`; an optional `edit-scene-image` is ordered before the
+subject for two-reference edits.
 
 `usdu-seedvr2-blend@1` enables the 2x USDU stage. It has no Identity Edit
 variant because the current USDU redraw path does not carry clean reference
@@ -284,7 +286,7 @@ own residency/offload lifecycle.
 When enabled, Identity Edit changes conditioning and base sampling, not queue
 semantics:
 
-1. Validate one or two edit-reference files and optional mask.
+1. Validate the required subject, optional scene, and optional subject mask.
 2. Add the packaged Identity Edit LoRA layer.
 3. Fit or crop references to the target geometry.
 4. Encode image grounding with Qwen3-VL.
@@ -296,7 +298,7 @@ semantics:
 Identity Edit and USDU are intentionally rejected together in the current
 configuration. Applying identity compatibility commands selects
 `identity-seedvr2-blend`; disabling selects `seedvr2-blend` and retains the
-reference path.
+subject and scene paths.
 
 ## Output flow
 
