@@ -20,6 +20,8 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
+from .. import enhancers
+
 
 @dataclass
 class Krea2Config:
@@ -149,7 +151,12 @@ class Attention(nn.Module):
         self.qknorm = QKNorm(self.headdim)
         self.wo = nn.Linear(dim, dim, bias=bias)
 
-    def forward(self, x: Tensor, freqs: Tensor | None = None) -> Tensor:
+    def forward(
+        self,
+        x: Tensor,
+        freqs: Tensor | None = None,
+        attention_bias: Tensor | None = None,
+    ) -> Tensor:
         q, k, v, gate = self.wq(x), self.wk(x), self.wv(x), self.gate(x)
         q = rearrange(q, "B L (H D) -> B H L D", H=self.heads)
         k = rearrange(k, "B L (H D) -> B H L D", H=self.kvheads)
@@ -157,12 +164,10 @@ class Attention(nn.Module):
         q, k = self.qknorm(q, k)
         if freqs is not None:
             q, k = apply_rope(q, k, freqs)
-        out = F.scaled_dot_product_attention(
-            q,
-            k,
-            v,
-            enable_gqa=self.kvheads != self.heads,
-        )
+        attention_options = {"enable_gqa": self.kvheads != self.heads}
+        if attention_bias is not None:
+            attention_options["attn_mask"] = attention_bias
+        out = F.scaled_dot_product_attention(q, k, v, **attention_options)
         out = rearrange(out, "B H L D -> B L (H D)")
         return self.wo(out * F.sigmoid(gate))
 
@@ -235,9 +240,19 @@ class SingleStreamBlock(nn.Module):
         self.attn = Attention(features, heads, kvheads=kvheads, bias=bias)
         self.mlp = SwiGLU(features, multiplier, bias)
 
-    def forward(self, x: Tensor, vec: Tensor, freqs: Tensor) -> Tensor:
+    def forward(
+        self,
+        x: Tensor,
+        vec: Tensor,
+        freqs: Tensor,
+        attention_bias: Tensor | None = None,
+    ) -> Tensor:
         prescale, preshift, pregate, postscale, postshift, postgate = self.mod(vec)
-        x = x + pregate * self.attn((1 + prescale) * self.prenorm(x) + preshift, freqs)
+        x = x + pregate * self.attn(
+            (1 + prescale) * self.prenorm(x) + preshift,
+            freqs,
+            attention_bias,
+        )
         x = x + postgate * self.mlp((1 + postscale) * self.postnorm(x) + postshift)
         return x
 
@@ -291,17 +306,27 @@ class SingleStreamDiT(nn.Module):
             nn.GELU(approximate="tanh"), nn.Linear(c.features, c.features * 6)
         )
 
-    def process_img(self, x: Tensor) -> tuple[Tensor, int, int]:
+    def process_img(
+        self,
+        x: Tensor,
+        padding_mode: str = "circular",
+    ) -> tuple[Tensor, int, int]:
         patch = self.config.patch
         pad_h = (patch - x.shape[-2] % patch) % patch
         pad_w = (patch - x.shape[-1] % patch) % patch
         if pad_h or pad_w:
-            x = F.pad(x, (0, pad_w, 0, pad_h), mode="circular")
+            x = F.pad(x, (0, pad_w, 0, pad_h), mode=padding_mode)
         h, w = x.shape[-2] // patch, x.shape[-1] // patch
         img = rearrange(x, "b c (h ph) (w pw) -> b (h w) (c ph pw)", ph=patch, pw=patch)
         return img, h, w
 
-    def prepare_context(self, context: Tensor, batch_size: int) -> Tensor:
+    def prepare_context(
+        self,
+        context: Tensor,
+        batch_size: int,
+        prompt_adherence_strength: float = 0.0,
+        prompt_adherence_text_scale: float = 1.0,
+    ) -> Tensor:
         """Fuse prompt features once for all denoising steps at this batch size."""
         context_batch, seq, fused = context.shape
         if context_batch not in (1, batch_size):
@@ -317,7 +342,13 @@ class SingleStreamDiT(nn.Module):
         context = context.reshape(
             context_batch, seq, self.config.txtlayers, self.config.txtdim
         )
-        context = self.txtmlp(self.txtfusion(context))
+        context = enhancers.enhanced_text_context(
+            self.txtfusion,
+            self.txtmlp,
+            context,
+            strength=prompt_adherence_strength,
+            text_scale=prompt_adherence_text_scale,
+        )
         if context_batch == 1 and batch_size != 1:
             context = context.expand(batch_size, -1, -1)
         return context

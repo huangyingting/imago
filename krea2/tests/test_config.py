@@ -82,6 +82,17 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     assert generated["steps"] == 8
     assert generated["sampler"] == "er_sde"
     assert generated["scheduler"] == "simple"
+    assert generated["seed-variance-strength"] == 0.0
+    assert generated["seed-variance-percent"] == 50.0
+    assert generated["seed-variance-distribution"] == "uniform"
+    assert generated["seed-variance-granularity"] == "values"
+    assert generated["prompt-adherence-strength"] == 0.0
+    assert generated["prompt-adherence-text-scale"] == 1.0
+    assert "edit-prompt-prefix" not in generated
+    assert (
+        '# edit-prompt-prefix = "Use only the reference person\'s facial identity '
+        'for the main female character"'
+    ) in file.read_text()
     assert generated["log-level"] == "INFO"
     assert "log-file = " in file.read_text()
     assert generated["seed"] == "random"
@@ -143,6 +154,8 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     assert args.batch_size == 1
     assert args.steps == 8
     assert args.sampler_name == "er_sde"
+    assert args.seed_variance_strength == 0.0
+    assert args.prompt_adherence_strength == 0.0
     assert args.run_seedvr2 is True
     assert args.state_dir == "state"
     assert args.output_dir == "output"
@@ -151,6 +164,31 @@ def test_generate_config_writes_all_defaults_and_round_trips(tmp_path):
     assert 0 <= cfg.seed <= cli.MAX_SEED
     assert 0 <= cfg.usdu_seed <= cli.MAX_SEED
     assert 0 <= cfg.seedvr2.seed <= cli.MAX_SEEDVR2
+
+
+def test_toml_configures_conditioning_enhancers(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "seed-variance-strength = 1.25\n"
+        "seed-variance-percent = 60\n"
+        'seed-variance-distribution = "gaussian"\n'
+        'seed-variance-granularity = "tokens"\n'
+        "seed-variance-mask-percent = 10\n"
+        'seed-variance-mask-starts-at = "end"\n'
+        "prompt-adherence-strength = 0.5\n"
+        "prompt-adherence-text-scale = 1.25\n"
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.seed_variance_strength == 1.25
+    assert cfg.seed_variance_percent == 60
+    assert cfg.seed_variance_distribution == "gaussian"
+    assert cfg.seed_variance_granularity == "tokens"
+    assert cfg.seed_variance_mask_percent == 10
+    assert cfg.seed_variance_mask_starts_at == "end"
+    assert cfg.prompt_adherence_strength == 0.5
+    assert cfg.prompt_adherence_text_scale == 1.25
 
 
 def test_toml_configures_loopback_http_service(tmp_path):
@@ -764,6 +802,26 @@ def test_toml_supports_multiple_loras_and_usdu_sampling(tmp_path):
     ]
     assert cfg.usdu_sampler_name == "euler_ancestral"
     assert cfg.usdu_scheduler == "sgm_uniform"
+
+
+def test_toml_enables_edit_mode_and_adds_identity_adapter(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        'edit-image = "/data/reference.jpg"\n'
+        'edit-lora = "identity.safetensors"\n'
+        "edit-ref-boost = 4\n"
+        'edit-fit-mode = "fit"\n'
+        'edit-prompt-prefix = "Use this identity for the lead."\n'
+        "loras = []\n"
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.edit_enabled
+    assert cfg.edit_image == "/data/reference.jpg"
+    assert cfg.edit_ref_boost == 4
+    assert cfg.edit_prompt_prefix == "Use this identity for the lead."
+    assert cfg.resolve_loras() == [("identity.safetensors", 1.0)]
 
 
 def test_public_cli_rejects_lora_overrides():

@@ -32,6 +32,7 @@ __all__ = [
 
 _TEMPLATE_SKIP = {"help", "config", "generate_config"}
 _TEMPLATE_HIDE = {"lora_name", "lora_strength"}
+_TEMPLATE_COMMENTED_DEFAULTS = {"edit_prompt_prefix"}
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
         "/data/krea2/prompts/**/*.txt",
@@ -45,6 +46,9 @@ _PLACEHOLDERS: dict[str, Any] = {
     "width": 1248,
     "height": 1248,
     "log_file": "/data/krea2/logs/krea2pipe.log",
+    "edit_image": "/data/krea2/reference.jpg",
+    "edit_image_b": "/data/krea2/subject.jpg",
+    "edit_ref_boost_mask": "/data/krea2/reference-mask.png",
 }
 _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "loras": [
@@ -61,6 +65,10 @@ _HELP_OVERRIDES = {
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, upscale_models, and SEEDVR2",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
+    "edit_image": "KREA2 EDIT ONLY: source image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
+    "edit_image_b": "KREA2 EDIT ONLY: optional second subject image; the first image is treated as the scene",
+    "edit_ref_boost_mask": "KREA2 EDIT ONLY: optional grayscale mask limiting the last-reference fidelity boost",
+    "edit_prompt_prefix": "KREA2 EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
     "output_dir": "Image output root; it may be removed while the service is idle without losing queue completion state; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
@@ -90,6 +98,16 @@ _GROUP_INTROS = {
     "sampling": (
         "Random seeds are resolved once per process and embedded in every output image.",
         "File prompts receive durable source/content identities; theme seeds resume from the atomic theme progress file.",
+    ),
+    "conditioning enhancers": (
+        "Both enhancers are opt-in; their zero-strength defaults preserve the original conditioning exactly.",
+        "Seed variance derives a separate deterministic conditioning-noise seed for every batch image.",
+        "Prompt adherence strengthens Krea 2's text-fusion path and can be combined cautiously with seed variance.",
+    ),
+    "Krea2 Edit": (
+        "Edit mode is opt-in and automatically adds the configured identity-edit adapter.",
+        "The source image enters both Qwen3-VL for semantic grounding and the DiT as clean RoPE-frame reference tokens.",
+        "Use one reference for ordinary edits or scene first plus subject second for two-image placement.",
     ),
     "models": (
         "Model-root must be absolute; individual checkpoint values may be absolute or relative to their category folder.",
@@ -238,6 +256,9 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
                         lines.append("# ]")
                     else:
                         lines.append(f"# {key} = {_toml_value(placeholder)}")
+                continue
+            if action.dest in _TEMPLATE_COMMENTED_DEFAULTS:
+                lines.append(f"# {key} = {_toml_value(value)}")
                 continue
             lines.append(f"{key} = {_toml_value(value)}")
     return "\n".join(lines) + "\n"

@@ -33,11 +33,21 @@ class PreparedDiT(torch.nn.Module):
     def __init__(self):
         super().__init__()
         self.prepare_context_calls = 0
+        self.prepare_context_settings = []
         self.prepare_frequencies_calls = 0
         self.forward_calls = 0
 
-    def prepare_context(self, context, batch_size):
+    def prepare_context(
+        self,
+        context,
+        batch_size,
+        prompt_adherence_strength=0.0,
+        prompt_adherence_text_scale=1.0,
+    ):
         self.prepare_context_calls += 1
+        self.prepare_context_settings.append(
+            (prompt_adherence_strength, prompt_adherence_text_scale)
+        )
         return torch.zeros(batch_size, context.shape[1], 4)
 
     def prepare_frequencies(
@@ -255,6 +265,27 @@ def test_sampling_prepares_static_dit_inputs_once(monkeypatch):
     assert schedule_calls == 1
 
 
+def test_sampling_cache_separates_prompt_adherence_settings():
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    dit = PreparedDiT()
+    pipe._dit = dit
+    cond = torch.zeros(1, 3, 8)
+    latent = pipe.empty_latent(32, 32)
+
+    for strength in (0.0, 0.5, 0.5):
+        pipe.sample(
+            cond,
+            latent,
+            seed=1,
+            steps=1,
+            sampler_name="euler",
+            disable_pbar=True,
+            prompt_adherence_strength=strength,
+        )
+
+    assert dit.prepare_context_settings == [(0.0, 1.0), (0.5, 1.0)]
+
+
 def test_sampling_cache_invalidates_mutated_conditioning():
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     dit = PreparedDiT()
@@ -282,3 +313,194 @@ def test_sampling_cache_invalidates_mutated_conditioning():
 
     assert dit.prepare_context_calls == 2
     assert dit.prepare_frequencies_calls == 1
+
+
+def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    calls = []
+
+    def make_denoiser(cond, *_args):
+        value = float(cond.item())
+
+        def denoise(x, _sigma):
+            calls.append(value)
+            return torch.full_like(x, value)
+
+        return denoise
+
+    monkeypatch.setattr(pipe, "_make_denoiser", make_denoiser)
+    latent = pipe.empty_latent(32, 32)
+    output = pipe.sample(
+        torch.tensor(3.0),
+        latent,
+        seed=1,
+        steps=1,
+        cfg=2.0,
+        sampler_name="euler",
+        disable_pbar=True,
+        negative_cond=torch.tensor(1.0),
+    )
+
+    assert output.shape == latent.shape
+    assert calls == [1.0, 3.0]
+
+
+def test_prepare_edit_sources_encodes_pixel_fit_before_sampling(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    encoded_shapes = []
+
+    def encode(image):
+        encoded_shapes.append(tuple(image.shape))
+        return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
+
+    monkeypatch.setattr(pipe, "vae_encode", encode)
+    sources, native = pipe.prepare_edit_sources(
+        [torch.rand(1, 800, 400, 3)],
+        width=1024,
+        height=1024,
+        fit_mode="fit",
+    )
+
+    assert encoded_shapes == [(1, 1024, 512, 3)]
+    assert sources[0].shape == (1, 16, 128, 64)
+    assert native
+
+
+def test_grounded_conditioning_cache_uses_reference_hashes():
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+
+    class Encoder:
+        calls = 0
+
+        def encode_grounded(self, *_args):
+            self.calls += 1
+            return torch.full((1, 2, 8), float(self.calls))
+
+    encoder = Encoder()
+    pipe._text_encoder = encoder
+    reference = torch.zeros(1, 16, 16, 3)
+
+    first = pipe.encode_grounded(
+        "prompt",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+    second = pipe.encode_grounded(
+        "prompt",
+        [reference.clone()],
+        reference_keys=("sha256-a",),
+    )
+    third = pipe.encode_grounded(
+        "different prompt",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+
+    assert encoder.calls == 2
+    assert second is first
+    assert third is not first
+
+
+def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    calls = 0
+
+    def encode(image):
+        nonlocal calls
+        calls += 1
+        return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
+
+    monkeypatch.setattr(pipe, "vae_encode", encode)
+    reference = torch.rand(1, 800, 400, 3)
+    first, first_native = pipe.prepare_edit_sources(
+        [reference],
+        1024,
+        1024,
+        reference_keys=("sha256-a",),
+    )
+    second, second_native = pipe.prepare_edit_sources(
+        [reference.clone()],
+        1024,
+        1024,
+        reference_keys=("sha256-a",),
+    )
+
+    assert calls == 1
+    assert second[0] is first[0]
+    assert first_native and second_native
+
+
+def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe._dit = object()
+    projected = object()
+    prepared = []
+
+    monkeypatch.setattr(
+        pipeline_module.edit,
+        "project_edit_sources",
+        lambda *_args, **_kwargs: projected,
+    )
+
+    def make_edit_denoiser(*_args, prepared_sources=None, **_kwargs):
+        prepared.append(prepared_sources)
+        return lambda x, _sigma: x
+
+    def run_sample(make_denoiser, latent, *_args):
+        make_denoiser(latent)
+        return latent
+
+    monkeypatch.setattr(pipe, "_make_edit_denoiser", make_edit_denoiser)
+    monkeypatch.setattr(pipe, "_run_sample", run_sample)
+
+    latent = pipe.empty_latent(32, 32)
+    result = pipe.sample_edit(
+        torch.zeros(1, 3, 8),
+        [torch.zeros_like(latent)],
+        latent,
+        seed=1,
+        steps=1,
+        cfg=2.0,
+        sampler_name="euler",
+        negative_cond=torch.ones(1, 2, 8),
+    )
+
+    assert result is latent
+    assert prepared == [projected, projected]
+
+
+def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe._dit = object()
+    projection_calls = 0
+
+    def project(*_args, **_kwargs):
+        nonlocal projection_calls
+        projection_calls += 1
+        return object()
+
+    def make_edit_denoiser(*_args, **_kwargs):
+        return lambda x, _sigma: x
+
+    def run_sample(make_denoiser, latent, *_args):
+        make_denoiser(latent)
+        return latent
+
+    monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
+    monkeypatch.setattr(pipe, "_make_edit_denoiser", make_edit_denoiser)
+    monkeypatch.setattr(pipe, "_run_sample", run_sample)
+    latent = pipe.empty_latent(32, 32)
+
+    for scheduler in ("normal", "simple", "beta"):
+        pipe.sample_edit(
+            torch.zeros(1, 3, 8),
+            [torch.zeros_like(latent)],
+            latent,
+            seed=1,
+            steps=1,
+            sampler_name="euler",
+            scheduler=scheduler,
+            source_cache_key=(("sha256-a",), 32, 32, "fit"),
+        )
+
+    assert projection_calls == 1

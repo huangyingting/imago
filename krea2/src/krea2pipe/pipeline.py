@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import torch
 from torch import Tensor
 
-from . import accel, loaders, sampling
+from . import accel, edit, loaders, sampling
 from .models import vae as vae_module
 from .models.dit import SingleStreamDiT
 from .models.vae import WanVAE
@@ -51,9 +51,18 @@ class Krea2Pipeline:
         self._sampler_cache_lock = threading.Lock()
         self._conditioning_source: Tensor | None = None
         self._conditioning_version: int | None = None
-        self._prepared_contexts: OrderedDict[int, Tensor] = OrderedDict()
+        self._prepared_contexts: OrderedDict[tuple[int, float, float], Tensor] = (
+            OrderedDict()
+        )
         self._frequency_cache: OrderedDict[tuple, Tensor] = OrderedDict()
         self._schedule_cache: OrderedDict[tuple, Tensor] = OrderedDict()
+        self._grounded_cache: OrderedDict[tuple, Tensor] = OrderedDict()
+        self._edit_source_cache: OrderedDict[
+            tuple, tuple[tuple[Tensor, ...], bool]
+        ] = OrderedDict()
+        self._projected_source_cache: OrderedDict[
+            tuple, edit.PreparedSources
+        ] = OrderedDict()
 
     # --- lazy loaders ----------------------------------------------------------
     @property
@@ -127,6 +136,44 @@ class Krea2Pipeline:
         """``CLIPTextEncode`` -> (1, seq, txtlayers*txtdim) conditioning."""
         return self.text_encoder.encode(prompt)
 
+    def encode_grounded(
+        self,
+        prompt: str,
+        references: list[Tensor],
+        grounding_px: int = 768,
+        system_prompt: str = "",
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> Tensor:
+        """Encode an edit instruction with its Qwen3-VL image references."""
+        cache_key = (
+            prompt,
+            grounding_px,
+            system_prompt,
+            reference_keys,
+        )
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                cached = self._grounded_cache.get(cache_key)
+                if cached is not None:
+                    self._grounded_cache.move_to_end(cache_key)
+                    return cached
+        conditioning = self.text_encoder.encode_grounded(
+            prompt,
+            references,
+            grounding_px,
+            system_prompt,
+        )
+        if reference_keys is None:
+            return conditioning
+        with self._sampler_cache_lock:
+            return self._remember(
+                self._grounded_cache,
+                cache_key,
+                conditioning,
+                max_entries=8,
+            )
+
     def expand_theme(
         self,
         theme: str,
@@ -177,23 +224,36 @@ class Krea2Pipeline:
     def _remember(
         cache: OrderedDict,
         key: object,
-        value: Tensor,
+        value,
         max_entries: int = 4,
-    ) -> Tensor:
+    ):
         cache[key] = value
         cache.move_to_end(key)
         while len(cache) > max_entries:
             cache.popitem(last=False)
         return value
 
-    def _prepare_context(self, cond: Tensor, batch_size: int) -> Tensor:
+    def _prepare_context(
+        self,
+        cond: Tensor,
+        batch_size: int,
+        prompt_adherence_strength: float,
+        prompt_adherence_text_scale: float,
+    ) -> Tensor:
         dit = self.dit
         version = self._tensor_version(cond)
+        key = (
+            batch_size,
+            prompt_adherence_strength,
+            prompt_adherence_text_scale,
+        )
         with self._sampler_cache_lock:
             if version is None:
                 return dit.prepare_context(
                     cond.to(self.device, self.dtype),
                     batch_size,
+                    prompt_adherence_strength,
+                    prompt_adherence_text_scale,
                 )
             if (
                 self._conditioning_source is not cond
@@ -202,16 +262,18 @@ class Krea2Pipeline:
                 self._conditioning_source = cond
                 self._conditioning_version = version
                 self._prepared_contexts.clear()
-            context = self._prepared_contexts.get(batch_size)
+            context = self._prepared_contexts.get(key)
             if context is not None:
-                self._prepared_contexts.move_to_end(batch_size)
+                self._prepared_contexts.move_to_end(key)
                 return context
             return self._remember(
                 self._prepared_contexts,
-                batch_size,
+                key,
                 dit.prepare_context(
                     cond.to(self.device, self.dtype),
                     batch_size,
+                    prompt_adherence_strength,
+                    prompt_adherence_text_scale,
                 ),
             )
 
@@ -277,9 +339,20 @@ class Krea2Pipeline:
             )
             return self._remember(self._schedule_cache, key, sigmas)
 
-    def _make_denoiser(self, cond: Tensor, latent: Tensor):
+    def _make_denoiser(
+        self,
+        cond: Tensor,
+        latent: Tensor,
+        prompt_adherence_strength: float,
+        prompt_adherence_text_scale: float,
+    ):
         dit = self.dit
-        context = self._prepare_context(cond, latent.shape[0])
+        context = self._prepare_context(
+            cond,
+            latent.shape[0],
+            prompt_adherence_strength,
+            prompt_adherence_text_scale,
+        )
         freqs = self._prepare_frequencies(latent, context.shape[1])
 
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
@@ -298,29 +371,77 @@ class Krea2Pipeline:
 
         return denoise
 
-    @torch.no_grad()
-    def sample(
+    def _make_edit_denoiser(
         self,
         cond: Tensor,
         latent: Tensor,
+        source_latents: list[Tensor],
+        *,
+        native_fit: bool,
+        ref_boost: float,
+        ref_boost_a: float,
+        ref_boost_mask: Tensor | None,
+        prompt_adherence_strength: float,
+        prompt_adherence_text_scale: float,
+        prepared_sources: edit.PreparedSources | None = None,
+    ):
+        context = self._prepare_context(
+            cond,
+            latent.shape[0],
+            prompt_adherence_strength,
+            prompt_adherence_text_scale,
+        )
+        prepared = edit.prepare_edit(
+            self.dit,
+            source_latents,
+            latent,
+            context.shape[1],
+            native_fit=native_fit,
+            ref_boost=ref_boost,
+            ref_boost_a=ref_boost_a,
+            ref_boost_mask=ref_boost_mask,
+            prepared_sources=prepared_sources,
+        )
+
+        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            output = edit.edit_forward(
+                self.dit,
+                x.to(self.dtype),
+                sigma.to(self.device).float(),
+                context,
+                prepared,
+            )
+            return output.float()
+
+        return denoise
+
+    @staticmethod
+    def _guided_denoiser(positive, negative, cfg: float):
+        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            negative_output = negative(x, sigma)
+            positive_output = positive(x, sigma)
+            return negative_output + cfg * (
+                positive_output - negative_output
+            )
+
+        return denoise
+
+    def _run_sample(
+        self,
+        make_denoiser,
+        latent: Tensor,
         seed: int,
         steps: int,
-        cfg: float = 1.0,
-        sampler_name: str = "euler_ancestral",
-        scheduler: str = "sgm_uniform",
-        denoise: float = 1.0,
-        start_step: int | None = None,
-        last_step: int | None = None,
-        force_full_denoise: bool = True,
-        add_noise: bool = True,
-        disable_pbar: bool = False,
-        latent_is_empty: bool | None = None,
+        sampler_name: str,
+        scheduler: str,
+        denoise: float,
+        start_step: int | None,
+        last_step: int | None,
+        force_full_denoise: bool,
+        add_noise: bool,
+        disable_pbar: bool,
+        latent_is_empty: bool | None,
     ) -> Tensor:
-        """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
-        if cfg != 1.0:
-            raise NotImplementedError(
-                "the default pipeline runs at cfg=1.0 and skips negative guidance"
-            )
         sigmas = self._prepare_sigmas(
             scheduler,
             steps,
@@ -343,7 +464,7 @@ class Krea2Pipeline:
             latent_image = vae_module.process_latent_in(latent_image)
 
         samples = sampling.sample(
-            self._make_denoiser(cond, latent_image),
+            make_denoiser(latent_image),
             noise,
             latent_image,
             sigmas,
@@ -355,9 +476,229 @@ class Krea2Pipeline:
         return vae_module.process_latent_out(samples.float())
 
     @torch.no_grad()
+    def sample(
+        self,
+        cond: Tensor,
+        latent: Tensor,
+        seed: int,
+        steps: int,
+        cfg: float = 1.0,
+        sampler_name: str = "euler_ancestral",
+        scheduler: str = "sgm_uniform",
+        denoise: float = 1.0,
+        start_step: int | None = None,
+        last_step: int | None = None,
+        force_full_denoise: bool = True,
+        add_noise: bool = True,
+        disable_pbar: bool = False,
+        latent_is_empty: bool | None = None,
+        prompt_adherence_strength: float = 0.0,
+        prompt_adherence_text_scale: float = 1.0,
+        negative_cond: Tensor | None = None,
+    ) -> Tensor:
+        """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
+        if cfg != 1.0 and negative_cond is None:
+            raise ValueError("cfg other than 1 requires negative conditioning")
+
+        def make_denoiser(latent_image: Tensor):
+            positive = self._make_denoiser(
+                cond,
+                latent_image,
+                prompt_adherence_strength,
+                prompt_adherence_text_scale,
+            )
+            if cfg == 1.0:
+                return positive
+            negative = self._make_denoiser(
+                negative_cond,
+                latent_image,
+                prompt_adherence_strength,
+                prompt_adherence_text_scale,
+            )
+            return self._guided_denoiser(positive, negative, cfg)
+
+        return self._run_sample(
+            make_denoiser,
+            latent,
+            seed,
+            steps,
+            sampler_name,
+            scheduler,
+            denoise,
+            start_step,
+            last_step,
+            force_full_denoise,
+            add_noise,
+            disable_pbar,
+            latent_is_empty,
+        )
+
+    @torch.no_grad()
+    def prepare_edit_sources(
+        self,
+        references: list[Tensor],
+        width: int,
+        height: int,
+        fit_mode: str = "fit",
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> tuple[list[Tensor], bool]:
+        """Pixel-fit and VAE-encode clean reference latents before sampling."""
+        cache_key = (reference_keys, width, height, fit_mode)
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                cached = self._edit_source_cache.get(cache_key)
+                if cached is not None:
+                    self._edit_source_cache.move_to_end(cache_key)
+                    sources, native_fit = cached
+                    return list(sources), native_fit
+        target = self.empty_latent(width, height)
+        source_latents: list[Tensor] = []
+        native_fit = fit_mode == "fit"
+        for reference in references:
+            fitted, source_is_native = edit.fit_reference_pixels(
+                reference,
+                target.shape[-2],
+                target.shape[-1],
+                fit_mode,
+            )
+            source = self.vae_encode(fitted)
+            source = vae_module.process_latent_in(
+                source.to(self.device)
+            ).to(self.dtype)
+            source_latents.append(source)
+            native_fit = native_fit and source_is_native
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                self._remember(
+                    self._edit_source_cache,
+                    cache_key,
+                    (tuple(source_latents), native_fit),
+                    max_entries=4,
+                )
+        return source_latents, native_fit
+
+    def prepare_edit_mask(
+        self,
+        mask: Tensor,
+        reference: Tensor,
+        width: int,
+        height: int,
+        fit_mode: str = "fit",
+    ) -> Tensor:
+        """Apply the last reference's pixel geometry to its fidelity mask."""
+        target = self.empty_latent(width, height)
+        return edit.fit_reference_mask(
+            mask,
+            reference,
+            target.shape[-2],
+            target.shape[-1],
+            fit_mode,
+        )
+
+    @torch.no_grad()
+    def sample_edit(
+        self,
+        cond: Tensor,
+        source_latents: list[Tensor],
+        latent: Tensor,
+        seed: int,
+        steps: int,
+        cfg: float = 1.0,
+        sampler_name: str = "euler",
+        scheduler: str = "simple",
+        *,
+        negative_cond: Tensor | None = None,
+        native_fit: bool = True,
+        ref_boost: float = 1.0,
+        ref_boost_a: float = 1.0,
+        ref_boost_mask: Tensor | None = None,
+        disable_pbar: bool = False,
+        prompt_adherence_strength: float = 0.0,
+        prompt_adherence_text_scale: float = 1.0,
+        source_cache_key: tuple | None = None,
+    ) -> Tensor:
+        """Sample a Krea2 in-context edit from clean source references."""
+        if cfg != 1.0 and negative_cond is None:
+            raise ValueError("cfg other than 1 requires negative conditioning")
+
+        def make_denoiser(latent_image: Tensor):
+            options = {
+                "native_fit": native_fit,
+                "ref_boost": ref_boost,
+                "ref_boost_a": ref_boost_a,
+                "ref_boost_mask": ref_boost_mask,
+                "prompt_adherence_strength": prompt_adherence_strength,
+                "prompt_adherence_text_scale": prompt_adherence_text_scale,
+            }
+            projected_key = (
+                source_cache_key,
+                tuple(latent_image.shape),
+                str(latent_image.device),
+                native_fit,
+            )
+            prepared_sources = None
+            if source_cache_key is not None:
+                with self._sampler_cache_lock:
+                    prepared_sources = self._projected_source_cache.get(
+                        projected_key
+                    )
+                    if prepared_sources is not None:
+                        self._projected_source_cache.move_to_end(projected_key)
+            if prepared_sources is None:
+                prepared_sources = edit.project_edit_sources(
+                    self.dit,
+                    source_latents,
+                    latent_image,
+                    native_fit=native_fit,
+                )
+                if source_cache_key is not None:
+                    with self._sampler_cache_lock:
+                        self._remember(
+                            self._projected_source_cache,
+                            projected_key,
+                            prepared_sources,
+                            max_entries=4,
+                        )
+            positive = self._make_edit_denoiser(
+                cond,
+                latent_image,
+                source_latents,
+                prepared_sources=prepared_sources,
+                **options,
+            )
+            if cfg == 1.0:
+                return positive
+            negative = self._make_edit_denoiser(
+                negative_cond,
+                latent_image,
+                source_latents,
+                prepared_sources=prepared_sources,
+                **options,
+            )
+            return self._guided_denoiser(positive, negative, cfg)
+
+        return self._run_sample(
+            make_denoiser,
+            latent,
+            seed,
+            steps,
+            sampler_name,
+            scheduler,
+            1.0,
+            None,
+            None,
+            True,
+            True,
+            disable_pbar,
+            True,
+        )
+
+    @torch.no_grad()
     def txt2img(self, cond: Tensor, width: int, height: int, seed: int, steps: int,
                 sampler_name: str = "euler_ancestral", scheduler: str = "sgm_uniform",
-                cfg: float = 1.0) -> Tensor:
+                cfg: float = 1.0, prompt_adherence_strength: float = 0.0,
+                prompt_adherence_text_scale: float = 1.0) -> Tensor:
         latent = self.empty_latent(width, height)
         out = self.sample(
             cond,
@@ -368,5 +709,7 @@ class Krea2Pipeline:
             sampler_name,
             scheduler,
             latent_is_empty=True,
+            prompt_adherence_strength=prompt_adherence_strength,
+            prompt_adherence_text_scale=prompt_adherence_text_scale,
         )
         return self.vae_decode(out)

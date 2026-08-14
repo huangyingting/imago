@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
 import pytest
 import torch
+from safetensors.torch import save_file
 
 from krea2pipe import validation, workflow
 from krea2pipe.cli import _configure_logging
@@ -97,12 +99,121 @@ def test_preflight_creates_and_probes_the_resolved_output_destination(
             {"usdu_denoise": 1.1, "run_usdu": True},
             "usdu-denoise must be between 0 and 1",
         ),
+        (
+            {"seed_variance_percent": 0},
+            "seed-variance-percent must be greater than 0",
+        ),
+        (
+            {"prompt_adherence_strength": 2.1},
+            "prompt-adherence-strength must be between 0 and 2",
+        ),
+        (
+            {"prompt_adherence_text_scale": 0.1},
+            "prompt-adherence-text-scale must be between 0.25 and 4",
+        ),
     ],
 )
 def test_settings_reject_invalid_values(changes, message):
     cfg = WorkflowConfig(**changes)
     with pytest.raises(ValueError, match=message):
         validation.validate_settings(cfg)
+
+
+def test_edit_settings_require_primary_image_and_supported_stages():
+    with pytest.raises(ValueError, match="edit-image-b requires edit-image"):
+        validation.validate_settings(
+            WorkflowConfig(edit_image_b="subject.jpg")
+        )
+    with pytest.raises(
+        ValueError,
+        match="UltimateSDUpscale is not supported",
+    ):
+        validation.validate_settings(
+            WorkflowConfig(edit_image="source.jpg", run_usdu=True)
+        )
+
+
+def _edit_preflight_config(tmp_path):
+    cfg = _minimal_model_root(tmp_path)
+    source = tmp_path / "source.png"
+    source.touch()
+    cfg.edit_image = str(source)
+    cfg.edit_lora_name = "identity.safetensors"
+    lora = tmp_path / "loras" / cfg.edit_lora_name
+    lora.parent.mkdir()
+    save_file({"placeholder": torch.zeros(1)}, lora)
+    return cfg, tmp_path / "text_encoders" / "text.safetensors"
+
+
+def test_edit_preflight_requires_vision_weights_and_identity_lora(tmp_path):
+    cfg, text_encoder = _edit_preflight_config(tmp_path)
+    save_file(
+        {"model.language_model.embed_tokens.weight": torch.zeros(1)},
+        text_encoder,
+    )
+
+    with pytest.raises(ValueError, match="with vision weights"):
+        validation.preflight(cfg)
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+def test_edit_preflight_accepts_compute_dtype_vision_weights(tmp_path, dtype):
+    cfg, text_encoder = _edit_preflight_config(tmp_path)
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=dtype)},
+        text_encoder,
+    )
+
+    validation.preflight(cfg)
+
+
+def _int8_visual_state():
+    marker = torch.tensor(
+        list(json.dumps({
+            "format": "int8_tensorwise",
+            "convrot": True,
+            "convrot_groupsize": 4,
+        }).encode()),
+        dtype=torch.uint8,
+    )
+    prefix = "model.visual.blocks.0.attn.qkv"
+    return {
+        f"{prefix}.weight": torch.ones(4, 4, dtype=torch.int8),
+        f"{prefix}.weight_scale": torch.ones(4, 1),
+        f"{prefix}.comfy_quant": marker,
+    }
+
+
+def _fp8_visual_state():
+    prefix = "model.visual.blocks.1.attn.qkv"
+    return {
+        f"{prefix}.weight": torch.ones(
+            4,
+            4,
+            dtype=torch.float8_e4m3fn,
+        ),
+        f"{prefix}.weight_scale": torch.tensor(0.125),
+    }
+
+
+@pytest.mark.parametrize("kind", ["int8", "fp8", "mixed"])
+def test_edit_preflight_rejects_quantized_vision_weights(tmp_path, kind):
+    if kind != "int8" and not hasattr(torch, "float8_e4m3fn"):
+        pytest.skip("PyTorch build has no float8 dtype")
+    cfg, text_encoder = _edit_preflight_config(tmp_path)
+    state = _int8_visual_state() if kind != "fp8" else {}
+    if kind != "int8":
+        state.update(_fp8_visual_state())
+    save_file(state, text_encoder)
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "grounded editing currently requires compute-dtype "
+            "Qwen vision weights"
+        ),
+    ):
+        validation.preflight(cfg)
 
 
 def test_cuda_device_fails_before_model_loading_when_cuda_is_unavailable(monkeypatch):
