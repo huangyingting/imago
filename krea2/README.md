@@ -42,6 +42,17 @@ krea2pipe --config krea2pipe.toml --prompt \
 For a standalone checkout of `krea2`, `uv sync` and `uv run` continue to work
 normally with a project-local environment.
 
+## Engineering documentation
+
+- [Design](docs/design.md): goals, constraints, configuration ownership, and
+  reliability decisions.
+- [Architecture](docs/architecture.md): runtime components, state, model
+  boundaries, deployment, and dependencies.
+- [Core flow](docs/core-flow.md): CLI, queue, theme, service, generation, and
+  output lifecycles.
+- [Algorithms](docs/algorithms.md): numerical details for sampling, editing,
+  quantization, and image enhancement.
+
 Python API:
 
 ```python
