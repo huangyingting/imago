@@ -87,7 +87,7 @@ def resolve_float8_backend(
         return requested
 
     from krea2pipe.quantization import conversion_fits_device
-    from krea2pipe.seedvr2.marlin import device_supports_marlin
+    from krea2pipe.marlin import device_supports_marlin
 
     if requested == "marlin":
         if dtype not in {torch.float16, torch.bfloat16}:
@@ -220,7 +220,7 @@ class VideoDiffusionInfer():
                 cuda_free_memory,
                 try_reserve_conversion,
             )
-            from krea2pipe.seedvr2.marlin import device_supports_marlin
+            from krea2pipe.marlin import device_supports_marlin
 
             available_bytes = cuda_free_memory(self.device)
             preserve_float8 = (
@@ -301,7 +301,7 @@ class VideoDiffusionInfer():
             if selected_backend == "native":
                 convert_float8_buffers(self.dit, dtype)
             elif selected_backend == "marlin":
-                from krea2pipe.seedvr2.marlin import convert_fp8_linears
+                from krea2pipe.marlin import convert_fp8_linears
 
                 conversion = convert_fp8_linears(self.dit, dtype)
                 if not conversion.converted:

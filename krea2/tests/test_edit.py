@@ -34,31 +34,9 @@ def tiny_dit():
 def test_fit_reference_pixels_matches_v12_fit_geometry():
     image = torch.rand(1, 800, 400, 3)
 
-    fitted, native = edit.fit_reference_pixels(image, 128, 128, "fit")
-    cropped, crop_native = edit.fit_reference_pixels(image, 128, 128, "crop")
+    fitted = edit.fit_reference_pixels(image, 128, 128)
 
     assert fitted.shape == (1, 1024, 512, 3)
-    assert native
-    assert cropped.shape == (1, 1024, 1024, 3)
-    assert not crop_native
-
-
-def test_reference_mask_uses_same_center_crop_as_reference():
-    image = torch.zeros(1, 100, 200, 3)
-    mask = torch.zeros(1, 100, 200)
-    mask[..., 50:100] = 1
-
-    fitted = edit.fit_reference_mask(
-        mask,
-        image,
-        latent_height=16,
-        latent_width=16,
-        fit_mode="crop",
-    )
-
-    assert fitted.shape == (1, 128, 128)
-    assert torch.all(fitted[..., :62] > 0.99)
-    assert torch.all(fitted[..., 66:] < 0.01)
 
 
 def test_reference_mask_matches_fit_tolerance_crop():
@@ -72,7 +50,6 @@ def test_reference_mask_matches_fit_tolerance_crop():
         image,
         latent_height=16,
         latent_width=16,
-        fit_mode="fit",
     )
 
     assert fitted.shape == (1, 128, 128)
@@ -140,7 +117,6 @@ def test_prepare_edit_assigns_reference_frame_and_attention_boost():
         [source],
         target,
         text_length=3,
-        native_fit=True,
         subject_boost=4.0,
     )
 
@@ -167,7 +143,6 @@ def test_edit_forward_returns_only_target_latent():
         [source],
         target,
         text_length=3,
-        native_fit=True,
     )
 
     output = edit.edit_forward(
@@ -192,7 +167,6 @@ def test_prepare_edit_uses_bfloat16_dit_compute_dtype():
         [source],
         target,
         text_length=3,
-        native_fit=True,
         subject_boost=4.0,
     )
 
@@ -208,7 +182,6 @@ def test_prepared_sources_support_different_cfg_text_lengths():
         model,
         [source],
         target,
-        native_fit=True,
     )
 
     positive = edit.prepare_edit(
@@ -216,7 +189,6 @@ def test_prepared_sources_support_different_cfg_text_lengths():
         [source],
         target,
         text_length=5,
-        native_fit=True,
         prepared_sources=projected,
     )
     negative = edit.prepare_edit(
@@ -224,7 +196,6 @@ def test_prepared_sources_support_different_cfg_text_lengths():
         [source],
         target,
         text_length=2,
-        native_fit=True,
         prepared_sources=projected,
     )
 

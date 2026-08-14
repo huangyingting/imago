@@ -443,7 +443,7 @@ def test_manifest_reader_returns_none_for_an_unrelated_image(tmp_path):
 def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
     from PIL import Image, PngImagePlugin
 
-    legacy = {
+    schema2 = {
         "schema": metadata.SCHEMA,
         "schema_version": 2,
         "base": {
@@ -456,11 +456,11 @@ def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
         },
     }
     pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(legacy))
+    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(schema2))
     path = tmp_path / "schema-2.png"
     Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
 
-    assert metadata.read_generation_manifest(path) == legacy
+    assert metadata.read_generation_manifest(path) == schema2
 
 
 def test_a1111_parameters_format():
