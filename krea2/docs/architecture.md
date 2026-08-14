@@ -157,10 +157,15 @@ Profile application is a separate mutation operation:
 
 ### Profiles
 
-`profiles.py` owns immutable profile data and the Identity Edit layer.
+`profiles.py` owns immutable profile data and the reusable Identity Edit layer.
 `PROFILE_MANAGED_KEYS` is the boundary used by parsing and migration. Canonical
 model keys are `dit-model` and `text-encoder-model`; old `unet` and `clip`
 spellings are accepted only as migration aliases.
+
+Three profiles are exposed publicly. `identity-seedvr2-blend@1` is a
+first-class profile whose implementation composes the shared no-USDU settings
+with the Identity Edit layer. Profile-management compatibility commands map
+between it and `seedvr2-blend`; the USDU profile has no identity variant.
 
 ### Validation and preflight
 
