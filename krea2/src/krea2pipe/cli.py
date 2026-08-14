@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import math
 import os
 import secrets
+import shutil
 import sqlite3
 import sys
 import time
@@ -19,11 +21,24 @@ from pathlib import Path
 import torch
 
 from . import batch, blend, color_match, enhancers, loaders, sampling
-from .config import config_options, load_config, write_config_template
+from .config import (
+    apply_pipeline_profile,
+    config_options,
+    load_config,
+    render_effective_config,
+    write_config_template,
+)
 from .http_api import HttpApiServer, ImageCatalog, RuntimeStatus
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .prompting import EXPANSION_SYSTEM_PROMPT
+from .profiles import (
+    get_profile,
+    identity_edit_values,
+    latest_revision,
+    profile_names,
+    resolve_profile,
+)
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .validation import DeviceConfigurationError, validate_settings
 from .workflow import (
@@ -142,6 +157,16 @@ def build_config_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     d = WorkflowConfig()
+
+    g = p.add_argument_group("pipeline profile")
+    g.add_argument("--config-schema", type=int, default=1,
+                   help="configuration schema version; profile configs use version 2")
+    g.add_argument("--pipeline-profile", default=None,
+                   help="versioned packaged profile controlling pixel-affecting settings")
+    g.add_argument("--profile-revision", type=int, default=None,
+                   help="pinned packaged profile revision")
+    g.add_argument("--identity-edit", action="store_true",
+                   help="enable the Identity Edit layer; requires edit-image")
 
     g = p.add_argument_group("input mode")
     g.add_argument("--prompt-mode", default="source",
@@ -423,11 +448,59 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="clear completion state for the configured source or theme and exit",
     )
+    action.add_argument(
+        "--list-profiles",
+        action="store_true",
+        help="list packaged pipeline profiles and exit",
+    )
+    action.add_argument(
+        "--show-profile",
+        metavar="NAME",
+        help="show the latest packaged revision of a pipeline profile and exit",
+    )
+    action.add_argument(
+        "--show-effective-config",
+        action="store_true",
+        help="print the fully merged configuration and exit",
+    )
+    action.add_argument(
+        "--apply-profile",
+        metavar="NAME",
+        help="atomically apply the latest profile revision to --config and exit",
+    )
+    action.add_argument(
+        "--upgrade-profile",
+        action="store_true",
+        help="upgrade the configured profile to its latest revision and exit",
+    )
+    identity = p.add_mutually_exclusive_group()
+    identity.add_argument(
+        "--identity-reference",
+        metavar="FILE",
+        help="enable Identity Edit with this reference while applying a profile",
+    )
+    identity.add_argument(
+        "--enable-identity-edit",
+        action="store_true",
+        help="enable Identity Edit using the configured edit-image",
+    )
+    identity.add_argument(
+        "--disable-identity-edit",
+        action="store_true",
+        help="disable Identity Edit while preserving its configured reference path",
+    )
+    p.add_argument(
+        "--keep-pipeline-overrides",
+        action="store_true",
+        help="retain [pipeline-overrides] while applying or upgrading a profile",
+    )
     return p
 
 
 def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     defaults = WorkflowConfig()
+    if args.identity_edit and not args.edit_image:
+        raise SystemExit("identity-edit requires edit-image")
     try:
         model_root = loaders.normalize_model_root(args.model_root)
     except ValueError as exc:
@@ -464,6 +537,9 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dtype=dtype_name,
     )
     cfg = WorkflowConfig(
+        config_schema=args.config_schema,
+        pipeline_profile=args.pipeline_profile,
+        profile_revision=args.profile_revision,
         prompt=args.prompt,
         theme_system_prompt=args.theme_system_prompt,
         model_root=model_root,
@@ -497,8 +573,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         seed_variance_mask_starts_at=args.seed_variance_mask_starts_at,
         prompt_adherence_strength=args.prompt_adherence_strength,
         prompt_adherence_text_scale=args.prompt_adherence_text_scale,
-        edit_image=args.edit_image,
-        edit_image_b=args.edit_image_b,
+        edit_image=args.edit_image if args.identity_edit else None,
+        edit_image_b=args.edit_image_b if args.identity_edit else None,
         edit_lora_name=args.edit_lora_name,
         edit_lora_strength=args.edit_lora_strength,
         edit_fit_mode=args.edit_fit_mode,
@@ -548,6 +624,16 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse the small public CLI and merge it over the TOML-backed defaults."""
     cli_args = build_parser().parse_args(argv)
+    if (
+        cli_args.list_profiles
+        or cli_args.show_profile
+        or cli_args.apply_profile
+        or cli_args.upgrade_profile
+        or cli_args.identity_reference
+        or cli_args.enable_identity_edit
+        or cli_args.disable_identity_edit
+    ):
+        return cli_args
     settings_parser = build_config_parser()
     if cli_args.config and not cli_args.generate_config:
         configured = load_config(
@@ -965,6 +1051,129 @@ def _reset_status(
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.list_profiles:
+        for name in profile_names():
+            profile = get_profile(name)
+            default = " (default)" if name == "seedvr2-blend" else ""
+            print(f"{name}@{profile.revision}{default}: {profile.description}")
+        return 0
+    if args.show_profile:
+        try:
+            profile = get_profile(args.show_profile)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(
+            json.dumps(
+                {
+                    "name": profile.name,
+                    "revision": profile.revision,
+                    "description": profile.description,
+                    "settings": resolve_profile(
+                        profile.name,
+                        profile.revision,
+                    ),
+                    "identity_edit_layer": identity_edit_values(),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+    identity_update = bool(
+        args.identity_reference
+        or args.enable_identity_edit
+        or args.disable_identity_edit
+    )
+    if args.apply_profile or args.upgrade_profile or identity_update:
+        if not args.config:
+            raise SystemExit("profile updates require --config FILE")
+        profile_name = args.apply_profile
+        configured_revision = None
+        configured_identity = False
+        if args.upgrade_profile or identity_update and not args.apply_profile:
+            configured = load_config(
+                args.config,
+                config_options(build_config_parser()),
+            )
+            profile_name = configured.get("pipeline_profile")
+            configured_revision = configured.get("profile_revision")
+            configured_identity = configured.get("identity_edit", False)
+            if args.upgrade_profile and not profile_name:
+                raise SystemExit(
+                    "--upgrade-profile requires a config that already selects a profile"
+                )
+        revision = (
+            latest_revision(profile_name)
+            if args.apply_profile or args.upgrade_profile
+            else configured_revision
+        )
+        if args.upgrade_profile:
+            if configured_revision == revision:
+                print(f"{profile_name}@{revision} is already the latest revision")
+                if not identity_update:
+                    return 0
+            else:
+                current = resolve_profile(
+                    profile_name,
+                    configured_revision,
+                    identity_edit=configured_identity,
+                )
+                target = resolve_profile(
+                    profile_name,
+                    revision,
+                    identity_edit=configured_identity,
+                )
+                print(
+                    f"upgrading {profile_name}@{configured_revision} "
+                    f"to {profile_name}@{revision}:"
+                )
+                for key in sorted(current.keys() | target.keys()):
+                    before = current.get(key)
+                    after = target.get(key)
+                    if before != after:
+                        print(
+                            f"  {key}: "
+                            f"{json.dumps(before, ensure_ascii=False)} -> "
+                            f"{json.dumps(after, ensure_ascii=False)}"
+                        )
+        result = apply_pipeline_profile(
+            args.config,
+            config_options(build_config_parser()),
+            profile_name=profile_name,
+            revision=revision,
+            identity_reference=args.identity_reference,
+            enable_identity_edit=args.enable_identity_edit,
+            disable_identity_edit=args.disable_identity_edit,
+            keep_overrides=(
+                args.keep_pipeline_overrides
+                or bool(args.upgrade_profile)
+                or identity_update and not args.apply_profile
+            ),
+        )
+        # Validate the merged value types and cross-setting invariants before
+        # reporting success. Filesystem/model preflight remains a service concern.
+        try:
+            merged = parse_args(["--config", str(result.path)])
+            config_from_args(merged)
+        except (SystemExit, ValueError):
+            shutil.copy2(result.backup, result.path)
+            raise
+        print(
+            f"applied {result.profile}@{result.revision} "
+            f"(identity-edit={'on' if result.identity_edit else 'off'}) "
+            f"to {result.path}"
+        )
+        print(f"backup: {result.backup}")
+        if result.removed_pipeline_keys:
+            print(
+                "replaced legacy pipeline keys: "
+                + ", ".join(result.removed_pipeline_keys)
+            )
+        return 0
+    if args.keep_pipeline_overrides:
+        raise SystemExit(
+            "--keep-pipeline-overrides requires a profile update"
+        )
     if args.generate_config:
         if args.config:
             raise SystemExit("--config cannot be combined with --generate-config")
@@ -975,6 +1184,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(
             "generation requires --config FILE; create one with --generate-config"
         )
+    if args.show_effective_config:
+        config_from_args(args)
+        print(render_effective_config(args, build_config_parser()), end="")
+        return 0
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None

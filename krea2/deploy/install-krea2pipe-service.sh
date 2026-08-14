@@ -15,16 +15,36 @@ LEGACY_RECOVERY_DROPIN="/etc/systemd/system/${SERVICE_NAME}.service.d/10-recover
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
+PIPELINE_PROFILE=""
+IDENTITY_REFERENCE=""
+IDENTITY_MODE=""
+UPGRADE_PROFILE=0
+DEPLOY_BACKUP=""
+ROLLBACK_READY=0
+SERVICE_WAS_ACTIVE=0
 UV_VERSION="${UV_VERSION:-0.12.3}"
 
 usage() {
     cat <<'EOF'
-Usage: sudo deploy/install-krea2pipe-service.sh [--no-start]
+Usage: sudo deploy/install-krea2pipe-service.sh [OPTIONS]
 
 Installs krea2pipe under /data/krea2 for the azureuser user and installs the
 krea2pipe systemd service. Existing runtime configuration and generated output
 are preserved. If uv is unavailable, the official Astral standalone installer
 installs it under /data/krea2/bin without modifying shell profiles.
+
+Options:
+  --pipeline PROFILE        Apply the latest packaged profile revision.
+  --upgrade-profile         Upgrade the configured profile to its latest revision.
+  --identity-reference FILE Enable Identity Edit with this reference.
+  --enable-identity-edit    Enable Identity Edit using the configured reference.
+  --disable-identity-edit   Disable Identity Edit but retain its reference path.
+  --no-start                Install and validate without starting the service.
+  -h, --help                Show this help.
+
+If no profile or Identity Edit option is supplied, the existing pipeline
+configuration is preserved. Operational settings such as sources, state,
+output, API, and logging remain independent of profile updates.
 
 Environment:
   UV_BIN      Use a specific existing uv executable.
@@ -115,17 +135,52 @@ service_run() {
         --config "${APP_HOME}/krea2pipe.toml"
 }
 
-set_config_value() {
-    local key="$1"
-    local value="$2"
-
-    if grep -Eq "^[[:space:]]*${key}[[:space:]]*=" "${CONFIG_PATH}"; then
-        sed -Ei \
-            "s|^[[:space:]]*${key}[[:space:]]*=.*$|${key} = ${value}|" \
-            "${CONFIG_PATH}"
-    else
-        printf '\n%s = %s\n' "${key}" "${value}" >>"${CONFIG_PATH}"
+cleanup_deploy_backup() {
+    if [[ -n "${DEPLOY_BACKUP}" && -d "${DEPLOY_BACKUP}" ]]; then
+        find "${DEPLOY_BACKUP}" -mindepth 1 -delete
+        rmdir "${DEPLOY_BACKUP}"
     fi
+}
+
+rollback_deployment() {
+    local reason="$1"
+
+    trap - ERR
+    set +e
+    if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
+        systemctl stop "${SERVICE_NAME}.service"
+        rsync -a --delete "${DEPLOY_BACKUP}/src/" "${APP_HOME}/src/"
+        cp -a \
+            "${DEPLOY_BACKUP}/README.md" \
+            "${DEPLOY_BACKUP}/pyproject.toml" \
+            "${DEPLOY_BACKUP}/uv.lock" \
+            "${APP_HOME}/"
+        cp -a "${DEPLOY_BACKUP}/krea2pipe.toml" "${CONFIG_PATH}"
+        if [[ -f "${DEPLOY_BACKUP}/service-driver" ]]; then
+            cp -a "${DEPLOY_BACKUP}/service-driver" "${SERVICE_DRIVER}"
+        fi
+        if [[ -f "${DEPLOY_BACKUP}/service-unit" ]]; then
+            cp -a "${DEPLOY_BACKUP}/service-unit" "${UNIT_PATH}"
+        fi
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            UV_CACHE_DIR="${APP_HOME}/.cache/uv" \
+            "${APP_HOME}/bin/uv" sync \
+                --project "${APP_HOME}" \
+                --frozen \
+                --no-dev
+        systemctl daemon-reload
+        if [[ "${SERVICE_WAS_ACTIVE}" -eq 1 ]]; then
+            systemctl enable --now "${SERVICE_NAME}.service"
+        fi
+    fi
+    cleanup_deploy_backup
+    if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
+        printf 'Error: %s Previous deployment restored.\n' "${reason}" >&2
+    else
+        printf 'Error: %s\n' "${reason}" >&2
+    fi
+    exit 1
 }
 
 render_unit() {
@@ -189,10 +244,37 @@ esac
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-for argument in "$@"; do
-    case "${argument}" in
+while [[ "$#" -gt 0 ]]; do
+    case "$1" in
         --no-start)
             START_SERVICE=0
+            shift
+            ;;
+        --pipeline)
+            [[ "$#" -ge 2 ]] || fail "--pipeline requires a profile name."
+            PIPELINE_PROFILE="$2"
+            shift 2
+            ;;
+        --upgrade-profile)
+            UPGRADE_PROFILE=1
+            shift
+            ;;
+        --identity-reference)
+            [[ "$#" -ge 2 ]] || fail "--identity-reference requires a file."
+            IDENTITY_REFERENCE="$2"
+            shift 2
+            ;;
+        --enable-identity-edit)
+            [[ -z "${IDENTITY_MODE}" ]] || fail \
+                "Choose only one Identity Edit enable/disable option."
+            IDENTITY_MODE="enable"
+            shift
+            ;;
+        --disable-identity-edit)
+            [[ -z "${IDENTITY_MODE}" ]] || fail \
+                "Choose only one Identity Edit enable/disable option."
+            IDENTITY_MODE="disable"
+            shift
             ;;
         -h|--help)
             usage
@@ -200,15 +282,20 @@ for argument in "$@"; do
             ;;
         *)
             usage >&2
-            fail "Unknown argument: ${argument}"
+            fail "Unknown argument: $1"
             ;;
     esac
 done
 
+[[ -z "${PIPELINE_PROFILE}" || "${UPGRADE_PROFILE}" -eq 0 ]] || fail \
+    "--pipeline and --upgrade-profile cannot be combined."
+[[ -z "${IDENTITY_REFERENCE}" || "${IDENTITY_MODE}" != "disable" ]] || fail \
+    "--identity-reference and --disable-identity-edit cannot be combined."
+
 [[ "${EUID}" -eq 0 ]] || fail "Run this installer as root, for example with sudo."
 
-for command in chmod find findmnt getent grep install mktemp mountpoint \
-    nvidia-modprobe nvidia-smi rsync runuser sed sh systemctl timeout udevadm \
+for command in chmod cp find findmnt getent install mktemp mountpoint \
+    nvidia-modprobe nvidia-smi rsync runuser sh systemctl timeout udevadm \
     usermod; do
     command -v "${command}" >/dev/null || fail "Required command not found: ${command}"
 done
@@ -299,6 +386,34 @@ else
 fi
 runuser -u "${SERVICE_USER}" -- "${APP_HOME}/bin/uv" --version
 
+CONFIG_PATH="${APP_HOME}/krea2pipe.toml"
+if [[ -d "${APP_HOME}/src" \
+    && -f "${APP_HOME}/README.md" \
+    && -f "${APP_HOME}/pyproject.toml" \
+    && -f "${APP_HOME}/uv.lock" \
+    && -f "${CONFIG_PATH}" ]]; then
+    if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
+        SERVICE_WAS_ACTIVE=1
+    fi
+    DEPLOY_BACKUP="$(mktemp -d "/var/tmp/krea2pipe-deploy.XXXXXX")"
+    install -d "${DEPLOY_BACKUP}/src"
+    rsync -a "${APP_HOME}/src/" "${DEPLOY_BACKUP}/src/"
+    cp -a \
+        "${APP_HOME}/README.md" \
+        "${APP_HOME}/pyproject.toml" \
+        "${APP_HOME}/uv.lock" \
+        "${CONFIG_PATH}" \
+        "${DEPLOY_BACKUP}/"
+    if [[ -f "${SERVICE_DRIVER}" ]]; then
+        cp -a "${SERVICE_DRIVER}" "${DEPLOY_BACKUP}/service-driver"
+    fi
+    if [[ -f "${UNIT_PATH}" ]]; then
+        cp -a "${UNIT_PATH}" "${DEPLOY_BACKUP}/service-unit"
+    fi
+    ROLLBACK_READY=1
+    trap 'rollback_deployment "Deployment command failed."' ERR
+fi
+
 if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
     systemctl stop "${SERVICE_NAME}.service"
 fi
@@ -315,31 +430,12 @@ install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" "${APP_HOME}/src"
 rsync -a --delete "${SOURCE_ROOT}/src/" "${APP_HOME}/src/"
 chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"
 
-CONFIG_PATH="${APP_HOME}/krea2pipe.toml"
 if [[ ! -e "${CONFIG_PATH}" ]]; then
     install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
         "${SOURCE_ROOT}/krea2pipe.toml" "${CONFIG_PATH}"
     printf '\nsources = ["/data/krea2/prompts/**/*.txt"]\n' >>"${CONFIG_PATH}"
 fi
 
-set_config_value "model-root" '"/data/ComfyUI/models"'
-set_config_value "state-dir" '"/data/krea2/state"'
-set_config_value "subdir" '"%hostname"'
-set_config_value "service-mode" "true"
-set_config_value "api-host" '"127.0.0.1"'
-if ! grep -Eq '^[[:space:]]*api-port[[:space:]]*=' "${CONFIG_PATH}"; then
-    set_config_value "api-port" "8787"
-fi
-if ! grep -Eq \
-    "^[[:space:]]*prompt-mode[[:space:]]*=[[:space:]]*['\"]theme['\"]" \
-    "${CONFIG_PATH}" \
-    && grep -Eq \
-    '^[[:space:]]*(reconcile-interval|watch)[[:space:]]*=[[:space:]]*0([.]0*)?[[:space:]]*(#.*)?$' \
-    "${CONFIG_PATH}"; then
-    sed -Ei \
-        's@^[[:space:]]*(reconcile-interval|watch)[[:space:]]*=.*$@reconcile-interval = 300@' \
-        "${CONFIG_PATH}"
-fi
 chown "${SERVICE_USER}:${SERVICE_GROUP}" "${CONFIG_PATH}"
 chmod 0660 "${CONFIG_PATH}"
 
@@ -350,6 +446,33 @@ runuser -u "${SERVICE_USER}" -- env \
         --project "${APP_HOME}" \
         --frozen \
         --no-dev
+
+PROFILE_COMMAND=(
+    "${APP_HOME}/.venv/bin/krea2pipe"
+    --config "${CONFIG_PATH}"
+)
+if [[ -n "${PIPELINE_PROFILE}" ]]; then
+    PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")
+elif [[ "${UPGRADE_PROFILE}" -eq 1 ]]; then
+    PROFILE_COMMAND+=(--upgrade-profile)
+fi
+if [[ -n "${IDENTITY_REFERENCE}" ]]; then
+    PROFILE_COMMAND+=(--identity-reference "${IDENTITY_REFERENCE}")
+elif [[ "${IDENTITY_MODE}" == "enable" ]]; then
+    PROFILE_COMMAND+=(--enable-identity-edit)
+elif [[ "${IDENTITY_MODE}" == "disable" ]]; then
+    PROFILE_COMMAND+=(--disable-identity-edit)
+fi
+if [[ "${#PROFILE_COMMAND[@]}" -gt 3 ]]; then
+    runuser -u "${SERVICE_USER}" -- env \
+        HOME="${APP_HOME}" \
+        "${PROFILE_COMMAND[@]}"
+fi
+runuser -u "${SERVICE_USER}" -- env \
+    HOME="${APP_HOME}" \
+    "${APP_HOME}/.venv/bin/krea2pipe" \
+        --config "${CONFIG_PATH}" \
+        --show-effective-config >/dev/null
 
 install -d -m 0755 /usr/local/libexec
 install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
@@ -367,7 +490,38 @@ if [[ "${START_SERVICE}" -eq 1 ]]; then
     systemctl enable --now "${SERVICE_NAME}.service"
     if ! systemctl is-active --quiet "${SERVICE_NAME}.service"; then
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
-        fail "${SERVICE_NAME}.service did not become active."
+        rollback_deployment "${SERVICE_NAME}.service did not become active."
+    fi
+    HEALTH_URL="$(runuser -u "${SERVICE_USER}" -- env \
+        HOME="${APP_HOME}" \
+        "${APP_HOME}/.venv/bin/python" \
+        -c 'import sys
+from krea2pipe.cli import parse_args
+args = parse_args(["--config", sys.argv[1]])
+print(f"http://{args.api_host}:{args.api_port}/health")' \
+        "${CONFIG_PATH}")"
+    if ! timeout 60 runuser -u "${SERVICE_USER}" -- env \
+        HOME="${APP_HOME}" \
+        "${APP_HOME}/.venv/bin/python" \
+        -c 'import sys
+import time
+import urllib.error
+import urllib.request
+
+deadline = time.monotonic() + 55
+while True:
+    try:
+        with urllib.request.urlopen(sys.argv[1], timeout=2) as response:
+            if response.status == 200:
+                break
+    except (OSError, urllib.error.URLError):
+        pass
+    if time.monotonic() >= deadline:
+        raise SystemExit(1)
+    time.sleep(1)' \
+        "${HEALTH_URL}"; then
+        systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
+        rollback_deployment "${SERVICE_NAME}.service health check failed."
     fi
     systemctl --no-pager --full status "${SERVICE_NAME}.service"
 else
@@ -375,6 +529,8 @@ else
     printf 'Start it with: systemctl enable --now %s.service\n' "${SERVICE_NAME}"
 fi
 
+trap - ERR
+cleanup_deploy_backup
 printf 'Configuration: %s\n' "${CONFIG_PATH}"
 printf 'State directory: %s\n' "${APP_HOME}/state"
 printf 'Prompt directory: %s\n' "${APP_HOME}/prompts"

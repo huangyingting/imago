@@ -24,7 +24,22 @@
 #   - Thumbnail cache: STATE_DIR/thumbnails/.
 #   - WAL NORMAL avoids per-image fsync; abrupt power loss may replay work.
 #
-# Keep this file flat: use these keys rather than TOML [section] tables.
+# Keep operational settings at the top level. The only supported table is
+# [pipeline-overrides], which must appear at the end of this file.
+
+# --- Pipeline profile ---
+# Profiles own pixel-affecting generation and enhancement settings.
+# Identity Edit is an independent layer and requires edit-image when enabled.
+# Use [pipeline-overrides] at the end of this file for intentional deviations.
+#
+# Configuration schema version; profile configs use version 2
+config-schema = 2
+# Versioned packaged profile controlling pixel-affecting settings
+pipeline-profile = "seedvr2-blend"
+# Pinned packaged profile revision
+profile-revision = 1
+# Enable the Identity Edit layer; requires edit-image
+identity-edit = false
 
 # --- Input mode ---
 # Only the block selected by prompt-mode is validated and used.
@@ -85,17 +100,6 @@ Follow these rules strictly:
 # Width and height override aspect-ratio and megapixels only when both are set.
 # Base dimensions are rounded to multiple-of before upscaling.
 #
-# 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9, or 21:9
-aspect-ratio = "1:1"
-# Approximate base-image area before USDU and SeedVR2 upscaling; 4 MP produces
-# 2048x2048 for the default 1:1 aspect ratio
-megapixels = 4.0
-# Round computed width and height to this model-safe multiple
-multiple-of = 32
-# Exact base width override; set height as well
-# width = 1248
-# Exact base height override; set width as well
-# height = 1248
 # Number of independent images generated together for each prompt; larger values
 # increase VRAM usage
 batch-size = 1
@@ -107,31 +111,22 @@ batch-size = 1
 #
 # Integer seed or 'random' (chosen once at startup)
 seed = "random"
-# Base Krea 2 diffusion steps
-steps = 8
-# Base guidance scale; 1 matches Krea 2 and skips negative guidance
-cfg = 1.0
-# Base sampler: er_sde (recommended with simple), euler, or euler_ancestral
-sampler = "er_sde"
-# Base scheduler: beta, normal, sgm_uniform, or simple
-scheduler = "simple"
 
 # --- Krea2 Edit ---
-# Edit mode is disabled unless edit-image is set. The source is used for both
-# Qwen3-VL semantic grounding and clean DiT reference tokens.
+# Edit mode is opt-in and automatically adds the configured identity-edit adapter.
+# The source image enters both Qwen3-VL for semantic grounding and the DiT as clean
+# RoPE-frame reference tokens.
+# Use one reference for ordinary edits or scene first plus subject second for two-
+# image placement.
+#
+# KREA2 EDIT ONLY: source image used for both clean VAE reference tokens and Qwen3-VL
+# grounding; omitted disables edit mode
 # edit-image = "/data/krea2/reference.jpg"
+# KREA2 EDIT ONLY: optional second subject image; the first image is treated as the
+# scene
 # edit-image-b = "/data/krea2/subject.jpg"
-edit-lora = "krea2_identity_edit_v1_2.safetensors"
-edit-lora-strength = 1.0
-edit-fit-mode = "fit"
-# Neutral and fastest; higher values force stronger but slower reference copying
-edit-ref-boost = 1.0
-edit-ref-boost-a = 1.0
+# KREA2 EDIT ONLY: optional grayscale mask limiting the last-reference fidelity boost
 # edit-ref-boost-mask = "/data/krea2/reference-mask.png"
-edit-grounding-px = 768
-# Empty uses Krea2Pipe's built-in face-identity-focused system prompt
-edit-system-prompt = ""
-# edit-prompt-prefix = "Use only the reference person's facial identity for the main female character"
 
 # --- Models ---
 # Model-root must be absolute; individual checkpoint values may be absolute or
@@ -140,76 +135,14 @@ edit-system-prompt = ""
 # Absolute model-library root containing diffusion_models, text_encoders, vae, loras,
 # upscale_models, and SEEDVR2
 model-root = "/data/ComfyUI/models"
-# Krea 2 checkpoint under model-root/diffusion_models
-unet = "moodyKrea2Mix_v50BF16.safetensors"
-# Qwen text encoder under model-root/text_encoders
-clip = "qwen3vl_4b_bf16.safetensors"
-# Qwen Image VAE under model-root/vae
-vae = "qwen_image_vae.safetensors"
-# Krea2 DiT/Qwen weight-only FP8: auto uses compute-dtype conversion when current
-# GPU memory safely fits it and Marlin as the lower-memory fallback
-fp8-backend = "auto"
-# INT8 ConvRot: auto uses optimized W8A8 kernels on supported CUDA GPUs and
-# expands weights to the configured compute dtype elsewhere
-int8-backend = "auto"
-# LoRAs under model-root/loras, applied in listed order with independent strengths;
-# use an empty array to disable all LoRAs
-loras = [
-  { name = "atmospheric photography.safetensors", strength = 0.5 },
-]
-# Model under model-root/upscale_models used by UltimateSDUpscale
-upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
 
 # --- UltimateSDUpscale ---
-# UltimateSDUpscale output scale relative to the base image
-usdu-upscale-by = 2.0
 # Integer seed or 'random' (chosen once at startup)
 usdu-seed = "random"
-# Diffusion steps per USDU tile
-usdu-steps = 2
-# Upscale sampler: er_sde (opt-in), euler, or euler_ancestral
-usdu-sampler = "euler"
-# Upscale scheduler: beta, normal, sgm_uniform, or simple
-usdu-scheduler = "simple"
-# Tile denoise strength from 0 to 1; higher values alter more detail
-usdu-denoise = 0.1
-# Tile traversal/seam-fixing mode: Linear, Chess, or None
-usdu-mode = "Chess"
-
-# --- ColorMatch ---
-# Run the standalone ColorMatch stage after UltimateSDUpscale
-run-color-match = false
-# Color transfer: default, hm, reinhard, mvgd, mkl, hm-mvgd-hm, or hm-mkl-hm
-color-match-method = "hm-mkl-hm"
-# Transfer strength from 0 (off) to 1 (full)
-color-match-strength = 0.22
 
 # --- SeedVR2 ---
-# Target short-edge pixels; aspect ratio is preserved
-seedvr2-resolution = 4096
-# Long-edge pixel cap used to limit VRAM
-seedvr2-max-resolution = 4096
 # 32-bit integer seed or 'random' (chosen once at startup)
 seedvr2-seed = "random"
-# SeedVR2 DiT checkpoint under model-root/SEEDVR2
-seedvr2-model = "seedvr2_ema_7b_fp16.safetensors"
-# Mixed-FP8 execution: auto selects native FP8 on CUDA capability 8.9+, otherwise
-# conversion when current GPU memory safely fits it and Marlin as the fallback
-seedvr2-fp8-backend = "auto"
-# SeedVR2-internal correction: none, wavelet, adain, or lab
-seedvr2-color-correction = "lab"
-
-# --- Upscale blend ---
-# Run the separate model-upscale/Lanczos blend after SeedVR2
-run-blend = true
-# Model under model-root/upscale_models used only by final blend
-blend-upscale-model = "4xNomosWebPhoto_RealPLKSR.pth"
-# Optional 1x model applied after Lanczos sizing; use an empty string to disable
-blend-refiner-model = "1xSkinContrast-SuperUltraCompact.pth"
-# Blend strength from 0 to 1
-blend-factor = 0.4
-# Normal, multiply, screen, overlay, soft_light, or difference
-blend-mode = "normal"
 
 # --- Output ---
 # PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
@@ -264,10 +197,6 @@ api-port = 8787
 # --- Stages / runtime ---
 # Disabled stages are skipped entirely, including their model validation and loading.
 #
-# Run UltimateSDUpscale after base generation
-run-usdu = false
-# Run the SeedVR2 diffusion upscaler
-run-seedvr2 = true
 # PyTorch device; use cuda for the supported production path
 device = "cuda"
 # Model compute precision; bfloat16 is recommended for the target A100, float16
@@ -279,3 +208,13 @@ log-level = "INFO"
 # log-file = "/data/krea2/logs/krea2pipe.log"
 # Enable DEBUG logging, overriding log-level
 verbose = false
+
+# --- Pipeline overrides ---
+# Effective packaged profile: seedvr2-blend@1.
+# 2048-class base generation, no USDU, SeedVR2 to 4096, then Nomos plus skin-refiner blend.
+# Uncomment only settings that should intentionally differ from the profile.
+# Run `krea2pipe --config FILE --show-effective-config` to inspect the merge.
+# [pipeline-overrides]
+# steps = 8
+# sampler = "er_sde"
+# run-usdu = false

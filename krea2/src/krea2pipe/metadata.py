@@ -79,6 +79,11 @@ def build_generation_manifest(
     return {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
+        "profile": {
+            "config_schema": cfg.config_schema,
+            "name": cfg.pipeline_profile,
+            "revision": cfg.profile_revision,
+        },
         "software": {
             "krea2pipe": __version__,
             "torch": torch.__version__,

@@ -1,15 +1,23 @@
-"""Configuration file support and default TOML template generation.
+"""Configuration files, versioned pipeline profiles, and template generation.
 
-A config file is a flat mapping of generation and queue settings, e.g.::
+A config file keeps operational settings at the top level and may contain one
+``[pipeline-overrides]`` table for explicit deviations from its selected
+versioned profile, e.g.::
 
+    config-schema = 2
+    pipeline-profile = "seedvr2-blend"
+    profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
     state-dir = "/data/state"
     output-dir = "/data/renders"
-    steps = 8
     reconcile-interval = 300 # Safety scan every five minutes
 
-TOML is read with the standard library.  The public CLI only selects this file
-or supplies a one-time prompt.
+    [pipeline-overrides]
+    steps = 8
+
+Legacy flat files remain readable. Applying a profile migrates their
+pixel-affecting settings into versioned profile intent while preserving
+operational values.
 ``krea2pipe --generate-config`` derives a complete template from the same
 argument parser, keeping the template and runtime defaults in sync.
 """
@@ -18,21 +26,52 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import tempfile
 import tomllib
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from textwrap import wrap
 from typing import Any
 
+from .profiles import (
+    CONFIG_SCHEMA,
+    DEFAULT_PROFILE,
+    DEFAULT_PROFILE_REVISION,
+    PROFILE_MANAGED_KEYS,
+    get_profile,
+    latest_revision,
+    resolve_profile,
+)
+
 __all__ = [
+    "AppliedProfile",
+    "apply_pipeline_profile",
     "config_options",
     "load_config",
     "render_config_template",
+    "render_effective_config",
     "write_config_template",
 ]
 
-_TEMPLATE_SKIP = {"help", "config", "generate_config"}
+_TEMPLATE_SKIP = {
+    "help",
+    "config",
+    "generate_config",
+    "list_profiles",
+    "show_profile",
+    "show_effective_config",
+    "apply_profile",
+    "upgrade_profile",
+    "identity_reference",
+    "enable_identity_edit",
+    "disable_identity_edit",
+    "keep_pipeline_overrides",
+}
 _TEMPLATE_HIDE = {"lora_name", "lora_strength"}
-_TEMPLATE_COMMENTED_DEFAULTS = {"edit_prompt_prefix"}
+_TEMPLATE_COMMENTED_DEFAULTS: set[str] = set()
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
         "/data/krea2/prompts/**/*.txt",
@@ -51,9 +90,9 @@ _PLACEHOLDERS: dict[str, Any] = {
     "edit_ref_boost_mask": "/data/krea2/reference-mask.png",
 }
 _TEMPLATE_DEFAULTS: dict[str, Any] = {
-    "loras": [
-        {"name": "atmospheric photography.safetensors", "strength": 0.5},
-    ],
+    "config_schema": CONFIG_SCHEMA,
+    "pipeline_profile": DEFAULT_PROFILE,
+    "profile_revision": DEFAULT_PROFILE_REVISION,
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
@@ -85,6 +124,11 @@ _HELP_OVERRIDES = {
     "dtype": "Model compute precision; bfloat16 is recommended for the target A100, float16 improves compatibility, and float32 is for debugging",
 }
 _GROUP_INTROS = {
+    "pipeline profile": (
+        "Profiles own pixel-affecting generation and enhancement settings.",
+        "Identity Edit is an independent layer and requires edit-image when enabled.",
+        "Use [pipeline-overrides] at the end of this file for intentional deviations.",
+    ),
     "input mode": (
         "Only the block selected by prompt-mode is validated and used.",
         "Source entries include paths; entries beginning with ! exclude paths and never re-include them.",
@@ -186,7 +230,7 @@ def _comment_lines(text: object) -> list[str]:
 
 
 def render_config_template(parser: argparse.ArgumentParser) -> str:
-    """Return a documented flat TOML file containing every TOML default."""
+    """Return a documented one-file config using the default profile."""
     lines = [
         "# Krea2pipe configuration",
         "#",
@@ -214,7 +258,8 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
         "#   - Thumbnail cache: STATE_DIR/thumbnails/.",
         "#   - WAL NORMAL avoids per-image fsync; abrupt power loss may replay work.",
         "#",
-        "# Keep this file flat: use these keys rather than TOML [section] tables.",
+        "# Keep operational settings at the top level. The only supported table is",
+        "# [pipeline-overrides], which must appear at the end of this file.",
     ]
     seen: set[str] = set()
     for group in parser._action_groups:
@@ -223,6 +268,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
             if action.dest not in _TEMPLATE_SKIP
             and action.dest not in _TEMPLATE_HIDE
             and action.dest not in seen
+            and _preferred_key(action) not in PROFILE_MANAGED_KEYS
         ]
         if not actions:
             continue
@@ -261,6 +307,21 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
                 lines.append(f"# {key} = {_toml_value(value)}")
                 continue
             lines.append(f"{key} = {_toml_value(value)}")
+    profile = get_profile(DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION)
+    lines.extend(
+        (
+            "",
+            "# --- Pipeline overrides ---",
+            f"# Effective packaged profile: {profile.name}@{profile.revision}.",
+            f"# {profile.description}.",
+            "# Uncomment only settings that should intentionally differ from the profile.",
+            "# Run `krea2pipe --config FILE --show-effective-config` to inspect the merge.",
+            "# [pipeline-overrides]",
+            "# steps = 8",
+            "# sampler = \"er_sde\"",
+            "# run-usdu = false",
+        )
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -286,6 +347,36 @@ def _read(path: Path) -> dict[str, Any]:
         return tomllib.load(fh)
 
 
+def _normalized_key(key: str) -> str:
+    return key.lstrip("-").replace("_", "-")
+
+
+def _map_entries(
+    entries: dict[str, Any],
+    aliases: dict[str, str],
+    file: Path,
+    *,
+    context: str,
+) -> dict[str, Any]:
+    mapped: dict[str, Any] = {}
+    for key, value in entries.items():
+        normalized = _normalized_key(key)
+        if normalized == "prompt":
+            raise SystemExit(
+                f"{file}: 'prompt' is CLI-only; pass it with --prompt"
+            )
+        dest = aliases.get(normalized)
+        if dest is None:
+            raise SystemExit(f"{file}: unknown option '{key}' in {context}")
+        if dest in mapped:
+            raise SystemExit(
+                f"{file}: options '{key}' and another alias configure "
+                f"the same setting '{_canonical_key(dest)}'"
+            )
+        mapped[dest] = value
+    return mapped
+
+
 def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
     """Read ``path`` and return it keyed by argparse destination names.
 
@@ -304,25 +395,292 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
         if isinstance(valid, set)
         else valid
     )
-    out: dict[str, Any] = {}
-    for key, value in raw.items():
-        if isinstance(value, dict):
-            raise SystemExit(
-                f"{file}: '{key}' is a table; the config is flat, use e.g. "
-                f"'{key}-resolution' instead of a [{key}] section"
-            )
-        normalized = key.lstrip("-").replace("_", "-")
-        if normalized == "prompt":
-            raise SystemExit(
-                f"{file}: 'prompt' is CLI-only; pass it with --prompt"
-            )
-        dest = aliases.get(normalized)
-        if dest is None:
-            raise SystemExit(f"{file}: unknown option '{key}'")
-        if dest in out:
+    overrides = raw.pop("pipeline-overrides", None)
+    unexpected_tables = [
+        key for key, value in raw.items() if isinstance(value, dict)
+    ]
+    if unexpected_tables:
+        key = unexpected_tables[0]
+        raise SystemExit(
+            f"{file}: unsupported table [{key}]; only [pipeline-overrides] is allowed"
+        )
+
+    profile_metadata: dict[str, Any] = {}
+    metadata_keys = {
+        "config-schema",
+        "pipeline-profile",
+        "profile-revision",
+        "identity-edit",
+    }
+    for key in tuple(raw):
+        normalized = _normalized_key(key)
+        if normalized not in metadata_keys:
+            continue
+        if normalized in profile_metadata:
             raise SystemExit(
                 f"{file}: options '{key}' and another alias configure "
-                f"the same setting '{_canonical_key(dest)}'"
+                f"the same setting '{normalized}'"
             )
-        out[dest] = value
+        profile_metadata[normalized] = raw.pop(key)
+
+    profile_name = profile_metadata.get("pipeline-profile")
+    if profile_name is None:
+        if profile_metadata:
+            key = next(iter(profile_metadata))
+            raise SystemExit(
+                f"{file}: '{key}' requires pipeline-profile"
+            )
+        if overrides is not None:
+            raise SystemExit(
+                f"{file}: [pipeline-overrides] requires pipeline-profile"
+            )
+        out = _map_entries(raw, aliases, file, context="top level")
+        # Legacy files enabled Identity Edit by the presence of edit-image.
+        out["identity_edit"] = bool(out.get("edit_image"))
+        out["config_schema"] = 1
+        out["pipeline_profile"] = None
+        out["profile_revision"] = None
+        return out
+
+    schema = profile_metadata.get("config-schema")
+    revision = profile_metadata.get("profile-revision")
+    identity_edit = profile_metadata.get("identity-edit", False)
+    if schema != CONFIG_SCHEMA:
+        raise SystemExit(
+            f"{file}: config-schema must be {CONFIG_SCHEMA} for profile configs"
+        )
+    if not isinstance(profile_name, str) or not profile_name:
+        raise SystemExit(f"{file}: pipeline-profile must be a non-empty string")
+    if isinstance(revision, bool) or not isinstance(revision, int):
+        raise SystemExit(f"{file}: profile-revision must be an integer")
+    if not isinstance(identity_edit, bool):
+        raise SystemExit(f"{file}: identity-edit must be true or false")
+    try:
+        profile_values = resolve_profile(
+            profile_name,
+            revision,
+            identity_edit=identity_edit,
+        )
+    except ValueError as exc:
+        raise SystemExit(f"{file}: {exc}") from exc
+
+    if overrides is None:
+        overrides = {}
+    if not isinstance(overrides, dict):
+        raise SystemExit(f"{file}: pipeline-overrides must be a table")
+    for key, value in overrides.items():
+        normalized = _normalized_key(key)
+        if normalized not in PROFILE_MANAGED_KEYS:
+            raise SystemExit(
+                f"{file}: '{key}' is not a pipeline setting and cannot appear "
+                "in [pipeline-overrides]"
+            )
+        if isinstance(value, dict):
+            raise SystemExit(
+                f"{file}: nested tables are not allowed in [pipeline-overrides]"
+            )
+    for key in raw:
+        if _normalized_key(key) in PROFILE_MANAGED_KEYS:
+            raise SystemExit(
+                f"{file}: profile-owned setting '{key}' must be moved to "
+                "[pipeline-overrides]"
+            )
+
+    out = _map_entries(profile_values, aliases, file, context="pipeline profile")
+    out.update(
+        _map_entries(overrides, aliases, file, context="pipeline-overrides")
+    )
+    out.update(_map_entries(raw, aliases, file, context="top level"))
+    out.update(
+        {
+            "config_schema": schema,
+            "pipeline_profile": profile_name,
+            "profile_revision": revision,
+            "identity_edit": identity_edit,
+        }
+    )
     return out
+
+
+@dataclass(frozen=True)
+class AppliedProfile:
+    """Result of atomically applying profile intent to one TOML file."""
+
+    path: Path
+    backup: Path
+    profile: str
+    revision: int
+    identity_edit: bool
+    removed_pipeline_keys: tuple[str, ...]
+
+
+def _render_mapping(
+    values: dict[str, Any],
+    overrides: dict[str, Any] | None = None,
+) -> str:
+    lines = [
+        "# Krea2Pipe configuration. Profile intent is resolved by the installed code.",
+    ]
+    for key, value in values.items():
+        lines.append(f"{key} = {_toml_value(value)}")
+    if overrides:
+        lines.extend(("", "[pipeline-overrides]"))
+        for key, value in overrides.items():
+            lines.append(f"{key} = {_toml_value(value)}")
+    return "\n".join(lines) + "\n"
+
+
+def apply_pipeline_profile(
+    path: str,
+    valid: set[str] | dict[str, str],
+    *,
+    profile_name: str | None = None,
+    revision: int | None = None,
+    identity_reference: str | None = None,
+    enable_identity_edit: bool = False,
+    disable_identity_edit: bool = False,
+    keep_overrides: bool = False,
+) -> AppliedProfile:
+    """Atomically apply profile intent while preserving operational values."""
+    file = Path(path).expanduser()
+    raw = _read(file)
+    if enable_identity_edit and disable_identity_edit:
+        raise SystemExit("cannot enable and disable Identity Edit together")
+    if identity_reference is not None and disable_identity_edit:
+        raise SystemExit(
+            "identity-reference cannot be combined with disable-identity-edit"
+        )
+
+    existing_profile = raw.get("pipeline-profile")
+    if profile_name is None:
+        profile_name = (
+            existing_profile
+            if isinstance(existing_profile, str)
+            else DEFAULT_PROFILE
+        )
+    if revision is None:
+        revision = latest_revision(profile_name)
+    try:
+        get_profile(profile_name, revision)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    existing_identity = raw.get("identity-edit")
+    if not isinstance(existing_identity, bool):
+        existing_identity = bool(raw.get("edit-image"))
+    identity_edit = existing_identity
+    if identity_reference is not None:
+        reference = Path(identity_reference).expanduser()
+        if not reference.is_file():
+            raise SystemExit(f"identity reference not found: {reference}")
+        raw["edit-image"] = str(reference)
+        identity_edit = True
+    elif enable_identity_edit:
+        identity_edit = True
+    elif disable_identity_edit:
+        identity_edit = False
+    if identity_edit and not isinstance(raw.get("edit-image"), str):
+        raise SystemExit(
+            "Identity Edit requires edit-image or --identity-reference"
+        )
+
+    aliases = (
+        {_canonical_key(item): item for item in valid}
+        if isinstance(valid, set)
+        else valid
+    )
+    managed_aliases = {
+        key
+        for key, dest in aliases.items()
+        if _canonical_key(dest) in PROFILE_MANAGED_KEYS
+        or key in PROFILE_MANAGED_KEYS
+    }
+    removed = tuple(
+        key
+        for key in raw
+        if _normalized_key(key) in managed_aliases
+        or _normalized_key(key) in PROFILE_MANAGED_KEYS
+    )
+    for key in removed:
+        raw.pop(key, None)
+
+    existing_overrides = raw.pop("pipeline-overrides", None)
+    overrides = existing_overrides if keep_overrides else None
+    if overrides is not None and not isinstance(overrides, dict):
+        raise SystemExit(f"{file}: pipeline-overrides must be a table")
+
+    for key in (
+        "config-schema",
+        "pipeline-profile",
+        "profile-revision",
+        "identity-edit",
+    ):
+        raw.pop(key, None)
+    rendered_values = {
+        "config-schema": CONFIG_SCHEMA,
+        "pipeline-profile": profile_name,
+        "profile-revision": revision,
+        "identity-edit": identity_edit,
+        **raw,
+    }
+    rendered = _render_mapping(rendered_values, overrides)
+
+    file.parent.mkdir(parents=True, exist_ok=True)
+    mode = file.stat().st_mode
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{file.stem}.",
+        suffix=".tmp.toml",
+        dir=file.parent,
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(rendered)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(temporary, mode)
+        load_config(str(temporary), valid)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup = file.with_name(f"{file.name}.bak.{stamp}")
+        shutil.copy2(file, backup)
+        temporary.replace(file)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return AppliedProfile(
+        path=file,
+        backup=backup,
+        profile=profile_name,
+        revision=revision,
+        identity_edit=identity_edit,
+        removed_pipeline_keys=removed,
+    )
+
+
+def render_effective_config(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+) -> str:
+    """Render the effective argparse-backed configuration as TOML."""
+    values: dict[str, Any] = {}
+    seen: set[str] = set()
+    for action in parser._actions:
+        if action.dest in _TEMPLATE_SKIP or action.dest in _TEMPLATE_HIDE:
+            continue
+        if action.dest in seen or not hasattr(args, action.dest):
+            continue
+        seen.add(action.dest)
+        value = getattr(args, action.dest)
+        if value is None:
+            continue
+        if action.dest == "loras" and value is not None:
+            value = [
+                (
+                    item
+                    if isinstance(item, dict)
+                    else {"name": item[0], "strength": item[1]}
+                )
+                for item in value
+            ]
+        values[_preferred_key(action)] = value
+    return _render_mapping(values)
