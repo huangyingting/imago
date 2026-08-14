@@ -84,7 +84,7 @@ Krea2Pipe uses one external TOML file with two ownership domains.
 
 | Domain | Examples | Owner |
 | --- | --- | --- |
-| Profile metadata | `pipeline-profile`, `profile-revision`, `identity-edit` | User selects; code defines revisions |
+| Profile metadata | `pipeline-profile`, `profile-revision`, compatibility `identity-edit` | User selects; code defines revisions |
 | Profile values | models, sampler, resolution, stages, blend | Packaged profile |
 | Pipeline overrides | `steps`, `width`, `run-seedvr2` | Explicit user deviation |
 | Operational settings | sources, state, output, API, logging | User installation |
@@ -94,8 +94,8 @@ Effective values are layered in a fixed order:
 ```mermaid
 flowchart LR
     A[Application defaults] --> B[Pinned pipeline profile]
-    B --> C{Identity Edit enabled?}
-    C -- yes --> D[Identity Edit layer]
+    B --> C{Identity profile?}
+    C -- yes --> D[Compose Identity Edit layer]
     C -- no --> E[Pipeline overrides]
     D --> E
     E --> F[Operational settings]
@@ -123,15 +123,20 @@ This provides:
 - one external configuration file rather than copied templates that drift;
 - independent composition of the enhancement profile and Identity Edit.
 
-The default `seedvr2-blend@1` policy is:
+The public profile set is:
 
-```text
-2048 x 2048 base -> SeedVR2 4096 x 4096 -> restored-reference blend
-```
+| Profile | Policy |
+| --- | --- |
+| `seedvr2-blend@1` | 2048 base -> SeedVR2 4096 -> restored-reference blend |
+| `identity-seedvr2-blend@1` | Identity Edit base -> SeedVR2 4096 -> restored-reference blend |
+| `usdu-seedvr2-blend@1` | 2048 base -> 2x USDU -> SeedVR2 4096 -> restored-reference blend |
 
-It avoids USDU by default. `usdu-seedvr2-blend@1` enables USDU before SeedVR2.
-Identity Edit is a separate layer instead of multiplying these into four
-duplicated profiles.
+The default avoids USDU. Identity Edit is exposed as its own profile for
+operator clarity, but internally composes a reusable Identity Edit layer with
+the no-USDU profile. This avoids duplicated settings and prevents selection of
+the unsupported Identity Edit plus USDU combination. Legacy schema-2 files
+that select `seedvr2-blend` with `identity-edit = true` remain readable and are
+normalized when a profile-management command is applied.
 
 ## Stage composition
 

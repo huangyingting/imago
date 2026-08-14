@@ -380,7 +380,7 @@ the noisy target remains frame 0.
 
 ```toml
 config-schema = 2
-pipeline-profile = "seedvr2-blend"
+pipeline-profile = "identity-seedvr2-blend"
 profile-revision = 1
 identity-edit = true
 edit-image = "/data/krea2/faces/reference.jpg"
@@ -388,12 +388,23 @@ edit-image = "/data/krea2/faces/reference.jpg"
 # edit-ref-boost-mask = "/data/krea2/faces/reference-mask.png"
 ```
 
-The profile's Identity Edit layer selects Euler/simple, disables unrelated
-style LoRAs, and applies the v1.2 adapter with fit geometry, 512 px grounding,
-and neutral reference boost. Use
-`krea2pipe --config FILE --identity-reference FILE` to enable it atomically, or
-`--disable-identity-edit` to return to text-to-image while retaining the
-reference path. Legacy flat configs still infer edit mode from `edit-image`.
+The first-class Identity Edit profile composes the no-USDU enhancement path
+with an internal Identity Edit layer. It selects Euler/simple, disables
+unrelated style LoRAs, and applies the v1.2 adapter with fit geometry, 512 px
+grounding, and neutral reference boost. Apply it atomically with:
+
+```bash
+krea2pipe --config FILE \
+  --apply-profile identity-seedvr2-blend \
+  --identity-reference /data/krea2/faces/reference.jpg
+```
+
+`--identity-reference`, `--enable-identity-edit`, and
+`--disable-identity-edit` remain compatibility shortcuts: they switch between
+`seedvr2-blend` and `identity-seedvr2-blend` while retaining the configured
+reference path when disabling. Legacy flat configs still infer edit mode from
+`edit-image`, and legacy `seedvr2-blend` plus `identity-edit = true` remains
+readable.
 In two-reference mode, `edit-image` is the scene and `edit-image-b` is the
 subject. One reference image is broadcast across the configured output batch.
 `fit` is the training-matched v1.2 pixel-space geometry; use `crop` only with
@@ -716,11 +727,11 @@ or switch profiles after installing the new code:
 
 ```bash
 sudo deploy/install-krea2pipe-service.sh --pipeline seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh \
+  --pipeline identity-seedvr2-blend \
+  --identity-reference /data/krea2/faces/reference.jpg
 sudo deploy/install-krea2pipe-service.sh --pipeline usdu-seedvr2-blend
 sudo deploy/install-krea2pipe-service.sh --upgrade-profile
-sudo deploy/install-krea2pipe-service.sh \
-  --pipeline seedvr2-blend \
-  --identity-reference /data/krea2/faces/reference.jpg
 ```
 
 Profile application is atomic, creates a timestamped TOML backup, preserves
@@ -862,9 +873,17 @@ Set `prompt-mode` to select one configured block; the other block is ignored.
 A one-shot `--prompt` ignores both blocks but retains every generation setting
 from the file.
 
-The default `seedvr2-blend@1` profile uses a 2048-class base, direct SeedVR2
-upscaling, and a lightly restored reference blended at 40%. It avoids the
-slower USDU and standalone ColorMatch stages:
+Krea2Pipe provides three profiles:
+
+| Profile | Pipeline |
+| --- | --- |
+| `seedvr2-blend@1` (default) | 2048-class base, SeedVR2 4096, blend 0.4 |
+| `identity-seedvr2-blend@1` | Identity Edit base, SeedVR2 4096, blend 0.4 |
+| `usdu-seedvr2-blend@1` | 2048-class base, 2x USDU, SeedVR2 4096, blend 0.4 |
+
+Identity Edit and USDU are not currently composable, so there is deliberately
+no identity-USDU profile. The default profile avoids the slower USDU and
+standalone ColorMatch stages:
 
 ```toml
 config-schema = 2
@@ -876,15 +895,16 @@ identity-edit = false
 Profiles are pinned: installing newer code does not silently change an
 existing file. `--upgrade-profile` prints the packaged-setting diff, explicitly
 moves the pin to the newest revision, and retains `[pipeline-overrides]`;
-applying a named profile
-uses its latest revision and clears old overrides unless
+applying a named profile uses its latest revision and clears old overrides unless
 `--keep-pipeline-overrides` is supplied. Effective precedence is packaged
-profile, then the optional Identity Edit layer, then `[pipeline-overrides]`,
-then operational settings. Inspect before generation with:
+profile (including the composed Identity Edit layer), then
+`[pipeline-overrides]`, then operational settings. Inspect before generation
+with:
 
 ```bash
 krea2pipe --list-profiles
 krea2pipe --show-profile seedvr2-blend
+krea2pipe --show-profile identity-seedvr2-blend
 krea2pipe --config krea2pipe.toml --show-effective-config
 ```
 

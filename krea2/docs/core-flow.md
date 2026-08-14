@@ -68,7 +68,7 @@ sequenceDiagram
     participant V as validation.py
 
     CLI->>C: load_config(path, accepted aliases)
-    C->>P: resolve_profile(name, revision, identity_edit)
+    C->>P: resolve_profile(name, revision)
     P-->>C: packaged pixel-affecting values
     C->>C: overlay pipeline-overrides
     C->>C: overlay top-level operational values
@@ -242,6 +242,15 @@ into the SeedVR2 result.
 
 USDU and standalone color matching are disabled in this profile.
 
+`identity-seedvr2-blend@1` uses the same post-processing flow but replaces the
+base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
+Euler/simple, no style LoRAs, the v1.2 edit adapter, fit geometry, 512 px
+grounding, and neutral reference boost. It requires a top-level `edit-image`.
+
+`usdu-seedvr2-blend@1` enables the 2x USDU stage. It has no Identity Edit
+variant because the current USDU redraw path does not carry clean reference
+latents, edit RoPE frames, attention boosts, or per-tile reference masks.
+
 ### Stage bookkeeping
 
 The result stores each produced stage under a semantic key. Progress callbacks
@@ -285,7 +294,9 @@ semantics:
 8. Continue through enabled post-processing stages.
 
 Identity Edit and USDU are intentionally rejected together in the current
-configuration.
+configuration. Applying identity compatibility commands selects
+`identity-seedvr2-blend`; disabling selects `seedvr2-blend` and retains the
+reference path.
 
 ## Output flow
 

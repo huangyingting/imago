@@ -43,6 +43,8 @@ from .profiles import (
     PROFILE_MANAGED_KEYS,
     get_profile,
     latest_revision,
+    profile_uses_identity_edit,
+    profile_with_identity_edit,
     resolve_profile,
 )
 
@@ -447,7 +449,7 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
 
     schema = profile_metadata.get("config-schema")
     revision = profile_metadata.get("profile-revision")
-    identity_edit = profile_metadata.get("identity-edit", False)
+    configured_identity = profile_metadata.get("identity-edit")
     if schema != CONFIG_SCHEMA:
         raise SystemExit(
             f"{file}: config-schema must be {CONFIG_SCHEMA} for profile configs"
@@ -456,9 +458,19 @@ def load_config(path: str, valid: set[str] | dict[str, str]) -> dict[str, Any]:
         raise SystemExit(f"{file}: pipeline-profile must be a non-empty string")
     if isinstance(revision, bool) or not isinstance(revision, int):
         raise SystemExit(f"{file}: profile-revision must be an integer")
-    if not isinstance(identity_edit, bool):
+    if configured_identity is not None and not isinstance(
+        configured_identity,
+        bool,
+    ):
         raise SystemExit(f"{file}: identity-edit must be true or false")
     try:
+        profile_identity = profile_uses_identity_edit(profile_name, revision)
+        if profile_identity and configured_identity is False:
+            raise SystemExit(
+                f"{file}: identity-edit must be true for pipeline-profile "
+                f"{profile_name!r}"
+            )
+        identity_edit = profile_identity or bool(configured_identity)
         profile_values = resolve_profile(
             profile_name,
             revision,
@@ -555,36 +567,59 @@ def apply_pipeline_profile(
         )
 
     existing_profile = raw.get("pipeline-profile")
+    explicit_profile = profile_name is not None
     if profile_name is None:
         profile_name = (
             existing_profile
             if isinstance(existing_profile, str)
             else DEFAULT_PROFILE
         )
-    if revision is None:
-        revision = latest_revision(profile_name)
-    try:
-        get_profile(profile_name, revision)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
 
     existing_identity = raw.get("identity-edit")
     if not isinstance(existing_identity, bool):
         existing_identity = bool(raw.get("edit-image"))
-    identity_edit = existing_identity
+    if isinstance(existing_profile, str):
+        try:
+            existing_identity = (
+                existing_identity
+                or profile_uses_identity_edit(
+                    existing_profile,
+                    raw.get("profile-revision"),
+                )
+            )
+        except ValueError:
+            pass
+
+    enable_requested = identity_reference is not None or enable_identity_edit
+    profile_before_identity = profile_name
+    try:
+        if enable_requested:
+            profile_name = profile_with_identity_edit(profile_name, True)
+        elif disable_identity_edit:
+            profile_name = profile_with_identity_edit(profile_name, False)
+        elif not explicit_profile and existing_identity:
+            profile_name = profile_with_identity_edit(profile_name, True)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    if profile_name != profile_before_identity:
+        revision = None
+    if revision is None:
+        revision = latest_revision(profile_name)
+    try:
+        identity_edit = profile_uses_identity_edit(profile_name, revision)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
     if identity_reference is not None:
         reference = Path(identity_reference).expanduser()
         if not reference.is_file():
             raise SystemExit(f"identity reference not found: {reference}")
         raw["edit-image"] = str(reference)
-        identity_edit = True
-    elif enable_identity_edit:
-        identity_edit = True
-    elif disable_identity_edit:
-        identity_edit = False
     if identity_edit and not isinstance(raw.get("edit-image"), str):
         raise SystemExit(
-            "Identity Edit requires edit-image or --identity-reference"
+            f"pipeline profile {profile_name!r} requires edit-image "
+            "or --identity-reference"
         )
 
     aliases = (
