@@ -92,8 +92,9 @@ base = result.stages["base"]    # every intermediate stage is kept
 
 ### Requirements
 
-* Python ≥ 3.12 and < 3.13, CUDA GPU. Developed and tested on an **NVIDIA A100 80 GB**
-  (the full 4096² run peaks at **55 GB**; override
+* Python ≥ 3.12 and < 3.13, CUDA 13 GPU runtime. PyTorch and `sgl-kernel`
+  are locked to their official cu130 distributions. Developed and
+  tested on an **NVIDIA A100 80 GB** (the full 4096² run peaks at **55 GB**; override
   `seedvr2-resolution = 2048` or `run-seedvr2 = false` under
   `[pipeline-overrides]` on smaller cards).
 * A model library containing these category directories. Set its absolute path
@@ -558,8 +559,9 @@ kernel is available. BF16 Marlin requires Ampere or newer; FP16 Marlin supports
 CUDA capability 7.5+. The setting can also force `native`, `marlin`, or
 `convert`; unsupported forced modes fail explicitly. Marlin keeps 285 aligned
 linear weights in FP8, while the one unaligned input projection and the mixed
-FP16 block use ordinary compute-dtype linear layers. `sgl-kernel==0.3.21`
-provides the bundled Marlin kernels.
+FP16 block use ordinary compute-dtype linear layers. The official
+cu130 build of `sgl-kernel==0.3.21` provides the Marlin kernels and is pinned
+to its verified CUDA 13 release artifact.
 
 Measured on the A100 80 GB at the real 4096² SeedVR2 stage:
 
