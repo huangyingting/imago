@@ -52,6 +52,7 @@ def build_generation_manifest(
     *,
     edit_reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     edit_mask_id: Mapping[str, str] | None = None,
+    rendered_prompt: str | None = None,
 ) -> dict[str, Any]:
     """Capture all settings that affect generated pixels in a JSON-safe mapping."""
     seedvr2 = cfg.seedvr2
@@ -64,6 +65,8 @@ def build_generation_manifest(
         "positive": prompt,
         "negative": cfg.negative_prompt,
     }
+    if rendered_prompt is not None and rendered_prompt != prompt:
+        prompt_metadata["rendered_positive"] = rendered_prompt
     if cfg.prompt_theme is not None:
         prompt_metadata["expansion"] = {
             "theme": cfg.prompt_theme,
@@ -145,6 +148,16 @@ def build_generation_manifest(
                 ),
                 "strength": cfg.prompt_adherence_strength,
                 "text_scale": cfg.prompt_adherence_text_scale,
+            },
+            "negative_guidance": {
+                "enabled": bool(cfg.negative_guidance_strength),
+                "strength": cfg.negative_guidance_strength,
+                "steps": cfg.negative_guidance_steps,
+                "effective_steps": (
+                    min(cfg.negative_guidance_steps, cfg.steps)
+                    if cfg.negative_guidance_strength
+                    else 0
+                ),
             },
             "edit": {
                 "enabled": cfg.edit_enabled,

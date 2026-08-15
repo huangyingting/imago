@@ -420,7 +420,11 @@ class SingleStreamDiT(nn.Module):
             )
 
         for block in self.blocks:
-            combined = block(combined, tvec, freqs)
+            combined = block(
+                combined,
+                tvec,
+                freqs,
+            )
 
         final = self.last(combined, t)
         del combined

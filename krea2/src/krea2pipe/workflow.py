@@ -109,6 +109,8 @@ class WorkflowConfig:
     seed_variance_mask_starts_at: str = "beginning"
     prompt_adherence_strength: float = 0.0
     prompt_adherence_text_scale: float = 1.0
+    negative_guidance_strength: float = 0.0
+    negative_guidance_steps: int = 5
 
     # --- Krea2 Edit ---
     edit_subject_image: str | None = None
@@ -466,6 +468,11 @@ def run_workflow(config: WorkflowConfig | None = None,
 
     say("[1/6] encoding prompt")
     with _stage(timings, "text_encode", cfg, width, height):
+        negative_branch_required = bool(
+            cfg.cfg != 1.0
+            or cfg.negative_guidance_strength
+            or (cfg.run_usdu and cfg.usdu_cfg != 1.0)
+        )
         if cfg.edit_enabled:
             cond = pipe.encode_grounded(
                 prompt,
@@ -474,22 +481,24 @@ def run_workflow(config: WorkflowConfig | None = None,
                 cfg.edit_system_prompt,
                 reference_keys=reference_cache_keys,
             )
+            rendered_prompt = prompt
             negative_cond = (
-                pipe.encode_grounded(
+                pipe.encode_grounded_weighted(
                     cfg.negative_prompt,
                     references,
                     cfg.edit_grounding_px,
                     cfg.edit_system_prompt,
                     reference_keys=reference_cache_keys,
                 )
-                if cfg.cfg != 1.0
+                if negative_branch_required
                 else None
             )
         else:
             cond = pipe.encode_prompt(prompt)
+            rendered_prompt = prompt
             negative_cond = (
-                pipe.encode_prompt(cfg.negative_prompt)
-                if cfg.cfg != 1.0
+                pipe.encode_prompt_weighted(cfg.negative_prompt)
+                if negative_branch_required
                 else None
             )
         if cfg.seed_variance_strength:
@@ -504,6 +513,12 @@ def run_workflow(config: WorkflowConfig | None = None,
                 mask_percent=cfg.seed_variance_mask_percent,
                 mask_starts_at=cfg.seed_variance_mask_starts_at,
             )
+    if cfg.negative_guidance_strength:
+        say(
+            "negative-conditioning guidance: "
+            f"{cfg.negative_guidance_strength:g} for the first "
+            f"{min(cfg.negative_guidance_steps, cfg.steps)} steps"
+        )
     if cfg.edit_enabled:
         say(
             f"preparing {len(references)} edit reference"
@@ -553,6 +568,10 @@ def run_workflow(config: WorkflowConfig | None = None,
                     width,
                     height,
                 ),
+                negative_guidance_strength=(
+                    cfg.negative_guidance_strength
+                ),
+                negative_guidance_steps=cfg.negative_guidance_steps,
             )
         else:
             samples = pipe.sample(
@@ -562,6 +581,10 @@ def run_workflow(config: WorkflowConfig | None = None,
                 prompt_adherence_strength=cfg.prompt_adherence_strength,
                 prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
                 negative_cond=negative_cond,
+                negative_guidance_strength=(
+                    cfg.negative_guidance_strength
+                ),
+                negative_guidance_steps=cfg.negative_guidance_steps,
             )
         base = pipe.vae_decode(samples)
     stages["base"] = base
@@ -601,7 +624,18 @@ def run_workflow(config: WorkflowConfig | None = None,
                 tile_padding=cfg.usdu_tile_padding,
                 force_uniform_tiles=cfg.usdu_force_uniform_tiles,
             )
-            upscaled = usdu.ultimate_sd_upscale(pipe, base, cond, upscale_model, params)
+            upscaled = usdu.ultimate_sd_upscale(
+                pipe,
+                base,
+                cond,
+                upscale_model,
+                params,
+                negative_cond=negative_cond,
+                negative_guidance_strength=(
+                    cfg.negative_guidance_strength
+                ),
+                negative_guidance_steps=cfg.negative_guidance_steps,
+            )
             gc.collect()
             torch.cuda.empty_cache()
     else:
@@ -683,6 +717,7 @@ def run_workflow(config: WorkflowConfig | None = None,
                 height,
                 edit_reference_ids=reference_ids,
                 edit_mask_id=edit_mask_id,
+                rendered_prompt=rendered_prompt,
             )
             paths = image_output.save_image_batch(
                 final, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,

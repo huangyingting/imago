@@ -232,7 +232,8 @@ into the SeedVR2 result.
 `seedvr2-blend@1` runs:
 
 1. Resolve a 4 Mi-pixel square base, exactly `2048 x 2048`.
-2. Encode prompt conditioning.
+2. Encode the positive prompt and, when guidance is enabled, the independent
+   weighted negative-conditioning branch.
 3. Sample and decode the base image.
 4. Run SeedVR2 at a 4096 target with a 4096 long-edge cap.
 5. Model-upscale the base reference, resize it to SeedVR2 dimensions, optionally

@@ -183,6 +183,11 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="THEME MODE ONLY: Qwen system instructions used to expand themes")
     g.add_argument("--prompt-count", default=None,
                    help="THEME MODE ONLY: prompt limit; omitted or 0 runs continuously")
+    g.add_argument(
+        "--negative-prompt",
+        default=d.negative_prompt,
+        help="weighted concepts for negative conditioning",
+    )
 
     g = p.add_argument_group("resolution")
     g.add_argument("--aspect-ratio", default=d.aspect_ratio,
@@ -204,7 +209,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--steps", type=int, default=d.steps,
                    help="base Krea 2 diffusion steps")
     g.add_argument("--cfg", type=float, default=d.cfg,
-                   help="base guidance scale; 1 matches Krea 2 and skips negative guidance")
+                   help="base guidance scale; 1 matches Krea 2 and skips standard "
+                        "negative-conditioning evaluation")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
                    choices=sorted(sampling.SAMPLERS),
                    help="base sampler: er_sde (opt-in), euler, or euler_ancestral")
@@ -240,6 +246,18 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--prompt-adherence-text-scale", type=float,
                    default=d.prompt_adherence_text_scale,
                    help="post-fusion text scale from 0.25 to 4")
+    g.add_argument(
+        "--negative-guidance-strength",
+        type=float,
+        default=d.negative_guidance_strength,
+        help="negative-conditioning guidance strength; 0 disables",
+    )
+    g.add_argument(
+        "--negative-guidance-steps",
+        type=int,
+        default=d.negative_guidance_steps,
+        help="number of initial sampling steps that evaluate negative conditioning",
+    )
 
     g = p.add_argument_group("Krea2 Edit")
     g.add_argument(
@@ -490,6 +508,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="upgrade the configured profile to its latest revision and exit",
     )
+    p.add_argument(
+        "--negative-prompt",
+        default=argparse.SUPPRESS,
+        help="override the configured global negative prompt",
+    )
     identity = p.add_mutually_exclusive_group()
     identity.add_argument(
         "--identity-reference",
@@ -556,6 +579,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         pipeline_profile=args.pipeline_profile,
         profile_revision=args.profile_revision,
         prompt=args.prompt,
+        negative_prompt=args.negative_prompt,
         theme_system_prompt=args.theme_system_prompt,
         model_root=model_root,
         dit_model_name=args.dit_model_name,
@@ -586,6 +610,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         seed_variance_mask_starts_at=args.seed_variance_mask_starts_at,
         prompt_adherence_strength=args.prompt_adherence_strength,
         prompt_adherence_text_scale=args.prompt_adherence_text_scale,
+        negative_guidance_strength=args.negative_guidance_strength,
+        negative_guidance_steps=args.negative_guidance_steps,
         edit_subject_image=(
             args.edit_subject_image if args.identity_edit else None
         ),
