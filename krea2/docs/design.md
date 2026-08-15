@@ -39,7 +39,7 @@ are retained only where interoperability requires them:
 - the `comfy-kitchen` package and `torch.ops.comfy_kitchen` operator namespace;
 - the serialized `.comfy_quant` checkpoint metadata suffix;
 - the installed `/data/ComfyUI/models` model-library path;
-- upstream attribution and the optional comparison harness.
+- legal attribution centralized in `THIRD_PARTY_NOTICES.md`.
 
 ### Reproducible, resumable batch generation
 
@@ -102,11 +102,11 @@ flowchart LR
 ```
 
 Operational keys are rejected inside `[pipeline-overrides]`. Conversely,
-profile-owned keys in a schema-2 file are rejected at the top level. This makes
+profile-owned keys in a schema-3 file are rejected at the top level. This makes
 ownership visible and prevents a profile application from accidentally
 rewriting paths, queue state, API settings, or logging.
 
-Schema-2 profile metadata is mandatory. Applying a profile replaces managed
+Schema-3 profile metadata is mandatory. Applying a profile replaces managed
 profile intent, creates a timestamped backup, writes through a temporary file,
 validates the new file, and atomically replaces the original.
 
@@ -132,12 +132,13 @@ The public profile set is:
 | --- | --- |
 | `seedvr2-blend@1` | 2048 base -> SeedVR2 4096 -> restored-reference blend |
 | `identity-seedvr2-blend@1` | Identity Edit base -> SeedVR2 4096 -> restored-reference blend |
-| `usdu-seedvr2-blend@1` | 2048 base -> 2x USDU -> SeedVR2 4096 -> restored-reference blend |
+| `tiled-redraw-seedvr2-blend@1` | 2048 base -> 2x tiled redraw -> SeedVR2 4096 -> restored-reference blend |
 
-The default avoids USDU. Identity Edit is exposed as its own profile for
+The default avoids tiled redraw. Identity Edit is exposed as its own profile for
 operator clarity, but internally composes a reusable Identity Edit layer with
-the no-USDU profile. This avoids duplicated settings and prevents selection of
-the unsupported Identity Edit plus USDU combination. The serialized
+the profile that omits tiled redraw. This avoids duplicated settings and
+prevents selection of the unsupported Identity Edit plus tiled redraw
+combination. The serialized
 `identity-edit` value must match the selected profile.
 
 ## Stage composition
@@ -148,7 +149,7 @@ validated or loaded merely to satisfy an abstract graph.
 ```mermaid
 flowchart LR
     P[Prompt] --> B[Base Krea 2]
-    B --> U{USDU}
+    B --> U{tiled redraw}
     U -- enabled --> C{Color match}
     U -- disabled --> C
     C --> S{SeedVR2}

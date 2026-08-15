@@ -1,9 +1,4 @@
-"""Krea2 identity-edit conditioning and diffusion helpers.
-
-Adapted from lbouaraba's Krea2Edit implementation at commit
-86f886dac23013d88996e3a2e99093ba44d322fb. This standalone port uses explicit
-pipeline inputs and precomputes the reference-token projections used by every
-denoising step.
+"""Identity-edit conditioning and diffusion helpers.
 
 Copyright 2026 lbouaraba
 Licensed under the Apache License, Version 2.0.
@@ -294,7 +289,7 @@ def project_edit_sources(
 ) -> PreparedSources:
     """Project clean source latents once for positive and negative CFG layouts."""
     if not source_latents:
-        raise ValueError("Krea2 Edit requires at least one source latent")
+        raise ValueError("identity edit requires at least one source latent")
     batch_size = target_latent.shape[0]
     compute_dtype = model.first.weight.dtype
     _, grid_height, grid_width = model.process_img(

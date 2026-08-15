@@ -1188,6 +1188,8 @@ class SourceWatcher:
 class ThemeProgress:
     """Atomic progress and resolved seeds for resumable theme generation."""
 
+    _SCHEMA_VERSION = 2
+
     def __init__(self, state_dir: str | os.PathLike, theme: str,
                  seeds: dict[str, int],
                  system_prompt: str = EXPANSION_SYSTEM_PROMPT):
@@ -1208,12 +1210,15 @@ class ThemeProgress:
                 ) from exc
             if (
                 not isinstance(self.state, dict)
-                or self.state.get("schema_version") != 1
+                or self.state.get("schema_version") != self._SCHEMA_VERSION
                 or not isinstance(self.state.get("themes"), dict)
             ):
                 raise ThemeProgressError(f"unsupported theme progress file: {self.path}")
         else:
-            self.state = {"schema_version": 1, "themes": {}}
+            self.state = {
+                "schema_version": self._SCHEMA_VERSION,
+                "themes": {},
+            }
 
         entry = self.state["themes"].get(self.key)
         if entry is None:
@@ -1243,7 +1248,7 @@ class ThemeProgress:
         values = self.entry.get("seeds")
         if not isinstance(values, dict):
             raise ThemeProgressError(f"invalid saved theme seeds in {self.path}")
-        required = {"base", "usdu", "seedvr2"}
+        required = {"base", "tiled_redraw", "seedvr2"}
         if set(values) != required or any(
             isinstance(value, bool) or not isinstance(value, int)
             for value in values.values()
@@ -1251,8 +1256,8 @@ class ThemeProgress:
             raise ThemeProgressError(f"invalid saved theme seeds in {self.path}")
         if not 0 <= values["base"] <= (1 << 64) - 1:
             raise ThemeProgressError(f"invalid saved base seed in {self.path}")
-        if not 0 <= values["usdu"] <= (1 << 64) - 1:
-            raise ThemeProgressError(f"invalid saved USDU seed in {self.path}")
+        if not 0 <= values["tiled_redraw"] <= (1 << 64) - 1:
+            raise ThemeProgressError(f"invalid saved tiled redraw seed in {self.path}")
         if not 0 <= values["seedvr2"] <= (1 << 32) - 1:
             raise ThemeProgressError(f"invalid saved SeedVR2 seed in {self.path}")
         return dict(values)

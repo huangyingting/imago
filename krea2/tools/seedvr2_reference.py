@@ -1,4 +1,4 @@
-"""Numerical check between local SeedVR2 and an independent reference runtime.
+"""Numerically check local SeedVR2 against the official implementation.
 
 Both implementations derive from the official ByteDance SeedVR repository
 (https://github.com/ByteDance-Seed/SeedVR).
@@ -15,9 +15,9 @@ Reported metrics on an A100 80GB with ``seedvr2_ema_7b_fp16.safetensors``:
     DiT output latent               : mean |d| 0.0464, corr 0.9970
     decoded pixels                  : mean |d| 0.45/255
 
-The remaining DiT residual comes from bf16 accumulation order: the local path batches
-variable-length attention with ``scaled_dot_product_attention`` differently
-from the node, and the two use different RMSNorm implementations.
+The remaining DiT residual comes from bf16 accumulation order: the two paths
+batch variable-length attention differently and use different RMSNorm
+implementations.
 """
 
 from __future__ import annotations
@@ -30,9 +30,9 @@ import numpy as np
 import torch
 from PIL import Image
 
-WRAPPER_ROOT = os.environ.get(
+REFERENCE_ROOT = os.environ.get(
     "SEEDVR2_REFERENCE_ROOT",
-    "/data/reference-runtime/seedvr2",
+    "/data/krea2/reference/seedvr2",
 )
 
 
@@ -98,7 +98,7 @@ def run_local(image: torch.Tensor, args) -> dict:
 
 
 def run_reference(local: dict, args) -> dict:
-    sys.path.insert(0, WRAPPER_ROOT)
+    sys.path.insert(0, REFERENCE_ROOT)
     from src.core.generation_utils import (load_text_embeddings, prepare_runner,  # noqa: E402
                                            script_directory, setup_generation_context)
     from src.core.model_loader import materialize_model  # noqa: E402
@@ -194,14 +194,14 @@ def main() -> int:
     ap.add_argument(
         "--model-dir",
         default=os.path.join(
-            os.environ.get("KREA2_MODEL_ROOT", "/data/models"), "SEEDVR2"
+            os.environ.get("KREA2_MODEL_ROOT", "/data/ComfyUI/models"), "SEEDVR2"
         ),
     )
     ap.add_argument("--device", default="cuda:0")
     args = ap.parse_args()
 
-    if not os.path.isdir(WRAPPER_ROOT):
-        print(f"SeedVR2 reference not found at {WRAPPER_ROOT}", file=sys.stderr)
+    if not os.path.isdir(REFERENCE_ROOT):
+        print(f"SeedVR2 reference not found at {REFERENCE_ROOT}", file=sys.stderr)
         return 2
 
     image = load_image(args.input, args.input_size)

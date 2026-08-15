@@ -7,7 +7,7 @@ from krea2pipe.models.text_encoder import (
     ANATOMY_VERIFICATION_SYSTEM_PROMPT,
     IMAGE_PAD,
     IMAGE_ANALYSIS_SYSTEM_PROMPT,
-    KREA2_EDIT_SYSTEM_PROMPT,
+    IDENTITY_EDIT_SYSTEM_PROMPT,
     image_analysis_template,
     krea2_edit_template,
     multimodal_position_ids,
@@ -84,7 +84,7 @@ def test_grounded_template_repeats_reference_slots():
 def test_grounded_template_defaults_to_face_identity_system_prompt():
     template = krea2_edit_template(1)
 
-    assert KREA2_EDIT_SYSTEM_PROMPT in template
+    assert IDENTITY_EDIT_SYSTEM_PROMPT in template
     assert "stable facial identity features" in template
     assert "Follow the user's generation prompt" in template
 

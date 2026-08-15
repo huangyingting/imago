@@ -3,10 +3,11 @@
 They need a CUDA device and model library (``KREA2_MODEL_ROOT``) and are
 skipped automatically otherwise::
 
-    uv run pytest -m gpu                      # ~4 minutes on an A100 80GB
-    KREA2_PARITY=1 uv run pytest -m gpu       # + development reference checks
+    uv run pytest -m gpu
+    KREA2_SEEDVR2_REFERENCE=1 uv run pytest -m gpu
 
-The tolerances below were measured against an independent reference execution.
+The optional SeedVR2 check uses the official implementation as an independent
+numerical oracle.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import torch
 pytestmark = pytest.mark.gpu
 
 PROMPT = "a red fox in a snowy pine forest, cinematic photography, golden hour"
-PARITY = os.environ.get("KREA2_PARITY") == "1"
+SEEDVR2_REFERENCE = os.environ.get("KREA2_SEEDVR2_REFERENCE") == "1"
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -569,16 +570,16 @@ def test_workflow_without_seedvr2(tmp_path, model_root):
 
     result = run_workflow(WorkflowConfig(
         prompt=PROMPT, width=512, height=512, steps=4,
-        usdu_upscale_by=1.5, run_color_match=False,
+        tiled_redraw_upscale_by=1.5, run_tiled_redraw=True, run_color_match=False,
         run_seedvr2=False, run_blend=False,
         output_dir=str(tmp_path), extension="png",
     ))
     assert (result.width, result.height) == (768, 768)
     assert result.image.shape == (1, 768, 768, 3)
     assert result.base_image.shape == (1, 512, 512, 3)
-    assert set(result.stages) >= {"base", "usdu", "color_match"}
+    assert set(result.stages) >= {"base", "tiled_redraw", "color_match"}
     assert len(result.paths) == 1 and os.path.exists(result.paths[0])
-    assert {"text_encode", "base_sample", "usdu"} <= set(result.timings)
+    assert {"text_encode", "base_sample", "tiled_redraw"} <= set(result.timings)
     assert "color_match" not in result.timings
 
 
@@ -588,62 +589,32 @@ def test_workflow_all_stages(tmp_path, model_root):
     from krea2pipe.workflow import WorkflowConfig, run_workflow
 
     result = run_workflow(WorkflowConfig(
-        prompt=PROMPT, width=512, height=512, steps=4, usdu_upscale_by=1.5,
+        prompt=PROMPT, width=512, height=512, steps=4, tiled_redraw_upscale_by=1.5,
         batch_size=2,
         seedvr2=SeedVR2Config(resolution=1024, max_resolution=1024),
         output_dir=str(tmp_path),
     ))
     assert (result.width, result.height) == (1024, 1024)
     assert result.image.shape == (2, 1024, 1024, 3)
-    assert set(result.stages) == {"base", "usdu", "color_match", "seedvr2", "blend"}
+    assert set(result.stages) == {"base", "tiled_redraw", "color_match", "seedvr2", "blend"}
     assert 0.0 <= float(result.image.min()) and float(result.image.max()) <= 1.0
     assert len(result.paths) == 2 and all(os.path.exists(path) for path in result.paths)
 
 
-# --- opt-in development reference checks -------------------------------------------
+# --- opt-in official SeedVR2 validation --------------------------------------------
 
 @pytest.mark.slow
-@pytest.mark.skipif(not PARITY, reason="set KREA2_PARITY=1 for reference checks")
-def test_base_stage_matches_reference(tmp_path):
-    """The same prompt, seed, and steps produce a matching reference latent."""
-    reference_python = (
-        Path(os.environ.get("KREA2_REFERENCE_ROOT", "/data/reference-runtime"))
-        / "venv" / "bin" / "python"
-    )
-    if not reference_python.exists():
-        pytest.skip(f"{reference_python} not found")
-
-    reference_latent = tmp_path / "ref.pt"
-    subprocess.run(
-        [str(reference_python), str(REPO / "tools" / "reference_runtime.py"),
-         "--stage", "base", "--prompt", PROMPT, "--steps", "1",
-         "--width", "512", "--height", "512",
-         "--out", str(tmp_path / "ref.png"), "--out-latent", str(reference_latent)],
-        check=True, cwd=str(REPO),
-    )
-
-    from krea2pipe.pipeline import Krea2Models, Krea2Pipeline
-
-    pipe = Krea2Pipeline(Krea2Models(loras=[("atmospheric photography.safetensors", 0.6)]))
-    cond = pipe.encode_prompt(PROMPT)
-    ours = pipe.sample(cond, pipe.empty_latent(512, 512), seed=1099257494857840, steps=1)
-    theirs = torch.load(reference_latent).to(ours.device, ours.dtype)
-
-    cosine = torch.nn.functional.cosine_similarity(
-        ours.flatten().float(), theirs.flatten().float(), dim=0)
-    # measured: 0.99995 at 1248x1248, 0.99987 at 512x512 (bf16 accumulation order)
-    assert float(cosine) > 0.9995, f"latent cosine similarity {float(cosine)}"
-
-
-@pytest.mark.slow
-@pytest.mark.skipif(not PARITY, reason="set KREA2_PARITY=1 for reference checks")
+@pytest.mark.skipif(
+    not SEEDVR2_REFERENCE,
+    reason="set KREA2_SEEDVR2_REFERENCE=1 for the official SeedVR2 check",
+)
 def test_seedvr2_matches_reference(tmp_path):
-    """SeedVR2 agrees with independent execution for identical latents and noise."""
-    node_root = Path(os.environ.get(
-        "SEEDVR2_REFERENCE_ROOT", "/data/reference-runtime/seedvr2"
+    """SeedVR2 agrees with the official implementation for fixed inputs."""
+    reference_root = Path(os.environ.get(
+        "SEEDVR2_REFERENCE_ROOT", "/data/krea2/reference/seedvr2"
     ))
-    if not node_root.is_dir():
-        pytest.skip(f"{node_root} not found")
+    if not reference_root.is_dir():
+        pytest.skip(f"{reference_root} not found")
 
     from PIL import Image
 

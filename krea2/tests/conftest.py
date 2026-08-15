@@ -15,7 +15,7 @@ import os
 import pytest
 import torch
 
-MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/models")
+MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/ComfyUI/models")
 os.environ.setdefault("KREA2_MODEL_ROOT", MODEL_ROOT)
 
 

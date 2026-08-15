@@ -24,7 +24,7 @@ _PROFILE_METADATA = {
 
 
 def _write_config(file: Path, text: str) -> None:
-    """Write concise test input as a complete schema-2 configuration."""
+    """Write concise test input as a complete schema-3 configuration."""
     raw = tomllib.loads(text)
     keys = set(raw)
     if keys & _PROFILE_METADATA:
@@ -54,7 +54,7 @@ def _write_config(file: Path, text: str) -> None:
         else "seedvr2-blend"
     )
     values = {
-        "config-schema": 2,
+        "config-schema": 3,
         "pipeline-profile": profile,
         "profile-revision": 1,
         "identity-edit": identity_edit,
@@ -150,7 +150,7 @@ def test_config_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-2 configuration requires",
+        match="schema-3 configuration requires",
     ):
         parse_args(["--config", str(file)])
 
@@ -174,7 +174,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
     with file.open("rb") as fh:
         generated = tomllib.load(fh)
-    assert generated["config-schema"] == 2
+    assert generated["config-schema"] == 3
     assert generated["pipeline-profile"] == "seedvr2-blend"
     assert generated["profile-revision"] == 1
     assert generated["identity-edit"] is False
@@ -190,7 +190,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
         "dit-model",
         "text-encoder-model",
         "loras",
-        "run-usdu",
+        "run-tiled-redraw",
         "run-seedvr2",
         "run-blend",
     ):
@@ -198,7 +198,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert generated["log-level"] == "INFO"
     assert "log-file = " in file.read_text()
     assert generated["seed"] == "random"
-    assert generated["usdu-seed"] == "random"
+    assert generated["tiled-redraw-seed"] == "random"
     assert generated["seedvr2-seed"] == "random"
     assert generated["prompt-mode"] == "source"
     from krea2pipe.prompting import EXPANSION_SYSTEM_PROMPT
@@ -233,7 +233,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert generated["api-port"] == 8787
 
     args = parse_args(["--config", str(file)])
-    assert args.config_schema == 2
+    assert args.config_schema == 3
     assert args.pipeline_profile == "seedvr2-blend"
     assert args.profile_revision == 1
     assert args.identity_edit is False
@@ -247,11 +247,11 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.output_dir == "output"
     assert args.service_mode is False
     cfg = config_from_args(args)
-    assert cfg.config_schema == 2
+    assert cfg.config_schema == 3
     assert cfg.pipeline_profile == "seedvr2-blend"
     assert cfg.profile_revision == 1
     assert 0 <= cfg.seed <= cli.MAX_SEED
-    assert 0 <= cfg.usdu_seed <= cli.MAX_SEED
+    assert 0 <= cfg.tiled_redraw_seed <= cli.MAX_SEED
     assert 0 <= cfg.seedvr2.seed <= cli.MAX_SEEDVR2
 
 
@@ -259,7 +259,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
@@ -273,7 +273,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
 
     assert args.steps == 6
     assert args.sampler_name == "euler"
-    assert args.run_usdu is False
+    assert args.run_tiled_redraw is False
     assert args.run_seedvr2 is True
     assert args.output_dir == "custom-output"
 
@@ -282,7 +282,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
@@ -296,16 +296,16 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
 @pytest.mark.parametrize(
     "metadata",
     [
-        "config-schema = 2\n",
+        "config-schema = 3\n",
         "profile-revision = 1\n",
         "identity-edit = false\n",
     ],
 )
-def test_profile_metadata_requires_complete_schema_2_header(tmp_path, metadata):
+def test_profile_metadata_requires_complete_schema_3_header(tmp_path, metadata):
     file = tmp_path / "krea2pipe.toml"
     _write_config(file, metadata)
 
-    with pytest.raises(SystemExit, match="schema-2 configuration requires"):
+    with pytest.raises(SystemExit, match="schema-3 configuration requires"):
         parse_args(["--config", str(file)])
 
 
@@ -313,7 +313,7 @@ def test_profile_metadata_rejects_underscore_spellings(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config_schema = 2\n"
+        "config_schema = 3\n"
         'pipeline_profile = "seedvr2-blend"\n'
         "profile_revision = 1\n"
         "identity_edit = false\n"
@@ -334,7 +334,7 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
         'dit-model = "custom-dit.safetensors"\n'
         'text-encoder-model = "custom-text.safetensors"\n'
         "steps = 3\n"
-        "run-usdu = true\n"
+        "run-tiled-redraw = true\n"
     )
 
     assert main([
@@ -345,7 +345,7 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     ]) == 0
 
     migrated = tomllib.loads(file.read_text())
-    assert migrated["config-schema"] == 2
+    assert migrated["config-schema"] == 3
     assert migrated["pipeline-profile"] == "seedvr2-blend"
     assert migrated["profile-revision"] == 1
     assert migrated["output-dir"] == "kept-output"
@@ -353,9 +353,9 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     assert "dit-model" not in migrated
     assert "text-encoder-model" not in migrated
     assert "steps" not in migrated
-    assert "run-usdu" not in migrated
+    assert "run-tiled-redraw" not in migrated
     assert len(list(tmp_path.glob("krea2pipe.toml.bak.*"))) == 1
-    assert parse_args(["--config", str(file)]).run_usdu is False
+    assert parse_args(["--config", str(file)]).run_tiled_redraw is False
 
 
 def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
@@ -364,7 +364,7 @@ def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-2 configuration requires",
+        match="schema-3 configuration requires",
     ):
         main([
             "--config",
@@ -404,12 +404,12 @@ def test_identity_profile_is_first_class_and_composed(capsys):
     listed = capsys.readouterr().out
     assert "seedvr2-blend@1 (default)" in listed
     assert "identity-seedvr2-blend@1" in listed
-    assert "usdu-seedvr2-blend@1" in listed
+    assert "tiled-redraw-seedvr2-blend@1" in listed
 
     assert main(["--show-profile", "identity-seedvr2-blend"]) == 0
     shown = json.loads(capsys.readouterr().out)
     assert shown["identity_edit"] is True
-    assert shown["settings"]["run-usdu"] is False
+    assert shown["settings"]["run-tiled-redraw"] is False
     assert shown["settings"]["sampler"] == "euler"
     assert shown["settings"]["scheduler"] == "simple"
     assert shown["settings"]["loras"] == []
@@ -426,7 +426,7 @@ def test_identity_profile_infers_identity_metadata(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
@@ -440,14 +440,14 @@ def test_identity_profile_infers_identity_metadata(tmp_path):
     assert cfg.pipeline_profile == "identity-seedvr2-blend"
     assert cfg.edit_subject_image == str(reference)
     assert cfg.sampler_name == "euler"
-    assert cfg.run_usdu is False
+    assert cfg.run_tiled_redraw is False
 
 
 def test_identity_profile_rejects_false_identity_metadata(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
@@ -506,7 +506,7 @@ def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
@@ -537,7 +537,7 @@ def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
@@ -557,7 +557,7 @@ def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
     assert stored["edit-subject-image"] == str(reference)
 
 
-def test_usdu_profile_rejects_identity_reference(tmp_path):
+def test_tiled_redraw_profile_rejects_identity_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
@@ -568,7 +568,7 @@ def test_usdu_profile_rejects_identity_reference(tmp_path):
             "--config",
             str(file),
             "--apply-profile",
-            "usdu-seedvr2-blend",
+            "tiled-redraw-seedvr2-blend",
             "--identity-reference",
             str(reference),
         ])
@@ -578,7 +578,7 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
@@ -597,7 +597,7 @@ def test_profile_identity_edit_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "identity-seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
@@ -816,7 +816,7 @@ def test_toml_supports_random_seeds(tmp_path, monkeypatch):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        'seed = "random"\nusdu-seed = "random"\nseedvr2-seed = "random"\n'
+        'seed = "random"\ntiled-redraw-seed = "random"\nseedvr2-seed = "random"\n'
     )
     values = iter([123, 456, 789])
     bits = []
@@ -830,7 +830,7 @@ def test_toml_supports_random_seeds(tmp_path, monkeypatch):
     cfg = config_from_args(parse_args(["--config", str(file)]))
 
     assert cfg.seed == 456
-    assert cfg.usdu_seed == 789
+    assert cfg.tiled_redraw_seed == 789
     assert cfg.seedvr2.seed == 123
     assert bits == [32, 64, 64]
 
@@ -940,7 +940,7 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
         state_dir=str(tmp_path / "state"),
         output_dir=str(tmp_path / "output"),
         seed=100,
-        usdu_seed=200,
+        tiled_redraw_seed=200,
         seedvr2=SeedVR2Config(seed=300),
         theme_system_prompt="Use concise prompts.",
     )
@@ -952,21 +952,21 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
     assert rendered[1].prompt_theme == "quiet forest"
     assert rendered[1].prompt_seed == 101
     assert rendered[1].seed == 101
-    assert rendered[1].usdu_seed == 201
+    assert rendered[1].tiled_redraw_seed == 201
     assert rendered[1].seedvr2.seed == 301
 
     resumed = WorkflowConfig(
         state_dir=str(tmp_path / "state"),
         output_dir=str(tmp_path / "output"),
         seed=999,
-        usdu_seed=999,
+        tiled_redraw_seed=999,
         seedvr2=SeedVR2Config(seed=999),
         theme_system_prompt="Use concise prompts.",
     )
     assert cli._render_theme(resumed, "quiet forest", 3) == 1
     assert rendered[-1].prompt_index == 2
     assert rendered[-1].seed == 102
-    assert rendered[-1].usdu_seed == 202
+    assert rendered[-1].tiled_redraw_seed == 202
     assert rendered[-1].seedvr2.seed == 302
 
 
@@ -1242,7 +1242,7 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
 
     output = tmp_path / "output"
     state = tmp_path / "state"
-    seeds = {"base": 1, "usdu": 2, "seedvr2": 3}
+    seeds = {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
     progress = batch.ThemeProgress(
         state,
         "quiet forest",
@@ -1269,7 +1269,7 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
     assert restarted.next_index == 0
 
 
-def test_toml_supports_multiple_loras_and_usdu_sampling(tmp_path):
+def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
@@ -1277,8 +1277,8 @@ def test_toml_supports_multiple_loras_and_usdu_sampling(tmp_path):
         '  { name = "first.safetensors", strength = 0.4 },\n'
         '  { name = "second.safetensors", strength = 0.75 },\n'
         ']\n'
-        'usdu-sampler = "euler_ancestral"\n'
-        'usdu-scheduler = "sgm_uniform"\n'
+        'tiled-redraw-sampler = "euler_ancestral"\n'
+        'tiled-redraw-scheduler = "sgm_uniform"\n'
     )
 
     cfg = config_from_args(parse_args(["--config", str(file)]))
@@ -1287,8 +1287,8 @@ def test_toml_supports_multiple_loras_and_usdu_sampling(tmp_path):
         ("first.safetensors", 0.4),
         ("second.safetensors", 0.75),
     ]
-    assert cfg.usdu_sampler_name == "euler_ancestral"
-    assert cfg.usdu_scheduler == "sgm_uniform"
+    assert cfg.tiled_redraw_sampler_name == "euler_ancestral"
+    assert cfg.tiled_redraw_scheduler == "sgm_uniform"
 
 
 def test_toml_enables_edit_mode_and_adds_identity_adapter(tmp_path):
@@ -1361,10 +1361,10 @@ def test_toml_rejects_malformed_lora(tmp_path):
         config_from_args(parse_args(["--config", str(file)]))
 
 
-def test_toml_rejects_unsupported_usdu_sampler(tmp_path):
+def test_toml_rejects_unsupported_tiled_redraw_sampler(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    _write_config(file, 'usdu-sampler = "not-a-sampler"\n')
-    with pytest.raises(SystemExit, match="usdu-sampler: unsupported value"):
+    _write_config(file, 'tiled-redraw-sampler = "not-a-sampler"\n')
+    with pytest.raises(SystemExit, match="tiled-redraw-sampler: unsupported value"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
@@ -1395,7 +1395,7 @@ def test_toml_controls_color_match_and_blend_modules(tmp_path):
 def test_canonical_config_exposes_every_optional_stage():
     canonical = Path(__file__).parents[1] / "krea2pipe.toml"
     cfg = config_from_args(parse_args(["--config", str(canonical)]))
-    assert not cfg.run_usdu
+    assert not cfg.run_tiled_redraw
     assert not cfg.run_color_match
     assert cfg.run_seedvr2
     assert cfg.run_blend
@@ -1422,7 +1422,8 @@ def test_documentation_uses_current_queue_and_service_terms():
     canonical = (root / "krea2pipe.toml").read_text()
 
     assert "generation, inspection, and profile-management forms" in readme
-    assert "just the opt-in GPU tests" in readme
+    assert "real-model GPU tests" in readme
+    assert "KREA2_SEEDVR2_REFERENCE=1" in readme
     assert "exclusive lock under `state-dir`" in readme
     assert "commits the prompt ID transactionally to SQLite" in readme
     assert "stable path/line/content offsets" not in canonical

@@ -1,14 +1,53 @@
 # Third-party notices
 
-The standalone runtime does not import or launch an external workflow engine.
-Some algorithms and compatibility behavior were derived from these upstream
-projects and retain their original licensing requirements:
+The names below identify legal, dependency, checkpoint, or validation
+boundaries only. They are not Krea2Pipe APIs or runtime stage names.
 
-- ByteDance SeedVR / SeedVR2 — Apache-2.0. The retained license is at
-  `src/krea2pipe/seedvr2/LICENSE`.
-- Krea 2 reference implementation — <https://github.com/krea-ai/krea-2>.
-- ComfyUI and related workflow extensions used during the original numerical
-  validation — GPL-3.0 and their respective repository licenses.
+## Included and adapted software
 
-Development-only reference scripts under `tools/` may import a separately
-installed reference runtime. They are never imported by `krea2pipe`.
+- ByteDance SeedVR / SeedVR2
+  (<https://github.com/ByteDance-Seed/SeedVR>) — Apache-2.0. The retained
+  license is `src/krea2pipe/seedvr2/LICENSE`.
+- Identity-edit routines derived from
+  `lbouaraba/comfyui-krea2edit` at
+  `86f886dac23013d88996e3a2e99093ba44d322fb` — Apache-2.0 and copyright
+  2026 lbouaraba. The retained license is
+  `src/krea2pipe/third_party/identity-edit.Apache-2.0.txt`.
+- Prompt-adherence activation shaping derived from
+  `capitan01R/ComfyUI-Krea2T-Enhancer` at
+  `6666ffb729b2afc8ecdffd3cb6f121555ec948cb` — MIT and copyright 2026
+  capitan01R. The retained license is
+  `src/krea2pipe/third_party/prompt-adherence.MIT.txt`.
+- Seed-variance conditioning derived from
+  `harukimix/KreaSeedVarianceEnhancer` at
+  `1515d23a5b399a44ccd97482e1105a43937268ae` — MIT-0 and copyright 2026
+  HARUKI. The retained license is
+  `src/krea2pipe/third_party/seed-variance.MIT-0.txt`.
+- Tiled-redraw crop, traversal, and compositing behavior derives in part from
+  Ultimate SD Upscale and Stable Diffusion Web UI routines distributed under
+  GPL-3.0. See
+  <https://github.com/Coyote-A/ultimate-upscale-for-automatic1111>.
+- Krea 2 architecture reference — <https://github.com/krea-ai/krea-2>.
+
+## Runtime and checkpoint boundaries
+
+- `comfy-kitchen` is an installed third-party package used only through its
+  published Python and `torch.ops.comfy_kitchen` interfaces.
+- `.comfy_quant` is a serialized field present in supported third-party
+  checkpoints. Krea2Pipe reads the field without exposing it as a project API.
+- The deployment model library remains at `/data/ComfyUI/models`.
+
+Model artifact provenance:
+
+| Artifact | Source |
+| --- | --- |
+| `krea2_turbo_fp8_scaled.safetensors` | <https://huggingface.co/Comfy-Org/Krea-2_ComfyUI> |
+| `qwen3vl_4b_fp8_scaled.safetensors` | <https://huggingface.co/AlperKTS/Krea2_FP8> |
+| `Krea2-Turbo-int8-ConvRot.safetensors` | <https://huggingface.co/lilcheaty/Krea2-INT8-ConvRot> |
+| `qwen3-vl-4b-heretic_int8.safetensors` | <https://huggingface.co/DreamFast/Qwen3-VL-4b-Heretic-ComfyUI> |
+
+## Optional validation
+
+`tools/seedvr2_reference.py` can compare fixed tensors with a separately
+installed copy of the official SeedVR2 implementation. It is never imported by
+the production package.

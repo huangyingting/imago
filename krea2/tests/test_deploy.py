@@ -48,6 +48,8 @@ def test_service_installer_provisions_requested_paths():
     assert "nvidia-modprobe" in script
     assert "nvidia-smi" in script
     assert 'chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"' in script
+    assert '"${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md"' in script
+    assert '"${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md"' in script
     assert "install -d -m 2770" in script
     assert '"${APP_HOME}/state"' in script
     assert "set_config_value" not in script
@@ -66,6 +68,7 @@ def test_service_installer_provisions_requested_paths():
         'PROFILE_COMMAND=('
     )
     assert '"${APP_HOME}/bin/uv" sync' in script
+    assert "Upgraded {path} to config schema 3." in script
     assert 'SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"' in script
     assert 'install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"' in script
     assert 'install -m 0644 <(render_unit) "${UNIT_PATH}"' in script

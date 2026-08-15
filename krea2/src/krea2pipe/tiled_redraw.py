@@ -1,19 +1,8 @@
-"""Ultimate SD upscale with whole-image model scaling and tiled diffusion.
+"""Whole-image scaling followed by ordered tiled diffusion redraw.
 
-The default path redraws tiles in Chess order. Batched images retain independent
-single-frame VAE dimensions so every image is refined.
-
-Algorithm sources:
-
-* ``repositories/ultimate_sd_upscale/scripts/ultimate-upscale.py`` - ``USDUpscaler``,
-  ``USDURedraw.chess_process``, ``calc_rectangle``, ``get_factor(s)``.
-* ``usdu_patch.py``   - ``round_length`` (multiple of 8) canvas / tile rounding.
-* ``modules/processing.py`` - ``process_images`` (crop region, mask blur, encode,
-  sample, decode, alpha-composite).
-* ``usdu_utils.py``  - ``get_crop_region``, ``fix_crop_region``, ``expand_crop``.
-
-The seam-fix pass is a no-op for this workflow (``seam_fix_mode="None"``) and is not
-implemented; ``mode_type`` supports the "Chess", "Linear" and "None" redraw modes.
+Batched images retain independent single-frame VAE dimensions so every image
+is refined. Third-party algorithm provenance is recorded in
+``THIRD_PARTY_NOTICES.md``; all runtime names and interfaces are project-owned.
 """
 
 from __future__ import annotations
@@ -54,7 +43,7 @@ def _parallel_map(function, values):
 
 
 def round_length(length: float, multiple: int = 8) -> int:
-    """usdu_patch.round_length - round to the nearest multiple (default 8)."""
+    """Round a dimension to the nearest model-safe multiple."""
     return round(length / multiple) * multiple
 
 
@@ -132,7 +121,7 @@ def get_factors(scale_factor: int) -> list[int]:
 
 
 @dataclass
-class USDUParams:
+class TiledRedrawParams:
     upscale_by: float = 2.0
     seed: int = 0
     steps: int = 2
@@ -140,7 +129,7 @@ class USDUParams:
     sampler_name: str = "euler"
     scheduler: str = "simple"
     denoise: float = 0.1
-    mode_type: str = "Chess"
+    order: str = "checkerboard"
     tile_width: int = 512
     tile_height: int = 512
     mask_blur: int = 8
@@ -148,13 +137,13 @@ class USDUParams:
     force_uniform_tiles: bool = True
 
 
-class UltimateSDUpscale:
+class TiledRedraw:
     def __init__(
         self,
         pipeline,
         cond: Tensor,
         upscale_model,
-        params: USDUParams,
+        params: TiledRedrawParams,
         negative_cond: Tensor | None = None,
         negative_guidance_strength: float = 0.0,
         negative_guidance_steps: int = 5,
@@ -272,24 +261,24 @@ class UltimateSDUpscale:
 
     def _redraw(self, images: list[Image.Image],
                 rows: int, cols: int) -> list[Image.Image]:
-        mode = self.p.mode_type
-        if mode == "None":
+        order_name = self.p.order
+        if order_name == "disabled":
             return images
 
         mask = Image.new("L", (images[0].width, images[0].height), "black")
         draw = ImageDraw.Draw(mask)
 
-        if mode == "Linear":
+        if order_name == "linear":
             order = [(yi, xi) for yi in range(rows) for xi in range(cols)]
-        elif mode == "Chess":
+        elif order_name == "checkerboard":
             tiles = [[(xi % 2 == 0) != (yi > 0 and yi % 2 != 0) for xi in range(cols)]
                      for yi in range(rows)]
             order = [(yi, xi) for yi in range(rows) for xi in range(cols) if tiles[yi][xi]]
             order += [(yi, xi) for yi in range(rows) for xi in range(cols) if not tiles[yi][xi]]
         else:
-            raise ValueError(f"unsupported mode_type {mode!r}")
+            raise ValueError(f"unsupported tiled redraw order {order_name!r}")
 
-        for yi, xi in tqdm(order, desc="USDU", unit="tile"):
+        for yi, xi in tqdm(order, desc="Tiled redraw", unit="tile"):
             draw.rectangle(self._calc_rectangle(xi, yi), fill="white")
             images = self._process_tile(images, mask)
             draw.rectangle(self._calc_rectangle(xi, yi), fill="black")
@@ -301,8 +290,13 @@ class UltimateSDUpscale:
         init_imgs = [tensor_to_pil(image, i) for i in range(image.shape[0])]
         target = (round_length(init_imgs[0].width * self.p.upscale_by),
                   round_length(init_imgs[0].height * self.p.upscale_by))
-        logger.info("USDU: %d images, %dx%d -> %dx%d", len(init_imgs),
-                    init_imgs[0].width, init_imgs[0].height, *target)
+        logger.info(
+            "tiled redraw: %d images, %dx%d -> %dx%d",
+            len(init_imgs),
+            init_imgs[0].width,
+            init_imgs[0].height,
+            *target,
+        )
 
         upscaled = self._upscale(init_imgs, target)
 
@@ -311,24 +305,30 @@ class UltimateSDUpscale:
         self.p.tile_width, self.p.tile_height = tile_width, tile_height
         rows = math.ceil(upscaled[0].height / tile_height)
         cols = math.ceil(upscaled[0].width / tile_width)
-        logger.info("USDU: %d rows x %d cols of %dx%d tiles", rows, cols, tile_width, tile_height)
+        logger.info(
+            "tiled redraw: %d rows x %d cols of %dx%d tiles",
+            rows,
+            cols,
+            tile_width,
+            tile_height,
+        )
 
         result = self._redraw(upscaled, rows, cols)
         return torch.cat([pil_to_tensor(item) for item in result], dim=0)
 
 
-def ultimate_sd_upscale(
+def run_tiled_redraw(
     pipeline,
     image: Tensor,
     cond: Tensor,
     upscale_model,
-    params: USDUParams,
+    params: TiledRedrawParams,
     *,
     negative_cond: Tensor | None = None,
     negative_guidance_strength: float = 0.0,
     negative_guidance_steps: int = 5,
 ) -> Tensor:
-    return UltimateSDUpscale(
+    return TiledRedraw(
         pipeline,
         cond,
         upscale_model,
