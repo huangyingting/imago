@@ -15,7 +15,7 @@ from krea2pipe import (
     image_output,
     metadata,
     resolution,
-    usdu,
+    tiled_redraw,
 )
 
 
@@ -294,7 +294,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     from krea2pipe.workflow import WorkflowConfig
 
     cfg = WorkflowConfig(
-        config_schema=2,
+        config_schema=3,
         pipeline_profile="seedvr2-blend",
         profile_revision=1,
         prompt="portable prompt",
@@ -307,7 +307,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         batch_size=2,
         seed=101,
         scheduler="simple",
-        usdu_seed=202,
+        tiled_redraw_seed=202,
         color_match_method="mkl",
         blend_factor=0.3,
         extension=extension,
@@ -332,9 +332,9 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 2
+        assert restored["schema_version"] == 3
         assert restored["profile"] == {
-            "config_schema": 2,
+            "config_schema": 3,
             "name": "seedvr2-blend",
             "revision": 1,
         }
@@ -356,7 +356,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         assert restored["base"]["scheduler"] == "simple"
         assert restored["base"]["seed_variance"]["enabled"] is False
         assert restored["base"]["prompt_adherence"]["enabled"] is False
-        assert restored["stages"]["usdu"]["seed"] == 202
+        assert restored["stages"]["tiled_redraw"]["seed"] == 202
         assert restored["stages"]["color_match"]["method"] == "mkl"
         assert restored["stages"]["blend"]["factor"] == 0.3
         assert restored["image"] == {
@@ -440,12 +440,12 @@ def test_manifest_reader_returns_none_for_an_unrelated_image(tmp_path):
     assert metadata.read_generation_manifest(path) is None
 
 
-def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
+def test_manifest_reader_accepts_schema_3_metadata(tmp_path):
     from PIL import Image, PngImagePlugin
 
-    schema2 = {
+    schema3 = {
         "schema": metadata.SCHEMA,
-        "schema_version": 2,
+        "schema_version": 3,
         "base": {
             "edit": {
                 "references": [],
@@ -454,6 +454,22 @@ def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
                 "ref_boost_mask": None,
             },
         },
+    }
+    pnginfo = PngImagePlugin.PngInfo()
+    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(schema3))
+    path = tmp_path / "schema-3.png"
+    Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
+
+    assert metadata.read_generation_manifest(path) == schema3
+
+
+def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
+    from PIL import Image, PngImagePlugin
+
+    schema2 = {
+        "schema": metadata.SCHEMA,
+        "schema_version": 2,
+        "base": {"seed": 42},
     }
     pnginfo = PngImagePlugin.PngInfo()
     pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(schema2))
@@ -495,8 +511,11 @@ def test_workflow_defaults_match_the_json():
     assert cfg.resolve_loras() == [
         ("atmospheric photography.safetensors", 0.5)
     ]
-    assert cfg.usdu_upscale_by == 2.0 and cfg.usdu_seed == 82616517812345
-    assert cfg.usdu_denoise == pytest.approx(0.1) and cfg.usdu_mode == "Chess"
+    assert cfg.tiled_redraw_upscale_by == 2.0 and cfg.tiled_redraw_seed == 82616517812345
+    assert (
+        cfg.tiled_redraw_denoise == pytest.approx(0.1)
+        and cfg.tiled_redraw_traversal == "checkerboard"
+    )
     assert cfg.color_match_method == "hm-mkl-hm"
     assert cfg.color_match_strength == pytest.approx(0.22)
     assert not cfg.run_color_match
@@ -513,7 +532,7 @@ def test_workflow_defaults_match_the_json():
 
 def test_tiled_upscale_dimension_includes_padding():
     width, _ = resolution.resolve_dimensions("1:1 (Square)", 1.5, 32)
-    assert usdu.calculate_tile_dimension(width, 2.0, 96) == 1344
+    assert tiled_redraw.calculate_tile_dimension(width, 2.0, 96) == 1344
 
 
 def test_resolve_dimensions_accepts_short_aspect_ratio():
@@ -533,12 +552,12 @@ def test_config_parses_workflow_defaults(tmp_path):
 
     cfg = config_from_args(parse_args([]))
     assert cfg.resolve_size() == (2048, 2048)
-    assert not cfg.run_usdu
+    assert not cfg.run_tiled_redraw
     assert cfg.run_seedvr2 and cfg.run_blend and cfg.save
 
     file = tmp_path / "settings.toml"
     file.write_text(
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
@@ -546,13 +565,13 @@ def test_config_parses_workflow_defaults(tmp_path):
         "\n[pipeline-overrides]\n"
         "width = 512\n"
         "height = 512\n"
-        "run-usdu = false\n"
+        "run-tiled-redraw = false\n"
         "run-seedvr2 = false\n"
         "seedvr2-resolution = 1024\n"
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))
     assert cfg.resolve_size() == (512, 512)
-    assert not cfg.run_usdu and not cfg.run_seedvr2 and not cfg.save
+    assert not cfg.run_tiled_redraw and not cfg.run_seedvr2 and not cfg.save
     assert cfg.seedvr2.resolution == 1024
 
 
@@ -561,7 +580,7 @@ def test_config_dtype_choice(tmp_path):
 
     file = tmp_path / "settings.toml"
     file.write_text(
-        "config-schema = 2\n"
+        "config-schema = 3\n"
         'pipeline-profile = "seedvr2-blend"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"

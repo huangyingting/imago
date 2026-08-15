@@ -31,7 +31,7 @@ def _minimal_model_root(tmp_path):
         text_encoder_model_name="text.safetensors",
         vae_name="vae.safetensors",
         loras=[],
-        run_usdu=False,
+        run_tiled_redraw=False,
         run_color_match=False,
         run_seedvr2=False,
         run_blend=False,
@@ -96,8 +96,8 @@ def test_preflight_creates_and_probes_the_resolved_output_destination(
         ({"width": 1025, "height": 1024}, "width and height must be multiples of 8"),
         ({"quality": 101}, "quality must be between 1 and 100"),
         (
-            {"usdu_denoise": 1.1, "run_usdu": True},
-            "usdu-denoise must be between 0 and 1",
+            {"tiled_redraw_denoise": 1.1, "run_tiled_redraw": True},
+            "tiled-redraw-denoise must be between 0 and 1",
         ),
         (
             {"seed_variance_percent": 0},
@@ -137,18 +137,18 @@ def test_edit_settings_require_subject_image_and_supported_stages():
         )
     with pytest.raises(
         ValueError,
-        match="UltimateSDUpscale is not supported",
+        match="tiled redraw is not supported",
     ):
         validation.validate_settings(
             WorkflowConfig(
                 edit_subject_image="subject.jpg",
-                run_usdu=True,
+                run_tiled_redraw=True,
             )
         )
 
 
 def test_settings_reject_config_schema_v1():
-    with pytest.raises(ValueError, match="config-schema must be 2"):
+    with pytest.raises(ValueError, match="config-schema must be 3"):
         validation.validate_settings(WorkflowConfig(config_schema=1))
 
 

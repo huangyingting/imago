@@ -25,7 +25,7 @@ from .models.vae import WanVAE
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/models")
+DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/ComfyUI/models")
 
 
 @dataclass(frozen=True)

@@ -49,7 +49,7 @@ flowchart TB
     subgraph Inference
         PIPE[pipeline.py]
         EDIT[edit.py, enhancers.py, and negative_prompt.py]
-        STAGES[usdu.py, seedvr2, blend.py]
+        STAGES[tiled_redraw.py, seedvr2, blend.py]
     end
 
     subgraph Model_Runtime
@@ -140,7 +140,7 @@ stateDiagram-v2
 
 ### Configuration
 
-`config.py` parses only schema-2 TOML, rejects unknown keys, permits only the
+`config.py` parses only schema-3 TOML, rejects unknown keys, permits only the
 `[pipeline-overrides]` table, and requires pinned profile metadata. It resolves
 profile values before constructing the workflow configuration.
 
@@ -150,7 +150,7 @@ Profile application is a separate mutation operation:
 2. Select the target profile revision and Identity Edit state.
 3. Remove managed profile keys.
 4. Optionally preserve existing pipeline overrides.
-5. render a temporary schema-2 file;
+5. render a temporary schema-3 file;
 6. parse the temporary file;
 7. copy the original to a timestamped backup;
 8. atomically replace the original.
@@ -165,9 +165,9 @@ Identity Edit accepts only role-based `edit-subject-*` and `edit-scene-*`
 keys, which propagate unchanged into the workflow.
 
 Three profiles are exposed publicly. `identity-seedvr2-blend@1` is a
-first-class profile whose implementation composes the shared no-USDU settings
-with the Identity Edit layer. Profile-management commands map between it and
-`seedvr2-blend`; the USDU profile has no identity variant.
+first-class profile whose implementation composes the shared settings that
+omit tiled redraw with the Identity Edit layer. Profile-management commands map between it and
+`seedvr2-blend`; the tiled redraw profile has no identity variant.
 
 ### Validation and preflight
 
@@ -181,7 +181,7 @@ Validation is split so inexpensive errors fail first:
 | Output | writable state/output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
-with USDU, and exact width/height must be supplied together as multiples of
+with tiled redraw, and exact width/height must be supplied together as multiples of
 eight.
 
 ## Queue and state architecture
@@ -233,7 +233,7 @@ entry stores:
 - the original theme;
 - the expansion system prompt;
 - the next prompt index;
-- resolved base, USDU, and SeedVR2 seeds.
+- resolved base, tiled redraw, and SeedVR2 seeds.
 
 Only the exact expected index may be marked complete.
 
@@ -245,7 +245,7 @@ The primary model bundle consists of:
 - single-stream Krea 2 diffusion transformer;
 - Qwen-Image/Wan VAE;
 - zero or more LoRAs;
-- optional USDU and blend upscalers;
+- optional tiled redraw and blend upscalers;
 - optional SeedVR2 DiT and VAE.
 
 Model paths are resolved below typed model-root folders:
@@ -383,10 +383,6 @@ Important dependency boundaries are:
 - watchfiles and pathspec for incremental source ingestion;
 - Pillow, piexif, OpenCV, SciPy, and color-matcher for image and metadata stages.
 
-`tools/reference_runtime.py` is outside the application architecture. It drives
-a separate reference installation for numerical and performance comparisons
-and is never imported by production Krea2Pipe.
-
 ## Verification architecture
 
 CPU tests cover parsing, profiles, state machines, queue identity, image
@@ -394,6 +390,5 @@ operations, metadata, samplers, validation, API behavior, and deployment
 rendering. GPU tests are guarded and exercise real model/stage integration when
 the required device and checkpoints are present.
 
-The standalone comparison harness can save matching latents and stage images,
-print synchronized timings and peak VRAM, and trace selected tensor shapes. It
-is a development oracle, not a runtime dependency.
+The optional `tools/seedvr2_reference.py` check compares fixed tensors against
+the official SeedVR2 implementation. It is not a production dependency.

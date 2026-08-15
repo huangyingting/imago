@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-CONFIG_SCHEMA = 2
+CONFIG_SCHEMA = 3
 DEFAULT_PROFILE = "seedvr2-blend"
 DEFAULT_PROFILE_REVISION = 1
 IDENTITY_PROFILE = "identity-seedvr2-blend"
@@ -65,13 +65,13 @@ _COMMON = {
     "blend-mode": "normal",
 }
 
-_USDU = {
-    "usdu-upscale-by": 2.0,
-    "usdu-steps": 2,
-    "usdu-sampler": "euler",
-    "usdu-scheduler": "simple",
-    "usdu-denoise": 0.1,
-    "usdu-mode": "Chess",
+_TILED_REDRAW = {
+    "tiled-redraw-upscale-by": 2.0,
+    "tiled-redraw-steps": 2,
+    "tiled-redraw-sampler": "euler",
+    "tiled-redraw-scheduler": "simple",
+    "tiled-redraw-denoise": 0.1,
+    "tiled-redraw-traversal": "checkerboard",
 }
 
 _IDENTITY_EDIT = {
@@ -96,13 +96,13 @@ _PROFILES: dict[str, dict[int, PipelineProfile]] = {
             name="seedvr2-blend",
             revision=1,
             description=(
-                "2048-class base generation, no USDU, SeedVR2 to 4096, "
+                "2048-class base generation, no tiled redraw, SeedVR2 to 4096, "
                 "then Nomos plus skin-refiner blend"
             ),
             values={
                 **_COMMON,
-                **_USDU,
-                "run-usdu": False,
+                **_TILED_REDRAW,
+                "run-tiled-redraw": False,
             },
         ),
     },
@@ -111,29 +111,29 @@ _PROFILES: dict[str, dict[int, PipelineProfile]] = {
             name="identity-seedvr2-blend",
             revision=1,
             description=(
-                "2048-class Identity Edit, no USDU, SeedVR2 to 4096, "
+                "2048-class Identity Edit, no tiled redraw, SeedVR2 to 4096, "
                 "then Nomos plus skin-refiner blend"
             ),
             values={
                 **_COMMON,
-                **_USDU,
-                "run-usdu": False,
+                **_TILED_REDRAW,
+                "run-tiled-redraw": False,
             },
             identity_edit=True,
         ),
     },
-    "usdu-seedvr2-blend": {
+    "tiled-redraw-seedvr2-blend": {
         1: PipelineProfile(
-            name="usdu-seedvr2-blend",
+            name="tiled-redraw-seedvr2-blend",
             revision=1,
             description=(
-                "2048-class base generation, 2x USDU, SeedVR2 at 4096, "
+                "2048-class base generation, 2x tiled redraw, SeedVR2 at 4096, "
                 "then Nomos plus skin-refiner blend"
             ),
             values={
                 **_COMMON,
-                **_USDU,
-                "run-usdu": True,
+                **_TILED_REDRAW,
+                "run-tiled-redraw": True,
             },
         ),
     },

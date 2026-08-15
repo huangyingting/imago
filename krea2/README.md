@@ -109,7 +109,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
 | `loras/atmospheric photography.safetensors` | Default LoRA (strength 0.5) |
-| `loras/krea2_identity_edit_v1_2.safetensors` | Optional Krea2 Identity Edit adapter |
+| `loras/krea2_identity_edit_v1_2.safetensors` | Optional identity-edit adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
@@ -132,7 +132,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | Resolution and image output | `resolution.py`, `image_output.py` |
 | Optional standalone color transfer | `color_match.py` |
 | Optional model upscale and final blend | `blend.py` |
-| Tensor conversion, resizing, and tiled scaling | `image_ops.py`, `upscale.py`, `usdu.py` |
+| Tensor conversion, resizing, and tiled scaling | `image_ops.py`, `upscale.py`, `tiled_redraw.py` |
 | SeedVR2 diffusion upscaling | `seedvr2/` |
 
 `workflow.py` orchestrates these independent stages. `WorkflowConfig` contains
@@ -166,10 +166,13 @@ legacy scale markers, per-layer `.comfy_quant`, and standalone `weight_scale`
 tensors are recognized; every scale is required and applied. Both full
 `model.language_model.*` and compact `model.*` Qwen key layouts are accepted.
 
-| File | Source | SHA-256 |
-| --- | --- | --- |
-| `krea2_turbo_fp8_scaled.safetensors` | [`Comfy-Org/Krea-2_ComfyUI`](https://huggingface.co/Comfy-Org/Krea-2_ComfyUI) | `eb4dd8c612cfd10f64f25b057e6e6bbcb5737c94a7372177e456dbf7579502f1` |
-| `qwen3vl_4b_fp8_scaled.safetensors` | [`AlperKTS/Krea2_FP8`](https://huggingface.co/AlperKTS/Krea2_FP8) | `54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094` |
+| File | SHA-256 |
+| --- | --- |
+| `krea2_turbo_fp8_scaled.safetensors` | `eb4dd8c612cfd10f64f25b057e6e6bbcb5737c94a7372177e456dbf7579502f1` |
+| `qwen3vl_4b_fp8_scaled.safetensors` | `54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094` |
+
+Download locations and third-party provenance are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The clean scaled DiT converts all 256 FP8 core linears to Marlin and retains
 its eight support projections in BF16 as stored. Its file-level quantization
@@ -226,10 +229,10 @@ conversion reservations prevent FP8 and INT8 model loads from overcommitting
 the same free-memory snapshot. BF16 kernels require Ampere or newer; FP16
 kernels require Turing or newer. Unsupported devices use conversion.
 
-| File | Source | SHA-256 |
-| --- | --- | --- |
-| `Krea2-Turbo-int8-ConvRot.safetensors` | [`lilcheaty/Krea2-INT8-ConvRot`](https://huggingface.co/lilcheaty/Krea2-INT8-ConvRot) | `778cdba5023ce37d20024c971be097d47434db899044721b45c29b37a09fcc12` |
-| `qwen3-vl-4b-heretic_int8.safetensors` | [`DreamFast/Qwen3-VL-4b-Heretic-ComfyUI`](https://huggingface.co/DreamFast/Qwen3-VL-4b-Heretic-ComfyUI) | `f70bc614fa5448fb11915fd03d9041dbacaff36f4bf1ca2c9761dbfb9842a436` |
+| File | SHA-256 |
+| --- | --- |
+| `Krea2-Turbo-int8-ConvRot.safetensors` | `778cdba5023ce37d20024c971be097d47434db899044721b45c29b37a09fcc12` |
+| `qwen3-vl-4b-heretic_int8.safetensors` | `f70bc614fa5448fb11915fd03d9041dbacaff36f4bf1ca2c9761dbfb9842a436` |
 
 The public Krea2 checkpoint kernelizes all 224 linears in its 28 main blocks;
 the remaining support projections stay BF16 as stored. Standard LoRAs remain
@@ -286,32 +289,19 @@ upstream, all documented in `seedvr2/__init__.py`:
 
 ## Validation
 
-The pipeline was checked numerically against independent reference execution
-and the official SeedVR2 implementation:
-
-| Stage | Metric | Result |
-| --- | --- | --- |
-| Qwen text conditioning | cosine similarity of the conditioning | **0.999985** |
-| Diffusion sampler (1 step) | latent cosine similarity | **0.99995** (1248²) |
-| base image (8 steps) | mean abs pixel difference | **3.97 / 255** |
-| `UltimateSDUpscale` | mean abs pixel difference | **0.35 / 255** |
-| scheduler sigmas | `sgm_uniform`, `simple`, `normal`, `beta`, … | exact match |
-| SeedVR2 DiT (identical latents + noise) | latent correlation | **0.9970** |
-| SeedVR2 decoded pixels | mean abs pixel difference | **0.45 / 255** |
-| SeedVR2 VAE encode | all 83 module outputs vs the reference | **bit-exact** |
-| SeedVR2 VAE decode (including tiled) | mean abs difference vs the reference | **0.0000 / 255** |
-
-The residuals are bf16 accumulation-order noise (different attention batching,
-different RMSNorm kernels); an 8-step sampling chain amplifies the per-step
-difference, which is why the base image sits at ~4/255 while a single step is at
-1e-5 cosine distance.
+The CPU suite covers configuration, profiles, queues, metadata, samplers,
+conditioning, image operations, and service behavior. GPU tests exercise real
+models and verify deterministic seeds, output shapes, ranges, stage routing,
+and resource behavior. An optional official SeedVR2 check compares identical
+latents and noise; measured DiT correlation is 0.9970 and decoded mean absolute
+difference is 0.45/255.
 
 ### Running the tests
 
 ```bash
-pytest                       # CPU + real-model GPU tests
-pytest -m gpu                # just the opt-in GPU tests
-KREA2_PARITY=1 pytest -m gpu # include development reference checks
+pytest                                  # CPU suite; GPU tests skip as needed
+pytest -m gpu                           # real-model GPU tests
+KREA2_SEEDVR2_REFERENCE=1 pytest -m gpu # include the official SeedVR2 check
 ```
 
 These commands assume the monorepo root `.venv` is active. In a standalone
@@ -319,12 +309,8 @@ These commands assume the monorepo root `.venv` is active. In a standalone
 
 GPU tests are skipped automatically when CUDA or `KREA2_MODEL_ROOT` is absent.
 
-CPU tests cover dimension selection, tiled-upscale sizing, blend modes, colour
-matching, EXIF metadata, scheduler/sampler/LoRA maths, the USDU tiling helpers,
-and the rewritten SeedVR2
-pieces (`sdpa_varlen_func` vs a naive attention loop, LAB round-trip, wavelet
-reconstruction, `NaResize` semantics). GPU tests run the real models and assert
-determinism, shapes, ranges and the tolerances above.
+The official SeedVR2 check also requires `SEEDVR2_REFERENCE_ROOT`; ordinary GPU
+tests do not.
 
 ---
 
@@ -334,7 +320,7 @@ determinism, shapes, ranges and the tolerances above.
 | --- | --- | ---: |
 | text encode (resident Qwen) | — | 0.05 s |
 | Krea 2 sampling + VAE decode | 2048² | ~35 s |
-| Ultimate SD upscale | skipped | — |
+| Tiled redraw | skipped | — |
 | ColorMatch | skipped | — |
 | SeedVR2 (7B) | 4096² | ~9.5 s |
 | 4× model upscale + Lanczos + blend 0.4 | 4096² | ~3 s |
@@ -348,29 +334,27 @@ Inductor's disk cache is persistent in the supplied service.
 
 `batch-size=N` creates one independent latent per requested image: one prompt
 produces N different deterministic images. Krea2 samples the latent batch
-together, enabled USDU runs batch corresponding tiles, and SeedVR2 batches its
-parity-safe VAE work while preserving independent batch-1 DiT
-numerics. The saver writes `_00`, `_01`, … suffixes.
+together, tiled redraw processes corresponding tiles together, and SeedVR2
+batches VAE work while preserving independent image trajectories. The saver
+writes `_00`, `_01`, … suffixes.
 
 ### Conditioning diversity and prompt adherence
 
 Two independent, opt-in conditioning controls are available. Their defaults
 preserve the original pipeline exactly:
 
-* `seed-variance-*` ports the conditioning-noise method from
-  [KreaSeedVarianceEnhancer](https://github.com/harukimix/KreaSeedVarianceEnhancer/tree/1515d23a5b399a44ccd97482e1105a43937268ae).
-  It measures the real-token conditioning standard deviation and perturbs a
+* `seed-variance-*` measures the real-token conditioning standard deviation and
+  perturbs a
   configurable percentage of values or complete token vectors. Krea2Pipe
   derives seeds `base seed + batch index` modulo 2^64, so every image in a
   batch receives a different deterministic perturbation and batch prefixes
   remain reproducible.
-* `prompt-adherence-*` ports the text-fusion activation profile and 75% relative
-  RMS cap from
-  [ComfyUI-Krea2T-Enhancer](https://github.com/capitan01R/ComfyUI-Krea2T-Enhancer/tree/6666ffb729b2afc8ecdffd3cb6f121555ec948cb).
-  The standalone pipeline computes text fusion once before denoising, so the
-  enhancement is applied once to that cached context rather than monkey-patched
-  into every sampler call. Its MIT notice is preserved under
-  `src/krea2pipe/third_party/`.
+* `prompt-adherence-*` applies a shaped text-fusion activation profile with a
+  75% relative RMS cap. Text fusion is computed once before denoising, so the
+  enhancement is applied once to the cached context.
+
+Third-party provenance and retained licenses for both algorithms are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 For batch diversity without changing the adherence path, start with:
 
@@ -394,7 +378,7 @@ deviation; `0` disables the feature. `uniform` and `gaussian` use matched
 variance. `tokens` makes the percentage select whole token vectors instead of
 individual scalar values. To combine both methods, begin conservatively with
 `prompt-adherence-strength = 0.5` and keep `prompt-adherence-text-scale = 1.0`;
-the upstream profile is intentionally aggressive at full strength.
+full strength is intentionally aggressive.
 
 ### Negative-conditioning guidance
 
@@ -420,7 +404,7 @@ schedule covers every available step; strength `0` disables the second DiT
 evaluation entirely.
 
 `negative-guidance-strength` accepts `0..1` and cannot be combined with CFG
-above 1. The same guidance is applied to text-to-image, Identity Edit, and USDU
+above 1. The same guidance is applied to text-to-image, Identity Edit, and tiled redraw
 redraws. ASCII or Chinese commas and semicolons, plus newlines, separate
 negative concepts. Override the TOML value for one CLI image:
 
@@ -439,17 +423,14 @@ generations also reuse its prepared DiT context. If
 `negative-guidance-strength = 0` and ordinary CFG is also `1`, the negative
 branch is skipped completely.
 
-### Krea2 identity edit
+### Identity edit
 
-Krea2Pipe ports
-[`lbouaraba/comfyui-krea2edit`](https://github.com/lbouaraba/comfyui-krea2edit/tree/86f886dac23013d88996e3a2e99093ba44d322fb)
-as an opt-in standalone path. It is not ordinary img2img: the reference enters
-Qwen3-VL with the instruction for semantic grounding and also enters the DiT as
-clean VAE tokens. Source tokens use RoPE frame 1 (and optional frame 2), while
-the noisy target remains frame 0.
+Identity edit is not ordinary img2img: the reference enters Qwen3-VL for
+semantic grounding and also enters the DiT as clean VAE tokens. Source tokens
+use RoPE frame 1 (and optional frame 2), while the noisy target remains frame 0.
 
 ```toml
-config-schema = 2
+config-schema = 3
 pipeline-profile = "identity-seedvr2-blend"
 profile-revision = 1
 identity-edit = true
@@ -458,7 +439,7 @@ edit-subject-image = "/data/krea2/faces/subject.jpg"
 # edit-subject-boost-mask = "/data/krea2/faces/subject-mask.png"
 ```
 
-The first-class Identity Edit profile composes the no-USDU enhancement path
+The first-class Identity Edit profile composes the enhancement path without tiled redraw
 with an internal Identity Edit layer. It selects Euler/simple, disables
 unrelated style LoRAs, and applies the v1.2 adapter with fit geometry, 512 px
 grounding, and neutral reference boost. Apply it atomically with:
@@ -472,16 +453,15 @@ krea2pipe --config FILE \
 `--identity-reference`, `--enable-identity-edit`, and
 `--disable-identity-edit` are profile-management shortcuts: they switch between
 `seedvr2-blend` and `identity-seedvr2-blend` while retaining the configured
-reference path when disabling. Schema-2 files that select `seedvr2-blend` plus
-`identity-edit = true` remain readable. Only the canonical `edit-subject-*`
-and `edit-scene-*` controls are accepted.
+reference path when disabling. Schema 3 and the canonical `edit-subject-*` and
+`edit-scene-*` controls are required; retired configuration names are rejected.
 
 In two-reference mode, `edit-scene-image` is optional and
 `edit-subject-image` remains required. The runtime orders the scene first and
 the subject last. One subject reference is broadcast across the configured
 output batch. References use the training-matched v1.2 pixel-space geometry.
-`edit-subject-boost = 1` is neutral, `4` is
-the upstream strong likeness preset, and values above 10 tend to over-copy.
+`edit-subject-boost = 1` is neutral, `4` is a strong likeness preset, and
+values above 10 tend to over-copy.
 `edit-scene-boost` independently controls the scene reference. A grayscale
 subject boost mask restricts subject fidelity to selected regions and receives
 the same pixel-space transform as the subject. Neutral boosts retain
@@ -493,7 +473,7 @@ changes, while 1024 can improve face detail. Keep generation at or below about
 2 MP. Euler is recommended because SDE noise can disrupt the reference-copy
 channel. Turbo normally uses CFG 1; Raw supports CFG above 1 and Krea2Pipe
 automatically grounds the negative prompt on the same references. The edit
-path currently rejects UltimateSDUpscale because its tiled diffusion pass does
+path currently rejects tiled redraw because its tiled diffusion pass does
 not carry source tokens; SeedVR2 and the final non-diffusion blend remain
 available.
 
@@ -524,36 +504,8 @@ produce split or duplicated subjects. For a final 2048×2048 image, generate at
 
 The Qwen checkpoint must include `model.visual.*` tensors. Vision weights are
 loaded lazily only when edit mode is enabled, so text-to-image startup and VRAM
-behavior are unchanged. The port preserves the upstream Apache-2.0 license at
-`src/krea2pipe/third_party/Krea2Edit.LICENSE`.
-
-### Corrected ComfyUI comparison
-
-The batch-2 reference must opt into independent image VAE handling; otherwise
-the 3D VAE interprets the image batch as video time and only one image reaches
-USDU diffusion. With that correction, identical fp16 models, SDPA, no block
-swap, and the same 1248² → 2496² → 4096² workload:
-
-| Stage | krea2pipe warm | ComfyUI corrected | Difference |
-| --- | ---: | ---: | ---: |
-| text encode | 0.05 s | 1.0 s | −0.95 s |
-| Krea 2 sample + VAE decode | 13.7 s | 16.9 s | −3.2 s |
-| USDU | 27.3 s | 29.7 s | −2.4 s |
-| ColorMatch | 2.3 s | 2.2 s | +0.1 s |
-| SeedVR2 | 38.6 s | 44.2 s | −5.6 s |
-| model upscale + Lanczos + blend | 13.7 s | 21.6 s | −7.9 s |
-| **pipeline total** | **95.7 s** | **115.6 s** | **−19.9 s** |
-| **peak VRAM** | **55.0 GB** | **56.8 GB** | **−1.8 GB** |
-
-krea2pipe is 17.2% faster for equivalent batch-2 work. Reference image writes
-occur outside its timers. ComfyUI loads the Krea 2 checkpoints before its
-timers, so cold-start totals are not directly comparable.
-
-The 4B Qwen encoder remains pinned so theme expansion and conditioning reuse
-the same weights. This reduces a resident encode from 1.3 s to 0.05 s and adds
-7.57 GB of persistent VRAM. Measured batch-2 peaks were 69.1 GB during the
-cold compiled run and 55.0 GB warm. No parity-safe GPU stage showed a remaining
-performance gap.
+behavior are unchanged. Attribution and the retained Apache-2.0 license are
+listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Where the time went
 
@@ -573,29 +525,28 @@ reduced that cost:
    slower on numpy ≥ 2.4 (5.9 s vs 3.5 s on a 2496² image), so `pyproject.toml`
    caps it at `<2.4`.
 4. **Regional `torch.compile`** (~7 s warm). The 28 repeated Krea2 blocks share
-   one dynamic compiled graph across base and USDU resolutions. The RealPLKSR
+   one dynamic compiled graph across base and tiled redraw resolutions. The RealPLKSR
    4× model runs channels-last and compiled. The final blend path defaults to
    1024 px tiles on the target A100/H100 GPUs, with automatic 512 px retry after
-   a CUDA OOM. USDU keeps 512 px for its smaller 1248 px input: a production-shape
+   a CUDA OOM. Tiled redraw keeps 512 px for its smaller 1248 px input: a production-shape
    H100 benchmark found 1024 px was about 2% slower and used 3.7× the isolated
-   upscaler VRAM there. USDU's separate diffusion tile geometry is unchanged.
-5. **Cross-image batching**. RealPLKSR and USDU submit corresponding tiles
+   upscaler VRAM there. Its separate diffusion tile geometry is unchanged.
+5. **Cross-image batching**. RealPLKSR and tiled redraw submit corresponding tiles
    together. Independent `ColorMatch` transfers run on four CPU workers; at
    batch 4 this reduced that stage from 8.0 s to 2.6 s. Tiled model upscaling
    now caches one broadcast feather mask per tile shape and uses a single-channel
    denominator instead of rebuilding batch/channel copies. At the real 2496 px
    input size this reduced the H100 upscale from 2.32 s to 2.07 s with bit-exact
-   output. Batched PIL/Lanczos and USDU image operations use up to four workers;
+   output. Batched PIL/Lanczos and tiled redraw image operations use up to four workers;
    a four-image 4096→2048 Lanczos resize fell from 2.13 s to 1.10 s, also exactly.
 6. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
    12 KV heads directly to SDPA instead of materialising four copies of K/V.
    Prompt fusion, resolution-dependent RoPE, and sigma schedules are cached
-   across identical USDU tile calls, and the ancestral sampler no longer
+   across identical tiled redraw tile calls, and the ancestral sampler no longer
    evaluates CUDA sigma scalars as Python booleans. On H100, four repeated
    tile-setup calls fell from 11.21 ms to 2.74 ms.
 7. **Native SeedVR2 layout operations**. Hot-path channel and video-axis
-   rearrangements use PyTorch `movedim`/`permute` directly, following the
-   optimization used by the ComfyUI SeedVR2 integration without changing
+   rearrangements use PyTorch `movedim`/`permute` directly without changing
    tensor values.
 
 For the optional mixed-FP8 SeedVR2 checkpoint, `seedvr2-fp8-backend = "auto"`
@@ -633,12 +584,12 @@ It also changes attention output (correlation 0.99993), so the pipeline delibera
 keeps exact PyTorch SDPA. FlashAttention 2 and xFormers use effectively the same
 kernel path as modern PyTorch SDPA on this A100.
 
-The ComfyUI SeedVR2 integration also motivated a `torch.compile` probe. Compiling
-the repeated SeedVR2 blocks improved a warm 256 px H100 run by 1.12×, but changed
-the result by 0.27/255 mean absolute error (13.45/255 maximum). It therefore
-remains disabled; the small gain does not justify a quality-changing default.
-Larger 1536/2048 px SeedVR2 VAE tiles were also rejected: at 4096 px they were
-slower than the 1024 px default, consumed more VRAM, and changed decoded pixels.
+A `torch.compile` probe on repeated SeedVR2 blocks improved a warm 256 px H100
+run by 1.12×, but changed the result by 0.27/255 mean absolute error
+(13.45/255 maximum). It therefore remains disabled; the small gain does not
+justify a quality-changing default. Larger 1536/2048 px SeedVR2 VAE tiles were
+also rejected: at 4096 px they were slower than the 1024 px default, consumed
+more VRAM, and changed decoded pixels.
 
 ---
 
@@ -755,7 +706,7 @@ theme = "请只用中文输出。主题：一座自然与科技和谐共存的�
 theme-system-prompt = "请将主题扩写成一个详细的中文图像生成提示词。"
 ```
 
-Theme progress, the resolved base/USDU/SeedVR2 seeds, and the next prompt index
+Theme progress, the resolved base/tiled redraw/SeedVR2 seeds, and the next prompt index
 are atomically persisted in
 `STATE_DIR/.krea2pipe-theme-progress.json`. Restarting resumes the same
 sequence; increasing a finite `prompt-count` continues it. The expanded prompt,
@@ -800,7 +751,7 @@ sudo deploy/install-krea2pipe-service.sh --pipeline seedvr2-blend
 sudo deploy/install-krea2pipe-service.sh \
   --pipeline identity-seedvr2-blend \
   --identity-reference /data/krea2/faces/reference.jpg
-sudo deploy/install-krea2pipe-service.sh --pipeline usdu-seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh --pipeline tiled-redraw-seedvr2-blend
 sudo deploy/install-krea2pipe-service.sh --upgrade-profile
 ```
 
@@ -943,7 +894,7 @@ Set `prompt-mode` to select one configured block; the other block is ignored.
 A one-shot `--prompt` ignores both blocks but retains every generation setting
 from the file.
 
-Configuration schema 2 and all three profile header fields are mandatory;
+Configuration schema 3 and all three profile header fields are mandatory;
 implicit schema-1 flat files are rejected.
 
 Krea2Pipe provides three profiles:
@@ -952,14 +903,14 @@ Krea2Pipe provides three profiles:
 | --- | --- |
 | `seedvr2-blend@1` (default) | 2048-class base, SeedVR2 4096, blend 0.4 |
 | `identity-seedvr2-blend@1` | Identity Edit base, SeedVR2 4096, blend 0.4 |
-| `usdu-seedvr2-blend@1` | 2048-class base, 2x USDU, SeedVR2 4096, blend 0.4 |
+| `tiled-redraw-seedvr2-blend@1` | 2048-class base, 2x tiled redraw, SeedVR2 4096, blend 0.4 |
 
-Identity Edit and USDU are not currently composable, so there is deliberately
-no identity-USDU profile. The default profile avoids the slower USDU and
-standalone ColorMatch stages:
+Identity edit and tiled redraw are not currently composable, so there is no
+combined profile. The default profile avoids the slower tiled-redraw and
+ColorMatch stages:
 
 ```toml
-config-schema = 2
+config-schema = 3
 pipeline-profile = "seedvr2-blend"
 profile-revision = 1
 identity-edit = false
@@ -1011,7 +962,7 @@ intermediate contains two forms of metadata:
   steps, sampler, CFG, seed, base size, and diffusion model.
 - A versioned `krea2pipe.generation` JSON manifest with all pixel-affecting
   settings and profile provenance: model identifiers and LoRAs, resolved seeds, base dimensions,
-  sampler and scheduler, USDU, ColorMatch, SeedVR2, blend, dtype, batch index,
+  sampler and scheduler, tiled redraw, ColorMatch, SeedVR2, blend, dtype, batch index,
   image stage, output dimensions, and software versions.
 
 PNG stores these as `parameters` and `krea2pipe` text chunks. JPEG and WebP
@@ -1091,7 +1042,7 @@ src/krea2pipe/
   prompting.py     official Krea 2 prompt-expansion system instructions
   image_ops.py     tensor/PIL conversion, resizing, and tiled scaling
   upscale.py       spandrel model upscaling with tiled inference
-  usdu.py          UltimateSDUpscale
+  tiled_redraw.py  whole-image upscale and ordered diffusion redraw
   conv3d_compat.py cuDNN Conv3d fast path (see "Where the time went")
   seedvr2/         embedded official SeedVR2 implementation (Apache-2.0)
     vae/tiling.py  spatial tiled VAE encode/decode

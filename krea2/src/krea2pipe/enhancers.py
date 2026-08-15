@@ -1,10 +1,8 @@
-"""Deterministic conditioning variance and Krea 2 text-fusion enhancement."""
+"""Deterministic conditioning variance and prompt-adherence enhancement."""
 
 from __future__ import annotations
 
-# Seed variance adapts harukimix/KreaSeedVarianceEnhancer (MIT-0, 1515d23).
-# Text fusion adapts capitan01R/Krea2T-Enhancer (MIT, 6666ffb);
-# see third_party/Krea2T-Enhancer.LICENSE.
+# Third-party provenance and licenses are recorded in THIRD_PARTY_NOTICES.md.
 
 import math
 
@@ -18,7 +16,7 @@ _SEED_VARIANCE_MASK_STREAM = 1
 SEED_VARIANCE_DISTRIBUTIONS = frozenset({"uniform", "gaussian"})
 SEED_VARIANCE_GRANULARITIES = frozenset({"values", "tokens"})
 SEED_VARIANCE_MASK_POSITIONS = frozenset({"beginning", "end"})
-KREA2_ENHANCER_PROFILE_12 = (
+PROMPT_ADHERENCE_PROFILE_12 = (
     1.0,
     1.0,
     1.0,
@@ -32,8 +30,8 @@ KREA2_ENHANCER_PROFILE_12 = (
     4.0,
     1.0,
 )
-KREA2_ENHANCER_CHUNK_PROFILE = (
-    KREA2_ENHANCER_PROFILE_12 + KREA2_ENHANCER_PROFILE_12
+PROMPT_ADHERENCE_CHUNK_PROFILE = (
+    PROMPT_ADHERENCE_PROFILE_12 + PROMPT_ADHERENCE_PROFILE_12
 )
 
 
@@ -182,7 +180,7 @@ def enhanced_text_context(
     *,
     strength: float,
     text_scale: float,
-    chunk_profile: tuple[float, ...] = KREA2_ENHANCER_CHUNK_PROFILE,
+    chunk_profile: tuple[float, ...] = PROMPT_ADHERENCE_CHUNK_PROFILE,
     global_multiplier: float = 15.0,
     relative_delta_cap: float = 0.75,
 ) -> Tensor:

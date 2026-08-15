@@ -32,8 +32,8 @@
 # Identity Edit is an independent layer and requires edit-subject-image when enabled.
 # Use [pipeline-overrides] at the end of this file for intentional deviations.
 #
-# Configuration schema version; must be 2
-config-schema = 2
+# Configuration schema version; must be 3
+config-schema = 3
 # Versioned packaged profile controlling pixel-affecting settings
 pipeline-profile = "seedvr2-blend"
 # Pinned packaged profile revision
@@ -95,6 +95,9 @@ Follow these rules strictly:
 # THEME MODE ONLY: total expansion count; omitted or 0 continues until interrupted,
 # while a positive value is resumable and finite
 # prompt-count = 0
+# Global weighted negative concepts applied to every prompt; comma, semicolon, or
+# newline separates concepts
+negative-prompt = ""
 
 # --- Resolution ---
 # Width and height override aspect-ratio and megapixels only when both are set.
@@ -112,19 +115,20 @@ batch-size = 1
 # Integer seed or 'random' (chosen once at startup)
 seed = "random"
 
-# --- Krea2 Edit ---
+# --- Identity edit ---
 # Edit mode is opt-in and automatically adds the configured identity-edit adapter.
 # The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean
 # RoPE-frame reference tokens.
 # Add edit-scene-image for two-reference placement; runtime ordering is scene first,
 # subject last.
 #
-# KREA2 EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL
-# grounding; omitted disables edit mode
+# IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and
+# Qwen3-VL grounding; omitted disables edit mode
 # edit-subject-image = "/data/krea2/subject.jpg"
-# KREA2 EDIT ONLY: optional scene image placed before the required subject reference
+# IDENTITY EDIT ONLY: optional scene image placed before the required subject
+# reference
 # edit-scene-image = "/data/krea2/scene.jpg"
-# KREA2 EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity
+# IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity
 # boost
 # edit-subject-boost-mask = "/data/krea2/subject-boost-mask.png"
 
@@ -136,9 +140,9 @@ seed = "random"
 # upscale_models, and SEEDVR2
 model-root = "/data/ComfyUI/models"
 
-# --- UltimateSDUpscale ---
+# --- Tiled redraw ---
 # Integer seed or 'random' (chosen once at startup)
-usdu-seed = "random"
+tiled-redraw-seed = "random"
 
 # --- SeedVR2 ---
 # 32-bit integer seed or 'random' (chosen once at startup)
@@ -167,7 +171,7 @@ subdir = "%hostname"
 extension = "jpg"
 # JPEG/WebP quality from 1 to 100; PNG ignores this value
 quality = 100
-# Also write the base / USDU / ColorMatch / SeedVR2 stages
+# Also write the base / tiled redraw / ColorMatch / SeedVR2 stages
 save-intermediates = false
 # Write generated images to disk; source and theme modes require this for resumable
 # completion state
@@ -211,10 +215,10 @@ verbose = false
 
 # --- Pipeline overrides ---
 # Effective packaged profile: seedvr2-blend@1.
-# 2048-class base generation, no USDU, SeedVR2 to 4096, then Nomos plus skin-refiner blend.
+# 2048-class base generation, no tiled redraw, SeedVR2 to 4096, then Nomos plus skin-refiner blend.
 # Uncomment only settings that should intentionally differ from the profile.
 # Run `krea2pipe --config FILE --show-effective-config` to inspect the merge.
 # [pipeline-overrides]
 # steps = 8
 # sampler = "er_sde"
-# run-usdu = false
+# run-tiled-redraw = false

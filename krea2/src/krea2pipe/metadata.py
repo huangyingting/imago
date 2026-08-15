@@ -18,7 +18,8 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+READABLE_SCHEMA_VERSIONS = frozenset({2, SCHEMA_VERSION})
 PNG_KEY = "krea2pipe"
 
 
@@ -58,9 +59,9 @@ def build_generation_manifest(
     seedvr2 = cfg.seedvr2
     edit_system_prompt = cfg.edit_system_prompt
     if cfg.edit_enabled and not edit_system_prompt.strip():
-        from .models.text_encoder import KREA2_EDIT_SYSTEM_PROMPT
+        from .models.text_encoder import IDENTITY_EDIT_SYSTEM_PROMPT
 
-        edit_system_prompt = KREA2_EDIT_SYSTEM_PROMPT
+        edit_system_prompt = IDENTITY_EDIT_SYSTEM_PROMPT
     prompt_metadata: dict[str, Any] = {
         "positive": prompt,
         "negative": cfg.negative_prompt,
@@ -102,7 +103,7 @@ def build_generation_manifest(
                 {"name": _model_id(name), "strength": strength}
                 for name, strength in cfg.resolve_loras()
             ],
-            "usdu_upscaler": _model_id(cfg.upscale_model_name),
+            "tiled_redraw_upscaler": _model_id(cfg.upscale_model_name),
             "blend_upscaler": _model_id(cfg.blend_upscale_model_name),
             "blend_refiner": (
                 _model_id(cfg.blend_refiner_model_name)
@@ -206,19 +207,19 @@ def build_generation_manifest(
             },
         },
         "stages": {
-            "usdu": {
-                "enabled": cfg.run_usdu,
-                "seed": cfg.usdu_seed,
-                "steps": cfg.usdu_steps,
-                "cfg": cfg.usdu_cfg,
-                "sampler": cfg.usdu_sampler_name,
-                "scheduler": cfg.usdu_scheduler,
-                "denoise": cfg.usdu_denoise,
-                "upscale_by": cfg.usdu_upscale_by,
-                "mode": cfg.usdu_mode,
-                "mask_blur": cfg.usdu_mask_blur,
-                "tile_padding": cfg.usdu_tile_padding,
-                "force_uniform_tiles": cfg.usdu_force_uniform_tiles,
+            "tiled_redraw": {
+                "enabled": cfg.run_tiled_redraw,
+                "seed": cfg.tiled_redraw_seed,
+                "steps": cfg.tiled_redraw_steps,
+                "cfg": cfg.tiled_redraw_cfg,
+                "sampler": cfg.tiled_redraw_sampler_name,
+                "scheduler": cfg.tiled_redraw_scheduler,
+                "denoise": cfg.tiled_redraw_denoise,
+                "upscale_by": cfg.tiled_redraw_upscale_by,
+                "traversal": cfg.tiled_redraw_traversal,
+                "mask_blur": cfg.tiled_redraw_mask_blur,
+                "tile_padding": cfg.tiled_redraw_tile_padding,
+                "force_uniform_tiles": cfg.tiled_redraw_force_uniform_tiles,
             },
             "color_match": {
                 "enabled": cfg.run_color_match,
@@ -307,7 +308,7 @@ def read_generation_manifest(path: str | os.PathLike) -> dict[str, Any] | None:
     if (
         not isinstance(manifest, dict)
         or manifest.get("schema") != SCHEMA
-        or manifest.get("schema_version") != SCHEMA_VERSION
+        or manifest.get("schema_version") not in READABLE_SCHEMA_VERSIONS
     ):
         raise ValueError(f"unsupported {PNG_KEY} metadata in {file}")
     return manifest

@@ -4,7 +4,7 @@ A config file keeps operational settings at the top level and may contain one
 ``[pipeline-overrides]`` table for explicit deviations from its selected
 versioned profile, e.g.::
 
-    config-schema = 2
+    config-schema = 3
     pipeline-profile = "seedvr2-blend"
     profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
@@ -15,7 +15,7 @@ versioned profile, e.g.::
     [pipeline-overrides]
     steps = 8
 
-Schema 2 is mandatory. Applying a profile replaces versioned profile intent
+Schema 3 is mandatory. Applying a profile replaces versioned profile intent
 while preserving operational values.
 ``krea2pipe --generate-config`` derives a complete template from the same
 argument parser, keeping the template and runtime defaults in sync.
@@ -108,10 +108,10 @@ _HELP_OVERRIDES = {
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, upscale_models, and SEEDVR2",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
-    "edit_subject_image": "KREA2 EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
-    "edit_scene_image": "KREA2 EDIT ONLY: optional scene image placed before the required subject reference",
-    "edit_subject_boost_mask": "KREA2 EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
-    "edit_prompt_prefix": "KREA2 EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
+    "edit_subject_image": "IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
+    "edit_scene_image": "IDENTITY EDIT ONLY: optional scene image placed before the required subject reference",
+    "edit_subject_boost_mask": "IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
+    "edit_prompt_prefix": "IDENTITY EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
     "output_dir": "Image output root; it may be removed while the service is idle without losing queue completion state; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
@@ -121,8 +121,8 @@ _HELP_OVERRIDES = {
     "service_mode": "Run the loopback monitoring and generated-image management API alongside persistent source or theme processing; CLI --prompt and --reset-status do not start it",
     "api_host": "Numeric loopback IP address for the HTTP API, normally 127.0.0.1; hostnames and non-loopback bindings are rejected",
     "api_port": "Unused TCP port from 1 to 65535 for the HTTP API",
-    "run_usdu": "Run UltimateSDUpscale after base generation",
-    "run_color_match": "Run the standalone ColorMatch stage after UltimateSDUpscale",
+    "run_tiled_redraw": "Run tiled redraw after base generation",
+    "run_color_match": "Run ColorMatch after tiled redraw",
     "run_seedvr2": "Run the SeedVR2 diffusion upscaler",
     "run_blend": "Run the separate model-upscale/Lanczos blend after SeedVR2",
     "dtype": "Model compute precision; bfloat16 is recommended for the target A100, float16 improves compatibility, and float32 is for debugging",
@@ -153,7 +153,7 @@ _GROUP_INTROS = {
         "Prompt adherence strengthens Krea 2's text-fusion path and can be combined cautiously with seed variance.",
         "Negative-conditioning guidance evaluates an independent weighted negative-conditioning branch.",
     ),
-    "Krea2 Edit": (
+    "Identity edit": (
         "Edit mode is opt-in and automatically adds the configured identity-edit adapter.",
         "The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean RoPE-frame reference tokens.",
         "Add edit-scene-image for two-reference placement; runtime ordering is scene first, subject last.",
@@ -319,7 +319,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
             "# [pipeline-overrides]",
             "# steps = 8",
             "# sampler = \"er_sde\"",
-            "# run-usdu = false",
+            "# run-tiled-redraw = false",
         )
     )
     return "\n".join(lines) + "\n"
@@ -413,7 +413,7 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
     if missing_metadata:
         missing = ", ".join(sorted(missing_metadata))
         raise SystemExit(
-            f"{file}: schema-2 configuration requires {missing}"
+            f"{file}: schema-3 configuration requires {missing}"
         )
 
     schema = profile_metadata.get("config-schema")
