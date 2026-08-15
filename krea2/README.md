@@ -127,6 +127,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | Qwen3-VL text conditioning | `models/text_encoder.py` |
 | Krea 2 sampling and VAE | `pipeline.py`, `sampling.py`, `models/{dit,vae}.py` |
 | Seed variance and prompt adherence | `enhancers.py` |
+| Weighted negative-conditioning guidance | `negative_prompt.py`, `models/text_encoder.py` |
 | Grounded identity editing | `edit.py`, `models/text_encoder.py` |
 | Resolution and image output | `resolution.py`, `image_output.py` |
 | Optional standalone color transfer | `color_match.py` |
@@ -394,6 +395,49 @@ variance. `tokens` makes the percentage select whole token vectors instead of
 individual scalar values. To combine both methods, begin conservatively with
 `prompt-adherence-strength = 0.5` and keep `prompt-adherence-text-scale = 1.0`;
 the upstream profile is intentionally aggressive at full strength.
+
+### Negative-conditioning guidance
+
+For a separate negative-conditioning branch while preserving Turbo's native
+positive evaluation, use negative-conditioning guidance:
+
+```toml
+negative-prompt = "(extra limbs:1.5), (reversed foot:1.5)"
+
+[pipeline-overrides]
+cfg = 1.0
+negative-guidance-strength = 0.2
+negative-guidance-steps = 5
+```
+
+During the first `negative-guidance-steps`, Krea2Pipe evaluates the positive
+and negative conditioning independently, adds
+`strength * (positive - negative)` to the positive output, and returns that
+result without mean, standard-deviation, or rescale adjustment. Later steps
+evaluate only the positive branch. Within a guided step, strength `0.2` is
+mathematically equivalent to ordinary CFG `1.2`. A step value above the active
+schedule covers every available step; strength `0` disables the second DiT
+evaluation entirely.
+
+`negative-guidance-strength` accepts `0..1` and cannot be combined with CFG
+above 1. The same guidance is applied to text-to-image, Identity Edit, and USDU
+redraws. ASCII or Chinese commas and semicolons, plus newlines, separate
+negative concepts. Override the TOML value for one CLI image:
+
+```bash
+krea2pipe --config FILE \
+  --prompt "A studio portrait with natural hands" \
+  --negative-prompt "extra fingers, blurry face"
+```
+
+Individual concepts can use positive magnitudes in the separate negative
+prompt, for example `(extra limbs:1.4), (bad reflection:1.1)`. Each magnitude
+scales that concept's Qwen hidden-state displacement from a length-matched
+neutral row before the independent negative DiT pass. Unweighted concepts use
+`1.0`. Fixed negative conditioning is cached by exact prompt text, so subsequent
+generations also reuse its prepared DiT context. If
+`negative-guidance-strength = 0` and ordinary CFG is also `1`, the negative
+branch is skipped completely.
 
 ### Krea2 identity edit
 

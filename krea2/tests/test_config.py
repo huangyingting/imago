@@ -99,6 +99,37 @@ def test_one_shot_prompt_keeps_toml_generation_settings(tmp_path):
     assert args.prompt == "a fox"
 
 
+def test_negative_prompt_supports_toml_and_cli_override(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        'negative-prompt = "extra fingers, watermark"\n',
+    )
+
+    configured = parse_args(["--config", str(file)])
+    overridden = parse_args([
+        "--config",
+        str(file),
+        "--prompt",
+        "a portrait",
+        "--negative-prompt",
+        "blurry face",
+    ])
+
+    assert configured.negative_prompt == "extra fingers, watermark"
+    assert overridden.negative_prompt == "blurry face"
+
+
+def test_negative_prompt_defaults_to_disabled_when_omitted_or_empty(tmp_path):
+    omitted = tmp_path / "omitted.toml"
+    empty = tmp_path / "empty.toml"
+    _write_config(omitted, "")
+    _write_config(empty, 'negative-prompt = ""\n')
+
+    assert parse_args(["--config", str(omitted)]).negative_prompt == ""
+    assert parse_args(["--config", str(empty)]).negative_prompt == ""
+
+
 def test_config_rejects_unknown_options(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(file, "stpes = 8\n")

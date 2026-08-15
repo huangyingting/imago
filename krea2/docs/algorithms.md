@@ -114,6 +114,28 @@ conditioning shape is:
 The DiT reshapes this to `(B, L, 12, 2560)` before applying the text-fusion
 path. A batch-one context is expanded to the image batch without re-encoding.
 
+### Weighted negative conditioning
+
+The separate negative prompt recognizes `(concept:weight)` expressions with
+positive magnitudes. A fast Qwen tokenizer maps weighted spans on the exact
+full production chat string, and its token IDs must equal the IDs from the
+production tokenizer. Grounded prompts perform this check after image
+placeholders have expanded, so their text positions include the visual-token
+prefix.
+
+For a selected token hidden state `H`, neutral hidden state `H0`, and magnitude
+`w > 0`, conditioning is:
+
+```text
+H_weighted = H0 + abs(w) * (H - H0)
+```
+
+The neutral row has the same sequence length and uses Qwen's pad token. In
+grounded mode it retains the original visual embeddings, position IDs, visual
+mask, and deep-stack features. Unweighted concepts use magnitude `1`, which
+leaves normal conditioning unchanged. The resulting conditioning is evaluated
+only by the independent negative DiT branch.
+
 ### Prompt adherence
 
 Prompt adherence modifies Krea 2's existing text-fusion representation rather
@@ -400,9 +422,24 @@ requires them:
 guided = negative + cfg * (positive - negative)
 ```
 
-At `cfg = 1`, the standard Krea 2 path skips unnecessary negative guidance.
+At `cfg = 1`, the standard Krea 2 path skips unnecessary
+negative-conditioning evaluation.
 Identity Edit reuses prepared reference context across positive and negative
 passes where possible.
+
+Negative-conditioning guidance is an independent configuration mode:
+
+```text
+guided = positive + strength * (positive - negative)
+```
+
+The guided output is returned without mean, standard-deviation, or rescale
+adjustment. The equation is used only for the configured number of initial
+guidance steps; later steps return the positive prediction directly. Strength
+`0.2` is therefore equivalent to ordinary CFG `1.2` within those early steps,
+while keeping the positive evaluation and additional negative-conditioning
+guidance amount
+explicit. Strength `0` skips every negative pass. This mode requires `cfg = 1`.
 
 ## Identity Edit
 

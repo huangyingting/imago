@@ -345,6 +345,88 @@ def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
     assert calls == [1.0, 3.0]
 
 
+def test_negative_conditioning_guidance_applies_unmodified_direction():
+    positive_output = torch.tensor([[[[1.0, 2.0, 4.0]]]])
+    guidance_direction = torch.tensor([[[[1.0, 0.0, 3.0]]]])
+    negative_output = positive_output - guidance_direction
+
+    denoiser = Krea2Pipeline._negative_conditioning_denoiser(
+        lambda _x, _sigma: positive_output,
+        lambda _x, _sigma: negative_output,
+        0.2,
+        5,
+    )
+    output = denoiser(
+        torch.zeros_like(positive_output),
+        torch.tensor(1.0),
+    )
+
+    assert torch.allclose(
+        output,
+        positive_output + 0.2 * guidance_direction,
+    )
+    assert output.mean() != positive_output.mean()
+    assert output.std(unbiased=False) != positive_output.std(unbiased=False)
+
+
+def test_negative_conditioning_guidance_stops_after_configured_steps():
+    calls = {"positive": 0, "negative": 0}
+
+    def positive(x, _sigma):
+        calls["positive"] += 1
+        return torch.full_like(x, 3.0)
+
+    def negative(x, _sigma):
+        calls["negative"] += 1
+        return torch.full_like(x, 1.0)
+
+    denoiser = Krea2Pipeline._negative_conditioning_denoiser(
+        positive,
+        negative,
+        0.2,
+        2,
+    )
+    outputs = [
+        denoiser(torch.zeros(1), torch.tensor(1.0))
+        for _ in range(4)
+    ]
+
+    assert calls == {"positive": 4, "negative": 2}
+    assert [output.item() for output in outputs] == pytest.approx(
+        [3.4, 3.4, 3.0, 3.0]
+    )
+
+
+def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    built = []
+
+    def make_denoiser(cond, *_args):
+        value = float(cond.item())
+        built.append(value)
+        return lambda x, _sigma: torch.full_like(x, value)
+
+    def run_sample(make_denoiser, latent, *_args):
+        denoiser = make_denoiser(latent)
+        return denoiser(latent, torch.tensor(1.0))
+
+    monkeypatch.setattr(pipe, "_make_denoiser", make_denoiser)
+    monkeypatch.setattr(pipe, "_run_sample", run_sample)
+    latent = pipe.empty_latent(32, 32)
+
+    output = pipe.sample(
+        torch.tensor(3.0),
+        latent,
+        seed=1,
+        steps=1,
+        negative_cond=torch.tensor(1.0),
+        negative_guidance_strength=0.0,
+    )
+
+    assert built == [3.0]
+    assert torch.equal(output, torch.full_like(latent, 3.0))
+
+
 def test_prepare_edit_sources_encodes_pixel_fit_before_sampling(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     encoded_shapes = []
@@ -395,6 +477,76 @@ def test_grounded_conditioning_cache_uses_reference_hashes():
     )
 
     assert encoder.calls == 2
+    assert second is first
+    assert third is not first
+
+
+def test_weighted_negative_conditioning_cache_uses_prompt_text():
+    pipe = Krea2Pipeline(
+        Krea2Models(device="cpu", dtype=torch.float32)
+    )
+
+    class Encoder:
+        calls = []
+
+        def encode_weighted(self, prompt):
+            self.calls.append(prompt)
+            return torch.full((1, 1, 1), float(len(self.calls)))
+
+    encoder = Encoder()
+    pipe._text_encoder = encoder
+
+    first = pipe.encode_prompt_weighted("(extra limbs:1.5)")
+    second = pipe.encode_prompt_weighted("(extra limbs:1.5)")
+    third = pipe.encode_prompt_weighted("(reversed foot:1.5)")
+
+    assert encoder.calls == [
+        "(extra limbs:1.5)",
+        "(reversed foot:1.5)",
+    ]
+    assert second is first
+    assert third is not first
+
+
+def test_grounded_weighted_cache_includes_negative_prompt():
+    pipe = Krea2Pipeline(
+        Krea2Models(device="cpu", dtype=torch.float32)
+    )
+
+    class Encoder:
+        calls = []
+
+        def encode_grounded_weighted(
+            self,
+            prompt,
+            _references,
+            _grounding_px,
+            _system_prompt,
+        ):
+            self.calls.append(prompt)
+            return prompt
+
+    encoder = Encoder()
+    pipe._text_encoder = encoder
+    reference = torch.zeros(1, 16, 16, 3)
+
+    first = pipe.encode_grounded_weighted(
+        "extra fingers",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+    second = pipe.encode_grounded_weighted(
+        "extra fingers",
+        [reference.clone()],
+        reference_keys=("sha256-a",),
+    )
+    third = pipe.encode_grounded_weighted(
+        "blurry face",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+
+    assert encoder.calls == ["extra fingers", "blurry face"]
     assert second is first
     assert third is not first
 

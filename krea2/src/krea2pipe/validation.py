@@ -23,6 +23,7 @@ from . import (
 )
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .negative_prompt import validate_negative_prompt
 from .profiles import CONFIG_SCHEMA
 from .quantization import parse_quantized_checkpoint
 from .seedvr2 import FP8_BACKENDS
@@ -131,6 +132,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("seed", cfg.seed),
         ("api-port", cfg.api_port),
         ("edit-grounding-px", cfg.edit_grounding_px),
+        ("negative-guidance-steps", cfg.negative_guidance_steps),
     ):
         _integer(value, option)
     for option, value in (
@@ -141,6 +143,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("seed-variance-mask-percent", cfg.seed_variance_mask_percent),
         ("prompt-adherence-strength", cfg.prompt_adherence_strength),
         ("prompt-adherence-text-scale", cfg.prompt_adherence_text_scale),
+        ("negative-guidance-strength", cfg.negative_guidance_strength),
         ("edit-lora-strength", cfg.edit_lora_strength),
         ("edit-subject-boost", cfg.edit_subject_boost),
         ("edit-scene-boost", cfg.edit_scene_boost),
@@ -159,9 +162,11 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
+    validate_negative_prompt(cfg.negative_prompt)
     loaders.normalize_model_root(cfg.model_root)
     _positive(cfg.batch_size, "batch-size")
     _positive(cfg.steps, "steps")
+    _positive(cfg.negative_guidance_steps, "negative-guidance-steps")
     _positive(cfg.megapixels, "megapixels")
     _positive(cfg.multiple_of, "multiple-of")
     if cfg.multiple_of % 8:
@@ -170,6 +175,23 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     if cfg.quality > 100:
         raise ValueError("quality must be between 1 and 100")
     _positive(cfg.cfg, "cfg")
+    if not 0 <= cfg.negative_guidance_strength <= 1:
+        raise ValueError(
+            "negative-guidance-strength must be between 0 and 1"
+        )
+    if cfg.negative_guidance_strength:
+        if cfg.cfg != 1.0:
+            raise ValueError(
+                "negative-guidance-strength requires cfg=1"
+            )
+        if cfg.run_usdu and cfg.usdu_cfg != 1.0:
+            raise ValueError(
+                "negative-guidance-strength requires usdu-cfg=1"
+            )
+        if not cfg.negative_prompt.strip():
+            raise ValueError(
+                "negative-guidance-strength requires a negative prompt"
+            )
     if cfg.dtype not in {torch.bfloat16, torch.float16, torch.float32}:
         raise ValueError(f"unsupported model dtype {cfg.dtype}")
     if cfg.fp8_backend not in WEIGHT_ONLY_FP8_BACKENDS:
@@ -267,7 +289,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         if not 0 <= cfg.usdu_denoise <= 1:
             raise ValueError("usdu-denoise must be between 0 and 1")
         if cfg.usdu_cfg != 1.0:
-            raise ValueError("USDU cfg must be 1.0; negative guidance is not implemented")
+            raise ValueError("USDU cfg must be 1.0; non-unit CFG is not implemented")
         if not 0 <= cfg.usdu_seed <= (1 << 64) - 1:
             raise ValueError("usdu-seed must be an unsigned 64-bit integer")
         if cfg.usdu_mask_blur < 0:

@@ -111,6 +111,14 @@ def test_preflight_creates_and_probes_the_resolved_output_destination(
             {"prompt_adherence_text_scale": 0.1},
             "prompt-adherence-text-scale must be between 0.25 and 4",
         ),
+        (
+            {"negative_guidance_strength": 1.1},
+            "negative-guidance-strength must be between 0 and 1",
+        ),
+        (
+            {"negative_guidance_steps": 0},
+            "negative-guidance-steps must be greater than zero",
+        ),
     ],
 )
 def test_settings_reject_invalid_values(changes, message):
