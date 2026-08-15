@@ -38,6 +38,8 @@ _COMMON = {
     "seed-variance-mask-starts-at": "beginning",
     "prompt-adherence-strength": 0.0,
     "prompt-adherence-text-scale": 1.0,
+    "negative-guidance-strength": 0.0,
+    "negative-guidance-steps": 5,
     "dit-model": "moodyKrea2Mix_v50BF16.safetensors",
     "text-encoder-model": "qwen3vl_4b_bf16.safetensors",
     "vae": "qwen_image_vae.safetensors",

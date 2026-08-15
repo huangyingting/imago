@@ -101,6 +101,9 @@ _HELP_OVERRIDES = {
     "reconcile_interval": "SOURCE MODE ONLY: filesystem events ingest new files immediately; this full metadata scan recovers missed events, and 0 consumes current files then exits",
     "theme": "THEME MODE: subject and requirements that resident Qwen expands into image prompts",
     "theme_system_prompt": "THEME MODE ONLY: editable Qwen expansion instructions; the generated value is Krea 2's official system prompt",
+    "negative_prompt": "Global weighted negative concepts applied to every prompt; comma, semicolon, or newline separates concepts",
+    "negative_guidance_strength": "Negative-conditioning guidance strength; 0 disables and 0.2 adds 20% of the direction away from negative conditioning",
+    "negative_guidance_steps": "Number of initial sampling steps that evaluate negative conditioning; values above total steps cover the full schedule",
     "prompt_count": "THEME MODE ONLY: total expansion count; omitted or 0 continues until interrupted, while a positive value is resumable and finite",
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, upscale_models, and SEEDVR2",
@@ -148,6 +151,7 @@ _GROUP_INTROS = {
         "Both enhancers are opt-in; their zero-strength defaults preserve the original conditioning exactly.",
         "Seed variance derives a separate deterministic conditioning-noise seed for every batch image.",
         "Prompt adherence strengthens Krea 2's text-fusion path and can be combined cautiously with seed variance.",
+        "Negative-conditioning guidance evaluates an independent weighted negative-conditioning branch.",
     ),
     "Krea2 Edit": (
         "Edit mode is opt-in and automatically adds the configured identity-edit adapter.",

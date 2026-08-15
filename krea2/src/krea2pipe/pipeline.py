@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import gc
 import logging
+import math
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from numbers import Real
 
 import torch
 from torch import Tensor
@@ -56,6 +58,7 @@ class Krea2Pipeline:
         )
         self._frequency_cache: OrderedDict[tuple, Tensor] = OrderedDict()
         self._schedule_cache: OrderedDict[tuple, Tensor] = OrderedDict()
+        self._weighted_prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
         self._grounded_cache: OrderedDict[tuple, Tensor] = OrderedDict()
         self._edit_source_cache: OrderedDict[
             tuple, tuple[tuple[Tensor, ...], bool]
@@ -136,6 +139,22 @@ class Krea2Pipeline:
         """Encode text to ``(1, seq, txtlayers*txtdim)`` conditioning."""
         return self.text_encoder.encode(prompt)
 
+    def encode_prompt_weighted(self, prompt: str) -> Tensor:
+        """Encode CFG negative text with ``(concept:weight)`` syntax."""
+        with self._sampler_cache_lock:
+            cached = self._weighted_prompt_cache.get(prompt)
+            if cached is not None:
+                self._weighted_prompt_cache.move_to_end(prompt)
+                return cached
+        conditioning = self.text_encoder.encode_weighted(prompt)
+        with self._sampler_cache_lock:
+            return self._remember(
+                self._weighted_prompt_cache,
+                prompt,
+                conditioning,
+                max_entries=8,
+            )
+
     def encode_grounded(
         self,
         prompt: str,
@@ -159,6 +178,45 @@ class Krea2Pipeline:
                     self._grounded_cache.move_to_end(cache_key)
                     return cached
         conditioning = self.text_encoder.encode_grounded(
+            prompt,
+            references,
+            grounding_px,
+            system_prompt,
+        )
+        if reference_keys is None:
+            return conditioning
+        with self._sampler_cache_lock:
+            return self._remember(
+                self._grounded_cache,
+                cache_key,
+                conditioning,
+                max_entries=8,
+            )
+
+    def encode_grounded_weighted(
+        self,
+        prompt: str,
+        references: list[Tensor],
+        grounding_px: int = 768,
+        system_prompt: str = "",
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> Tensor:
+        """Encode grounded CFG negative text with weighted concepts."""
+        cache_key = (
+            "weighted",
+            prompt,
+            grounding_px,
+            system_prompt,
+            reference_keys,
+        )
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                cached = self._grounded_cache.get(cache_key)
+                if cached is not None:
+                    self._grounded_cache.move_to_end(cache_key)
+                    return cached
+        conditioning = self.text_encoder.encode_grounded_weighted(
             prompt,
             references,
             grounding_px,
@@ -363,7 +421,6 @@ class Krea2Pipeline:
             prompt_adherence_text_scale,
         )
         freqs = self._prepare_frequencies(latent, context.shape[1])
-
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
             if context.shape[0] not in (1, x.shape[0]):
                 raise ValueError(
@@ -409,7 +466,6 @@ class Krea2Pipeline:
             subject_boost_mask=subject_boost_mask,
             prepared_sources=prepared_sources,
         )
-
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
             output = edit.edit_forward(
                 self.dit,
@@ -432,6 +488,62 @@ class Krea2Pipeline:
             )
 
         return denoise
+
+    @staticmethod
+    def _negative_conditioning_denoiser(
+        positive,
+        negative,
+        strength: float,
+        guidance_steps: int,
+    ):
+        step = 0
+
+        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            nonlocal step
+            if step >= guidance_steps:
+                return positive(x, sigma)
+            step += 1
+            negative_output = negative(x, sigma)
+            positive_output = positive(x, sigma)
+            return positive_output + strength * (
+                positive_output - negative_output
+            )
+
+        return denoise
+
+    @staticmethod
+    def _validate_guidance_settings(
+        cfg: float,
+        negative_cond: Tensor | None,
+        negative_guidance_strength: float,
+        negative_guidance_steps: int,
+    ) -> None:
+        strength = negative_guidance_strength
+        if (
+            isinstance(strength, bool)
+            or not isinstance(strength, Real)
+            or not math.isfinite(strength)
+            or not 0 <= strength <= 1
+        ):
+            raise ValueError(
+                "negative-conditioning guidance strength must be between 0 and 1"
+            )
+        if cfg != 1.0 and strength:
+            raise ValueError(
+                "negative-conditioning guidance requires cfg=1"
+            )
+        if (cfg != 1.0 or strength) and negative_cond is None:
+            raise ValueError(
+                "guided sampling requires negative conditioning"
+            )
+        if (
+            isinstance(negative_guidance_steps, bool)
+            or not isinstance(negative_guidance_steps, int)
+            or negative_guidance_steps <= 0
+        ):
+            raise ValueError(
+                "negative-conditioning guidance steps must be a positive integer"
+            )
 
     def _run_sample(
         self,
@@ -502,10 +614,16 @@ class Krea2Pipeline:
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
         negative_cond: Tensor | None = None,
+        negative_guidance_strength: float = 0.0,
+        negative_guidance_steps: int = 5,
     ) -> Tensor:
         """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
-        if cfg != 1.0 and negative_cond is None:
-            raise ValueError("cfg other than 1 requires negative conditioning")
+        self._validate_guidance_settings(
+            cfg,
+            negative_cond,
+            negative_guidance_strength,
+            negative_guidance_steps,
+        )
 
         def make_denoiser(latent_image: Tensor):
             positive = self._make_denoiser(
@@ -514,7 +632,7 @@ class Krea2Pipeline:
                 prompt_adherence_strength,
                 prompt_adherence_text_scale,
             )
-            if cfg == 1.0:
+            if cfg == 1.0 and not negative_guidance_strength:
                 return positive
             negative = self._make_denoiser(
                 negative_cond,
@@ -522,6 +640,13 @@ class Krea2Pipeline:
                 prompt_adherence_strength,
                 prompt_adherence_text_scale,
             )
+            if negative_guidance_strength:
+                return self._negative_conditioning_denoiser(
+                    positive,
+                    negative,
+                    negative_guidance_strength,
+                    negative_guidance_steps,
+                )
             return self._guided_denoiser(positive, negative, cfg)
 
         return self._run_sample(
@@ -616,10 +741,16 @@ class Krea2Pipeline:
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
         source_cache_key: tuple | None = None,
+        negative_guidance_strength: float = 0.0,
+        negative_guidance_steps: int = 5,
     ) -> Tensor:
         """Sample a Krea2 in-context edit from clean source references."""
-        if cfg != 1.0 and negative_cond is None:
-            raise ValueError("cfg other than 1 requires negative conditioning")
+        self._validate_guidance_settings(
+            cfg,
+            negative_cond,
+            negative_guidance_strength,
+            negative_guidance_steps,
+        )
 
         def make_denoiser(latent_image: Tensor):
             options = {
@@ -663,7 +794,7 @@ class Krea2Pipeline:
                 prepared_sources=prepared_sources,
                 **options,
             )
-            if cfg == 1.0:
+            if cfg == 1.0 and not negative_guidance_strength:
                 return positive
             negative = self._make_edit_denoiser(
                 negative_cond,
@@ -672,6 +803,13 @@ class Krea2Pipeline:
                 prepared_sources=prepared_sources,
                 **options,
             )
+            if negative_guidance_strength:
+                return self._negative_conditioning_denoiser(
+                    positive,
+                    negative,
+                    negative_guidance_strength,
+                    negative_guidance_steps,
+                )
             return self._guided_denoiser(positive, negative, cfg)
 
         return self._run_sample(

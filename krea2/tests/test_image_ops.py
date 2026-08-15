@@ -285,6 +285,8 @@ def test_usdu_model_upscale_keeps_512_tiles(monkeypatch):
 
 
 def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
+    sample_calls = []
+
     class FakePipeline:
         device = "cpu"
 
@@ -293,7 +295,14 @@ def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
             return image
 
         @staticmethod
-        def sample(_cond, latent, **_kwargs):
+        def sample(_cond, latent, **kwargs):
+            sample_calls.append(
+                (
+                    kwargs["negative_cond"],
+                    kwargs["negative_guidance_strength"],
+                    kwargs["negative_guidance_steps"],
+                )
+            )
             return latent
 
         @staticmethod
@@ -313,7 +322,16 @@ def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
         mask_blur=0,
         force_uniform_tiles=False,
     )
-    worker = usdu.UltimateSDUpscale(FakePipeline(), None, None, params)
+    negative_cond = torch.ones(1, 3, 8)
+    worker = usdu.UltimateSDUpscale(
+        FakePipeline(),
+        None,
+        None,
+        params,
+        negative_cond=negative_cond,
+        negative_guidance_strength=0.2,
+        negative_guidance_steps=4,
+    )
     parallel = worker._process_tile(images, mask)
 
     monkeypatch.setattr(
@@ -326,6 +344,10 @@ def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
     assert all(
         actual.tobytes() == expected.tobytes()
         for actual, expected in zip(parallel, serial)
+    )
+    assert all(
+        cond is negative_cond and strength == 0.2 and steps == 4
+        for cond, strength, steps in sample_calls
     )
 
 

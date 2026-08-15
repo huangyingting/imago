@@ -26,6 +26,7 @@ from dataclasses import dataclass
 import torch
 from PIL import Image, ImageDraw, ImageFilter
 from torch import Tensor
+
 from tqdm.auto import tqdm
 
 from .image_ops import pil_to_tensor, tensor_to_pil
@@ -148,11 +149,23 @@ class USDUParams:
 
 
 class UltimateSDUpscale:
-    def __init__(self, pipeline, cond: Tensor, upscale_model, params: USDUParams):
+    def __init__(
+        self,
+        pipeline,
+        cond: Tensor,
+        upscale_model,
+        params: USDUParams,
+        negative_cond: Tensor | None = None,
+        negative_guidance_strength: float = 0.0,
+        negative_guidance_steps: int = 5,
+    ):
         self.pipe = pipeline
         self.cond = cond
         self.upscale_model = upscale_model
         self.p = params
+        self.negative_cond = negative_cond
+        self.negative_guidance_strength = negative_guidance_strength
+        self.negative_guidance_steps = negative_guidance_steps
 
     # --- step 1: whole-image upscale ------------------------------------------
     def _upscale(self, images: list[Image.Image],
@@ -227,6 +240,9 @@ class UltimateSDUpscale:
             self.cond, latent, seed=p.seed, steps=p.steps, cfg=p.cfg,
             sampler_name=p.sampler_name, scheduler=p.scheduler, denoise=p.denoise,
             force_full_denoise=False, disable_pbar=True, latent_is_empty=False,
+            negative_cond=self.negative_cond,
+            negative_guidance_strength=self.negative_guidance_strength,
+            negative_guidance_steps=self.negative_guidance_steps,
         )
         decoded = self.pipe.vae_decode(samples)
         def composite(item):
@@ -301,6 +317,23 @@ class UltimateSDUpscale:
         return torch.cat([pil_to_tensor(item) for item in result], dim=0)
 
 
-def ultimate_sd_upscale(pipeline, image: Tensor, cond: Tensor, upscale_model,
-                        params: USDUParams) -> Tensor:
-    return UltimateSDUpscale(pipeline, cond, upscale_model, params).run(image)
+def ultimate_sd_upscale(
+    pipeline,
+    image: Tensor,
+    cond: Tensor,
+    upscale_model,
+    params: USDUParams,
+    *,
+    negative_cond: Tensor | None = None,
+    negative_guidance_strength: float = 0.0,
+    negative_guidance_steps: int = 5,
+) -> Tensor:
+    return UltimateSDUpscale(
+        pipeline,
+        cond,
+        upscale_model,
+        params,
+        negative_cond,
+        negative_guidance_strength,
+        negative_guidance_steps,
+    ).run(image)

@@ -48,7 +48,7 @@ flowchart TB
 
     subgraph Inference
         PIPE[pipeline.py]
-        EDIT[edit.py and enhancers.py]
+        EDIT[edit.py, enhancers.py, and negative_prompt.py]
         STAGES[usdu.py, seedvr2, blend.py]
     end
 
@@ -275,6 +275,10 @@ quantization backend produces a distinct key.
 Theme expansion uses the same resident text encoder as image conditioning.
 SeedVR2 has its own cache policy because it can offload or retain its DiT
 independently.
+
+Weighted negative syntax is resolved before conditioning. Negative-conditioning
+guidance keeps positive and weighted-negative conditioning independent and
+evaluates both per step without output-statistics normalization.
 
 ### Quantization boundary
 

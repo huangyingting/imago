@@ -21,8 +21,13 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 from safetensors.torch import load_file
-from transformers import Qwen2Tokenizer
+from transformers import Qwen2Tokenizer, Qwen2TokenizerFast
 
+from ..negative_prompt import (
+    TokenWeight,
+    map_token_weights,
+    parse_weighted_negative_prompt,
+)
 from ..prompting import EXPANSION_SYSTEM_PROMPT
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
@@ -184,6 +189,7 @@ def image_analysis_template(image_count: int, system_prompt: str = "") -> str:
 
 @dataclass(frozen=True)
 class _MultimodalPrompt:
+    conversation: str
     tokens: list[int]
     input_ids: torch.Tensor
     inputs_embeds: torch.Tensor
@@ -362,6 +368,7 @@ class Krea2TextEncoder(torch.nn.Module):
         self.device = torch.device(device)
         self.dtype = dtype
         self.tokenizer = Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR)
+        self._offset_tokenizer = None
         self.lm_head = None
         self.checkpoint = checkpoint
         self.config = Qwen3VLConfig(**QWEN3VL_4B_CONFIG)
@@ -646,6 +653,14 @@ class Krea2TextEncoder(torch.nn.Module):
     def tokenize(self, prompt: str) -> list[int]:
         return self.tokenizer(KREA2_TEMPLATE.format(prompt), add_special_tokens=False)["input_ids"]
 
+    @property
+    def offset_tokenizer(self):
+        if self._offset_tokenizer is None:
+            self._offset_tokenizer = Qwen2TokenizerFast.from_pretrained(
+                TOKENIZER_DIR
+            )
+        return self._offset_tokenizer
+
     @staticmethod
     def _template_end(tokens: list[int]) -> int:
         """Encode text and remove the fixed chat-template prefix."""
@@ -665,9 +680,60 @@ class Krea2TextEncoder(torch.nn.Module):
         """Returns conditioning of shape (1, seq, len(tap_layers) * hidden_size)."""
         self.to_device()
         tokens = self.tokenize(prompt)
+        try:
+            stacked = self._encode_text_tokens(tokens)
+            return self._flatten_conditioning(
+                stacked,
+                self._template_end(tokens),
+            )
+        finally:
+            self.offload()
+
+    @torch.no_grad()
+    def encode_weighted(self, prompt: str) -> torch.Tensor:
+        """Encode CFG text with ``(concept:weight)`` token magnitudes."""
+        parsed = parse_weighted_negative_prompt(prompt)
+        if not parsed.spans:
+            return self.encode(prompt)
+        conversation, prompt_start, _ = self._format_prompt_template(
+            KREA2_TEMPLATE,
+            parsed.text,
+        )
+        tokens = self.tokenizer(
+            conversation,
+            add_special_tokens=False,
+        )["input_ids"]
+        template_end = self._template_end(tokens)
+        token_weights = self._token_weights(
+            conversation,
+            tokens,
+            parsed,
+            prompt_start,
+        )
+        if any(item.index < template_end for item in token_weights):
+            raise ValueError(
+                "weighted negative concept mapped into the stripped chat prefix"
+            )
+
+        self.to_device()
+        try:
+            stacked = self._encode_text_tokens(tokens)
+            pad = self.tokenizer.pad_token_id
+            if pad is None:
+                pad = self.config.text_config.bos_token_id
+            neutral = self._encode_text_tokens([pad] * len(tokens))
+            stacked = self._apply_token_magnitudes(
+                stacked,
+                neutral,
+                token_weights,
+            )
+            return self._flatten_conditioning(stacked, template_end)
+        finally:
+            self.offload()
+
+    def _encode_text_tokens(self, tokens: list[int]) -> torch.Tensor:
         input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
         attention_mask = torch.ones_like(input_ids)
-
         out = self.model(
             input_ids=input_ids,
             attention_mask=attention_mask,
@@ -676,13 +742,74 @@ class Krea2TextEncoder(torch.nn.Module):
         )
         stacked = torch.stack([out.hidden_states[i] for i in self.tap_layers], dim=2)  # (B, seq, n, dim)
         del out
+        return stacked
 
-        template_end = self._template_end(tokens)
+    @staticmethod
+    def _flatten_conditioning(
+        stacked: torch.Tensor,
+        template_end: int,
+    ) -> torch.Tensor:
         stacked = stacked[:, template_end:]
         b, seq, n, h = stacked.shape
-        cond = stacked.reshape(b, seq, n * h)
-        self.offload()
-        return cond
+        return stacked.reshape(b, seq, n * h)
+
+    @staticmethod
+    def _apply_token_magnitudes(
+        stacked: torch.Tensor,
+        neutral: torch.Tensor | None,
+        token_weights: tuple[TokenWeight, ...],
+    ) -> torch.Tensor:
+        weighted = [
+            item
+            for item in token_weights
+            if not math.isclose(abs(item.weight), 1.0)
+        ]
+        if not weighted:
+            return stacked
+        if neutral is None or neutral.shape != stacked.shape:
+            raise ValueError(
+                "neutral conditioning must match weighted conditioning"
+            )
+        indices = torch.tensor(
+            [item.index for item in weighted],
+            device=stacked.device,
+            dtype=torch.long,
+        )
+        magnitudes = torch.tensor(
+            [abs(item.weight) for item in weighted],
+            device=stacked.device,
+            dtype=stacked.dtype,
+        ).view(1, -1, 1, 1)
+        changed = stacked.clone()
+        reference = neutral.index_select(1, indices)
+        current = stacked.index_select(1, indices)
+        changed[:, indices] = torch.lerp(reference, current, magnitudes)
+        return changed
+
+    @staticmethod
+    def _format_prompt_template(
+        template: str,
+        prompt: str,
+    ) -> tuple[str, int, str]:
+        prefix, marker, suffix = template.rpartition("{}")
+        if not marker:
+            raise ValueError("prompt template has no insertion marker")
+        return prefix + prompt + suffix, len(prefix), suffix
+
+    def _token_weights(
+        self,
+        conversation: str,
+        tokens: list[int],
+        parsed,
+        prompt_start: int,
+    ) -> tuple[TokenWeight, ...]:
+        return map_token_weights(
+            self.offset_tokenizer,
+            conversation,
+            tokens,
+            parsed,
+            prompt_start,
+        )
 
     def _prepare_multimodal_prompt(
         self,
@@ -765,6 +892,7 @@ class Krea2TextEncoder(torch.nn.Module):
             self.config.vision_config.spatial_merge_size,
         )
         return _MultimodalPrompt(
+            conversation=conversation,
             tokens=tokens,
             input_ids=input_ids,
             inputs_embeds=inputs_embeds,
@@ -773,6 +901,32 @@ class Krea2TextEncoder(torch.nn.Module):
             visual_positions=image_mask,
             deepstack_visual_embeds=deepstack,
         )
+
+    def _encode_multimodal_tokens(
+        self,
+        prepared: _MultimodalPrompt,
+        inputs_embeds: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        output = self.model(
+            input_ids=None,
+            inputs_embeds=(
+                prepared.inputs_embeds
+                if inputs_embeds is None
+                else inputs_embeds
+            ),
+            attention_mask=prepared.attention_mask,
+            position_ids=prepared.position_ids,
+            visual_pos_masks=prepared.visual_positions,
+            deepstack_visual_embeds=prepared.deepstack_visual_embeds,
+            output_hidden_states=True,
+            use_cache=False,
+        )
+        stacked = torch.stack(
+            [output.hidden_states[index] for index in self.tap_layers],
+            dim=2,
+        )
+        del output
+        return stacked
 
     @torch.no_grad()
     def encode_grounded(
@@ -794,30 +948,83 @@ class Krea2TextEncoder(torch.nn.Module):
             images,
             grounding_px,
         )
-        output = self.model(
-            input_ids=None,
-            inputs_embeds=prepared.inputs_embeds,
-            attention_mask=prepared.attention_mask,
-            position_ids=prepared.position_ids,
-            visual_pos_masks=prepared.visual_positions,
-            deepstack_visual_embeds=prepared.deepstack_visual_embeds,
-            output_hidden_states=True,
-            use_cache=False,
+        try:
+            stacked = self._encode_multimodal_tokens(prepared)
+            return self._flatten_conditioning(
+                stacked,
+                self._template_end(prepared.tokens),
+            )
+        finally:
+            self.offload()
+
+    @torch.no_grad()
+    def encode_grounded_weighted(
+        self,
+        prompt: str,
+        images: Sequence[torch.Tensor],
+        grounding_px: int = 768,
+        system_prompt: str = "",
+    ) -> torch.Tensor:
+        """Encode grounded CFG text with positive token magnitudes."""
+        if not images:
+            return self.encode_weighted(prompt)
+        if len(images) > 2:
+            raise ValueError("Krea2 Edit supports at most two reference images")
+        parsed = parse_weighted_negative_prompt(prompt)
+        if not parsed.spans:
+            return self.encode_grounded(
+                prompt,
+                images,
+                grounding_px,
+                system_prompt,
+            )
+
+        template = krea2_edit_template(len(images), system_prompt)
+        conversation, _, suffix = self._format_prompt_template(
+            template,
+            parsed.text,
         )
-        stacked = torch.stack(
-            [output.hidden_states[index] for index in self.tap_layers],
-            dim=2,
+        prepared = self._prepare_multimodal_prompt(
+            conversation,
+            images,
+            grounding_px,
         )
         template_end = self._template_end(prepared.tokens)
-        stacked = stacked[:, template_end:]
-        batch, sequence, layers, hidden = stacked.shape
-        conditioning = stacked.reshape(
-            batch,
-            sequence,
-            layers * hidden,
+        token_weights = self._token_weights(
+            prepared.conversation,
+            prepared.tokens,
+            parsed,
+            len(prepared.conversation) - len(suffix) - len(parsed.text),
         )
-        self.offload()
-        return conditioning
+        if any(item.index < template_end for item in token_weights):
+            raise ValueError(
+                "weighted negative concept mapped into the stripped chat prefix"
+            )
+
+        try:
+            stacked = self._encode_multimodal_tokens(prepared)
+            pad = self.tokenizer.pad_token_id
+            if pad is None:
+                pad = self.config.text_config.bos_token_id
+            neutral_ids = torch.full_like(prepared.input_ids, pad)
+            neutral_embeds = self.model.embed_tokens(neutral_ids)
+            neutral_embeds = torch.where(
+                prepared.visual_positions.unsqueeze(-1),
+                prepared.inputs_embeds,
+                neutral_embeds,
+            )
+            neutral = self._encode_multimodal_tokens(
+                prepared,
+                neutral_embeds,
+            )
+            stacked = self._apply_token_magnitudes(
+                stacked,
+                neutral,
+                token_weights,
+            )
+            return self._flatten_conditioning(stacked, template_end)
+        finally:
+            self.offload()
 
     def _select_token(
         self,
