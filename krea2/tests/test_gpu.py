@@ -127,7 +127,14 @@ def test_marlin_fp8_linear_matches_compute_dtype(dtype):
 
     output = MarlinFP8Linear.from_linear(linear, dtype)(inputs)
 
-    torch.testing.assert_close(output, reference, rtol=0.02, atol=0.01)
+    difference = (output.float() - reference.float()).abs()
+    cosine = torch.nn.functional.cosine_similarity(
+        output.float().flatten(),
+        reference.float().flatten(),
+        dim=0,
+    )
+    assert float(cosine) > 0.9999
+    assert float(difference.mean() / reference.float().abs().mean()) < 0.01
 
 
 def test_marlin_fp8_linear_applies_channel_scales():

@@ -411,7 +411,7 @@ requires-dist = [
     { name = "rotary-embedding-torch", specifier = ">=0.5.3" },
     { name = "safetensors", specifier = ">=0.7.0" },
     { name = "scipy", specifier = ">=1.15" },
-    { name = "sgl-kernel", specifier = "==0.3.21" },
+    { name = "sgl-kernel", url = "https://github.com/sgl-project/whl/releases/download/v0.3.21/sgl_kernel-0.3.21%2Bcu130-cp312-abi3-manylinux2014_x86_64.whl" },
     { name = "spandrel", specifier = "==0.4.1" },
     { name = "torch", specifier = "==2.9.1", index = "https://download.pytorch.org/whl/cu130" },
     { name = "torchvision", specifier = "==0.24.1", index = "https://download.pytorch.org/whl/cu130" },
@@ -928,10 +928,9 @@ wheels = [
 [[package]]
 name = "sgl-kernel"
 version = "0.3.21"
-source = { registry = "https://pypi.org/simple" }
+source = { url = "https://github.com/sgl-project/whl/releases/download/v0.3.21/sgl_kernel-0.3.21%2Bcu130-cp312-abi3-manylinux2014_x86_64.whl" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/eb/2b/f1aeca98bc856c14d870f1dcf38bca35cf84ffe58874c67402b0f862ed18/sgl_kernel-0.3.21-cp310-abi3-manylinux2014_aarch64.whl", hash = "sha256:bafdcc26e9ce1e9102b99e4186d652fefbafe5c22ea2cbb5ffe07b331e83be1f", size = 626572173, upload-time = "2026-01-15T03:48:32.615Z" },
-    { url = "https://files.pythonhosted.org/packages/36/9f/f836e126002c7cfcfe35418f6cff5a63fe3f529c609b334ca4775354b4d5/sgl_kernel-0.3.21-cp310-abi3-manylinux2014_x86_64.whl", hash = "sha256:57dfb3a2a3cd759f499c32e2bad5f6489b7c58f7f9a84ee00c53ec92d303aaab", size = 535601072, upload-time = "2026-01-14T05:41:11.594Z" },
+    { url = "https://github.com/sgl-project/whl/releases/download/v0.3.21/sgl_kernel-0.3.21%2Bcu130-cp312-abi3-manylinux2014_x86_64.whl", hash = "sha256:62d41f63067bfd8184c19e1ead194f232853f0ff2aa3831ed27bc946867ea163" },
 ]
 
 [[package]]
