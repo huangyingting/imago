@@ -27,7 +27,7 @@ from . import (
     loaders,
     metadata,
     resolution,
-    usdu,
+    tiled_redraw,
 )
 from .image_ops import image_dimensions
 from .pipeline import Krea2Models, Krea2Pipeline
@@ -112,7 +112,7 @@ class WorkflowConfig:
     negative_guidance_strength: float = 0.0
     negative_guidance_steps: int = 5
 
-    # --- Krea2 Edit ---
+    # --- identity edit ---
     edit_subject_image: str | None = None
     edit_scene_image: str | None = None
     edit_lora_name: str = "krea2_identity_edit_v1_2.safetensors"
@@ -125,17 +125,17 @@ class WorkflowConfig:
     edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
 
     # --- tiled diffusion upscale ---
-    usdu_seed: int = 82616517812345
-    usdu_steps: int = 2
-    usdu_cfg: float = 1.0
-    usdu_sampler_name: str = "euler"
-    usdu_scheduler: str = "simple"
-    usdu_denoise: float = 0.1
-    usdu_upscale_by: float = 2.0
-    usdu_mode: str = "Chess"
-    usdu_mask_blur: int = 64
-    usdu_tile_padding: int = 96
-    usdu_force_uniform_tiles: bool = True
+    tiled_redraw_seed: int = 82616517812345
+    tiled_redraw_steps: int = 2
+    tiled_redraw_cfg: float = 1.0
+    tiled_redraw_sampler_name: str = "euler"
+    tiled_redraw_scheduler: str = "simple"
+    tiled_redraw_denoise: float = 0.1
+    tiled_redraw_upscale_by: float = 2.0
+    tiled_redraw_traversal: str = "checkerboard"
+    tiled_redraw_mask_blur: int = 64
+    tiled_redraw_tile_padding: int = 96
+    tiled_redraw_force_uniform_tiles: bool = True
 
     # --- color match ---
     color_match_method: str = "hm-mkl-hm"
@@ -165,7 +165,7 @@ class WorkflowConfig:
     api_port: int = 8787
 
     # --- stage toggles / runtime ---
-    run_usdu: bool = False
+    run_tiled_redraw: bool = False
     run_seedvr2: bool = True
     run_blend: bool = True
     save: bool = True
@@ -281,7 +281,7 @@ def _oom_message(stage: str, cfg: WorkflowConfig, width: int, height: int) -> st
             "reduce batch-size, seedvr2-resolution, or seedvr2-max-resolution; "
             "a smaller SeedVR2 VAE tile can also reduce peak memory"
         )
-    elif stage in {"usdu", "blend"}:
+    elif stage in {"tiled_redraw", "blend"}:
         advice = (
             "reduce batch-size, the base resolution/megapixels, or the upscale factor; "
             f"you can also disable the {stage} stage"
@@ -471,7 +471,7 @@ def run_workflow(config: WorkflowConfig | None = None,
         negative_branch_required = bool(
             cfg.cfg != 1.0
             or cfg.negative_guidance_strength
-            or (cfg.run_usdu and cfg.usdu_cfg != 1.0)
+            or (cfg.run_tiled_redraw and cfg.tiled_redraw_cfg != 1.0)
         )
         if cfg.edit_enabled:
             cond = pipe.encode_grounded(
@@ -589,42 +589,43 @@ def run_workflow(config: WorkflowConfig | None = None,
         base = pipe.vae_decode(samples)
     stages["base"] = base
 
-    if cfg.run_usdu:
+    if cfg.run_tiled_redraw:
         bw, bh, _ = image_dimensions(base)
-        tile_w = usdu.calculate_tile_dimension(
+        tile_w = tiled_redraw.calculate_tile_dimension(
             bw,
-            cfg.usdu_upscale_by,
-            cfg.usdu_tile_padding,
+            cfg.tiled_redraw_upscale_by,
+            cfg.tiled_redraw_tile_padding,
         )
-        tile_h = usdu.calculate_tile_dimension(
+        tile_h = tiled_redraw.calculate_tile_dimension(
             bh,
-            cfg.usdu_upscale_by,
-            cfg.usdu_tile_padding,
+            cfg.tiled_redraw_upscale_by,
+            cfg.tiled_redraw_tile_padding,
         )
         say(
-            f"[3/6] UltimateSDUpscale x{cfg.usdu_upscale_by} "
-            f"(tiles {tile_w}x{tile_h}, {cfg.usdu_mode}, seed {cfg.usdu_seed})"
+            f"[3/6] Tiled redraw x{cfg.tiled_redraw_upscale_by} "
+            f"(tiles {tile_w}x{tile_h}, {cfg.tiled_redraw_traversal}, "
+            f"seed {cfg.tiled_redraw_seed})"
         )
-        with _stage(timings, "usdu", cfg, width, height):
+        with _stage(timings, "tiled_redraw", cfg, width, height):
             upscale_model = _cached_upscale_model(
                 cfg.upscale_model_name, cfg.device, cfg.model_root
             )
-            params = usdu.USDUParams(
-                upscale_by=cfg.usdu_upscale_by,
-                seed=cfg.usdu_seed,
-                steps=cfg.usdu_steps,
-                cfg=cfg.usdu_cfg,
-                sampler_name=cfg.usdu_sampler_name,
-                scheduler=cfg.usdu_scheduler,
-                denoise=cfg.usdu_denoise,
-                mode_type=cfg.usdu_mode,
+            params = tiled_redraw.TiledRedrawParams(
+                upscale_by=cfg.tiled_redraw_upscale_by,
+                seed=cfg.tiled_redraw_seed,
+                steps=cfg.tiled_redraw_steps,
+                cfg=cfg.tiled_redraw_cfg,
+                sampler_name=cfg.tiled_redraw_sampler_name,
+                scheduler=cfg.tiled_redraw_scheduler,
+                denoise=cfg.tiled_redraw_denoise,
+                order=cfg.tiled_redraw_traversal,
                 tile_width=tile_w,
                 tile_height=tile_h,
-                mask_blur=cfg.usdu_mask_blur,
-                tile_padding=cfg.usdu_tile_padding,
-                force_uniform_tiles=cfg.usdu_force_uniform_tiles,
+                mask_blur=cfg.tiled_redraw_mask_blur,
+                tile_padding=cfg.tiled_redraw_tile_padding,
+                force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
             )
-            upscaled = usdu.ultimate_sd_upscale(
+            upscaled = tiled_redraw.run_tiled_redraw(
                 pipe,
                 base,
                 cond,
@@ -639,9 +640,9 @@ def run_workflow(config: WorkflowConfig | None = None,
             gc.collect()
             torch.cuda.empty_cache()
     else:
-        say("[3/6] UltimateSDUpscale skipped")
+        say("[3/6] Tiled redraw skipped")
         upscaled = base
-    stages["usdu"] = upscaled
+    stages["tiled_redraw"] = upscaled
 
     if cfg.run_color_match:
         say(f"[4/6] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")

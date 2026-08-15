@@ -1,4 +1,4 @@
-"""Tests for the image helpers and the UltimateSDUpscale tiling maths."""
+"""Tests for the image helpers and the TiledRedraw tiling maths."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import pytest
 import torch
 from PIL import Image, ImageDraw
 
-from krea2pipe import image_ops, upscale, usdu
+from krea2pipe import image_ops, upscale, tiled_redraw
 
 
 # --- tensor <-> PIL ------------------------------------------------------------------
@@ -176,13 +176,13 @@ def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
     assert torch.equal(output, image)
 
 
-# --- UltimateSDUpscale helpers -----------------------------------------------------------
+# --- TiledRedraw helpers -----------------------------------------------------------
 
 def test_round_length_snaps_to_multiple_of_8():
-    assert usdu.round_length(96) == 96
-    assert usdu.round_length(100) == 96      # round(12.5) is banker's rounding, like upstream
-    assert usdu.round_length(101) == 104
-    assert usdu.round_length(1248 * 1.5) == 1872
+    assert tiled_redraw.round_length(96) == 96
+    assert tiled_redraw.round_length(100) == 96      # round(12.5) uses banker's rounding
+    assert tiled_redraw.round_length(101) == 104
+    assert tiled_redraw.round_length(1248 * 1.5) == 1872
 
 
 def test_get_crop_region_of_a_mask():
@@ -191,41 +191,41 @@ def test_get_crop_region_of_a_mask():
         for y in range(30, 40):
             mask.putpixel((x, y), 255)
     # fix_crop_region shaves one pixel off edges that are inside the image
-    assert usdu.get_crop_region(mask, pad=0) == (10, 30, 19, 39)
-    assert usdu.get_crop_region(mask, pad=5) == (5, 25, 24, 44)
+    assert tiled_redraw.get_crop_region(mask, pad=0) == (10, 30, 19, 39)
+    assert tiled_redraw.get_crop_region(mask, pad=5) == (5, 25, 24, 44)
 
 
 def test_get_crop_region_clamps_padding_to_the_image():
     mask = Image.new("L", (16, 16), 0)
     mask.putpixel((0, 0), 255)
-    x1, y1, x2, y2 = usdu.get_crop_region(mask, pad=8)
+    x1, y1, x2, y2 = tiled_redraw.get_crop_region(mask, pad=8)
     assert (x1, y1) == (0, 0)
     assert x2 <= 16 and y2 <= 16
 
 
 def test_fix_crop_region_shrinks_interior_edges():
-    """Verbatim upstream behaviour: interior edges lose one pixel, borders do not."""
-    assert usdu.fix_crop_region((0, 0, 32, 32), (64, 64)) == (0, 0, 31, 31)
-    assert usdu.fix_crop_region((0, 0, 64, 64), (64, 64)) == (0, 0, 64, 64)
+    """Interior edges lose one pixel while image borders do not."""
+    assert tiled_redraw.fix_crop_region((0, 0, 32, 32), (64, 64)) == (0, 0, 31, 31)
+    assert tiled_redraw.fix_crop_region((0, 0, 64, 64), (64, 64)) == (0, 0, 64, 64)
 
 
 def test_expand_crop_reaches_the_target_size():
     x1, y1, x2, y2 = 10, 10, 20, 20
-    (nx1, ny1, nx2, ny2), (w, h) = usdu.expand_crop((x1, y1, x2, y2), 64, 64, 32, 32)
+    (nx1, ny1, nx2, ny2), (w, h) = tiled_redraw.expand_crop((x1, y1, x2, y2), 64, 64, 32, 32)
     assert (w, h) == (32, 32)
     assert nx2 - nx1 == 32 and ny2 - ny1 == 32
     assert 0 <= nx1 and nx2 <= 64 and 0 <= ny1 and ny2 <= 64
 
 
 def test_expand_crop_is_clamped_by_the_image():
-    (nx1, ny1, nx2, ny2), size = usdu.expand_crop((0, 0, 8, 8), 16, 16, 64, 64)
+    (nx1, ny1, nx2, ny2), size = tiled_redraw.expand_crop((0, 0, 8, 8), 16, 16, 64, 64)
     assert (nx1, ny1, nx2, ny2) == (0, 0, 16, 16)   # cannot grow past the image
-    assert size == (64, 64)                        # upstream returns the requested tile size
+    assert size == (64, 64)                        # retain the requested tile size
 
 
 def test_get_factors_multiply_to_the_scale():
     for scale in (2, 3, 4, 6, 8):
-        factors = usdu.get_factors(scale)
+        factors = tiled_redraw.get_factors(scale)
         product = 1
         for f in factors:
             product *= f
@@ -233,22 +233,22 @@ def test_get_factors_multiply_to_the_scale():
         assert all(f <= 4 for f in factors)
 
 
-def test_usdu_params_defaults_match_the_workflow():
-    params = usdu.USDUParams()
-    assert params.mode_type in {"Linear", "Chess", "None"}
+def test_tiled_redraw_params_defaults_match_the_workflow():
+    params = tiled_redraw.TiledRedrawParams()
+    assert params.order == "checkerboard"
     assert params.tile_padding >= 0
 
 
-def test_usdu_parallel_lanczos_matches_serial_resize():
+def test_tiled_redraw_parallel_lanczos_matches_serial_resize():
     images = [
         Image.new("RGB", (17, 13), (index * 40, 100, 200))
         for index in range(4)
     ]
-    worker = usdu.UltimateSDUpscale(
+    worker = tiled_redraw.TiledRedraw(
         pipeline=None,
         cond=None,
         upscale_model=None,
-        params=usdu.USDUParams(),
+        params=tiled_redraw.TiledRedrawParams(),
     )
 
     parallel = worker._upscale(images, (31, 29))
@@ -263,19 +263,19 @@ def test_usdu_parallel_lanczos_matches_serial_resize():
     )
 
 
-def test_usdu_model_upscale_keeps_512_tiles(monkeypatch):
+def test_tiled_redraw_model_upscale_keeps_512_tiles(monkeypatch):
     attempted_tiles = []
 
     def fake_upscale(_model, tensor, *, tile, device):
         attempted_tiles.append((tile, device))
         return tensor
 
-    monkeypatch.setattr(usdu, "upscale_with_model", fake_upscale)
-    worker = usdu.UltimateSDUpscale(
+    monkeypatch.setattr(tiled_redraw, "upscale_with_model", fake_upscale)
+    worker = tiled_redraw.TiledRedraw(
         pipeline=type("Pipeline", (), {"device": "cuda"})(),
         cond=None,
         upscale_model=object(),
-        params=usdu.USDUParams(),
+        params=tiled_redraw.TiledRedrawParams(),
     )
 
     output = worker._upscale([Image.new("RGB", (8, 8))], (16, 16))
@@ -284,7 +284,7 @@ def test_usdu_model_upscale_keeps_512_tiles(monkeypatch):
     assert output[0].size == (16, 16)
 
 
-def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
+def test_tiled_redraw_parallel_tile_processing_matches_serial(monkeypatch):
     sample_calls = []
 
     class FakePipeline:
@@ -315,7 +315,7 @@ def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
     ]
     mask = Image.new("L", (64, 64), 0)
     ImageDraw.Draw(mask).rectangle((0, 0, 31, 31), fill="white")
-    params = usdu.USDUParams(
+    params = tiled_redraw.TiledRedrawParams(
         tile_width=32,
         tile_height=32,
         tile_padding=0,
@@ -323,7 +323,7 @@ def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
         force_uniform_tiles=False,
     )
     negative_cond = torch.ones(1, 3, 8)
-    worker = usdu.UltimateSDUpscale(
+    worker = tiled_redraw.TiledRedraw(
         FakePipeline(),
         None,
         None,
@@ -335,7 +335,7 @@ def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
     parallel = worker._process_tile(images, mask)
 
     monkeypatch.setattr(
-        usdu,
+        tiled_redraw,
         "_parallel_map",
         lambda function, values: [function(value) for value in values],
     )
@@ -351,16 +351,16 @@ def test_usdu_parallel_tile_processing_matches_serial(monkeypatch):
     )
 
 
-def test_usdu_passes_the_outer_image_batch_to_one_worker(monkeypatch):
+def test_tiled_redraw_passes_the_outer_image_batch_to_one_worker(monkeypatch):
     seen = []
 
     def fake_run(self, image):
         seen.append(tuple(image.shape))
         return image + 1
 
-    monkeypatch.setattr(usdu.UltimateSDUpscale, "run", fake_run)
+    monkeypatch.setattr(tiled_redraw.TiledRedraw, "run", fake_run)
     image = torch.zeros(3, 4, 4, 3)
-    out = usdu.ultimate_sd_upscale(None, image, None, None, usdu.USDUParams())
+    out = tiled_redraw.run_tiled_redraw(None, image, None, None, tiled_redraw.TiledRedrawParams())
 
     assert seen == [(3, 4, 4, 3)]
     assert torch.equal(out[:, 0, 0, 0], torch.ones(3))

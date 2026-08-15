@@ -40,7 +40,7 @@ KREA2_TEMPLATE = (
     "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
 )
 
-KREA2_EDIT_SYSTEM_PROMPT = (
+IDENTITY_EDIT_SYSTEM_PROMPT = (
     "Focus exclusively on the reference person's stable facial identity features: "
     "facial structure and proportions, face shape, eyes, eyebrows, nose, lips, "
     "jawline, skin tone, and distinctive facial details. Ignore expression, gaze, "
@@ -165,7 +165,7 @@ def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
     """Build the grounded edit chat template."""
     if image_count < 1:
         raise ValueError("grounded edit conditioning requires at least one image")
-    system = system_prompt.strip() or KREA2_EDIT_SYSTEM_PROMPT
+    system = system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT
     vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
     return (
         f"<|im_start|>system\n{system}<|im_end|>\n"
@@ -940,7 +940,7 @@ class Krea2TextEncoder(torch.nn.Module):
         if not images:
             return self.encode(prompt)
         if len(images) > 2:
-            raise ValueError("Krea2 Edit supports at most two reference images")
+            raise ValueError("identity edit supports at most two reference images")
 
         template = krea2_edit_template(len(images), system_prompt)
         prepared = self._prepare_multimodal_prompt(
@@ -969,7 +969,7 @@ class Krea2TextEncoder(torch.nn.Module):
         if not images:
             return self.encode_weighted(prompt)
         if len(images) > 2:
-            raise ValueError("Krea2 Edit supports at most two reference images")
+            raise ValueError("identity edit supports at most two reference images")
         parsed = parse_weighted_negative_prompt(prompt)
         if not parsed.spans:
             return self.encode_grounded(

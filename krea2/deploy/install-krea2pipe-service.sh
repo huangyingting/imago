@@ -153,6 +153,13 @@ rollback_deployment() {
             "${DEPLOY_BACKUP}/pyproject.toml" \
             "${DEPLOY_BACKUP}/uv.lock" \
             "${APP_HOME}/"
+        if [[ -f "${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md" ]]; then
+            cp -a \
+                "${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md" \
+                "${APP_HOME}/THIRD_PARTY_NOTICES.md"
+        else
+            rm -f "${APP_HOME}/THIRD_PARTY_NOTICES.md"
+        fi
         cp -a "${DEPLOY_BACKUP}/krea2pipe.toml" "${CONFIG_PATH}"
         if [[ -f "${DEPLOY_BACKUP}/service-driver" ]]; then
             cp -a "${DEPLOY_BACKUP}/service-driver" "${SERVICE_DRIVER}"
@@ -402,6 +409,11 @@ if [[ -d "${APP_HOME}/src" \
         "${APP_HOME}/uv.lock" \
         "${CONFIG_PATH}" \
         "${DEPLOY_BACKUP}/"
+    if [[ -f "${APP_HOME}/THIRD_PARTY_NOTICES.md" ]]; then
+        cp -a \
+            "${APP_HOME}/THIRD_PARTY_NOTICES.md" \
+            "${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md"
+    fi
     if [[ -f "${SERVICE_DRIVER}" ]]; then
         cp -a "${SERVICE_DRIVER}" "${DEPLOY_BACKUP}/service-driver"
     fi
@@ -421,6 +433,7 @@ fi
 
 install -m 0644 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${SOURCE_ROOT}/README.md" \
+    "${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md" \
     "${SOURCE_ROOT}/pyproject.toml" \
     "${SOURCE_ROOT}/uv.lock" \
     "${APP_HOME}/"
@@ -444,6 +457,29 @@ runuser -u "${SERVICE_USER}" -- env \
         --project "${APP_HOME}" \
         --frozen \
         --no-dev
+
+runuser -u "${SERVICE_USER}" -- env \
+    HOME="${APP_HOME}" \
+    "${APP_HOME}/.venv/bin/python" \
+    -c 'import os
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+if tomllib.loads(text).get("config-schema") == 2:
+    pattern = r"(?m)^(\s*config-schema\s*=\s*)2(\s*(?:#.*)?)$"
+    upgraded, count = re.subn(pattern, r"\g<1>3\g<2>", text, count=1)
+    if count != 1:
+        raise SystemExit(f"cannot upgrade config-schema header in {path}")
+    temporary = path.with_name(f".{path.name}.schema-upgrade")
+    temporary.write_text(upgraded)
+    os.chmod(temporary, 0o660)
+    os.replace(temporary, path)
+    print(f"Upgraded {path} to config schema 3.")' \
+    "${CONFIG_PATH}"
 
 PROFILE_COMMAND=(
     "${APP_HOME}/.venv/bin/krea2pipe"

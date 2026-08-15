@@ -143,7 +143,7 @@ sequenceDiagram
 The seed offset is a stable 63-bit value derived from the prompt's durable
 identity. It is added modulo each stage's seed range:
 
-- base and USDU: unsigned 64-bit;
+- base and tiled redraw: unsigned 64-bit;
 - SeedVR2: unsigned 32-bit.
 
 Prompt completion is committed only after all batch paths exist. On error,
@@ -204,8 +204,8 @@ explicit inputs and returns an image tensor.
 ```mermaid
 flowchart LR
     P[Prompt and optional edit references] --> B[Base generation]
-    B --> U{run-usdu}
-    U -- yes --> UI[USDU image]
+    B --> U{run-tiled-redraw}
+    U -- yes --> UI[tiled redraw image]
     U -- no --> R[Current image]
     UI --> R
     R --> C{run-color-match}
@@ -222,7 +222,7 @@ flowchart LR
     M --> O[Atomic output]
 ```
 
-Color matching is designed to follow USDU: it transfers color from the base
+Color matching is designed to follow tiled redraw: it transfers color from the base
 reference to the current upscaled image. Final blend is executed only when
 SeedVR2 also runs because it blends a restored conventional-upscale reference
 into the SeedVR2 result.
@@ -241,7 +241,7 @@ into the SeedVR2 result.
 6. Return and optionally save the 4096-class final image plus metadata. Encoding
    format and quality are operational settings, not profile values.
 
-USDU and standalone color matching are disabled in this profile.
+Tiled redraw and standalone color matching are disabled in this profile.
 
 `identity-seedvr2-blend@1` uses the same post-processing flow but replaces the
 base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
@@ -250,8 +250,8 @@ grounding, and neutral reference boost. It requires a top-level
 `edit-subject-image`; an optional `edit-scene-image` is ordered before the
 subject for two-reference edits.
 
-`usdu-seedvr2-blend@1` enables the 2x USDU stage. It has no Identity Edit
-variant because the current USDU redraw path does not carry clean reference
+`tiled-redraw-seedvr2-blend@1` enables the 2x tiled redraw stage. It has no Identity Edit
+variant because the current tiled redraw redraw path does not carry clean reference
 latents, edit RoPE frames, attention boosts, or per-tile reference masks.
 
 ### Stage bookkeeping
@@ -296,7 +296,7 @@ semantics:
 7. Sample the base image with the configured edit sampler.
 8. Continue through enabled post-processing stages.
 
-Identity Edit and USDU are intentionally rejected together in the current
+Identity Edit and tiled redraw are intentionally rejected together in the current
 configuration. Applying identity profile commands selects
 `identity-seedvr2-blend`; disabling selects `seedvr2-blend` and retains the
 subject and scene paths.

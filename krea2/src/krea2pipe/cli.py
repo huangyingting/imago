@@ -161,7 +161,7 @@ def build_config_parser() -> argparse.ArgumentParser:
 
     g = p.add_argument_group("pipeline profile")
     g.add_argument("--config-schema", type=int, default=d.config_schema,
-                   help="configuration schema version; must be 2")
+                   help="configuration schema version; must be 3")
     g.add_argument("--pipeline-profile", default=d.pipeline_profile,
                    help="versioned packaged profile controlling pixel-affecting settings")
     g.add_argument("--profile-revision", type=int, default=d.profile_revision,
@@ -193,7 +193,7 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--aspect-ratio", default=d.aspect_ratio,
                    help="1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9, or 21:9")
     g.add_argument("--megapixels", type=float, default=d.megapixels,
-                   help="approximate base-image area before USDU and SeedVR2 upscaling")
+                   help="approximate base-image area before tiled redraw and SeedVR2 upscaling")
     g.add_argument("--multiple-of", type=int, default=d.multiple_of,
                    help="round computed width and height to this model-safe multiple")
     g.add_argument("--width", type=int, default=None,
@@ -259,11 +259,11 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="number of initial sampling steps that evaluate negative conditioning",
     )
 
-    g = p.add_argument_group("Krea2 Edit")
+    g = p.add_argument_group("Identity edit")
     g.add_argument(
         "--edit-subject-image",
         default=d.edit_subject_image,
-        help="subject reference for grounded Krea2 identity editing; omitted disables edit mode",
+        help="subject reference for identity editing; omitted disables edit mode",
     )
     g.add_argument(
         "--edit-scene-image",
@@ -335,25 +335,29 @@ def build_config_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--upscale-model", dest="upscale_model_name",
                    default=d.upscale_model_name,
-                   help="model under model-root/upscale_models used by UltimateSDUpscale")
+                   help="model under model-root/upscale_models used by tiled redraw")
 
-    g = p.add_argument_group("UltimateSDUpscale")
-    g.add_argument("--usdu-upscale-by", type=float, default=d.usdu_upscale_by,
-                   help="UltimateSDUpscale output scale relative to the base image")
-    g.add_argument("--usdu-seed", type=_seed_argument, default="random",
+    g = p.add_argument_group("Tiled redraw")
+    g.add_argument("--tiled-redraw-upscale-by", type=float, default=d.tiled_redraw_upscale_by,
+                   help="tiled redraw output scale relative to the base image")
+    g.add_argument("--tiled-redraw-seed", type=_seed_argument, default="random",
                    help="integer seed or 'random' (chosen once at startup)")
-    g.add_argument("--usdu-steps", type=int, default=d.usdu_steps,
-                   help="diffusion steps per USDU tile")
-    g.add_argument("--usdu-sampler", dest="usdu_sampler_name",
-                   default=d.usdu_sampler_name, choices=sorted(sampling.SAMPLERS),
+    g.add_argument("--tiled-redraw-steps", type=int, default=d.tiled_redraw_steps,
+                   help="diffusion steps per redraw tile")
+    g.add_argument("--tiled-redraw-sampler", dest="tiled_redraw_sampler_name",
+                   default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
                    help="upscale sampler: er_sde (opt-in), euler, or euler_ancestral")
-    g.add_argument("--usdu-scheduler", default=d.usdu_scheduler,
+    g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
                    choices=sorted(sampling.SCHEDULERS),
                    help="upscale scheduler: beta, normal, sgm_uniform, or simple")
-    g.add_argument("--usdu-denoise", type=float, default=d.usdu_denoise,
+    g.add_argument("--tiled-redraw-denoise", type=float, default=d.tiled_redraw_denoise,
                    help="tile denoise strength from 0 to 1; higher values alter more detail")
-    g.add_argument("--usdu-mode", default=d.usdu_mode, choices=["Linear", "Chess", "None"],
-                   help="tile traversal/seam-fixing mode: Linear, Chess, or None")
+    g.add_argument(
+        "--tiled-redraw-traversal",
+        default=d.tiled_redraw_traversal,
+        choices=["checkerboard", "linear", "disabled"],
+        help="tile traversal order; disabled performs only the initial whole-image upscale",
+    )
 
     g = p.add_argument_group("ColorMatch")
     g.add_argument("--no-color-match", dest="run_color_match", action="store_false",
@@ -415,7 +419,7 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--quality", type=int, default=d.quality,
                    help="JPEG/WebP quality from 1 to 100")
     g.add_argument("--save-intermediates", action="store_true",
-                   help="also write the base / USDU / ColorMatch / SeedVR2 stages")
+                   help="also write the base / tiled redraw / ColorMatch / SeedVR2 stages")
     g.add_argument("--no-save", dest="save", action="store_false",
                    help="do not write files; incompatible with resumable batch/service mode")
 
@@ -428,9 +432,9 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="TCP port used by the HTTP API")
 
     g = p.add_argument_group("stages / runtime")
-    g.add_argument("--no-usdu", dest="run_usdu", action="store_false",
-                   default=d.run_usdu,
-                   help="skip UltimateSDUpscale")
+    g.add_argument("--no-tiled-redraw", dest="run_tiled_redraw", action="store_false",
+                   default=d.run_tiled_redraw,
+                   help="skip tiled redraw")
     g.add_argument("--no-seedvr2", dest="run_seedvr2", action="store_false",
                    default=d.run_seedvr2,
                    help="skip the SeedVR2 upscaler (and the blend)")
@@ -550,11 +554,11 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         loras = list(defaults.loras)
     sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
     scheduler = _require_choice(args.scheduler, sampling.SCHEDULERS, "scheduler")
-    usdu_sampler = _require_choice(
-        args.usdu_sampler_name, sampling.SAMPLERS, "usdu-sampler"
+    tiled_redraw_sampler = _require_choice(
+        args.tiled_redraw_sampler_name, sampling.SAMPLERS, "tiled-redraw-sampler"
     )
-    usdu_scheduler = _require_choice(
-        args.usdu_scheduler, sampling.SCHEDULERS, "usdu-scheduler"
+    tiled_redraw_scheduler = _require_choice(
+        args.tiled_redraw_scheduler, sampling.SCHEDULERS, "tiled-redraw-scheduler"
     )
     color_method = _require_choice(
         args.color_match_method, color_match.METHODS, "color-match-method"
@@ -626,13 +630,13 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         edit_grounding_px=args.edit_grounding_px,
         edit_system_prompt=args.edit_system_prompt,
         edit_prompt_prefix=args.edit_prompt_prefix,
-        usdu_seed=_resolve_seed(args.usdu_seed, "usdu-seed"),
-        usdu_steps=args.usdu_steps,
-        usdu_sampler_name=usdu_sampler,
-        usdu_scheduler=usdu_scheduler,
-        usdu_denoise=args.usdu_denoise,
-        usdu_upscale_by=args.usdu_upscale_by,
-        usdu_mode=args.usdu_mode,
+        tiled_redraw_seed=_resolve_seed(args.tiled_redraw_seed, "tiled-redraw-seed"),
+        tiled_redraw_steps=args.tiled_redraw_steps,
+        tiled_redraw_sampler_name=tiled_redraw_sampler,
+        tiled_redraw_scheduler=tiled_redraw_scheduler,
+        tiled_redraw_denoise=args.tiled_redraw_denoise,
+        tiled_redraw_upscale_by=args.tiled_redraw_upscale_by,
+        tiled_redraw_traversal=args.tiled_redraw_traversal,
         color_match_method=color_method,
         color_match_strength=color_strength,
         run_color_match=args.run_color_match,
@@ -649,7 +653,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         service_mode=args.service_mode,
         api_host=args.api_host,
         api_port=args.api_port,
-        run_usdu=args.run_usdu,
+        run_tiled_redraw=args.run_tiled_redraw,
         run_seedvr2=args.run_seedvr2,
         run_blend=args.run_blend,
         save=args.save,
@@ -743,7 +747,7 @@ def _render_pending(
             cfg,
             prompt=prompt.text,
             seed=(cfg.seed + offset) & MAX_SEED,
-            usdu_seed=(cfg.usdu_seed + offset) & MAX_SEED,
+            tiled_redraw_seed=(cfg.tiled_redraw_seed + offset) & MAX_SEED,
             seedvr2=replace(
                 cfg.seedvr2,
                 seed=(cfg.seedvr2.seed + offset) & MAX_SEEDVR2,
@@ -881,14 +885,14 @@ def _render_theme(
     progress = batch.ThemeProgress(
         cfg.state_dir,
         theme,
-        {"base": cfg.seed, "usdu": cfg.usdu_seed, "seedvr2": cfg.seedvr2.seed},
+        {"base": cfg.seed, "tiled_redraw": cfg.tiled_redraw_seed, "seedvr2": cfg.seedvr2.seed},
         cfg.theme_system_prompt,
     )
     seeds = progress.seeds
     cfg = replace(
         cfg,
         seed=seeds["base"],
-        usdu_seed=seeds["usdu"],
+        tiled_redraw_seed=seeds["tiled_redraw"],
         seedvr2=replace(cfg.seedvr2, seed=seeds["seedvr2"]),
     )
     index = progress.next_index
@@ -929,7 +933,7 @@ def _render_theme(
             prompt_index=index,
             prompt_seed=prompt_seed,
             seed=(cfg.seed + index) & MAX_SEED,
-            usdu_seed=(cfg.usdu_seed + index) & MAX_SEED,
+            tiled_redraw_seed=(cfg.tiled_redraw_seed + index) & MAX_SEED,
             seedvr2=replace(
                 cfg.seedvr2,
                 seed=(cfg.seedvr2.seed + index) & MAX_SEEDVR2,
@@ -1081,7 +1085,7 @@ def _reset_status(
             args.theme,
             {
                 "base": cfg.seed,
-                "usdu": cfg.usdu_seed,
+                "tiled_redraw": cfg.tiled_redraw_seed,
                 "seedvr2": cfg.seedvr2.seed,
             },
             cfg.theme_system_prompt,

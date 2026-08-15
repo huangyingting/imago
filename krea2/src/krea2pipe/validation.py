@@ -72,9 +72,9 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("aspect-ratio", cfg.aspect_ratio),
         ("sampler", cfg.sampler_name),
         ("scheduler", cfg.scheduler),
-        ("usdu-sampler", cfg.usdu_sampler_name),
-        ("usdu-scheduler", cfg.usdu_scheduler),
-        ("usdu-mode", cfg.usdu_mode),
+        ("tiled-redraw-sampler", cfg.tiled_redraw_sampler_name),
+        ("tiled-redraw-scheduler", cfg.tiled_redraw_scheduler),
+        ("tiled-redraw-traversal", cfg.tiled_redraw_traversal),
         ("color-match-method", cfg.color_match_method),
         ("blend-mode", cfg.blend_mode),
         ("edit-lora", cfg.edit_lora_name),
@@ -152,7 +152,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         _number(value, option)
     for option, value in (
-        ("run-usdu", cfg.run_usdu),
+        ("run-tiled-redraw", cfg.run_tiled_redraw),
         ("run-color-match", cfg.run_color_match),
         ("run-seedvr2", cfg.run_seedvr2),
         ("run-blend", cfg.run_blend),
@@ -184,9 +184,9 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "negative-guidance-strength requires cfg=1"
             )
-        if cfg.run_usdu and cfg.usdu_cfg != 1.0:
+        if cfg.run_tiled_redraw and cfg.tiled_redraw_cfg != 1.0:
             raise ValueError(
-                "negative-guidance-strength requires usdu-cfg=1"
+                "negative-guidance-strength requires tiled-redraw-cfg=1"
             )
         if not cfg.negative_prompt.strip():
             raise ValueError(
@@ -250,9 +250,9 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "edit-subject-boost-mask requires edit-subject-image"
         )
-    if cfg.edit_enabled and cfg.run_usdu:
+    if cfg.edit_enabled and cfg.run_tiled_redraw:
         raise ValueError(
-            "UltimateSDUpscale is not supported in Krea2 Edit mode"
+            "tiled redraw is not supported in identity edit mode"
         )
     if not 0 <= cfg.seed <= (1 << 64) - 1:
         raise ValueError("seed must be an unsigned 64-bit integer")
@@ -270,32 +270,45 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("width and height must be multiples of 8")
     else:
         cfg.resolve_size()
-    if cfg.run_usdu:
-        _integer(cfg.usdu_steps, "usdu-steps")
-        _integer(cfg.usdu_seed, "usdu-seed")
-        _integer(cfg.usdu_mask_blur, "USDU mask blur")
-        _integer(cfg.usdu_tile_padding, "USDU tile padding")
-        _number(cfg.usdu_upscale_by, "usdu-upscale-by")
-        _number(cfg.usdu_denoise, "usdu-denoise")
-        _number(cfg.usdu_cfg, "USDU cfg")
-        _positive(cfg.usdu_steps, "usdu-steps")
-        _positive(cfg.usdu_upscale_by, "usdu-upscale-by")
-        if cfg.usdu_sampler_name not in sampling.SAMPLERS:
-            raise ValueError(f"unsupported USDU sampler {cfg.usdu_sampler_name!r}")
-        if cfg.usdu_scheduler not in sampling.SCHEDULERS:
-            raise ValueError(f"unsupported USDU scheduler {cfg.usdu_scheduler!r}")
-        if cfg.usdu_mode not in {"Linear", "Chess", "None"}:
-            raise ValueError(f"unsupported USDU mode {cfg.usdu_mode!r}")
-        if not 0 <= cfg.usdu_denoise <= 1:
-            raise ValueError("usdu-denoise must be between 0 and 1")
-        if cfg.usdu_cfg != 1.0:
-            raise ValueError("USDU cfg must be 1.0; non-unit CFG is not implemented")
-        if not 0 <= cfg.usdu_seed <= (1 << 64) - 1:
-            raise ValueError("usdu-seed must be an unsigned 64-bit integer")
-        if cfg.usdu_mask_blur < 0:
-            raise ValueError("USDU mask blur must be non-negative")
-        if cfg.usdu_tile_padding < 0:
-            raise ValueError("USDU tile padding must be non-negative")
+    if cfg.run_tiled_redraw:
+        _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
+        _integer(cfg.tiled_redraw_seed, "tiled-redraw-seed")
+        _integer(cfg.tiled_redraw_mask_blur, "tiled redraw mask blur")
+        _integer(cfg.tiled_redraw_tile_padding, "tiled redraw tile padding")
+        _number(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
+        _number(cfg.tiled_redraw_denoise, "tiled-redraw-denoise")
+        _number(cfg.tiled_redraw_cfg, "tiled redraw cfg")
+        _positive(cfg.tiled_redraw_steps, "tiled-redraw-steps")
+        _positive(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
+        if cfg.tiled_redraw_sampler_name not in sampling.SAMPLERS:
+            raise ValueError(
+                f"unsupported tiled redraw sampler {cfg.tiled_redraw_sampler_name!r}"
+            )
+        if cfg.tiled_redraw_scheduler not in sampling.SCHEDULERS:
+            raise ValueError(
+                f"unsupported tiled redraw scheduler {cfg.tiled_redraw_scheduler!r}"
+            )
+        if cfg.tiled_redraw_traversal not in {
+            "checkerboard",
+            "linear",
+            "disabled",
+        }:
+            raise ValueError(
+                "unsupported tiled redraw traversal "
+                f"{cfg.tiled_redraw_traversal!r}"
+            )
+        if not 0 <= cfg.tiled_redraw_denoise <= 1:
+            raise ValueError("tiled-redraw-denoise must be between 0 and 1")
+        if cfg.tiled_redraw_cfg != 1.0:
+            raise ValueError(
+                "tiled redraw cfg must be 1.0; non-unit CFG is not implemented"
+            )
+        if not 0 <= cfg.tiled_redraw_seed <= (1 << 64) - 1:
+            raise ValueError("tiled-redraw-seed must be an unsigned 64-bit integer")
+        if cfg.tiled_redraw_mask_blur < 0:
+            raise ValueError("tiled redraw mask blur must be non-negative")
+        if cfg.tiled_redraw_tile_padding < 0:
+            raise ValueError("tiled redraw tile padding must be non-negative")
     if cfg.run_seedvr2:
         _integer(cfg.seedvr2.resolution, "seedvr2-resolution")
         _integer(cfg.seedvr2.max_resolution, "seedvr2-max-resolution")
@@ -375,7 +388,7 @@ def _validate_edit_vision_weights(text_encoder: Path) -> None:
         ]
         if not visual_keys:
             raise ValueError(
-                "Krea2 Edit requires a Qwen3-VL checkpoint with vision weights"
+                "identity edit requires a Qwen3-VL checkpoint with vision weights"
             )
         visual_state = {
             key: checkpoint.get_tensor(key)
@@ -402,7 +415,7 @@ def validate_models(cfg: WorkflowConfig) -> None:
         cfg.vae_name,
         *(name for name, strength in cfg.resolve_loras() if strength),
     ]
-    if cfg.run_usdu:
+    if cfg.run_tiled_redraw:
         relative_models.append(cfg.upscale_model_name)
     if cfg.run_blend and cfg.run_seedvr2:
         relative_models.append(cfg.blend_upscale_model_name)
@@ -439,9 +452,9 @@ def validate_models(cfg: WorkflowConfig) -> None:
                 "edit subject boost mask",
             )
         _validate_edit_vision_weights(text_encoder)
-    if cfg.run_usdu:
+    if cfg.run_tiled_redraw:
         _required_model(
-            cfg, "upscale_models", cfg.upscale_model_name, "USDU upscale model"
+            cfg, "upscale_models", cfg.upscale_model_name, "tiled redraw upscale model"
         )
     if cfg.run_seedvr2:
         _required_seedvr2_model(cfg, cfg.seedvr2.dit_model, "SeedVR2 checkpoint")

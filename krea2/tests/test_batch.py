@@ -505,7 +505,7 @@ def test_output_lock_rejects_a_concurrent_renderer(tmp_path):
 
 
 def test_theme_progress_persists_index_and_original_seeds(tmp_path):
-    seeds = {"base": 11, "usdu": 22, "seedvr2": 33}
+    seeds = {"base": 11, "tiled_redraw": 22, "seedvr2": 33}
     progress = batch.ThemeProgress(tmp_path, "calm ocean", seeds)
     assert progress.next_index == 0
     assert progress.seeds == seeds
@@ -515,28 +515,40 @@ def test_theme_progress_persists_index_and_original_seeds(tmp_path):
     resumed = batch.ThemeProgress(
         tmp_path,
         "calm ocean",
-        {"base": 999, "usdu": 999, "seedvr2": 999},
+        {"base": 999, "tiled_redraw": 999, "seedvr2": 999},
     )
     assert resumed.next_index == 2
     assert resumed.seeds == seeds
 
 
+def test_theme_progress_rejects_an_older_state_schema(tmp_path):
+    path = tmp_path / batch.THEME_PROGRESS_NAME
+    path.write_text('{"schema_version": 1, "themes": {}}')
+
+    with pytest.raises(batch.ThemeProgressError, match="unsupported theme progress"):
+        batch.ThemeProgress(
+            tmp_path,
+            "theme",
+            {"base": 1, "tiled_redraw": 2, "seedvr2": 3},
+        )
+
+
 def test_theme_progress_tracks_themes_independently(tmp_path):
     first = batch.ThemeProgress(
-        tmp_path, "ocean", {"base": 1, "usdu": 2, "seedvr2": 3}
+        tmp_path, "ocean", {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
     )
     first.mark_completed(0)
     second = batch.ThemeProgress(
-        tmp_path, "forest", {"base": 4, "usdu": 5, "seedvr2": 6}
+        tmp_path, "forest", {"base": 4, "tiled_redraw": 5, "seedvr2": 6}
     )
     assert second.next_index == 0
     assert batch.ThemeProgress(
-        tmp_path, "ocean", {"base": 7, "usdu": 8, "seedvr2": 9}
+        tmp_path, "ocean", {"base": 7, "tiled_redraw": 8, "seedvr2": 9}
     ).next_index == 1
 
 
 def test_theme_progress_tracks_system_prompts_independently(tmp_path):
-    seeds = {"base": 1, "usdu": 2, "seedvr2": 3}
+    seeds = {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
     first = batch.ThemeProgress(tmp_path, "ocean", seeds, "Use Chinese.")
     first.mark_completed(0)
 
@@ -550,14 +562,14 @@ def test_theme_progress_tracks_system_prompts_independently(tmp_path):
 
 def test_theme_progress_rejects_out_of_order_completion(tmp_path):
     progress = batch.ThemeProgress(
-        tmp_path, "theme", {"base": 1, "usdu": 2, "seedvr2": 3}
+        tmp_path, "theme", {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
     )
     with pytest.raises(ValueError, match="expected 0"):
         progress.mark_completed(1)
 
 
 def test_theme_progress_reset_starts_sequence_over(tmp_path):
-    seeds = {"base": 1, "usdu": 2, "seedvr2": 3}
+    seeds = {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
     progress = batch.ThemeProgress(tmp_path, "theme", seeds)
     progress.mark_completed(0)
     assert progress.reset() == 1

@@ -39,7 +39,7 @@ flowchart TD
     F --> G[Create latent noise]
     G --> H[Flow-model sampling]
     H --> I[VAE decode base image]
-    I --> J{USDU?}
+    I --> J{tiled redraw?}
     J -- yes --> K[Conventional upscale and tiled redraw]
     J -- no --> L[Current image]
     K --> L
@@ -309,7 +309,7 @@ When that sampler itself runs on CPU, its seed is offset by one so it does not
 reuse the initial-noise stream.
 
 Source queue seeds add a stable durable-prompt offset. Theme seeds add the
-prompt index. Arithmetic is modulo `2^64` for base/USDU and modulo `2^32` for
+prompt index. Arithmetic is modulo `2^64` for base/tiled redraw and modulo `2^32` for
 SeedVR2.
 
 ## Euler sampler
@@ -644,9 +644,9 @@ For every input tile:
 Feather masks are cached by output tile shape, dtype, and device. This provides
 smooth overlap without retaining a full set of output tiles.
 
-## USDU
+## Tiled redraw
 
-USDU first performs conventional whole-image upscale and then redraws
+Tiled redraw first performs conventional whole-image upscale and then redraws
 overlapping tiles through the base diffusion pipeline.
 
 ### Target and model factors
@@ -673,15 +673,15 @@ Canvas and processing dimensions are rounded to multiples of eight.
 
 ### Tile traversal
 
-| Mode | Order |
+| Traversal | Order |
 | --- | --- |
-| `None` | no tiled redraw |
-| `Linear` | row-major |
-| `Chess` | two parity passes |
+| `disabled` | whole-image upscale only |
+| `linear` | row-major |
+| `checkerboard` | alternating tiles, then the remaining tiles |
 
-Chess mode processes alternating tiles first, then the remaining tiles. This
-reduces immediate adjacency between first-pass redraws. The parity formula is
-an implementation choice, not a general guarantee about all chessboard tilers.
+Checkerboard traversal reduces immediate adjacency between first-pass redraws.
+The parity formula is an implementation choice, not a general guarantee about
+all checkerboard tilers.
 
 ### Tile processing
 
@@ -703,7 +703,7 @@ padding, and traversal order are the seam controls.
 ## Color matching
 
 The optional color-match stage transfers color statistics from the base image
-to the USDU image through the configured `color-matcher` method.
+to the tiled redraw image through the configured `color-matcher` method.
 
 - Conversion and transfer run on CPU.
 - Batch sizes above one use up to four worker threads.
@@ -712,11 +712,11 @@ to the USDU image through the configured `color-matcher` method.
   strength.
 - Output is `float32` clamped to `[0, 1]`.
 
-The default profile omits this stage because it omits USDU.
+The default profile omits this stage because it omits tiled redraw.
 
 ## SeedVR2
 
-SeedVR2 performs diffusion super-resolution after optional USDU and color
+SeedVR2 performs diffusion super-resolution after optional tiled redraw and color
 matching.
 
 ### Configuration and cache key
@@ -832,9 +832,9 @@ PNG stores text chunks and uses lossless compression level 1. JPEG and WebP
 store parameters in EXIF `UserComment` and JSON in EXIF `ImageDescription`.
 JPEG and WebP honor configured quality.
 
-The schema-2 run manifest records all pixel-affecting settings. Edit references
+The schema-3 run manifest records all pixel-affecting settings. Edit references
 are keyed by `subject` and `scene`; their independent boosts and the subject
-boost mask use the same role names. Existing schema-2 manifests with ordered
+boost mask use the same role names. Existing schema-3 manifests with ordered
 references remain readable. Reference and mask identifiers hash exact loaded
 bytes rather than only paths. Each file adds stage name, batch index,
 dimensions, and actual format.
@@ -881,7 +881,7 @@ but not to guarantee platform-independent identical pixels.
 | FP8 and INT8 kernels | `marlin.py`, `int8.py` |
 | Model loading and LoRA | `loaders.py`, `lora.py` |
 | Generic resize and tiled accumulation | `image_ops.py`, `upscale.py` |
-| USDU | `usdu.py` |
+| tiled redraw | `tiled_redraw.py` |
 | SeedVR2 wrapper | `seedvr2/config.py`, `seedvr2/runner.py` |
 | Color and blend stages | `color_match.py`, `blend.py` |
 | Stage orchestration | `workflow.py` |

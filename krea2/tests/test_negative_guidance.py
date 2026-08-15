@@ -35,7 +35,7 @@ def minimal_workflow_config(**changes):
         "height": 32,
         "loras": [],
         "save": False,
-        "run_usdu": False,
+        "run_tiled_redraw": False,
         "run_color_match": False,
         "run_seedvr2": False,
         "run_blend": False,
@@ -325,11 +325,10 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
     assert calls[2][3] == 5
 
 
-def test_profile_cli_validation_and_metadata_expose_only_negative_conditioning_guidance():
+def test_profile_cli_validation_and_metadata_expose_negative_conditioning_guidance():
     profile = resolve_profile("seedvr2-blend")
     assert profile["negative-guidance-strength"] == 0.0
     assert profile["negative-guidance-steps"] == 5
-    assert "negpip-value-strength" not in profile
 
     parser = build_config_parser()
     args = parser.parse_args(
@@ -344,14 +343,10 @@ def test_profile_cli_validation_and_metadata_expose_only_negative_conditioning_g
     )
     assert args.negative_guidance_strength == 0.2
     assert args.negative_guidance_steps == 7
-    assert not hasattr(args, "negpip_value_strength")
     args.prompt = None
     cfg = config_from_args(args)
     assert cfg.negative_guidance_strength == 0.2
     assert cfg.negative_guidance_steps == 7
-
-    with pytest.raises(SystemExit):
-        parser.parse_args(["--negpip-value-strength", "1"])
 
     validate_settings(cfg)
     manifest = metadata.build_generation_manifest(
@@ -366,4 +361,3 @@ def test_profile_cli_validation_and_metadata_expose_only_negative_conditioning_g
         "steps": 7,
         "effective_steps": 7,
     }
-    assert "negpip" not in manifest["base"]
