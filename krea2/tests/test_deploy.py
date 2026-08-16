@@ -50,6 +50,21 @@ def test_service_installer_provisions_requested_paths():
     assert 'chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"' in script
     assert '"${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md"' in script
     assert '"${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md"' in script
+    assert "backup_submitted_job_queue" in script
+    assert "restore_submitted_job_queue" in script
+    assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
+    assert 'KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
+    assert 'printf \'%s\\n\' "$$" >"${DEPLOY_MARKER}"' in script
+    deploy_stop = script.index(
+        'if systemctl is-active --quiet "${SERVICE_NAME}.service"; then',
+        script.index("ROLLBACK_READY=1"),
+    )
+    backup_call = script.rindex("    backup_submitted_job_queue")
+    source_install = script.index(
+        'install -m 0644 -o "${SERVICE_USER}"',
+        deploy_stop,
+    )
+    assert deploy_stop < backup_call < source_install
     assert "install -d -m 2770" in script
     assert '"${APP_HOME}/state"' in script
     assert "set_config_value" not in script
@@ -90,6 +105,10 @@ def test_generated_systemd_unit_has_one_restart_path():
     assert "ExecStart=/usr/local/libexec/krea2pipe-service --service-run" in unit
     assert "ReadOnlyPaths=-/data/ComfyUI/models" in unit
     assert "ReadWritePaths=-/data/krea2" in unit
+    assert (
+        "Environment=KREA2PIPE_DEPLOY_MARKER="
+        "/data/krea2/.krea2pipe-deploying"
+    ) in unit
     assert "StartLimitIntervalSec=300" in unit
     assert "StartLimitBurst=5" in unit
     assert "Restart=on-failure" in unit

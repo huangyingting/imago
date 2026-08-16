@@ -131,8 +131,9 @@ claims the oldest `queued` job, records running/succeeded/failed transitions,
 and returns crash-interrupted `running` jobs to `queued` after the output lock
 is acquired on startup. Its request payload contains the normalized public
 overrides, safe output subdirectory, and a JSON-safe snapshot of the complete
-effective `WorkflowConfig`. A submission also wakes the source watcher or idle
-theme worker.
+pixel-affecting `WorkflowConfig`. Server-owned runtime paths and output policy
+are applied from the current service configuration when the worker claims the
+job. A submission also wakes the source watcher or idle theme worker.
 
 The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
@@ -216,7 +217,8 @@ eight.
 
 Source/theme and submitted-job images use separate configured roots. Both are
 deliberately outside operational state; deleting either while idle does not
-reset queue completion.
+reset queue completion. The roots must be distinct and non-overlapping so every
+catalog record has one unambiguous `source` or `job` namespace.
 
 Startup checkpoints and atomically renames legacy queue databases. It rejects
 a state directory containing both a legacy and canonical name so divergent
@@ -392,7 +394,7 @@ single systemd restart policy.
 The installer preserves existing config and output, installs from `uv.lock`,
 validates effective config, starts the service, and waits for HTTP health. A
 failed deployment restores the previous source, package environment,
-configuration, driver, and unit.
+configuration, submitted-job queue, driver, and unit.
 
 ## External dependencies
 

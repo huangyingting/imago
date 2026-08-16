@@ -103,6 +103,25 @@ def test_service_preflight_creates_separate_job_output_root(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("source", "jobs"),
+    [
+        ("output", "output"),
+        ("output", "output/jobs"),
+        ("output/source", "output"),
+    ],
+)
+def test_service_rejects_overlapping_output_roots(source, jobs):
+    with pytest.raises(ValueError, match="separate, non-overlapping"):
+        validation.validate_settings(
+            WorkflowConfig(
+                service_mode=True,
+                output_dir=source,
+                job_output_dir=jobs,
+            )
+        )
+
+
+@pytest.mark.parametrize(
     ("changes", "message"),
     [
         ({"batch_size": 0}, "batch-size must be greater than zero"),

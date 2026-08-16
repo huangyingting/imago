@@ -378,8 +378,10 @@ def _restore_config(snapshot: object) -> WorkflowConfig:
             values["loras"] = [
                 tuple(item) for item in values["loras"]
             ]
+        defaults = WorkflowConfig()
+        values["config_schema"] = defaults.config_schema
         cfg = replace(
-            WorkflowConfig(),
+            defaults,
             **values,
             dtype=dtype,
             seedvr2=seedvr2,
@@ -453,9 +455,31 @@ class SubmittedJob:
     def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
         """Return the immutable submitted render config, or upgrade a v1 job."""
         if self.config_snapshot is not None:
+            snapshot = _restore_config(self.config_snapshot)
             return replace(
-                _restore_config(self.config_snapshot),
+                snapshot,
                 prompt=self.prompt,
+                model_root=base.model_root,
+                state_dir=base.state_dir,
+                output_dir=base.job_output_dir,
+                job_output_dir=base.job_output_dir,
+                filename=base.filename,
+                subdir=self.output_subdir,
+                extension=base.extension,
+                quality=base.quality,
+                time_format=base.time_format,
+                save_intermediates=base.save_intermediates,
+                save=base.save,
+                service_mode=False,
+                api_host=base.api_host,
+                api_port=base.api_port,
+                device=base.device,
+                seedvr2=replace(
+                    snapshot.seedvr2,
+                    model_dir=base.seedvr2.model_dir,
+                    embeds_dir=base.seedvr2.embeds_dir,
+                    device=base.device,
+                ),
             )
         return self.parameters.apply(base, self.prompt, self.output_subdir)
 

@@ -209,7 +209,10 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
         base,
         seed=999,
         steps=2,
+        model_root=str(tmp_path / "new-models"),
         job_output_dir=str(tmp_path / "different-output"),
+        filename="new-name",
+        extension="png",
     )
     with SubmittedJobQueue(state) as queue:
         restored = queue.get(submitted.job_id)
@@ -220,8 +223,26 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
     assert (cfg.width, cfg.height, cfg.steps) == (1536, 1024, 12)
     assert cfg.dit_model_name == "alternate.safetensors"
     assert cfg.negative_prompt == "blurry"
-    assert cfg.output_dir == str(tmp_path / "job-output")
+    assert cfg.model_root == str(tmp_path / "new-models")
+    assert cfg.output_dir == str(tmp_path / "different-output")
     assert cfg.subdir == "campaign-42/portraits"
+    assert cfg.filename == "new-name"
+    assert cfg.extension == "png"
+
+
+def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
+    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit("queued before upgrade", base)
+        snapshot = dict(submitted.config_snapshot)
+        snapshot["config_schema"] = base.config_schema - 1
+        migrated = replace(
+            submitted,
+            config_snapshot=snapshot,
+        ).render_config(base)
+
+    assert migrated.config_schema == base.config_schema
+    assert migrated.prompt == "queued before upgrade"
 
 
 @pytest.mark.parametrize(

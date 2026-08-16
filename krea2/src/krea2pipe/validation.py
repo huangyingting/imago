@@ -58,6 +58,14 @@ def _string(value: object, option: str, *, allow_empty: bool = False) -> None:
         raise ValueError(f"{option} must be a{suffix} string")
 
 
+def _paths_overlap(first: Path, second: Path) -> bool:
+    return (
+        first == second
+        or first.is_relative_to(second)
+        or second.is_relative_to(first)
+    )
+
+
 def validate_settings(cfg: WorkflowConfig) -> None:
     """Validate values without touching the filesystem or loading models."""
     if cfg.config_schema != CONFIG_SCHEMA:
@@ -209,6 +217,18 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError("api-host must be a loopback IP address")
     if not 1 <= cfg.api_port <= 65535:
         raise ValueError("api-port must be between 1 and 65535")
+    if cfg.service_mode:
+        output_root = Path(
+            os.path.abspath(os.path.expanduser(cfg.output_dir))
+        )
+        job_output_root = Path(
+            os.path.abspath(os.path.expanduser(cfg.job_output_dir))
+        )
+        if _paths_overlap(output_root, job_output_root):
+            raise ValueError(
+                "output-dir and job-output-dir must be separate, "
+                "non-overlapping directories"
+            )
     if cfg.sampler_name not in sampling.SAMPLERS:
         raise ValueError(f"unsupported sampler {cfg.sampler_name!r}")
     if cfg.scheduler not in sampling.SCHEDULERS:
@@ -528,10 +548,15 @@ def prepare_output(cfg: WorkflowConfig) -> None:
     _prepare_writable_directory(cfg.state_dir, "state-dir")
     path = _prepare_writable_directory(cfg.output_dir, "output-dir")
     if cfg.service_mode:
-        _prepare_writable_directory(
+        job_path = _prepare_writable_directory(
             cfg.job_output_dir,
             "job-output-dir",
         )
+        if _paths_overlap(path.resolve(), job_path.resolve()):
+            raise ValueError(
+                "output-dir and job-output-dir must resolve to separate, "
+                "non-overlapping directories"
+            )
     width, height = cfg.resolve_size()
     target, _basename = image_output.resolve_output_target(
         str(path),
