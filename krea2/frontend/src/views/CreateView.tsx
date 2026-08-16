@@ -3,18 +3,20 @@ import {
   CircleAlert,
   Dices,
   LoaderCircle,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import {
-  type ChangeEvent,
   type FormEvent,
   type ReactNode,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
+import { Select } from "../components/Select";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import {
@@ -26,7 +28,7 @@ import {
   type GenerationFormValues,
   validateGenerationForm,
 } from "../lib/generation";
-import type { Job, ServiceStatus } from "../types/api";
+import type { GenerationDefaults, Job, ServiceStatus } from "../types/api";
 
 interface CreateViewProps {
   status: ServiceStatus | null;
@@ -45,14 +47,69 @@ interface FieldProps {
   className?: string;
 }
 
-const SIZE_PRESETS = [
-  { value: "default", label: "Service default", width: "", height: "" },
-  { value: "square", label: "Square · 1024 × 1024", width: "1024", height: "1024" },
-  { value: "portrait", label: "Portrait · 896 × 1152", width: "896", height: "1152" },
-  { value: "landscape", label: "Landscape · 1152 × 896", width: "1152", height: "896" },
-  { value: "wide", label: "Wide · 1344 × 768", width: "1344", height: "768" },
-  { value: "custom", label: "Custom", width: "", height: "" },
-] as const;
+interface SizePreset {
+  value: string;
+  label: string;
+  width: string;
+  height: string;
+}
+
+const SIZE_PRESETS: SizePreset[] = [
+  { value: "square", label: "Square", width: "1024", height: "1024" },
+  { value: "portrait", label: "Portrait", width: "896", height: "1152" },
+  { value: "landscape", label: "Landscape", width: "1152", height: "896" },
+  { value: "wide", label: "Wide", width: "1344", height: "768" },
+];
+
+function sizePresets(defaults: GenerationDefaults | null): SizePreset[] {
+  const presets = [...SIZE_PRESETS];
+  if (defaults) {
+    presets.unshift({
+      value: "default",
+      label: "Service default",
+      width: String(defaults.params.width),
+      height: String(defaults.params.height),
+    });
+  }
+  return presets;
+}
+
+function presetFor(presets: SizePreset[], width: string, height: string) {
+  if (!width && !height) {
+    return "custom";
+  }
+  return (
+    presets.find(
+      (preset) => preset.width === width && preset.height === height,
+    )?.value ?? "custom"
+  );
+}
+
+/** Service defaults become concrete field values so nothing reads "Default". */
+function formFromDefaults(
+  current: GenerationFormValues,
+  defaults: GenerationDefaults,
+): GenerationFormValues {
+  const params = defaults.params;
+  return {
+    ...current,
+    width: String(params.width),
+    height: String(params.height),
+    steps: String(params.steps),
+    model: params.model,
+    negativePrompt: params.negative_prompt,
+    cfg: String(params.cfg),
+    sampler: (SAMPLERS as readonly string[]).includes(params.sampler)
+      ? (params.sampler as GenerationFormValues["sampler"])
+      : "",
+    scheduler: (SCHEDULERS as readonly string[]).includes(params.scheduler)
+      ? (params.scheduler as GenerationFormValues["scheduler"])
+      : "",
+    negativeGuidanceStrength: String(params.negative_guidance_strength),
+    negativeGuidanceSteps: String(params.negative_guidance_steps),
+    outputSubdir: defaults.output.subdir,
+  };
+}
 
 const ADVANCED_FIELDS = new Set<GenerationField>([
   "model",
@@ -111,7 +168,7 @@ export function CreateView({
   const [values, setValues] = useState<GenerationFormValues>(
     INITIAL_GENERATION_FORM,
   );
-  const [sizePreset, setSizePreset] = useState("default");
+  const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
@@ -119,6 +176,27 @@ export function CreateView({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const validation = useMemo(() => validateGenerationForm(values), [values]);
   const formRef = useRef<HTMLFormElement>(null);
+  const presets = useMemo(() => sizePresets(defaults), [defaults]);
+  const sizePreset = presetFor(presets, values.width, values.height);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .defaults(controller.signal)
+      .then((response) => {
+        setDefaults(response);
+        setValues((current) =>
+          current === INITIAL_GENERATION_FORM
+            ? formFromDefaults(current, response)
+            : current,
+        );
+      })
+      .catch(() => {
+        // An older service has no defaults endpoint; blank fields still
+        // inherit whatever the service is configured with.
+      });
+    return () => controller.abort();
+  }, []);
 
   const displayedError = (field: GenerationField): string | undefined => {
     if (!attempted && !touched.has(field)) {
@@ -143,29 +221,25 @@ export function CreateView({
     });
   };
 
-  const handlePreset = (event: ChangeEvent<HTMLSelectElement>) => {
-    const selected = SIZE_PRESETS.find(
-      (preset) => preset.value === event.target.value,
-    );
+  const handlePreset = (value: string) => {
+    const selected = presets.find((preset) => preset.value === value);
     if (!selected) {
       return;
     }
-    setSizePreset(selected.value);
-    if (selected.value !== "custom") {
-      setValues((current) => ({
-        ...current,
-        width: selected.width,
-        height: selected.height,
-      }));
-    }
+    setValues((current) => ({
+      ...current,
+      width: selected.width,
+      height: selected.height,
+    }));
+    setSubmitError(null);
   };
 
-  const handleDimension = (
-    field: "width" | "height",
-    value: string,
-  ) => {
-    setSizePreset("custom");
-    setField(field, value);
+  const resetToDefaults = () => {
+    if (!defaults) {
+      return;
+    }
+    setValues((current) => formFromDefaults(current, defaults));
+    setSubmitError(null);
   };
 
   const advancedHasErrors = (errors: GenerationErrors) =>
@@ -223,7 +297,13 @@ export function CreateView({
     : status && !status.ready && status.state !== "running"
       ? "The service is not ready yet. Prompts will queue until it recovers."
       : null;
-  const stepsHint = "Leave blank to inherit the service default.";
+  const stepsHint = defaults
+    ? "Prefilled from the service. Clear to inherit at render time."
+    : "Leave blank to inherit the service default.";
+  const dirty =
+    defaults !== null &&
+    JSON.stringify(formFromDefaults(values, defaults)) !==
+      JSON.stringify(values);
   const seedHint = "Use “random”, leave blank to inherit, or enter a uint64.";
 
   return (
@@ -268,17 +348,19 @@ export function CreateView({
 
           <div className="essential-controls">
             <Field id="size-preset" label="Size preset">
-              <select
+              <Select
                 id="size-preset"
                 value={sizePreset}
                 onChange={handlePreset}
-              >
-                {SIZE_PRESETS.map((preset) => (
-                  <option value={preset.value} key={preset.value}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  ...presets.map((preset) => ({
+                    value: preset.value,
+                    label: preset.label,
+                    hint: `${preset.width} × ${preset.height}`,
+                  })),
+                  { value: "custom", label: "Custom" },
+                ]}
+              />
             </Field>
 
             <div className="dimension-fields">
@@ -298,13 +380,13 @@ export function CreateView({
                     step="8"
                     value={values.width}
                     onChange={(event) =>
-                      handleDimension("width", event.target.value)
+                      setField("width", event.target.value)
                     }
                     onBlur={() => {
                       touch("width");
                       touch("dimensions");
                     }}
-                    placeholder="Default"
+                    placeholder="Inherit"
                     aria-invalid={Boolean(dimensionsError)}
                     aria-describedby={
                       dimensionsError ? "width-error" : undefined
@@ -331,13 +413,13 @@ export function CreateView({
                     step="8"
                     value={values.height}
                     onChange={(event) =>
-                      handleDimension("height", event.target.value)
+                      setField("height", event.target.value)
                     }
                     onBlur={() => {
                       touch("height");
                       touch("dimensions");
                     }}
-                    placeholder="Default"
+                    placeholder="Inherit"
                     aria-invalid={Boolean(dimensionsError)}
                     aria-describedby={
                       dimensionsError ? "width-error" : undefined
@@ -422,7 +504,7 @@ export function CreateView({
                 Advanced controls
               </span>
               <span className="advanced__toggle-meta">
-                Defaults inherit from the service
+                {defaults ? "Prefilled from the service" : "Inherited from the service"}
                 <ChevronDown
                   size={17}
                   className={advancedOpen ? "rotate" : undefined}
@@ -514,37 +596,33 @@ export function CreateView({
                   </Field>
 
                   <Field id="sampler" label="Sampler" optional>
-                    <select
+                    <Select
                       id="sampler"
                       value={values.sampler}
-                      onChange={(event) =>
-                        setField("sampler", event.target.value)
-                      }
-                    >
-                      <option value="">Inherit</option>
-                      {SAMPLERS.map((sampler) => (
-                        <option key={sampler} value={sampler}>
-                          {sampler}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => setField("sampler", value)}
+                      options={[
+                        { value: "", label: "Inherit" },
+                        ...SAMPLERS.map((sampler) => ({
+                          value: sampler,
+                          label: sampler,
+                        })),
+                      ]}
+                    />
                   </Field>
 
                   <Field id="scheduler" label="Scheduler" optional>
-                    <select
+                    <Select
                       id="scheduler"
                       value={values.scheduler}
-                      onChange={(event) =>
-                        setField("scheduler", event.target.value)
-                      }
-                    >
-                      <option value="">Inherit</option>
-                      {SCHEDULERS.map((scheduler) => (
-                        <option key={scheduler} value={scheduler}>
-                          {scheduler}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => setField("scheduler", value)}
+                      options={[
+                        { value: "", label: "Inherit" },
+                        ...SCHEDULERS.map((scheduler) => ({
+                          value: scheduler,
+                          label: scheduler,
+                        })),
+                      ]}
+                    />
                   </Field>
 
                   <Field
@@ -660,7 +738,21 @@ export function CreateView({
 
           <div className="composer__footer">
             <p>
-              Images stay local. Blank settings inherit service defaults.
+              Images stay local.{" "}
+              {dirty ? (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={resetToDefaults}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  Reset to service defaults
+                </button>
+              ) : defaults ? (
+                "Settings match the service defaults."
+              ) : (
+                "Blank settings inherit service defaults."
+              )}
             </p>
             <button
               type="submit"

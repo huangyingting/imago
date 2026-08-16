@@ -161,10 +161,6 @@ export function AppShell({
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
 
-      {status?.state === "running" && (
-        <span className="app-shell__beam" aria-hidden="true" />
-      )}
-
       <main id="main-content" className="main-content" tabIndex={-1}>
         <div className="view-swap" key={view}>
           {children}

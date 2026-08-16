@@ -108,6 +108,25 @@ export interface JobCounts {
   failed: number;
 }
 
+export interface GenerationDefaults {
+  params: {
+    seed: number;
+    width: number;
+    height: number;
+    steps: number;
+    model: string;
+    negative_prompt: string;
+    negative_guidance_strength: number;
+    negative_guidance_steps: number;
+    cfg: number;
+    sampler: string;
+    scheduler: string;
+  };
+  output: {
+    subdir: string;
+  };
+}
+
 export interface JobResponse {
   job: Job;
 }

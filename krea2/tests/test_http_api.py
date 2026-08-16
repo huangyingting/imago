@@ -550,6 +550,67 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert json.loads(body)["error"]["code"] == "job_not_found"
 
 
+def test_http_api_publishes_the_generation_defaults(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        seed=100,
+        width=1024,
+        height=1024,
+        steps=9,
+    )
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1", 0, catalog, runtime, jobs, config
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+
+        code, content_type, body = _request(base, "/v1/defaults")
+
+        assert code == HTTPStatus.OK
+        assert content_type == "application/json"
+        payload = json.loads(body)
+        assert payload["params"]["width"] == 1024
+        assert payload["params"]["height"] == 1024
+        assert payload["params"]["steps"] == 9
+        assert payload["params"]["seed"] == 100
+        assert payload["output"] == {"subdir": ""}
+        # The published defaults must match what an inheriting job renders.
+        code, _content_type, submitted = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps({"prompt": "a quiet street"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        effective = json.loads(submitted)["job"]["effective"]["params"]
+        assert effective == payload["params"]
+
+        code, _content_type, body = _request(base, "/v1/defaults?verbose=1")
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["code"] == "invalid_request"
+
+
+def test_http_api_hides_defaults_without_a_job_config(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}", "/v1/defaults"
+        )
+
+    assert code == HTTPStatus.NOT_FOUND
+    assert json.loads(body)["error"]["code"] == "not_found"
+
+
 def test_http_api_validates_job_list_query(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")

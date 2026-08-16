@@ -1,5 +1,6 @@
 import type {
   GenerationData,
+  GenerationDefaults,
   HealthResponse,
   ImagesResponse,
   JobResponse,
@@ -208,6 +209,10 @@ export const api = {
 
   status(signal?: AbortSignal): Promise<ServiceStatus> {
     return requestJson("/v1/status", { signal });
+  },
+
+  defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
+    return requestJson("/v1/defaults", { signal });
   },
 
   submitJob(
