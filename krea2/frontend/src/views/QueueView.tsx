@@ -266,10 +266,6 @@ export function QueueView({
         <div>
           <p className="eyebrow">Generation activity</p>
           <h1>Queue</h1>
-          <p>
-            Follow each idea from acceptance to output. Active work refreshes
-            automatically.
-          </p>
         </div>
         <button
           type="button"

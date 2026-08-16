@@ -31,6 +31,7 @@ describe("App", () => {
     expect(html).toContain("Turn an idea into");
     expect(html).toContain("Describe your image");
     expect(html).toContain("Advanced controls");
+    expect(html).toContain('class="view-swap"');
   });
 });
 
@@ -41,6 +42,12 @@ describe("GalleryView", () => {
     expect(html).toContain('class="gallery-grid gallery-grid--loading"');
     expect(html).toContain('data-density="cozy"');
     expect(html).toContain("Gallery tile size");
+  });
+
+  it("streams pages on scroll instead of a load-more button", () => {
+    const html = renderToString(<GalleryView onToast={() => {}} />);
+
+    expect(html).not.toContain("Load more");
   });
 });
 
