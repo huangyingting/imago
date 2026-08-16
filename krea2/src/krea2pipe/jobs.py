@@ -501,6 +501,7 @@ class SubmittedJobQueue:
         self._lock = threading.RLock()
         self._available = threading.Event()
         self._wake_callback: Callable[[], None] | None = None
+        self._change_callback: Callable[[str, "SubmittedJob"], None] | None = None
         self._db = sqlite3.connect(
             self.path,
             timeout=30,
@@ -526,6 +527,7 @@ class SubmittedJobQueue:
     def close(self) -> None:
         with self._lock:
             self._wake_callback = None
+            self._change_callback = None
             self._db.close()
 
     @staticmethod
@@ -636,6 +638,25 @@ class SubmittedJobQueue:
         if should_wake:
             self._notify_worker()
 
+    def set_change_callback(
+        self,
+        callback: Callable[[str, "SubmittedJob"], None] | None,
+    ) -> None:
+        """Observe queue transitions so the API can push live updates."""
+
+        with self._lock:
+            self._change_callback = callback
+
+    def _notify_change(self, event: str, job: "SubmittedJob") -> None:
+        with self._lock:
+            callback = self._change_callback
+        if callback is None:
+            return
+        try:
+            callback(event, job)
+        except Exception:
+            logger.exception("submitted-job change callback failed")
+
     def wait(self, timeout: float | None = None) -> bool:
         """Wait until at least one queued job may be available."""
         return self._available.wait(timeout)
@@ -712,6 +733,7 @@ class SubmittedJobQueue:
             error=None,
         )
         self._notify_worker()
+        self._notify_change("queued", job)
         return job
 
     def get(self, job_id: str) -> SubmittedJob:
@@ -806,7 +828,9 @@ class SubmittedJobQueue:
             except BaseException:
                 self._db.rollback()
                 raise
-        return self.get(row["job_id"])
+        claimed = self.get(row["job_id"])
+        self._notify_change("running", claimed)
+        return claimed
 
     def complete(
         self,
@@ -862,7 +886,9 @@ class SubmittedJobQueue:
                 raise RuntimeError(
                     f"submitted job {job_id} is not running"
                 )
-        return self.get(job_id)
+        finished = self.get(job_id)
+        self._notify_change(state, finished)
+        return finished
 
     def recover_running(self) -> int:
         """Requeue work interrupted before its terminal state was recorded."""

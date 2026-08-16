@@ -19,11 +19,17 @@ from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .events import (
+    Event,
+    EventHub,
+    SubscriberLimitError,
+    encode as encode_event,
+)
 from .jobs import (
     InvalidJobRequest,
     JobNotFoundError,
@@ -44,6 +50,9 @@ MAX_PAGE_SIZE = 200
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
 MAX_JOB_REQUEST_BYTES = 64 * 1024
+MAX_EVENT_STREAMS = 8
+EVENT_HEARTBEAT_SECONDS = 15.0
+EVENT_RETRY_MS = 3_000
 DEPLOYMENT_MARKER_ENV = "KREA2PIPE_DEPLOY_MARKER"
 UI_ROOT = Path(__file__).with_name("web").resolve()
 UI_CONTENT_TYPES = {
@@ -467,11 +476,36 @@ class RuntimeStatus:
         self._queue: dict[str, Any] | None = None
         self._last_error: str | None = None
         self._last_outputs: list[str] = []
+        self._observer: Callable[[str, dict[str, Any]], None] | None = None
+
+    def set_observer(
+        self,
+        observer: Callable[[str, dict[str, Any]], None] | None,
+    ) -> None:
+        """Watch runtime transitions so the API can push them to clients."""
+
+        with self._lock:
+            self._observer = observer
+
+    def _notify(self, reason: str, extra: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            observer = self._observer
+        if observer is None:
+            return
+        payload = self.snapshot()
+        payload["reason"] = reason
+        if extra:
+            payload.update(extra)
+        try:
+            observer(reason, payload)
+        except Exception:
+            logger.exception("runtime status observer failed")
 
     def ready(self) -> None:
         with self._lock:
             self._ready = True
             self._state = "idle"
+        self._notify("ready")
 
     def begin(self, current: dict[str, Any], stage: str = "preparing") -> None:
         with self._lock:
@@ -479,15 +513,18 @@ class RuntimeStatus:
             self._stage = stage
             self._current = dict(current)
             self._last_error = None
+        self._notify("started")
 
     def set_prompt(self, prompt: str) -> None:
         with self._lock:
             if self._current is not None:
                 self._current["prompt"] = prompt[:500]
+        self._notify("prompt")
 
     def progress(self, stage: str) -> None:
         with self._lock:
             self._stage = stage[:500]
+        self._notify("progress")
 
     def complete(self, paths: list[str]) -> None:
         with self._lock:
@@ -495,6 +532,7 @@ class RuntimeStatus:
             self._stage = None
             self._current = None
             self._last_outputs = list(paths)
+        self._notify("completed", {"outputs": list(paths)})
 
     def fail(self, error: BaseException) -> None:
         with self._lock:
@@ -502,6 +540,7 @@ class RuntimeStatus:
             self._state = "degraded"
             self._stage = None
             self._last_error = str(error)
+        self._notify("failed")
 
     def job_failed(self, error: BaseException) -> None:
         with self._lock:
@@ -510,10 +549,12 @@ class RuntimeStatus:
             self._stage = None
             self._current = None
             self._last_error = str(error)
+        self._notify("job_failed")
 
     def set_queue(self, **values: Any) -> None:
         with self._lock:
             self._queue = dict(values)
+        self._notify("queue")
 
     def decrement_pending(self) -> None:
         with self._lock:
@@ -525,11 +566,13 @@ class RuntimeStatus:
                 self._queue["pending"] = pending - 1
             if isinstance(completed, int):
                 self._queue["completed"] = completed + 1
+        self._notify("queue")
 
     def stopping(self) -> None:
         with self._lock:
             self._ready = False
             self._state = "stopping"
+        self._notify("stopping")
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -562,6 +605,7 @@ class HttpApiServer:
         submitted_jobs: SubmittedJobQueue | None = None,
         job_config: WorkflowConfig | None = None,
         deployment_marker: str | os.PathLike | None = None,
+        max_event_streams: int = MAX_EVENT_STREAMS,
     ):
         self.host = host
         self.port = port
@@ -581,6 +625,7 @@ class HttpApiServer:
         )
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        self.events = EventHub(max_subscribers=max_event_streams)
 
     @property
     def address(self) -> tuple[str, int]:
@@ -598,6 +643,9 @@ class HttpApiServer:
             if address.version == 6
             else ThreadingHTTPServer
         )
+        self.status.set_observer(self._publish_status)
+        if self.submitted_jobs is not None:
+            self.submitted_jobs.set_change_callback(self._publish_job)
         handler = self._handler_type()
         self._server = server_type((self.host, self.port), handler)
         self._server.daemon_threads = True
@@ -612,8 +660,31 @@ class HttpApiServer:
         logger.info("HTTP API listening on http://%s:%d", display_host, port)
         return self
 
+    def _publish_status(self, reason: str, payload: dict[str, Any]) -> None:
+        snapshot = dict(payload)
+        outputs = snapshot.pop("outputs", None)
+        self.events.publish("status", snapshot)
+        if reason == "completed" and outputs:
+            self.events.publish(
+                "images",
+                {"outputs": list(outputs), "count": len(outputs)},
+            )
+
+    def _publish_job(self, event: str, job: Any) -> None:
+        payload: dict[str, Any] = {"event": event, "job": job.as_json()}
+        if self.submitted_jobs is not None:
+            try:
+                payload["counts"] = self.submitted_jobs.counts()
+            except Exception:  # pragma: no cover - counts are advisory
+                logger.debug("job counts unavailable for event", exc_info=True)
+        self.events.publish("jobs", payload)
+
     def __exit__(self, *_exc: object) -> None:
         self.status.stopping()
+        self.status.set_observer(None)
+        if self.submitted_jobs is not None:
+            self.submitted_jobs.set_change_callback(None)
+        self.events.close()
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()
@@ -625,6 +696,7 @@ class HttpApiServer:
     def _handler_type(self) -> type[BaseHTTPRequestHandler]:
         catalog = self.catalog
         runtime = self.status
+        events = self.events
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
         deployment_marker = self.deployment_marker
@@ -711,6 +783,61 @@ class HttpApiServer:
                     status,
                     {"error": {"code": code, "message": message}},
                 )
+
+            def _stream_events(self, last_event_id: int | None) -> None:
+                """Serve /v1/events as a long-lived text/event-stream."""
+
+                try:
+                    subscription = events.subscribe(last_event_id)
+                except SubscriberLimitError as exc:
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "too_many_streams",
+                        str(exc),
+                    )
+                    return
+
+                self.close_connection = True
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store, no-transform")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                hello: dict[str, Any] = {
+                    "status": runtime.snapshot(),
+                    "last_event_id": events.last_event_id,
+                    "heartbeat_seconds": EVENT_HEARTBEAT_SECONDS,
+                    "resumed": last_event_id is not None,
+                }
+                if submitted_jobs is not None:
+                    try:
+                        hello["counts"] = submitted_jobs.counts()
+                    except Exception:  # pragma: no cover - advisory only
+                        logger.debug("job counts unavailable", exc_info=True)
+                try:
+                    self.wfile.write(f"retry: {EVENT_RETRY_MS}\n\n".encode())
+                    self.wfile.write(
+                        encode_event(Event(0, "hello", hello))
+                    )
+                    while True:
+                        batch = subscription.drain(EVENT_HEARTBEAT_SECONDS)
+                        if batch is None:
+                            break
+                        if not batch:
+                            self.wfile.write(b": keep-alive\n\n")
+                            continue
+                        self.wfile.write(
+                            b"".join(encode_event(item) for item in batch)
+                        )
+                except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                    logger.debug("event stream client disconnected")
+                except OSError as exc:  # pragma: no cover - socket teardown
+                    logger.debug("event stream ended: %s", exc)
+                finally:
+                    subscription.close()
 
             def _file(
                 self,
@@ -833,6 +960,25 @@ class HttpApiServer:
                                 "status does not accept query parameters"
                             )
                         self._json(HTTPStatus.OK, runtime.snapshot())
+                        return
+                    if target.path == "/v1/events":
+                        query = self._query(target.query, {"last_event_id"})
+                        raw_cursor = self.headers.get(
+                            "Last-Event-ID"
+                        ) or query.get("last_event_id")
+                        cursor: int | None = None
+                        if raw_cursor:
+                            try:
+                                cursor = int(raw_cursor)
+                            except ValueError as exc:
+                                raise InvalidImageRequest(
+                                    "last_event_id must be an integer"
+                                ) from exc
+                            if cursor < 0:
+                                raise InvalidImageRequest(
+                                    "last_event_id must not be negative"
+                                )
+                        self._stream_events(cursor)
                         return
                     if target.path == "/v1/jobs":
                         if submitted_jobs is None:

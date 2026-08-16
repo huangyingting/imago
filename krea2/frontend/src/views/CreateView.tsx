@@ -1,9 +1,7 @@
 import {
-  ArrowRight,
   ChevronDown,
   CircleAlert,
   Dices,
-  ImageIcon,
   LoaderCircle,
   SlidersHorizontal,
   Sparkles,
@@ -12,13 +10,12 @@ import {
   type ChangeEvent,
   type FormEvent,
   type ReactNode,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
-import { ServiceStatusCard } from "../components/ServiceStatusCard";
+import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import {
   INITIAL_GENERATION_FORM,
@@ -29,27 +26,13 @@ import {
   type GenerationFormValues,
   validateGenerationForm,
 } from "../lib/generation";
-import { formatRelativeTime } from "../lib/format";
-import {
-  GRID_THUMBNAIL_SIDES,
-  thumbnailSrcSet,
-  thumbnailUrl,
-} from "../lib/images";
-import type {
-  ImageRecord,
-  Job,
-  ServiceStatus,
-} from "../types/api";
+import type { Job, ServiceStatus } from "../types/api";
 
 interface CreateViewProps {
   status: ServiceStatus | null;
   statusError: unknown;
-  statusLoading: boolean;
-  statusRefreshing: boolean;
-  onRefreshStatus: () => void;
   onAccepted: (job: Job) => void;
-  onOpenGallery: () => void;
-  onToast: (message: string, tone?: "success" | "error" | "info") => void;
+  onNotify: (input: NotificationInput) => void;
 }
 
 interface FieldProps {
@@ -119,125 +102,11 @@ function controlDescription(id: string, error?: string, hint?: string) {
   return hint ? `${id}-hint` : undefined;
 }
 
-function RecentCreations({
-  onOpenGallery,
-}: {
-  onOpenGallery: () => void;
-}) {
-  const [images, setImages] = useState<ImageRecord[]>([]);
-  const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void api
-      .images(6, null, controller.signal)
-      .then((response) => {
-        setImages(response.images);
-        setError(null);
-      })
-      .catch((nextError: unknown) => {
-        if (
-          !(nextError instanceof DOMException) ||
-          nextError.name !== "AbortError"
-        ) {
-          setError(nextError);
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, []);
-
-  return (
-    <section className="recent-section" aria-labelledby="recent-title">
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">Local gallery</p>
-          <h2 id="recent-title">Recent creations</h2>
-        </div>
-        <button
-          type="button"
-          className="text-button"
-          onClick={onOpenGallery}
-        >
-          View gallery
-          <ArrowRight size={16} aria-hidden="true" />
-        </button>
-      </div>
-
-      {loading && images.length === 0 ? (
-        <div className="recent-grid" aria-label="Loading recent creations">
-          {Array.from({ length: 4 }, (_, index) => (
-            <div className="recent-card skeleton" key={index} />
-          ))}
-        </div>
-      ) : images.length > 0 ? (
-        <div className="recent-grid">
-          {images.map((image: ImageRecord) => (
-            <button
-              type="button"
-              className="recent-card"
-              key={image.id}
-              onClick={onOpenGallery}
-              aria-label={`Open gallery for ${image.path}`}
-            >
-              <img
-                src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[1])}
-                srcSet={thumbnailSrcSet(image)}
-                sizes="(max-width: 430px) 45vw, (max-width: 980px) 25vw, 160px"
-                alt={image.path}
-                loading="lazy"
-                decoding="async"
-                draggable={false}
-              />
-              <span className="recent-card__overlay">
-                <span>{image.origin === "job" ? "Studio" : "Source"}</span>
-                <time dateTime={image.modified_at}>
-                  {formatRelativeTime(image.modified_at)}
-                </time>
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="empty-inline">
-          <span className="empty-inline__icon">
-            <ImageIcon size={20} aria-hidden="true" />
-          </span>
-          <div>
-            <strong>No creations yet</strong>
-            <p>Your generated images will gather here.</p>
-          </div>
-        </div>
-      )}
-      {Boolean(error) && images.length > 0 && (
-        <p className="polling-warning">
-          Recent creations may be stale: {errorMessage(error)}
-        </p>
-      )}
-      {Boolean(error) && images.length === 0 && !loading && (
-        <p className="inline-error">
-          <CircleAlert size={15} aria-hidden="true" />
-          Could not load recent creations. {errorMessage(error)}
-        </p>
-      )}
-    </section>
-  );
-}
-
 export function CreateView({
   status,
   statusError,
-  statusLoading,
-  statusRefreshing,
-  onRefreshStatus,
   onAccepted,
-  onOpenGallery,
-  onToast,
+  onNotify,
 }: CreateViewProps) {
   const [values, setValues] = useState<GenerationFormValues>(
     INITIAL_GENERATION_FORM,
@@ -325,12 +194,20 @@ export function CreateView({
     setSubmitting(true);
     try {
       const response = await api.submitJob(nextValidation.payload);
-      onToast("Generation accepted and added to the queue.", "success");
+      onNotify({
+        tone: "success",
+        title: "Queued for generation",
+        description: "You will be notified the moment it is ready.",
+      });
       onAccepted(response.job);
     } catch (error) {
       const message = errorMessage(error);
       setSubmitError(message);
-      onToast(message, "error");
+      onNotify({
+        tone: "error",
+        title: "Could not queue that prompt",
+        description: message,
+      });
     } finally {
       setSubmitting(false);
     }
@@ -341,6 +218,11 @@ export function CreateView({
     displayedError("width") ??
     displayedError("height");
   const promptError = displayedError("prompt");
+  const serviceWarning = statusError
+    ? "The local service is unreachable. Prompts cannot be queued right now."
+    : status && !status.ready && status.state !== "running"
+      ? "The service is not ready yet. Prompts will queue until it recovers."
+      : null;
   const stepsHint = "Leave blank to inherit the service default.";
   const seedHint = "Use “random”, leave blank to inherit, or enter a uint64.";
 
@@ -759,6 +641,13 @@ export function CreateView({
             )}
           </div>
 
+          {serviceWarning && (
+            <p className="composer__service-note" role="status">
+              <CircleAlert size={15} aria-hidden="true" />
+              {serviceWarning}
+            </p>
+          )}
+
           {(attempted && !validation.payload) || submitError ? (
             <div className="composer__error-summary" role="alert">
               <CircleAlert size={17} aria-hidden="true" />
@@ -789,17 +678,6 @@ export function CreateView({
         </form>
       </section>
 
-      <div className="create-support">
-        <ServiceStatusCard
-          status={status}
-          error={statusError}
-          loading={statusLoading}
-          refreshing={statusRefreshing}
-          onRefresh={onRefreshStatus}
-        />
-      </div>
-
-      <RecentCreations onOpenGallery={onOpenGallery} />
     </div>
   );
 }
