@@ -44,6 +44,7 @@ MAX_PAGE_SIZE = 200
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
 MAX_JOB_REQUEST_BYTES = 64 * 1024
+DEPLOYMENT_MARKER_ENV = "KREA2PIPE_DEPLOY_MARKER"
 
 
 class ImageNotFoundError(FileNotFoundError):
@@ -60,6 +61,30 @@ class GenerationDataNotFoundError(LookupError):
 
 class InvalidGenerationDataError(ValueError):
     """Raised when embedded krea2pipe metadata is invalid or unsupported."""
+
+
+def _deployment_active(marker: Path | None) -> bool:
+    if marker is None:
+        return False
+    try:
+        raw_pid = marker.read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        pid = int(raw_pid)
+    except ValueError:
+        return True
+    if pid <= 0:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 @dataclass(frozen=True)
@@ -113,8 +138,16 @@ class ImageCatalog:
         self.output_roots = {"source": self.output_root}
         if job_output_dir is not None:
             job_root = Path(job_output_dir).expanduser().resolve()
-            if job_root != self.output_root:
-                self.output_roots["job"] = job_root
+            if (
+                job_root == self.output_root
+                or job_root.is_relative_to(self.output_root)
+                or self.output_root.is_relative_to(job_root)
+            ):
+                raise ValueError(
+                    "source and job output roots must be separate, "
+                    "non-overlapping directories"
+                )
+            self.output_roots["job"] = job_root
         self.thumbnail_root = (
             Path(state_dir).expanduser().resolve() / "thumbnails"
         )
@@ -515,6 +548,7 @@ class HttpApiServer:
         status: RuntimeStatus,
         submitted_jobs: SubmittedJobQueue | None = None,
         job_config: WorkflowConfig | None = None,
+        deployment_marker: str | os.PathLike | None = None,
     ):
         self.host = host
         self.port = port
@@ -522,6 +556,16 @@ class HttpApiServer:
         self.status = status
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
+        configured_marker = (
+            os.environ.get(DEPLOYMENT_MARKER_ENV)
+            if deployment_marker is None
+            else os.fspath(deployment_marker)
+        )
+        self.deployment_marker = (
+            Path(configured_marker).expanduser()
+            if configured_marker
+            else None
+        )
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -570,6 +614,7 @@ class HttpApiServer:
         runtime = self.status
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
+        deployment_marker = self.deployment_marker
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "krea2pipe"
@@ -878,6 +923,13 @@ class HttpApiServer:
                 target = urlsplit(self.path)
                 if target.path != "/v1/jobs" or submitted_jobs is None:
                     self._method_not_allowed()
+                    return
+                if _deployment_active(deployment_marker):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "job submissions are paused during deployment",
+                    )
                     return
                 if target.query:
                     self._error(

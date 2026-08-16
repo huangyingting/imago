@@ -155,6 +155,7 @@ seedvr2-seed = "random"
 # PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
 # parameters.
 # Source/theme images use output-dir; submitted jobs use job-output-dir.
+# The two output roots must be separate and neither may contain the other.
 # Relative state and output paths resolve from the process working directory, not
 # from the TOML file location.
 #
@@ -162,12 +163,12 @@ seedvr2-seed = "random"
 # progress, and process lock; keep it separate from disposable image output; relative
 # paths resolve from the working directory
 state-dir = "state"
-# Source and theme image output root; it may be removed while the service is idle
-# without losing queue completion state; relative paths resolve from the working
-# directory
+# Source and theme image output root; it must not equal, contain, or be contained by
+# job-output-dir; relative paths resolve from the working directory
 output-dir = "output"
-# Submitted-job image output root; request subdirectories are contained below it and
-# relative paths resolve from the working directory
+# Submitted-job image output root; it must not overlap output-dir, request
+# subdirectories are contained below it, and relative paths resolve from the working
+# directory
 job-output-dir = "job-output"
 # Filename template supporting %time, %date, %width, %height, and %counter; collisions
 # are resolved safely

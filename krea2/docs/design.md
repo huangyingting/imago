@@ -245,14 +245,21 @@ storage:
 Requests cannot replace either output root. Jobs may select only a normalized
 relative `output.subdir` below `job-output-dir`; traversal and absolute paths
 are rejected before persistence and output resolution rechecks containment
-before every save. Catalog IDs include the source/job namespace.
+before every save. The source and job roots must be distinct and non-overlapping.
+Catalog IDs include the source/job namespace.
 
 Job generation overrides are an explicit API allowlist rather than arbitrary
 TOML keys. Type/range validation runs before insertion, model values are
 filename IDs under the configured diffusion-model directory, and the resulting
-effective workflow configuration is stored with the request. Operational
-settings, model roots, devices, state paths, and API settings remain
-server-owned.
+pixel-affecting workflow configuration is stored with the request. Operational
+settings, model roots, devices, state paths, output policy, and API settings
+remain server-owned and are resolved when the worker claims the job.
+
+During deployment, a PID-bearing marker makes job submission return 503 while
+the new process is health-checked. The stopped service's submitted-job database
+is WAL-checkpointed and copied into the deployment backup; rollback restores it
+before the previous binary starts. A stale marker whose owner process no
+longer exists does not block submissions.
 
 ## Model and backend policy
 

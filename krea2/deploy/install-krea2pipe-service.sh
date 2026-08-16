@@ -10,6 +10,9 @@ SERVICE_USER="azureuser"
 SERVICE_GROUP="${SERVICE_USER}"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"
+DEPLOY_MARKER="${APP_HOME}/.krea2pipe-deploying"
+SUBMITTED_QUEUE_NAME=".krea2pipe-submitted-job-queue.sqlite3"
+LEGACY_SUBMITTED_QUEUE_NAME="submitted-jobs.sqlite3"
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
@@ -140,6 +143,88 @@ cleanup_deploy_backup() {
     fi
 }
 
+resolve_state_dir() {
+    runuser -u "${SERVICE_USER}" -- env \
+        HOME="${APP_HOME}" \
+        "${APP_HOME}/.venv/bin/python" \
+        -c 'import sys
+import tomllib
+from pathlib import Path
+
+with open(sys.argv[1], "rb") as handle:
+    configured = tomllib.load(handle).get("state-dir", "state")
+if not isinstance(configured, str) or not configured:
+    raise SystemExit("state-dir must be a non-empty string")
+path = Path(configured).expanduser()
+if not path.is_absolute():
+    path = Path(sys.argv[2]) / path
+print(path.resolve())' \
+        "${CONFIG_PATH}" \
+        "${APP_HOME}"
+}
+
+backup_submitted_job_queue() {
+    local backup_dir="${DEPLOY_BACKUP}/submitted-job-state"
+    local temporary_dir="${backup_dir}.tmp"
+    local database
+    local name
+    local state_dir
+
+    state_dir="$(resolve_state_dir)"
+    install -d "${temporary_dir}"
+    printf '%s\n' "${state_dir}" >"${temporary_dir}/state-dir"
+    for name in "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"; do
+        database="${state_dir}/${name}"
+        [[ -f "${database}" ]] || continue
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            "${APP_HOME}/.venv/bin/python" \
+            -c 'import sqlite3
+import sys
+
+database = sqlite3.connect(sys.argv[1], timeout=30)
+try:
+    busy, _log_frames, _checkpointed = database.execute(
+        "PRAGMA wal_checkpoint(TRUNCATE)"
+    ).fetchone()
+    if busy:
+        raise SystemExit(f"submitted-job queue is busy: {sys.argv[1]}")
+finally:
+    database.close()' \
+            "${database}"
+        cp -a "${database}" "${temporary_dir}/${name}"
+    done
+    mv "${temporary_dir}" "${backup_dir}"
+}
+
+restore_submitted_job_queue() {
+    local backup_dir="${DEPLOY_BACKUP}/submitted-job-state"
+    local database
+    local name
+    local state_dir
+    local temporary
+
+    [[ -f "${backup_dir}/state-dir" ]] || return 0
+    state_dir="$(cat "${backup_dir}/state-dir")"
+    if [[ ! -d "${state_dir}" ]]; then
+        install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+            "${state_dir}" || return 1
+    fi
+    for name in "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"; do
+        [[ -f "${backup_dir}/${name}" ]] || continue
+        temporary="${state_dir}/.${name}.rollback.$$"
+        cp -a "${backup_dir}/${name}" "${temporary}" || return 1
+    done
+    for name in "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"; do
+        database="${state_dir}/${name}"
+        rm -f "${database}" "${database}-wal" "${database}-shm" || return 1
+        if [[ -f "${backup_dir}/${name}" ]]; then
+            temporary="${state_dir}/.${name}.rollback.$$"
+            mv -f "${temporary}" "${database}" || return 1
+        fi
+    done
+}
+
 rollback_deployment() {
     local reason="$1"
 
@@ -167,6 +252,14 @@ rollback_deployment() {
         if [[ -f "${DEPLOY_BACKUP}/service-unit" ]]; then
             cp -a "${DEPLOY_BACKUP}/service-unit" "${UNIT_PATH}"
         fi
+        if ! restore_submitted_job_queue; then
+            rm -f "${DEPLOY_MARKER}"
+            cleanup_deploy_backup
+            printf 'Error: %s Queue rollback failed; service remains stopped.\n' \
+                "${reason}" >&2
+            exit 1
+        fi
+        rm -f "${DEPLOY_MARKER}"
         runuser -u "${SERVICE_USER}" -- env \
             HOME="${APP_HOME}" \
             UV_CACHE_DIR="${APP_HOME}/.cache/uv" \
@@ -205,6 +298,7 @@ Group=${SERVICE_GROUP}
 Environment=HOME=${APP_HOME}
 Environment=PYTHONUNBUFFERED=1
 Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/krea2pipe/inductor
+Environment=KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}
 CacheDirectory=krea2pipe
 ExecStartPre=+${SERVICE_DRIVER} --service-preflight
 ExecStart=${SERVICE_DRIVER} --service-run
@@ -389,6 +483,7 @@ else
     cleanup_uv_installer
     trap - EXIT
 fi
+trap 'rm -f "${DEPLOY_MARKER}"' EXIT
 runuser -u "${SERVICE_USER}" -- "${APP_HOME}/bin/uv" --version
 
 CONFIG_PATH="${APP_HOME}/krea2pipe.toml"
@@ -429,6 +524,9 @@ if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
 fi
 if systemctl is-active --quiet "${SERVICE_NAME}-retry.service"; then
     systemctl stop "${SERVICE_NAME}-retry.service"
+fi
+if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
+    backup_submitted_job_queue
 fi
 
 install -m 0644 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
@@ -517,6 +615,8 @@ if systemctl is-failed --quiet "${SERVICE_NAME}.service"; then
 fi
 
 if [[ "${START_SERVICE}" -eq 1 ]]; then
+    printf '%s\n' "$$" >"${DEPLOY_MARKER}"
+    chmod 0644 "${DEPLOY_MARKER}"
     systemctl enable --now "${SERVICE_NAME}.service"
     if ! systemctl is-active --quiet "${SERVICE_NAME}.service"; then
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
@@ -553,6 +653,7 @@ while True:
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
         rollback_deployment "${SERVICE_NAME}.service health check failed."
     fi
+    rm -f "${DEPLOY_MARKER}"
     systemctl --no-pager --full status "${SERVICE_NAME}.service"
 else
     printf 'Installed %s without starting it.\n' "${SERVICE_NAME}.service"
