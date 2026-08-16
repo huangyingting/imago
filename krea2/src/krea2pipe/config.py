@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import tempfile
 import tomllib
@@ -53,6 +54,7 @@ __all__ = [
     "apply_pipeline_profile",
     "config_options",
     "load_config",
+    "migrate_service_config",
     "render_config_template",
     "render_effective_config",
     "write_config_template",
@@ -343,6 +345,69 @@ def write_config_template(path: str, parser: argparse.ArgumentParser) -> Path:
     except OSError as exc:
         raise SystemExit(f"could not write config {file}: {exc}") from exc
     return file
+
+
+def migrate_service_config(path: str | os.PathLike[str]) -> tuple[str, ...]:
+    """Atomically add settings required by newer service deployments."""
+    file = Path(path).expanduser()
+    text = file.read_text(encoding="utf-8")
+    config = tomllib.loads(text)
+    changes: list[str] = []
+
+    if config.get("config-schema") == 2:
+        pattern = r"(?m)^(\s*config-schema\s*=\s*)2(\s*(?:#.*)?)$"
+        text, count = re.subn(pattern, r"\g<1>3\g<2>", text, count=1)
+        if count != 1:
+            raise ValueError(f"cannot upgrade config-schema header in {file}")
+        changes.append("upgraded config schema to 3")
+
+    if "job-output-dir" not in config:
+        output = re.search(r"(?m)^\s*output-dir\s*=\s*[^\n]+$", text)
+        if output is not None:
+            position = output.end()
+            text = (
+                text[:position]
+                + '\njob-output-dir = "job-output"'
+                + text[position:]
+            )
+        else:
+            table = re.search(
+                r"(?m)^\s*\[pipeline-overrides\]\s*(?:#.*)?$",
+                text,
+            )
+            position = table.start() if table else len(text)
+            prefix = text[:position]
+            separator = "" if not prefix or prefix.endswith("\n") else "\n"
+            text = (
+                prefix
+                + separator
+                + 'job-output-dir = "job-output"\n'
+                + text[position:]
+            )
+        changes.append("added job-output-dir")
+
+    if not changes:
+        return ()
+
+    tomllib.loads(text)
+    mode = file.stat().st_mode
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{file.stem}.",
+        suffix=".config-migration.toml",
+        dir=file.parent,
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, mode)
+        temporary.replace(file)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return tuple(changes)
 
 
 def _read(path: Path) -> dict[str, Any]:
