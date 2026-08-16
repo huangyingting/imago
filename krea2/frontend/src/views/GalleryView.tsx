@@ -244,7 +244,7 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
             </span>
           )}
           <div
-            className="density-toggle"
+            className="segmented"
             role="group"
             aria-label="Gallery tile size"
           >
@@ -252,7 +252,7 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
               <button
                 type="button"
                 key={option.id}
-                className={`density-toggle__option ${
+                className={`segmented__option ${
                   density === option.id ? "is-active" : ""
                 }`}
                 onClick={() => changeDensity(option.id)}
