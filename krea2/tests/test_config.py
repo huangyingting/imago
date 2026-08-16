@@ -73,12 +73,14 @@ def test_toml_config_supplies_service_options(tmp_path):
         'prompt-mode = "source"\n'
         'sources = ["/data/prompts"]\n'
         'output-dir = "/data/output"\n'
+        'job-output-dir = "/data/job-output"\n'
         "reconcile-interval = 30\n"
         "steps = 6\n"
     )
     args = parse_args(["--config", str(file)])
     assert args.sources == ["/data/prompts"]
     assert args.output_dir == "/data/output"
+    assert args.job_output_dir == "/data/job-output"
     assert args.reconcile_interval == 30
     assert args.steps == 6
 
@@ -227,6 +229,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert generated["model-root"] == WorkflowConfig().model_root
     assert generated["state-dir"] == "state"
     assert generated["output-dir"] == "output"
+    assert generated["job-output-dir"] == "job-output"
     assert generated["subdir"] == "%hostname"
     assert generated["service-mode"] is False
     assert generated["api-host"] == "127.0.0.1"
@@ -245,6 +248,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.run_seedvr2 is True
     assert args.state_dir == "state"
     assert args.output_dir == "output"
+    assert args.job_output_dir == "job-output"
     assert args.service_mode is False
     cfg = config_from_args(args)
     assert cfg.config_schema == 3

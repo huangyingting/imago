@@ -122,15 +122,22 @@ result includes:
 
 `HttpApiServer` wraps `ThreadingHTTPServer` in a context manager. It serves
 health, runtime status, image listing/download, thumbnails, generation
-metadata, deletion, and prompt-only job submission/status. HTTP request threads
-persist jobs but never invoke `run_workflow()`; the single main worker claims
-and renders them.
+metadata, deletion, and parameterized job submission/status. HTTP request
+threads validate and snapshot jobs but never invoke `run_workflow()`; the
+single main worker claims and renders them.
 
 `SubmittedJobQueue` is a separate lock-protected SQLite store. It atomically
 claims the oldest `queued` job, records running/succeeded/failed transitions,
 and returns crash-interrupted `running` jobs to `queued` after the output lock
-is acquired on startup. A submission also wakes the source watcher or idle
+is acquired on startup. Its request payload contains the normalized public
+overrides, safe output subdirectory, and a JSON-safe snapshot of the complete
+effective `WorkflowConfig`. A submission also wakes the source watcher or idle
 theme worker.
+
+The public override layer is deliberately narrower than TOML. It maps
+allowlisted generation fields onto the already-resolved service configuration;
+operational paths other than the relative job subdirectory are never accepted
+from clients. `"random"` seeds become concrete before the SQLite transaction.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -189,7 +196,7 @@ Validation is split so inexpensive errors fail first:
 | Settings | types, ranges, choices, incompatible combinations |
 | Models | enabled-stage checkpoint presence, readability, checkpoint structure |
 | Device | CUDA/device capability and requested dtype/backend constraints |
-| Output | writable state/output directories and service port |
+| Output | writable state/source-output/job-output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
 with tiled redraw, and exact width/height must be supplied together as multiples of
@@ -207,8 +214,9 @@ eight.
 | `.krea2pipe-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
-Output images are deliberately outside operational state. Deleting output
-while idle does not reset queue completion.
+Source/theme and submitted-job images use separate configured roots. Both are
+deliberately outside operational state; deleting either while idle does not
+reset queue completion.
 
 Startup checkpoints and atomically renames legacy queue databases. It rejects
 a state directory containing both a legacy and canonical name so divergent

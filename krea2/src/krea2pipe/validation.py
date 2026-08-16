@@ -80,6 +80,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("edit-lora", cfg.edit_lora_name),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
+        ("job-output-dir", cfg.job_output_dir),
         ("filename", cfg.filename),
         ("extension", cfg.extension),
         ("time-format", cfg.time_format),
@@ -526,6 +527,11 @@ def prepare_output(cfg: WorkflowConfig) -> None:
         return
     _prepare_writable_directory(cfg.state_dir, "state-dir")
     path = _prepare_writable_directory(cfg.output_dir, "output-dir")
+    if cfg.service_mode:
+        _prepare_writable_directory(
+            cfg.job_output_dir,
+            "job-output-dir",
+        )
     width, height = cfg.resolve_size()
     target, _basename = image_output.resolve_output_target(
         str(path),

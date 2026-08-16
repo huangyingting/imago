@@ -19,7 +19,7 @@ from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -28,8 +28,12 @@ from .jobs import (
     InvalidJobRequest,
     JobNotFoundError,
     SubmittedJobQueue,
+    SubmittedJobSchemaError,
 )
 from .metadata import read_generation_manifest
+
+if TYPE_CHECKING:
+    from .workflow import WorkflowConfig
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +65,7 @@ class InvalidGenerationDataError(ValueError):
 @dataclass(frozen=True)
 class ImageRecord:
     image_id: str
+    origin: str
     relative_path: str
     path: Path
     width: int
@@ -80,6 +85,7 @@ class ImageRecord:
         base = f"/v1/images/{self.image_id}"
         return {
             "id": self.image_id,
+            "origin": self.origin,
             "path": self.relative_path,
             "width": self.width,
             "height": self.height,
@@ -95,14 +101,20 @@ class ImageRecord:
 
 
 class ImageCatalog:
-    """Filesystem-backed catalog restricted to one configured output root."""
+    """Filesystem-backed catalog restricted to configured output roots."""
 
     def __init__(
         self,
         output_dir: str | os.PathLike,
         state_dir: str | os.PathLike,
+        job_output_dir: str | os.PathLike | None = None,
     ):
         self.output_root = Path(output_dir).expanduser().resolve()
+        self.output_roots = {"source": self.output_root}
+        if job_output_dir is not None:
+            job_root = Path(job_output_dir).expanduser().resolve()
+            if job_root != self.output_root:
+                self.output_roots["job"] = job_root
         self.thumbnail_root = (
             Path(state_dir).expanduser().resolve() / "thumbnails"
         )
@@ -110,25 +122,37 @@ class ImageCatalog:
         self._lock = threading.RLock()
 
     @staticmethod
-    def _image_id(relative_path: str) -> str:
-        return blake2b(relative_path.encode(), digest_size=16).hexdigest()
+    def _image_id(relative_path: str, origin: str = "source") -> str:
+        identity = (
+            relative_path
+            if origin == "source"
+            else f"{origin}\0{relative_path}"
+        )
+        return blake2b(identity.encode(), digest_size=16).hexdigest()
 
-    def _safe_file(self, file: Path) -> Path | None:
+    @staticmethod
+    def _safe_file(file: Path, root: Path) -> Path | None:
         try:
             if file.is_symlink() or not file.is_file():
                 return None
             resolved = file.resolve()
-            resolved.relative_to(self.output_root)
+            resolved.relative_to(root)
         except (OSError, ValueError):
             return None
         return resolved
 
-    def _record(self, file: Path, previous: ImageRecord | None) -> ImageRecord | None:
-        safe = self._safe_file(file)
+    def _record(
+        self,
+        origin: str,
+        root: Path,
+        file: Path,
+        previous: ImageRecord | None,
+    ) -> ImageRecord | None:
+        safe = self._safe_file(file, root)
         if safe is None:
             return None
         try:
-            relative = safe.relative_to(self.output_root)
+            relative = safe.relative_to(root)
         except ValueError:
             return None
         if any(part.startswith(".") for part in relative.parts):
@@ -140,6 +164,7 @@ class ImageCatalog:
             return None
         if (
             previous is not None
+            and previous.origin == origin
             and previous.relative_path == relative_path
             and previous.size == stat.st_size
             and previous.mtime_ns == stat.st_mtime_ns
@@ -159,7 +184,8 @@ class ImageCatalog:
         ):
             return None
         return ImageRecord(
-            image_id=self._image_id(relative_path),
+            image_id=self._image_id(relative_path, origin),
+            origin=origin,
             relative_path=relative_path,
             path=safe,
             width=width,
@@ -176,15 +202,30 @@ class ImageCatalog:
         """Refresh the catalog and discard files removed outside the API."""
         with self._lock:
             discovered: dict[str, ImageRecord] = {}
-            if self.output_root.is_dir():
-                for file in self.output_root.rglob("*"):
+            roots = tuple(self.output_roots.items())
+            for origin, root in roots:
+                if not root.is_dir():
+                    continue
+                for file in root.rglob("*"):
                     if file.suffix.lower() not in IMAGE_SUFFIXES:
                         continue
                     if file.is_relative_to(self.thumbnail_root):
                         continue
-                    relative_hint = file.relative_to(self.output_root).as_posix()
-                    image_id = self._image_id(relative_hint)
-                    record = self._record(file, self._records.get(image_id))
+                    if any(
+                        other_root != root
+                        and len(other_root.parts) > len(root.parts)
+                        and file.is_relative_to(other_root)
+                        for _other_origin, other_root in roots
+                    ):
+                        continue
+                    relative_hint = file.relative_to(root).as_posix()
+                    image_id = self._image_id(relative_hint, origin)
+                    record = self._record(
+                        origin,
+                        root,
+                        file,
+                        self._records.get(image_id),
+                    )
                     if record is None:
                         continue
                     previous = self._records.get(record.image_id)
@@ -200,7 +241,10 @@ class ImageCatalog:
                     existing = discovered.get(record.image_id)
                     if (
                         existing is not None
-                        and existing.relative_path != record.relative_path
+                        and (
+                            existing.origin != record.origin
+                            or existing.relative_path != record.relative_path
+                        )
                     ):
                         logger.error(
                             "image ID collision between %s and %s",
@@ -228,7 +272,11 @@ class ImageCatalog:
         with self._lock:
             records = sorted(
                 self._records.values(),
-                key=lambda item: (item.mtime_ns, item.relative_path),
+                key=lambda item: (
+                    item.mtime_ns,
+                    item.origin,
+                    item.relative_path,
+                ),
                 reverse=True,
             )
             start = 0
@@ -264,7 +312,10 @@ class ImageCatalog:
                 self.reconcile()
                 reconciled = True
                 continue
-            safe = self._safe_file(record.path)
+            safe = self._safe_file(
+                record.path,
+                self.output_roots[record.origin],
+            )
             if safe is not None:
                 try:
                     stat = safe.stat()
@@ -463,12 +514,14 @@ class HttpApiServer:
         catalog: ImageCatalog,
         status: RuntimeStatus,
         submitted_jobs: SubmittedJobQueue | None = None,
+        job_config: WorkflowConfig | None = None,
     ):
         self.host = host
         self.port = port
         self.catalog = catalog
         self.status = status
         self.submitted_jobs = submitted_jobs
+        self.job_config = job_config
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -516,6 +569,7 @@ class HttpApiServer:
         catalog = self.catalog
         runtime = self.status
         submitted_jobs = self.submitted_jobs
+        job_config = self.job_config
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "krea2pipe"
@@ -777,7 +831,7 @@ class HttpApiServer:
                         "io_error",
                         str(exc),
                     )
-                except sqlite3.DatabaseError:
+                except (sqlite3.DatabaseError, SubmittedJobSchemaError):
                     logger.exception("submitted-job status request failed")
                     self._error(
                         HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -899,12 +953,7 @@ class HttpApiServer:
                         raise InvalidJobRequest(
                             "request body must be a JSON object"
                         )
-                    unknown = set(payload) - {"prompt"}
-                    if unknown:
-                        raise InvalidJobRequest(
-                            f"unknown request field: {sorted(unknown)[0]}"
-                        )
-                    job = submitted_jobs.submit(payload.get("prompt"))
+                    job = submitted_jobs.submit(payload, job_config)
                 except InvalidJobRequest as exc:
                     self._error(
                         HTTPStatus.BAD_REQUEST,
@@ -912,7 +961,11 @@ class HttpApiServer:
                         str(exc),
                     )
                     return
-                except (OSError, sqlite3.DatabaseError):
+                except (
+                    OSError,
+                    sqlite3.DatabaseError,
+                    SubmittedJobSchemaError,
+                ):
                     logger.exception("submitted-job creation failed")
                     self._error(
                         HTTPStatus.INTERNAL_SERVER_ERROR,

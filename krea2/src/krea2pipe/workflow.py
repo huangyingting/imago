@@ -152,6 +152,7 @@ class WorkflowConfig:
     # --- image output ---
     state_dir: str = "state"
     output_dir: str = "output"
+    job_output_dir: str = "job-output"
     filename: str = "%time"
     subdir: str = "%hostname"
     extension: str = "jpg"

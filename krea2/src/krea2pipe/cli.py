@@ -408,7 +408,9 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--state-dir", default=d.state_dir,
                    help="persistent queue, progress, and process-lock directory")
     g.add_argument("--output-dir", "-o", default=d.output_dir,
-                   help="image output root")
+                   help="source and theme image output root")
+    g.add_argument("--job-output-dir", default=d.job_output_dir,
+                   help="submitted-job image output root")
     g.add_argument("--filename", default=d.filename,
                    help="filename template; supports %%time, %%date, %%width, %%height, %%counter")
     g.add_argument("--subdir", default=d.subdir,
@@ -645,6 +647,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         blend_mode=blend_mode,
         state_dir=args.state_dir,
         output_dir=args.output_dir,
+        job_output_dir=args.job_output_dir,
         filename=args.filename,
         subdir=args.subdir,
         extension=args.extension,
@@ -731,7 +734,7 @@ def _render_next_submitted(
             }
         )
     try:
-        render_cfg = replace(cfg, prompt=job.prompt)
+        render_cfg = job.render_config(cfg)
         result = (
             _render(render_cfg, runtime)
             if runtime is not None
@@ -1450,9 +1453,14 @@ def main(argv: list[str] | None = None) -> int:
                     HttpApiServer(
                         cfg.api_host,
                         cfg.api_port,
-                        ImageCatalog(cfg.output_dir, cfg.state_dir),
+                        ImageCatalog(
+                            cfg.output_dir,
+                            cfg.state_dir,
+                            cfg.job_output_dir,
+                        ),
                         runtime,
                         submitted_jobs,
+                        cfg,
                     )
                 )
             if runtime is not None:
