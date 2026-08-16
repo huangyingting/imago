@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -155,6 +156,74 @@ def test_config_rejects_implicit_schema_v1(tmp_path):
         match="schema-3 configuration requires",
     ):
         parse_args(["--config", str(file)])
+
+
+def test_migrate_service_config_preserves_content_and_adds_new_setting(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "config-schema = 2\n"
+        'pipeline-profile = "seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n"
+        'theme-system-prompt = """Keep [brackets] intact."""\n'
+        'output-dir = "output" # source images\n\n'
+        "[pipeline-overrides]\n"
+        "steps = 6\n",
+    )
+    file.chmod(0o640)
+
+    changes = config_module.migrate_service_config(file)
+
+    assert changes == (
+        "upgraded config schema to 3",
+        "added job-output-dir",
+    )
+    parsed = tomllib.loads(file.read_text())
+    assert parsed["config-schema"] == 3
+    assert parsed["output-dir"] == "output"
+    assert parsed["job-output-dir"] == "job-output"
+    assert parsed["pipeline-overrides"]["steps"] == 6
+    text = file.read_text()
+    assert text.index("output-dir") < text.index("job-output-dir")
+    assert text.index("job-output-dir") < text.index("[pipeline-overrides]")
+    assert "Keep [brackets] intact." in text
+    assert os.stat(file).st_mode & 0o777 == 0o640
+
+
+def test_migrate_service_config_inserts_before_overrides_without_output(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    file.write_text(
+        "config-schema = 3\n"
+        'pipeline-profile = "seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n\n"
+        "[pipeline-overrides]\n"
+        "steps = 6\n",
+    )
+
+    assert config_module.migrate_service_config(file) == (
+        "added job-output-dir",
+    )
+    parsed = tomllib.loads(file.read_text())
+    assert parsed["job-output-dir"] == "job-output"
+    assert parsed["pipeline-overrides"]["steps"] == 6
+
+
+def test_migrate_service_config_leaves_current_config_unchanged(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    text = (
+        "config-schema = 3\n"
+        'pipeline-profile = "seedvr2-blend"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n"
+        'job-output-dir = "jobs"\n'
+    )
+    file.write_text(text)
+    before = file.stat()
+
+    assert config_module.migrate_service_config(file) == ()
+    assert file.read_text() == text
+    assert file.stat().st_ino == before.st_ino
 
 
 @pytest.mark.parametrize("option", [
