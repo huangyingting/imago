@@ -30,6 +30,11 @@ import {
   validateGenerationForm,
 } from "../lib/generation";
 import { formatRelativeTime } from "../lib/format";
+import {
+  GRID_THUMBNAIL_SIDES,
+  thumbnailSrcSet,
+  thumbnailUrl,
+} from "../lib/images";
 import type {
   ImageRecord,
   Job,
@@ -181,11 +186,13 @@ function RecentCreations({
               aria-label={`Open gallery for ${image.path}`}
             >
               <img
-                src={image.urls.thumbnail}
+                src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[1])}
+                srcSet={thumbnailSrcSet(image)}
+                sizes="(max-width: 430px) 45vw, (max-width: 980px) 25vw, 160px"
                 alt={image.path}
                 loading="lazy"
-                width={image.width}
-                height={image.height}
+                decoding="async"
+                draggable={false}
               />
               <span className="recent-card__overlay">
                 <span>{image.origin === "job" ? "Studio" : "Source"}</span>
