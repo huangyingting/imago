@@ -1,0 +1,146 @@
+import { renderToString } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { SourceLane } from "../src/components/SourceLane";
+import { QueueView } from "../src/views/QueueView";
+import type { Job, ServiceStatus } from "../src/types/api";
+
+function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
+  return {
+    mode: "source",
+    state: "running",
+    ready: true,
+    uptime_seconds: 640,
+    stage: "[2/6] sampling 8 steps @ 2048x2048",
+    current: {
+      source: "file",
+      file: "/data/krea2/prompts/styles/muse/0005.txt",
+      line: 549,
+      prompt: "a neon kingfisher over a rain-slick street",
+    },
+    queue: { total: 28_548, completed: 9_548, pending: 19_000 },
+    last_error: null,
+    last_outputs: [],
+    ...overrides,
+  };
+}
+
+function job(overrides: Partial<Job> = {}): Job {
+  return {
+    id: "0123456789abcdef",
+    state: "succeeded",
+    request: { prompt: "a quiet street at dawn", params: { steps: 12 } },
+    attempts: 1,
+    created_at: "2026-01-01T00:00:00Z",
+    started_at: "2026-01-01T00:00:01Z",
+    finished_at: "2026-01-01T00:00:31Z",
+    result: { paths: ["/data/out/a.png"] },
+    error: null,
+    url: "/v1/jobs/0123456789abcdef",
+    ...overrides,
+  };
+}
+
+describe("SourceLane", () => {
+  it("surfaces source queue progress that the job list cannot show", () => {
+    const html = renderToString(<SourceLane status={status()} />);
+
+    expect(html).toContain('aria-label="Source queue"');
+    expect(html).toContain("9,548");
+    expect(html).toContain("19,000");
+    expect(html).toContain("33%");
+    expect(html).toContain("0005.txt:549");
+    expect(html).toContain('value="9548"');
+    expect(html).toContain('max="28548"');
+  });
+
+  it("reports an unbounded theme run without a meter", () => {
+    const html = renderToString(
+      <SourceLane
+        status={status({
+          mode: "theme",
+          queue: { completed: 12, target: null } as ServiceStatus["queue"],
+          current: { source: "theme", theme: "night market", index: 12 },
+        })}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Theme queue"');
+    expect(html).toContain("Unbounded");
+    expect(html).toContain("night market #12");
+    expect(html).not.toContain("<progress");
+  });
+
+  it("says the lane is pre-empted while a submitted job renders", () => {
+    const html = renderToString(
+      <SourceLane
+        status={status({
+          current: { source: "submitted", job_id: "abc", prompt: "hi" },
+        })}
+      />,
+    );
+
+    expect(html).toContain("Paused for a submitted job");
+  });
+
+  it("renders nothing when the service reports no lane", () => {
+    expect(renderToString(<SourceLane status={status({ queue: null })} />)).toBe(
+      "",
+    );
+    expect(renderToString(<SourceLane status={null} />)).toBe("");
+  });
+});
+
+describe("QueueView", () => {
+  it("lists jobs as dense collapsed rows instead of cards", () => {
+    const html = renderToString(
+      <QueueView
+        acceptedJobs={[job()]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+
+    expect(html).toContain('class="job-rows"');
+    expect(html).toContain('class="job-row job-row--succeeded"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("a quiet street at dawn");
+    expect(html).toContain("12 steps");
+    expect(html).toContain('class="sr-only">Succeeded');
+    expect(html).not.toContain("job-card");
+    expect(html).not.toContain("count-pill");
+  });
+
+  it("keeps the counts inside the filter control", () => {
+    const html = renderToString(
+      <QueueView
+        acceptedJobs={[job(), job({ id: "b", state: "failed", error: "boom" })]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Filter jobs"');
+    expect(html).toContain('class="segmented"');
+    expect(html).toContain("Failed");
+    expect(html).toContain("boom");
+  });
+
+  it("shows the source lane alongside submitted jobs", () => {
+    const html = renderToString(
+      <QueueView
+        acceptedJobs={[]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Source queue"');
+  });
+});
