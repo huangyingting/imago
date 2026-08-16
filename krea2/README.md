@@ -855,10 +855,13 @@ submitted jobs before taking more source/theme work. A running GPU call is
 never interrupted.
 
 Omitted parameters inherit the effective service configuration. At submission,
-`"random"` is resolved to a concrete 64-bit seed and the complete effective
-workflow configuration is stored with the job. A restart or later TOML change
-therefore cannot alter queued work. Unknown fields are rejected rather than
-silently ignored. `model` is a readable filename directly under
+`"random"` is resolved to a concrete 64-bit seed and the complete
+pixel-affecting generation configuration is stored with the job. A restart or
+later TOML generation-setting change therefore cannot alter queued pixels.
+Server-owned runtime settings—including `model-root`, device, output format,
+and `job-output-dir`—are intentionally resolved from the current configuration
+when the job runs. Unknown fields are rejected rather than silently ignored.
+`model` is a readable filename directly under
 `model-root/diffusion_models`; absolute paths and path components are rejected.
 The process keeps only one primary pipeline bundle cached, so switching models
 replaces the previous cached bundle instead of growing the cache without bound.
@@ -883,7 +886,8 @@ When the inherited strength is zero, submit
 Submitted images are written below `job-output-dir`; source and theme images
 continue to use `output-dir`. `output.subdir` is optional, relative, limited to
 1,024 characters, and cannot contain hidden components, `..`, or escape the
-configured job root.
+configured job root. The two configured roots must be distinct and
+non-overlapping; neither may contain the other.
 
 Submitted prompts and state are stored in
 `state-dir/.krea2pipe-submitted-job-queue.sqlite3`. On restart, a job that was
@@ -903,6 +907,12 @@ The installer enforces `service-mode = true` and `api-host = "127.0.0.1"`.
 It preserves a configured API port and changes an explicit finite
 `reconcile-interval = 0` to 300 seconds so the deployed
 source watcher remains persistent.
+
+Deployment stops the old service and checkpoints the submitted-job SQLite
+queue before replacing code. While the new service is undergoing its health
+check, `POST /v1/jobs` returns HTTP 503 so rollback cannot discard a newly
+accepted schema-2 request. A failed health check restores the queue together
+with the previous code and configuration before restarting the old service.
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -948,7 +958,8 @@ fetch the next page. Status states are `starting`, `idle`, `running`,
 `degraded`, and `stopping`. Job states are `queued`, `running`, `succeeded`,
 and `failed`. Job requests must be UTF-8 JSON no larger than 64 KiB, contain
 only `prompt`, `params`, and `output`, and use a non-empty prompt of at most
-32,768 characters.
+32,768 characters. Submission can temporarily return HTTP 503 while a
+deployment health check is in progress.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
 `output-dir` and `job-output-dir`, so manual additions and deletions are

@@ -114,8 +114,8 @@ _HELP_OVERRIDES = {
     "edit_subject_boost_mask": "IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
     "edit_prompt_prefix": "IDENTITY EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
-    "output_dir": "Source and theme image output root; it may be removed while the service is idle without losing queue completion state; relative paths resolve from the working directory",
-    "job_output_dir": "Submitted-job image output root; request subdirectories are contained below it and relative paths resolve from the working directory",
+    "output_dir": "Source and theme image output root; it must not equal, contain, or be contained by job-output-dir; relative paths resolve from the working directory",
+    "job_output_dir": "Submitted-job image output root; it must not overlap output-dir, request subdirectories are contained below it, and relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
     "subdir": "Subdirectory below output-dir; supports %hostname; an empty string writes directly to the output root",
     "quality": "JPEG/WebP quality from 1 to 100; PNG ignores this value",
@@ -166,6 +166,7 @@ _GROUP_INTROS = {
     "output": (
         "PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible parameters.",
         "Source/theme images use output-dir; submitted jobs use job-output-dir.",
+        "The two output roots must be separate and neither may contain the other.",
         "Relative state and output paths resolve from the process working directory, not from the TOML file location.",
     ),
     "HTTP service": (

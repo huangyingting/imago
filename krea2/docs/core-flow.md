@@ -363,10 +363,12 @@ The scheduler checks the submitted FIFO before each source/theme item. It lets
 the current render finish, drains queued submitted jobs in arrival order, and
 then resumes configured work. Submitted jobs snapshot prompt text and use the
 allowlisted request parameters over the service configuration. The complete
-effective render configuration, including the concrete seed and
-`job-output-dir`, is snapshotted at submission so retries do not drift after a
-restart or TOML edit. An optional safe relative subdirectory is appended below
-the job root. Their state transitions are
+pixel-affecting render configuration, including the concrete seed, is
+snapshotted at submission so retries do not drift after a restart or TOML
+generation-setting edit. Server-owned runtime paths and output policy are
+resolved from the current service configuration when work is claimed, so a
+changed `job-output-dir` remains inside the active catalog. An optional safe
+relative subdirectory is appended below the job root. Their state transitions are
 `queued -> running -> succeeded|failed`; startup changes stale `running` rows
 back to `queued`.
 
@@ -382,7 +384,8 @@ back to `queued`.
 - The HTTP status changes to degraded on fatal active prompt failure.
 - Context managers stop the API, watcher, database, and lock.
 - systemd restarts transient service failures according to its bounded policy.
-- A failed deployment health check restores the previous code and config.
+- A failed deployment health check restores the previous code, config, and
+  submitted-job queue.
 
 ## Observability
 

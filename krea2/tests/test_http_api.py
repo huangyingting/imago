@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from http import HTTPStatus
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import pytest
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
@@ -128,6 +130,23 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
     }
     same = [item for item in records if item.relative_path == "same.png"]
     assert len({item.image_id for item in same}) == 2
+
+
+@pytest.mark.parametrize(
+    ("source", "jobs"),
+    [
+        ("output", "output"),
+        ("output", "output/jobs"),
+        ("output/source", "output"),
+    ],
+)
+def test_image_catalog_rejects_overlapping_roots(tmp_path, source, jobs):
+    with pytest.raises(ValueError, match="separate, non-overlapping"):
+        ImageCatalog(
+            tmp_path / source,
+            tmp_path / "state",
+            tmp_path / jobs,
+        )
 
 
 def test_image_catalog_paginates_with_stable_opaque_cursors(tmp_path):
@@ -430,6 +449,68 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         )
         assert code == HTTPStatus.NOT_FOUND
         assert json.loads(body)["error"]["code"] == "job_not_found"
+
+
+def test_http_api_pauses_job_submissions_during_deployment(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    marker = tmp_path / "deploying"
+    marker.write_text(str(os.getpid()))
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+            marker,
+        ) as server,
+    ):
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}",
+            "/v1/jobs",
+            method="POST",
+            data=b'{"prompt":"wait"}',
+            headers={"Content-Type": "application/json"},
+        )
+        queued = jobs.counts()["queued"]
+
+    assert code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert json.loads(body)["error"]["code"] == "service_unavailable"
+    assert queued == 0
+
+
+def test_http_api_ignores_stale_deployment_marker(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    marker = tmp_path / "deploying"
+    marker.write_text("999999999")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+            marker,
+        ) as server,
+    ):
+        host, port = server.address
+        code, _content_type, _body = _request(
+            f"http://{host}:{port}",
+            "/v1/jobs",
+            method="POST",
+            data=b'{"prompt":"accepted"}',
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert code == HTTPStatus.ACCEPTED
+        assert jobs.counts()["queued"] == 1
 
 
 def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
