@@ -1962,7 +1962,7 @@ textarea {
   display: block;
   width: 100%;
   padding: 0;
-  background: var(--mat);
+  background: var(--surface-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -1980,11 +1980,13 @@ textarea {
   box-shadow: var(--glow), var(--shadow-card);
 }
 
+/* Tiles wait on lazy thumbnails, so the placeholder follows the theme
+   surface instead of punching a dark hole into the grid. */
 .gallery-card__image {
   position: relative;
   display: block;
   aspect-ratio: 1;
-  background: var(--mat);
+  background: var(--surface-3);
   overflow: hidden;
 }
 
