@@ -1,0 +1,265 @@
+import type {
+  GenerationData,
+  HealthResponse,
+  ImagesResponse,
+  JobResponse,
+  JobsResponse,
+  JobSubmission,
+  ServiceStatus,
+} from "../types/api";
+
+interface ApiErrorPayload {
+  error?: {
+    code?: unknown;
+    message?: unknown;
+  };
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly payload: unknown;
+
+  constructor(
+    message: string,
+    options: {
+      status: number;
+      code: string;
+      payload?: unknown;
+    },
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = options.status;
+    this.code = options.code;
+    this.payload = options.payload;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseApiError(
+  status: number,
+  statusText: string,
+  payload: unknown,
+): ApiError {
+  const body = isRecord(payload) ? (payload as ApiErrorPayload) : undefined;
+  const nested = body?.error;
+  const code =
+    nested && typeof nested.code === "string" && nested.code.trim()
+      ? nested.code
+      : "http_error";
+  const message =
+    nested && typeof nested.message === "string" && nested.message.trim()
+      ? nested.message
+      : statusText || `Request failed with status ${status}`;
+
+  return new ApiError(message, { status, code, payload });
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+function preserveLargeSeedIntegers(text: string): string {
+  let output = "";
+  let cursor = 0;
+
+  while (cursor < text.length) {
+    if (text[cursor] !== '"') {
+      output += text[cursor];
+      cursor += 1;
+      continue;
+    }
+
+    const stringStart = cursor;
+    cursor += 1;
+    while (cursor < text.length) {
+      if (text[cursor] === "\\") {
+        cursor += 2;
+      } else if (text[cursor] === '"') {
+        cursor += 1;
+        break;
+      } else {
+        cursor += 1;
+      }
+    }
+    const token = text.slice(stringStart, cursor);
+    output += token;
+    if (token !== '"seed"') {
+      continue;
+    }
+
+    let valueStart = cursor;
+    while (/\s/.test(text[valueStart] ?? "")) {
+      valueStart += 1;
+    }
+    if (text[valueStart] !== ":") {
+      continue;
+    }
+    valueStart += 1;
+    while (/\s/.test(text[valueStart] ?? "")) {
+      valueStart += 1;
+    }
+
+    let valueEnd = valueStart;
+    while (/\d/.test(text[valueEnd] ?? "")) {
+      valueEnd += 1;
+    }
+    if (valueEnd === valueStart || /[.eE]/.test(text[valueEnd] ?? "")) {
+      continue;
+    }
+
+    const integer = text.slice(valueStart, valueEnd);
+    if (integer.length < 16 || BigInt(integer) <= BigInt(Number.MAX_SAFE_INTEGER)) {
+      continue;
+    }
+    output += text.slice(cursor, valueStart);
+    output += `"${integer}"`;
+    cursor = valueEnd;
+  }
+
+  return output;
+}
+
+export function parseApiJson(text: string): unknown {
+  return JSON.parse(preserveLargeSeedIntegers(text));
+}
+
+export function serializeJobSubmission(payload: JobSubmission): string {
+  const seed = payload.params?.seed;
+  if (typeof seed !== "bigint") {
+    return JSON.stringify(payload);
+  }
+
+  const marker = "__KREA2_EXACT_UINT64_SEED__";
+  const marked: JobSubmission = {
+    ...payload,
+    params: {
+      ...payload.params,
+      seed: marker as "random",
+    },
+  };
+  return JSON.stringify(marked).replace(
+    `"seed":"${marker}"`,
+    `"seed":${seed.toString()}`,
+  );
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
+  const text = await response.text();
+  let payload: unknown;
+
+  if (text) {
+    try {
+      payload = parseApiJson(text);
+    } catch {
+      if (response.ok) {
+        throw new ApiError("The service returned an invalid JSON response.", {
+          status: response.status,
+          code: "invalid_response",
+        });
+      }
+    }
+  }
+
+  if (!response.ok) {
+    throw parseApiError(response.status, response.statusText, payload);
+  }
+
+  return payload as T;
+}
+
+function paginatedPath(
+  path: string,
+  limit: number,
+  cursor?: string | null,
+): string {
+  const search = new URLSearchParams({ limit: String(limit) });
+  if (cursor) {
+    search.set("cursor", cursor);
+  }
+  return `${path}?${search.toString()}`;
+}
+
+export const api = {
+  health(signal?: AbortSignal): Promise<HealthResponse> {
+    return requestJson("/health", { signal });
+  },
+
+  status(signal?: AbortSignal): Promise<ServiceStatus> {
+    return requestJson("/v1/status", { signal });
+  },
+
+  submitJob(
+    payload: JobSubmission,
+    signal?: AbortSignal,
+  ): Promise<JobResponse> {
+    return requestJson("/v1/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeJobSubmission(payload),
+      signal,
+    });
+  },
+
+  jobs(
+    limit = 50,
+    cursor?: string | null,
+    signal?: AbortSignal,
+  ): Promise<JobsResponse> {
+    return requestJson(paginatedPath("/v1/jobs", limit, cursor), {
+      signal,
+    });
+  },
+
+  job(id: string, signal?: AbortSignal): Promise<JobResponse> {
+    return requestJson(`/v1/jobs/${encodeURIComponent(id)}`, { signal });
+  },
+
+  images(
+    limit = 50,
+    cursor?: string | null,
+    signal?: AbortSignal,
+  ): Promise<ImagesResponse> {
+    return requestJson(paginatedPath("/v1/images", limit, cursor), {
+      signal,
+    });
+  },
+
+  generationData(
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<GenerationData> {
+    return requestJson(url, { signal });
+  },
+
+  async deleteImage(id: string, signal?: AbortSignal): Promise<void> {
+    await requestJson<undefined>(
+      `/v1/images/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+        signal,
+      },
+    );
+  },
+};

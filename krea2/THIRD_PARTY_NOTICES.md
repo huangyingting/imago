@@ -28,6 +28,10 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
   GPL-3.0. See
   <https://github.com/Coyote-A/ultimate-upscale-for-automatic1111>.
 - Krea 2 architecture reference — <https://github.com/krea-ai/krea-2>.
+- The bundled local interface uses React and React DOM
+  (<https://react.dev/>) under the MIT License.
+- Interface icons use Lucide (<https://lucide.dev/>) under the ISC License;
+  icons derived from Feather are under the MIT License.
 
 ## Runtime and checkpoint boundaries
 
