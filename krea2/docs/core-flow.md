@@ -157,6 +157,12 @@ files. A periodic full reconciliation repairs missed events. If the watcher
 fails, the process logs the failure and keeps operating with periodic
 reconciliation.
 
+Before each source prompt, the worker atomically claims the oldest submitted
+job, if any. A submission wakes an idle watcher immediately. Submission during
+generation does not interrupt that GPU call; it runs after the active prompt
+and before the next source prompt. Full reconciliation checks for submitted
+work between files and yields without marking unscanned files stale.
+
 With `reconcile-interval = 0`, source mode performs one reconciliation,
 consumes the current queue, and exits. Service mode requires a positive
 interval.
@@ -177,6 +183,7 @@ sequenceDiagram
     C->>P: load theme entry and resolved seeds
     P-->>C: next_index and stage seeds
     loop until prompt-count or interrupted
+        C->>C: claim submitted job first, if present
         C->>C: prompt_seed = base_seed + index
         C->>Q: expand theme and system prompt
         Q-->>C: expanded image prompt
@@ -190,7 +197,7 @@ sequenceDiagram
 
 `prompt-count = 0` means unbounded. A positive count is a resumable target.
 After a finite service-mode theme reaches its target, the generation worker
-becomes idle while the API remains available.
+becomes idle while the API remains available and wakes for submitted jobs.
 
 The image manifest includes the original theme, expansion index, prompt seed,
 expanded prompt, expansion system prompt, and whether the packaged system
@@ -330,8 +337,8 @@ metadata rules. Source/theme completion still waits for every required output.
 
 ## Service request flow
 
-The HTTP thread reads runtime status and output files but never enters the
-generation workflow.
+The HTTP thread reads runtime status and output files, or durably queues a
+prompt-only job. It never enters the generation workflow.
 
 ```mermaid
 flowchart TD
@@ -339,14 +346,24 @@ flowchart TD
     V -- no --> E[Structured JSON error]
     V -- yes --> H{Endpoint}
     H -->|health or status| S[RuntimeStatus snapshot]
+    H -->|submit job| Q[(Submitted-job SQLite FIFO)]
+    H -->|job status| Q
     H -->|list or get| C[Filesystem catalog]
     H -->|thumbnail| T[Validated cached derivative]
     H -->|generation data| M[Embedded manifest reader]
     H -->|delete| D[Remove image and thumbnails]
+    Q -->|wake and claim in main thread| W[Generation workflow]
 ```
 
 The catalog reconciles filesystem changes on demand. Image IDs are hashes of
 relative paths and therefore change if a file is renamed.
+
+The scheduler checks the submitted FIFO before each source/theme item. It lets
+the current render finish, drains queued submitted jobs in arrival order, and
+then resumes configured work. Submitted jobs snapshot prompt text and use the
+service's fixed workflow configuration. Their state transitions are
+`queued -> running -> succeeded|failed`; startup changes stale `running` rows
+back to `queued`.
 
 ## Shutdown and failure flow
 
@@ -355,7 +372,9 @@ relative paths and therefore change if a file is renamed.
 - Expected configuration, state, device, filesystem, and database errors are
   logged and return code 1.
 - A stage-specific CUDA OOM reports the stage and relevant dimensions.
-- The HTTP status changes to degraded on active prompt failure.
+- A normal submitted-job failure is stored on the job and the service remains
+  ready; CUDA OOM still degrades and exits for systemd recovery.
+- The HTTP status changes to degraded on fatal active prompt failure.
 - Context managers stop the API, watcher, database, and lock.
 - systemd restarts transient service failures according to its bounded policy.
 - A failed deployment health check restores the previous code and config.
@@ -367,5 +386,6 @@ they are also exposed as the current status stage. Logging can write to stderr
 and a 10 MiB rotating file with five backups.
 
 The workflow result provides stage timings. The API provides uptime, current
-source/theme item, queue counts, last outputs, and last error. Saved manifests
-provide the durable record of what produced each image.
+source/theme/submitted item, source queue counts, last outputs, last error, and
+durable per-job status. Saved manifests provide the durable record of what
+produced each image.

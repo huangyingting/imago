@@ -11,6 +11,38 @@ import pytest
 from krea2pipe import batch
 
 
+def _legacy_v2_source_database(state):
+    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
+    db = sqlite3.connect(current)
+    try:
+        db.execute("DROP INDEX source_prompts_pending")
+        db.execute(
+            "ALTER TABLE source_prompts RENAME TO queue_prompts"
+        )
+        db.execute(
+            """
+            ALTER TABLE source_prompt_completions
+            RENAME TO completed_prompts
+            """
+        )
+        db.execute(
+            """
+            CREATE INDEX queue_prompts_pending
+            ON queue_prompts (
+                source_id, active, file_id, line_number, prompt_id
+            )
+            """
+        )
+        db.execute("PRAGMA user_version=2")
+        db.commit()
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        db.close()
+    legacy = state / ".krea2pipe-source.sqlite3"
+    current.replace(legacy)
+    return legacy
+
+
 def test_iter_prompts_skips_blank_and_comment_lines(tmp_path):
     f = tmp_path / "a.txt"
     f.write_text("first\n\n# a comment\n  second  \n")
@@ -58,6 +90,26 @@ def test_source_queue_indexes_a_large_tree_incrementally(tmp_path, monkeypatch):
         assert queue.counts() == (10_000, 0, 10_000)
 
 
+def test_interrupted_source_reconciliation_does_not_remove_unscanned_files(
+    tmp_path,
+):
+    source = tmp_path / "source"
+    source.mkdir()
+    first = source / "first.txt"
+    second = source / "second.txt"
+    first.write_text("first\n")
+    second.write_text("second\n")
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        second.unlink()
+
+        assert queue.reconcile(lambda: True) is None
+        assert queue.counts() == (2, 0, 2)
+        queue.reconcile()
+        assert queue.counts() == (1, 0, 1)
+
+
 def test_source_queue_combines_files_and_folders(tmp_path):
     folder = tmp_path / "folder"
     folder.mkdir()
@@ -85,8 +137,8 @@ def test_source_queue_rejects_unversioned_schema_for_future_migration(tmp_path):
     source.write_text("one\n")
     state = tmp_path / "state"
     state.mkdir()
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_NAME) as db:
-        db.execute("CREATE TABLE queue_prompts(text TEXT NOT NULL)")
+    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
+        db.execute("CREATE TABLE source_prompts(text TEXT NOT NULL)")
 
     with pytest.raises(batch.SourceQueueSchemaError, match="unversioned"):
         batch.SourceQueue(source, state)
@@ -97,10 +149,174 @@ def test_source_queue_rejects_an_older_version(tmp_path):
     source.write_text("one\n")
     state = tmp_path / "state"
     state.mkdir()
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_NAME) as db:
+    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
         db.execute("PRAGMA user_version=1")
 
-    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 2"):
+    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 3"):
+        batch.SourceQueue(source, state)
+
+
+def test_source_queue_migrates_legacy_database_and_v2_tables(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\ntwo\n")
+    state = tmp_path / "state"
+
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        queue.mark(queue.next_pending())
+
+    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
+    legacy = _legacy_v2_source_database(state)
+
+    with batch.SourceQueue(source, state) as queue:
+        assert queue.path == current
+        assert queue.counts() == (2, 1, 1)
+        assert queue.next_pending().text == "two"
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 3
+        tables = {
+            row["name"]
+            for row in queue._db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert {"source_prompts", "source_prompt_completions"} <= tables
+        assert not {"queue_prompts", "completed_prompts"} & tables
+
+    assert current.exists()
+    assert not legacy.exists()
+
+
+def test_source_queue_migration_preserves_uncheckpointed_wal(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\ntwo\n")
+    origin = tmp_path / "origin"
+    snapshot = tmp_path / "snapshot"
+
+    with batch.SourceQueue(source, origin) as queue:
+        queue.reconcile()
+    legacy = _legacy_v2_source_database(origin)
+    writer = sqlite3.connect(legacy)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        prompt_id = writer.execute(
+            """
+            SELECT prompt_id FROM queue_prompts
+            ORDER BY line_number LIMIT 1
+            """
+        ).fetchone()[0]
+        writer.execute(
+            """
+            INSERT INTO completed_prompts(prompt_id, completed_at)
+            VALUES (?, 1)
+            """,
+            (prompt_id,),
+        )
+        writer.commit()
+        wal = origin / f"{legacy.name}-wal"
+        assert wal.stat().st_size > 0
+        snapshot.mkdir()
+        shutil.copy2(legacy, snapshot / legacy.name)
+        shutil.copy2(wal, snapshot / wal.name)
+        shm = origin / f"{legacy.name}-shm"
+        if shm.exists():
+            shutil.copy2(shm, snapshot / shm.name)
+    finally:
+        writer.close()
+
+    with batch.SourceQueue(source, snapshot) as queue:
+        assert queue.counts() == (2, 1, 1)
+        assert queue.next_pending().text == "two"
+
+    assert (snapshot / batch.SOURCE_QUEUE_DATABASE_NAME).exists()
+    assert not (snapshot / legacy.name).exists()
+    assert not (snapshot / f"{legacy.name}-wal").exists()
+    assert not (snapshot / f"{legacy.name}-shm").exists()
+
+
+def test_source_queue_migration_rejects_active_legacy_database(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\n")
+    state = tmp_path / "state"
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+    legacy = _legacy_v2_source_database(state)
+
+    reader = sqlite3.connect(legacy)
+    try:
+        reader.execute("PRAGMA journal_mode=WAL")
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM queue_prompts").fetchone()
+        writer = sqlite3.connect(legacy)
+        try:
+            writer.execute(
+                "UPDATE source_files SET seen_scan = seen_scan + 1"
+            )
+            writer.commit()
+        finally:
+            writer.close()
+
+        with pytest.raises(OSError, match="cannot migrate active"):
+            batch.SourceQueue(source, state)
+    finally:
+        reader.close()
+
+    assert legacy.exists()
+    assert not (state / batch.SOURCE_QUEUE_DATABASE_NAME).exists()
+
+
+def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\n")
+    state = tmp_path / "state"
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+    _legacy_v2_source_database(state)
+    original_migrate = batch.SourceQueue._migrate_v2
+
+    def interrupt_after_renames(queue):
+        original_migrate(queue)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            batch.SourceQueue,
+            "_migrate_v2",
+            interrupt_after_renames,
+        )
+        with pytest.raises(KeyboardInterrupt):
+            batch.SourceQueue(source, state)
+
+    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
+    with sqlite3.connect(current) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        tables = {
+            row[0]
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert {"queue_prompts", "completed_prompts"} <= tables
+        assert not {
+            "source_prompts",
+            "source_prompt_completions",
+        } & tables
+
+    with batch.SourceQueue(source, state) as queue:
+        assert queue.counts() == (1, 0, 1)
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 3
+
+
+def test_source_queue_rejects_current_and_legacy_database_conflict(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\n")
+    state = tmp_path / "state"
+
+    with batch.SourceQueue(source, state):
+        pass
+    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
+    shutil.copy2(current, state / ".krea2pipe-source.sqlite3")
+
+    with pytest.raises(OSError, match="both current and legacy"):
         batch.SourceQueue(source, state)
 
 
@@ -119,7 +335,7 @@ def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):
         with pytest.raises(KeyboardInterrupt):
             batch.SourceQueue(source, state)
 
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_NAME) as db:
+    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 0
         tables = {
             row[0]
@@ -127,10 +343,14 @@ def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        assert not tables & {"source_files", "queue_prompts", "completed_prompts"}
+        assert not tables & {
+            "source_files",
+            "source_prompts",
+            "source_prompt_completions",
+        }
 
     with batch.SourceQueue(source, state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_source_queue_state_survives_deleted_image_output(tmp_path):
@@ -166,14 +386,14 @@ def test_compact_source_queue_does_not_store_large_prompt_text(tmp_path):
         queue._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         queue._db.execute("VACUUM")
         assert queue.counts() == (1000, 1000, 0)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 3
         columns = {
             row["name"]
-            for row in queue._db.execute("PRAGMA table_info(queue_prompts)")
+            for row in queue._db.execute("PRAGMA table_info(source_prompts)")
         }
         assert "text" not in columns and "file_path" not in columns
 
-    database = state / batch.SOURCE_QUEUE_NAME
+    database = state / batch.SOURCE_QUEUE_DATABASE_NAME
     assert database.stat().st_size < 250_000
     assert source.stat().st_size > 1_200_000
 
@@ -319,7 +539,7 @@ def test_source_queue_preserves_status_across_rename_and_line_edits(tmp_path):
         one_id = queue._db.execute(
             """
             SELECT q.prompt_id
-            FROM queue_prompts AS q
+            FROM source_prompts AS q
             JOIN source_files AS f ON f.file_id = q.file_id
             WHERE f.path = ? AND q.line_number = 2
             """,

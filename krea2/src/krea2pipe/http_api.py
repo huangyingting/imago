@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import tempfile
 import threading
 import time
@@ -23,6 +24,11 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .jobs import (
+    InvalidJobRequest,
+    JobNotFoundError,
+    SubmittedJobQueue,
+)
 from .metadata import read_generation_manifest
 
 logger = logging.getLogger(__name__)
@@ -33,6 +39,7 @@ DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
+MAX_JOB_REQUEST_BYTES = 64 * 1024
 
 
 class ImageNotFoundError(FileNotFoundError):
@@ -399,6 +406,14 @@ class RuntimeStatus:
             self._stage = None
             self._last_error = str(error)
 
+    def job_failed(self, error: BaseException) -> None:
+        with self._lock:
+            self._ready = True
+            self._state = "idle"
+            self._stage = None
+            self._current = None
+            self._last_error = str(error)
+
     def set_queue(self, **values: Any) -> None:
         with self._lock:
             self._queue = dict(values)
@@ -447,11 +462,13 @@ class HttpApiServer:
         port: int,
         catalog: ImageCatalog,
         status: RuntimeStatus,
+        submitted_jobs: SubmittedJobQueue | None = None,
     ):
         self.host = host
         self.port = port
         self.catalog = catalog
         self.status = status
+        self.submitted_jobs = submitted_jobs
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -498,6 +515,7 @@ class HttpApiServer:
     def _handler_type(self) -> type[BaseHTTPRequestHandler]:
         catalog = self.catalog
         runtime = self.status
+        submitted_jobs = self.submitted_jobs
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "krea2pipe"
@@ -623,6 +641,23 @@ class HttpApiServer:
                             )
                         self._json(HTTPStatus.OK, runtime.snapshot())
                         return
+                    if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
+                        if target.query:
+                            raise InvalidImageRequest(
+                                "job status does not accept query parameters"
+                            )
+                        if submitted_jobs is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "endpoint not found",
+                            )
+                            return
+                        self._json(
+                            HTTPStatus.OK,
+                            {"job": submitted_jobs.get(parts[2]).as_json()},
+                        )
+                        return
                     if target.path == "/v1/images":
                         query = self._query(target.query, {"limit", "cursor"})
                         try:
@@ -705,6 +740,12 @@ class HttpApiServer:
                         "image_not_found",
                         str(exc),
                     )
+                except JobNotFoundError as exc:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "job_not_found",
+                        str(exc),
+                    )
                 except GenerationDataNotFoundError:
                     self._error(
                         HTTPStatus.NOT_FOUND,
@@ -735,6 +776,13 @@ class HttpApiServer:
                         HTTPStatus.INTERNAL_SERVER_ERROR,
                         "io_error",
                         str(exc),
+                    )
+                except sqlite3.DatabaseError:
+                    logger.exception("submitted-job status request failed")
+                    self._error(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        "job_store_error",
+                        "submitted-job state is unavailable",
                     )
 
             def do_DELETE(self) -> None:
@@ -773,13 +821,121 @@ class HttpApiServer:
                     )
 
             def do_POST(self) -> None:
+                target = urlsplit(self.path)
+                if target.path != "/v1/jobs" or submitted_jobs is None:
+                    self._method_not_allowed()
+                    return
+                if target.query:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "job submission does not accept query parameters",
+                    )
+                    return
+                if self.headers.get("Transfer-Encoding") is not None:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "transfer encoding is not supported",
+                    )
+                    return
+                if self.headers.get_content_type() != "application/json":
+                    self._error(
+                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                        "unsupported_media_type",
+                        "Content-Type must be application/json",
+                    )
+                    return
+                raw_length = self.headers.get("Content-Length")
+                if raw_length is None:
+                    self._error(
+                        HTTPStatus.LENGTH_REQUIRED,
+                        "length_required",
+                        "Content-Length is required",
+                    )
+                    return
+                try:
+                    length = int(raw_length)
+                except ValueError:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "Content-Length must be an integer",
+                    )
+                    return
+                if length < 0:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "Content-Length must not be negative",
+                    )
+                    return
+                if length > MAX_JOB_REQUEST_BYTES:
+                    self._error(
+                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                        "request_too_large",
+                        (
+                            "job request must be at most "
+                            f"{MAX_JOB_REQUEST_BYTES} bytes"
+                        ),
+                    )
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                except (
+                    UnicodeDecodeError,
+                    json.JSONDecodeError,
+                    RecursionError,
+                    ValueError,
+                ):
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_json",
+                        "request body must be valid UTF-8 JSON",
+                    )
+                    return
+                try:
+                    if not isinstance(payload, dict):
+                        raise InvalidJobRequest(
+                            "request body must be a JSON object"
+                        )
+                    unknown = set(payload) - {"prompt"}
+                    if unknown:
+                        raise InvalidJobRequest(
+                            f"unknown request field: {sorted(unknown)[0]}"
+                        )
+                    job = submitted_jobs.submit(payload.get("prompt"))
+                except InvalidJobRequest as exc:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_job",
+                        str(exc),
+                    )
+                    return
+                except (OSError, sqlite3.DatabaseError):
+                    logger.exception("submitted-job creation failed")
+                    self._error(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        "job_store_error",
+                        "submitted-job state is unavailable",
+                    )
+                    return
+                self._json(
+                    HTTPStatus.ACCEPTED,
+                    {"job": job.as_json()},
+                )
+
+            def _method_not_allowed(self) -> None:
                 self._error(
                     HTTPStatus.METHOD_NOT_ALLOWED,
                     "method_not_allowed",
-                    "the API is read-only except for image deletion",
+                    "the endpoint does not support this method",
                 )
 
-            do_PUT = do_POST
-            do_PATCH = do_POST
+            def do_PUT(self) -> None:
+                self._method_not_allowed()
+
+            def do_PATCH(self) -> None:
+                self._method_not_allowed()
 
         return Handler

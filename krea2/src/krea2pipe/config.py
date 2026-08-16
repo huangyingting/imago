@@ -118,7 +118,7 @@ _HELP_OVERRIDES = {
     "subdir": "Subdirectory below output-dir; supports %hostname; an empty string writes directly to the output root",
     "quality": "JPEG/WebP quality from 1 to 100; PNG ignores this value",
     "save": "Write generated images to disk; source and theme modes require this for resumable completion state",
-    "service_mode": "Run the loopback monitoring and generated-image management API alongside persistent source or theme processing; CLI --prompt and --reset-status do not start it",
+    "service_mode": "Run the loopback service API alongside persistent source or theme processing; CLI --prompt and --reset-status do not start it",
     "api_host": "Numeric loopback IP address for the HTTP API, normally 127.0.0.1; hostnames and non-loopback bindings are rejected",
     "api_port": "Unused TCP port from 1 to 65535 for the HTTP API",
     "run_tiled_redraw": "Run tiled redraw after base generation",
@@ -136,7 +136,7 @@ _GROUP_INTROS = {
     "input mode": (
         "Only the block selected by prompt-mode is validated and used.",
         "Source entries include paths; entries beginning with ! exclude paths and never re-include them.",
-        "Source mode stores its queue in state-dir/.krea2pipe-source.sqlite3 using WAL synchronous=NORMAL.",
+        "Source mode stores its queue in state-dir/.krea2pipe-source-queue.sqlite3 using WAL synchronous=NORMAL.",
         "Use `krea2pipe --config FILE --reset-status` to clear completion state without deleting images.",
     ),
     "resolution": (
@@ -145,7 +145,7 @@ _GROUP_INTROS = {
     ),
     "sampling": (
         "Random seeds are resolved once per process and embedded in every output image.",
-        "File prompts receive durable source/content identities; theme seeds resume from the atomic theme progress file.",
+        "File prompts receive durable source/content identities; theme seeds resume from the atomic theme progress file; submitted jobs use the configured service seeds.",
     ),
     "conditioning enhancers": (
         "Both enhancers are opt-in; their zero-strength defaults preserve the original conditioning exactly.",
@@ -166,8 +166,8 @@ _GROUP_INTROS = {
         "Relative state and output paths resolve from the process working directory, not from the TOML file location.",
     ),
     "HTTP service": (
-        "Service mode does not accept prompts; source files and theme configuration remain the only generation inputs.",
-        "The API provides health, runtime status, image listing/download, thumbnails, embedded generation data, and deletion.",
+        "The API provides health, runtime status, durable prompt-only job submission/status, image listing/download, thumbnails, embedded generation data, and deletion.",
+        "Submitted jobs run FIFO before the next source/theme item, without interrupting an active render, and use this file's fixed generation configuration.",
         "No authentication or TLS is provided, so the server deliberately accepts only numeric loopback IP addresses.",
         "Source service mode requires a positive reconcile-interval so file watching remains active; a finite theme remains available for image management after reaching prompt-count.",
         "Thumbnail cache files live under state-dir/thumbnails and never pollute output-dir.",
@@ -252,7 +252,8 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
         "#   - The supplied systemd unit uses WorkingDirectory=/data/krea2.",
         "#",
         "# Operational state:",
-        "#   - Source queue: STATE_DIR/.krea2pipe-source.sqlite3.",
+        "#   - Source queue: STATE_DIR/.krea2pipe-source-queue.sqlite3.",
+        "#   - Submitted-job queue: STATE_DIR/.krea2pipe-submitted-job-queue.sqlite3.",
         "#   - Theme progress: STATE_DIR/.krea2pipe-theme-progress.json.",
         "#   - Process lock: STATE_DIR/.krea2pipe.lock.",
         "#   - Thumbnail cache: STATE_DIR/thumbnails/.",

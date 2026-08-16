@@ -17,7 +17,7 @@ flowchart LR
     K --> D[(State directory)]
     K --> I[Output images]
     B[Local browser or tool] -->|loopback HTTP| K
-    K -->|status, images, metadata| B
+    K -->|status, jobs, images, metadata| B
     Y[systemd] -->|start, stop, restart| K
 ```
 
@@ -43,6 +43,7 @@ flowchart TB
 
     subgraph Orchestration
         BATCH[batch.py]
+        JOBS[jobs.py]
         FLOW[workflow.py]
     end
 
@@ -67,12 +68,14 @@ flowchart TB
 
     CLI --> CFG
     API --> BATCH
+    API --> JOBS
     PY --> FLOW
     CFG --> PROF
     CFG --> VAL
     CLI --> BATCH
     CLI --> FLOW
     BATCH --> FLOW
+    JOBS --> FLOW
     FLOW --> PIPE
     FLOW --> EDIT
     FLOW --> STAGES
@@ -83,6 +86,7 @@ flowchart TB
     FLOW --> META
     FLOW --> OUT
     BATCH --> STATE
+    JOBS --> STATE
     OUT --> FILES
     API --> FILES
     API --> META
@@ -118,8 +122,15 @@ result includes:
 
 `HttpApiServer` wraps `ThreadingHTTPServer` in a context manager. It serves
 health, runtime status, image listing/download, thumbnails, generation
-metadata, and deletion. It does not invoke `run_workflow()` and therefore
-cannot enqueue generation.
+metadata, deletion, and prompt-only job submission/status. HTTP request threads
+persist jobs but never invoke `run_workflow()`; the single main worker claims
+and renders them.
+
+`SubmittedJobQueue` is a separate lock-protected SQLite store. It atomically
+claims the oldest `queued` job, records running/succeeded/failed transitions,
+and returns crash-interrupted `running` jobs to `queued` after the output lock
+is acquired on startup. A submission also wakes the source watcher or idle
+theme worker.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -191,12 +202,17 @@ eight.
 | Artifact | Purpose | Durability |
 | --- | --- | --- |
 | `.krea2pipe.lock` | Single process ownership | Held with `flock` |
-| `.krea2pipe-source.sqlite3` | Source file index and completion | SQLite WAL |
+| `.krea2pipe-source-queue.sqlite3` | Source file index and completion | SQLite WAL |
+| `.krea2pipe-submitted-job-queue.sqlite3` | Submitted prompt jobs and results | SQLite WAL |
 | `.krea2pipe-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
 Output images are deliberately outside operational state. Deleting output
 while idle does not reset queue completion.
+
+Startup checkpoints and atomically renames legacy queue databases. It rejects
+a state directory containing both a legacy and canonical name so divergent
+histories cannot be selected silently.
 
 ### Source queue
 
@@ -338,6 +354,7 @@ derivatives.
 | system service supervision | systemd |
 
 Locks protect runtime status, image catalog records, and watcher buffers.
+The submitted-job SQLite connection is shared under its own reentrant lock.
 Generation itself is intentionally single-threaded at the workflow level.
 
 ## Deployment topology
