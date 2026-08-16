@@ -67,6 +67,7 @@ def test_service_installer_provisions_requested_paths():
     assert deploy_stop < backup_call < source_install
     assert "install -d -m 2770" in script
     assert '"${APP_HOME}/state"' in script
+    assert '"${APP_HOME}/job-output"' in script
     assert "set_config_value" not in script
     assert "--pipeline PROFILE" in script
     assert "--upgrade-profile" in script
@@ -84,6 +85,9 @@ def test_service_installer_provisions_requested_paths():
     )
     assert '"${APP_HOME}/bin/uv" sync' in script
     assert "Upgraded {path} to config schema 3." in script
+    assert 'if "job-output-dir" not in config:' in script
+    assert '"job-output-dir = \\"job-output\\"\\n"' in script
+    assert "Added job-output-dir to {path}." in script
     assert 'SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"' in script
     assert 'install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"' in script
     assert 'install -m 0644 <(render_unit) "${UNIT_PATH}"' in script
