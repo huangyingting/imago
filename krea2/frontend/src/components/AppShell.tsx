@@ -140,7 +140,10 @@ export function AppShell({
         Skip to content
       </a>
       <aside className="sidebar">
-        <Brand />
+        <div className="sidebar__head">
+          <Brand />
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
         <Navigation view={view} onNavigate={onNavigate} />
         <div className="sidebar__footer">
           <ServicePulse
@@ -148,7 +151,6 @@ export function AppShell({
             streamState={streamState}
             counts={counts}
           />
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
 

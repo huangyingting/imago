@@ -872,8 +872,10 @@ automatically only when the stream is unavailable. Gallery tiles stream 256/512
 px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
 preview, and the original file is fetched only when the full resolution or a
 download is requested. The interface ships a light and a dark
-theme with locally vendored Inter and Space Mono webfonts, so it never issues an
-external request. The UI is a prebuilt static bundle inside the Python package;
+theme in an "aurora studio" look — cool graphite neutrals lit by a fixed
+violet-to-cyan gradient field, soft squircle surfaces, pill controls, and a
+violet-to-fuchsia accent ramp — with locally vendored Inter and Space Mono
+webfonts, so it never issues an external request. The UI is a prebuilt static bundle inside the Python package;
 production deployment does not install Node.js or run a frontend build.
 
 Local clients can submit a prompt plus an allowlisted `params` object and an
