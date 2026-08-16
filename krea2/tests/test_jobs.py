@@ -44,6 +44,47 @@ def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):
         assert queue.claim_next() is None
 
 
+def test_submitted_job_queue_lists_recent_jobs_with_stable_cursor(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = [queue.submit(f"prompt {index}") for index in range(5)]
+
+        first, cursor = queue.list_recent(limit=2)
+        queue.submit("newer prompt")
+        second, final_cursor = queue.list_recent(limit=3, cursor=cursor)
+
+        assert [job.job_id for job in first] == [
+            submitted[4].job_id,
+            submitted[3].job_id,
+        ]
+        assert cursor == submitted[3].job_id
+        assert [job.job_id for job in second] == [
+            submitted[2].job_id,
+            submitted[1].job_id,
+            submitted[0].job_id,
+        ]
+        assert final_cursor is None
+
+
+@pytest.mark.parametrize(
+    ("limit", "cursor", "message"),
+    [
+        (0, None, "limit must be between"),
+        (201, None, "limit must be between"),
+        (1, "invalid", "cursor is invalid"),
+        (1, "0" * 32, "cursor no longer exists"),
+    ],
+)
+def test_submitted_job_queue_rejects_invalid_list_pagination(
+    tmp_path,
+    limit,
+    cursor,
+    message,
+):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match=message):
+            queue.list_recent(limit=limit, cursor=cursor)
+
+
 def test_submitted_job_queue_recovers_interrupted_running_job(tmp_path):
     state = tmp_path / "state"
     with SubmittedJobQueue(state) as queue:

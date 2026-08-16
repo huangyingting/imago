@@ -45,6 +45,19 @@ DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
 MAX_JOB_REQUEST_BYTES = 64 * 1024
 DEPLOYMENT_MARKER_ENV = "KREA2PIPE_DEPLOY_MARKER"
+UI_ROOT = Path(__file__).with_name("web").resolve()
+UI_CONTENT_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".map": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+    ".webmanifest": "application/manifest+json",
+    ".woff2": "font/woff2",
+}
 
 
 class ImageNotFoundError(FileNotFoundError):
@@ -620,6 +633,26 @@ class HttpApiServer:
             server_version = "krea2pipe"
             sys_version = ""
 
+            def log_request(
+                self,
+                code: int | str = "-",
+                size: int | str = "-",
+            ) -> None:
+                path = urlsplit(self.path).path
+                quiet_poll = (
+                    code == HTTPStatus.OK
+                    and self.command == "GET"
+                    and path in {"/health", "/v1/status", "/v1/jobs"}
+                )
+                log = logger.debug if quiet_poll else logger.info
+                log(
+                    'HTTP %s - "%s" %s %s',
+                    self.address_string(),
+                    self.requestline,
+                    code,
+                    size,
+                )
+
             def log_message(self, format: str, *args: object) -> None:
                 logger.info("HTTP %s - %s", self.address_string(), format % args)
 
@@ -637,6 +670,20 @@ class HttpApiServer:
                 self.send_header("Content-Length", str(length))
                 self.send_header("Cache-Control", cache_control)
                 self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header(
+                    "Content-Security-Policy",
+                    "default-src 'self'; "
+                    "img-src 'self' blob: data:; "
+                    "style-src 'self'; "
+                    "script-src 'self'; "
+                    "connect-src 'self'; "
+                    "object-src 'none'; "
+                    "base-uri 'none'; "
+                    "frame-ancestors 'none'; "
+                    "form-action 'none'",
+                )
                 if disposition is not None:
                     self.send_header("Content-Disposition", disposition)
                 self.end_headers()
@@ -671,6 +718,7 @@ class HttpApiServer:
                 content_type: str,
                 *,
                 disposition: str | None = None,
+                cache_control: str = "no-store",
             ) -> None:
                 try:
                     size = path.stat().st_size
@@ -679,6 +727,7 @@ class HttpApiServer:
                             HTTPStatus.OK,
                             content_type,
                             size,
+                            cache_control=cache_control,
                             disposition=disposition,
                         )
                         shutil.copyfileobj(fh, self.wfile)
@@ -688,6 +737,44 @@ class HttpApiServer:
                         "image_not_found",
                         "image no longer exists",
                     )
+
+            def _ui(self, request_path: str) -> bool:
+                if request_path == "/":
+                    relative = Path("index.html")
+                elif request_path.startswith("/assets/"):
+                    relative = Path(request_path.removeprefix("/"))
+                elif request_path in {"/favicon.svg", "/site.webmanifest"}:
+                    relative = Path(request_path.removeprefix("/"))
+                else:
+                    return False
+                if (
+                    not relative.parts
+                    or any(
+                        part in {"", ".", ".."} or part.startswith(".")
+                        for part in relative.parts
+                    )
+                ):
+                    return False
+                candidate = (UI_ROOT / relative).resolve()
+                try:
+                    candidate.relative_to(UI_ROOT)
+                except ValueError:
+                    return False
+                if not candidate.is_file() or candidate.is_symlink():
+                    return False
+                content_type = UI_CONTENT_TYPES.get(candidate.suffix.lower())
+                if content_type is None:
+                    return False
+                self._file(
+                    candidate,
+                    content_type,
+                    cache_control=(
+                        "public, max-age=31536000, immutable"
+                        if relative.parts[0] == "assets"
+                        else "no-cache"
+                    ),
+                )
+                return True
 
             @staticmethod
             def _query(
@@ -710,6 +797,8 @@ class HttpApiServer:
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 try:
+                    if self._ui(target.path):
+                        return
                     if target.path == "/health":
                         if target.query:
                             raise InvalidImageRequest(
@@ -739,6 +828,42 @@ class HttpApiServer:
                                 "status does not accept query parameters"
                             )
                         self._json(HTTPStatus.OK, runtime.snapshot())
+                        return
+                    if target.path == "/v1/jobs":
+                        if submitted_jobs is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "endpoint not found",
+                            )
+                            return
+                        query = self._query(
+                            target.query,
+                            {"limit", "cursor"},
+                        )
+                        try:
+                            limit = int(
+                                query.get("limit", DEFAULT_PAGE_SIZE)
+                            )
+                        except ValueError as exc:
+                            raise InvalidImageRequest(
+                                "limit must be an integer"
+                            ) from exc
+                        try:
+                            jobs, next_cursor = submitted_jobs.list_recent(
+                                limit=limit,
+                                cursor=query.get("cursor"),
+                            )
+                        except InvalidJobRequest as exc:
+                            raise InvalidImageRequest(str(exc)) from exc
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "jobs": [job.as_json() for job in jobs],
+                                "counts": submitted_jobs.counts(),
+                                "next_cursor": next_cursor,
+                            },
+                        )
                         return
                     if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
                         if target.query:

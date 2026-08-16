@@ -224,14 +224,18 @@ starting it. Failed startup or health checks restore the previous deployment.
 
 ## Service and API trust boundary
 
-The HTTP API exposes health, status, parameterized job submission/status,
-output catalog, downloads, thumbnails, embedded generation data, and deletion.
-Request threads may validate and snapshot a job into the submitted-job queue
-but never perform generation; the main worker remains the only workflow caller.
+The HTTP API exposes health, status, parameterized job submission/status and
+recent-job pagination, output catalog, downloads, thumbnails, embedded
+generation data, and deletion. The bundled browser UI is a static same-origin
+client of those routes. Request threads may validate and snapshot a job into
+the submitted-job queue but never perform generation; the main worker remains
+the only workflow caller.
 
 There is no authentication or TLS, so the server accepts only numeric loopback
 addresses. Remote access must cross an independently authenticated local proxy
-or operating-system boundary.
+or operating-system boundary. Static responses use a restrictive content
+security policy, deny framing, and do not load third-party fonts, scripts, or
+services.
 
 The catalog treats both `output-dir` and `job-output-dir` as untrusted mutable
 storage:

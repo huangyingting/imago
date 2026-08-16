@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 from http import HTTPStatus
 from pathlib import Path
 from urllib.error import HTTPError
@@ -22,6 +23,7 @@ from krea2pipe.http_api import (
     InvalidImageRequest,
     MAX_JOB_REQUEST_BYTES,
     RuntimeStatus,
+    UI_ROOT,
 )
 from krea2pipe.jobs import SubmittedJobQueue
 from krea2pipe.workflow import WorkflowConfig
@@ -328,6 +330,39 @@ def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
         assert json.loads(body)["error"]["code"] == "image_not_found"
 
 
+def test_http_api_serves_bundled_ui_with_restricted_assets(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    assert (UI_ROOT / "index.html").is_file()
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        with urlopen(f"{base}/", timeout=5) as response:
+            html = response.read().decode()
+            assert response.status == HTTPStatus.OK
+            assert response.headers.get_content_type() == "text/html"
+            assert response.headers["Cache-Control"] == "no-cache"
+            assert response.headers["X-Frame-Options"] == "DENY"
+            assert "default-src 'self'" in response.headers[
+                "Content-Security-Policy"
+            ]
+        assert "Krea2 Studio" in html
+        assets = re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)
+        assert assets
+        for asset in assets:
+            with urlopen(f"{base}{asset}", timeout=5) as response:
+                assert response.status == HTTPStatus.OK
+                assert response.headers["Cache-Control"] == (
+                    "public, max-age=31536000, immutable"
+                )
+                assert response.read()
+
+        code, _content_type, body = _request(base, "/assets/missing.js")
+        assert code == HTTPStatus.NOT_FOUND
+        assert json.loads(body)["error"]["code"] == "not_found"
+
+
 def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
     output = tmp_path / "output"
     _image(output / "plain.png", manifest=False)
@@ -418,6 +453,21 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert submitted["request"]["output"]["subdir"] == "client-a"
         assert submitted["effective"]["params"]["width"] == 1536
 
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs?limit=1",
+        )
+        listing = json.loads(body)
+        assert code == HTTPStatus.OK
+        assert [job["id"] for job in listing["jobs"]] == [submitted["id"]]
+        assert listing["counts"] == {
+            "queued": 1,
+            "running": 0,
+            "succeeded": 0,
+            "failed": 0,
+        }
+        assert listing["next_cursor"] is None
+
         claimed = jobs.claim_next()
         assert claimed is not None
         assert claimed.job_id == submitted["id"]
@@ -449,6 +499,68 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         )
         assert code == HTTPStatus.NOT_FOUND
         assert json.loads(body)["error"]["code"] == "job_not_found"
+
+
+def test_http_api_validates_job_list_query(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        for query in (
+            "?limit=0",
+            "?limit=invalid",
+            "?cursor=invalid",
+            "?unknown=true",
+        ):
+            code, _content_type, body = _request(
+                base,
+                f"/v1/jobs{query}",
+            )
+            assert code == HTTPStatus.BAD_REQUEST
+            assert json.loads(body)["error"]["code"] == "invalid_request"
+
+
+def test_http_api_logs_successful_ui_polling_at_debug(tmp_path, caplog):
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    caplog.set_level("DEBUG", logger="krea2pipe.http_api")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        assert _request(base, "/v1/status")[0] == HTTPStatus.OK
+        assert _request(base, "/v1/jobs")[0] == HTTPStatus.OK
+        assert _request(base, "/v1/images")[0] == HTTPStatus.OK
+
+    requests = {
+        record.message.split('"')[1]: record.levelname
+        for record in caplog.records
+        if record.message.startswith("HTTP ") and '"' in record.message
+    }
+    assert requests["GET /v1/status HTTP/1.1"] == "DEBUG"
+    assert requests["GET /v1/jobs HTTP/1.1"] == "DEBUG"
+    assert requests["GET /v1/images HTTP/1.1"] == "INFO"
 
 
 def test_http_api_pauses_job_submissions_during_deployment(tmp_path):

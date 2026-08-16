@@ -1,0 +1,16 @@
+{
+  "name": "Krea2 Studio",
+  "short_name": "Krea2",
+  "description": "Local image generation, queue, and gallery.",
+  "start_url": "/#create",
+  "display": "standalone",
+  "background_color": "#08090b",
+  "theme_color": "#08090b",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

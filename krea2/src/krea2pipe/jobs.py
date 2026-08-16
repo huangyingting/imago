@@ -726,6 +726,51 @@ class SubmittedJobQueue:
             raise JobNotFoundError("submitted job not found")
         return self._record(row)
 
+    def list_recent(
+        self,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[SubmittedJob], str | None]:
+        """Return newest jobs first with a stable opaque cursor."""
+        if not 1 <= limit <= 200:
+            raise InvalidJobRequest("limit must be between 1 and 200")
+        cursor_sequence: int | None = None
+        with self._lock:
+            if cursor is not None:
+                if not JOB_ID_PATTERN.fullmatch(cursor):
+                    raise InvalidJobRequest("cursor is invalid")
+                cursor_row = self._db.execute(
+                    "SELECT sequence FROM submitted_jobs WHERE job_id = ?",
+                    (cursor,),
+                ).fetchone()
+                if cursor_row is None:
+                    raise InvalidJobRequest("cursor no longer exists")
+                cursor_sequence = int(cursor_row["sequence"])
+            if cursor_sequence is None:
+                rows = self._db.execute(
+                    """
+                    SELECT * FROM submitted_jobs
+                    ORDER BY sequence DESC
+                    LIMIT ?
+                    """,
+                    (limit + 1,),
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    """
+                    SELECT * FROM submitted_jobs
+                    WHERE sequence < ?
+                    ORDER BY sequence DESC
+                    LIMIT ?
+                    """,
+                    (cursor_sequence, limit + 1),
+                ).fetchall()
+        has_more = len(rows) > limit
+        page = [self._record(row) for row in rows[:limit]]
+        next_cursor = page[-1].job_id if has_more and page else None
+        return page, next_cursor
+
     def claim_next(self) -> SubmittedJob | None:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
