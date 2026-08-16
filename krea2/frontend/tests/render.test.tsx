@@ -61,4 +61,40 @@ describe("ImageDetailDrawer", () => {
     expect(html).not.toContain('class="viewer__layer viewer__layer--full');
     expect(html).toContain("/v1/images/abc123/file");
   });
+
+  it("omits browsing controls when no neighbours exist", () => {
+    const html = renderToString(
+      <ImageDetailDrawer
+        image={image}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onToast={() => {}}
+      />,
+    );
+
+    expect(html).not.toContain("viewer-nav");
+    expect(html).not.toContain("viewer__count");
+  });
+
+  it("offers previous and next browsing with a position readout", () => {
+    const html = renderToString(
+      <ImageDetailDrawer
+        image={image}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onToast={() => {}}
+        onPrevious={() => {}}
+        onNext={null}
+        position={7}
+        total={42}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Previous image"');
+    expect(html).toContain('aria-label="Next image"');
+    expect(html).toContain('class="viewer__count"');
+    expect(html).toContain("42");
+    const next = html.slice(html.indexOf("viewer-nav__button--next"));
+    expect(next.slice(0, 120)).toContain("disabled");
+  });
 });

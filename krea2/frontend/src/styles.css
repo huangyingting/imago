@@ -1957,6 +1957,55 @@ textarea {
   white-space: nowrap;
 }
 
+.viewer__count {
+  padding-left: 10px;
+  border-left: 1px solid rgba(244, 241, 234, 0.22);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.viewer-nav {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  pointer-events: none;
+}
+
+.viewer-nav__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  background: color-mix(in srgb, var(--mat) 72%, transparent);
+  border: 1px solid rgba(244, 241, 234, 0.18);
+  border-radius: 50%;
+  color: #efece4;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(8px);
+  transition:
+    background-color 0.16s var(--ease),
+    transform 0.16s var(--ease),
+    opacity 0.16s var(--ease);
+}
+
+.viewer-nav__button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mat) 92%, transparent);
+  transform: scale(1.06);
+}
+
+.viewer-nav__button:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .viewer__button {
   display: inline-flex;
   align-items: center;
@@ -2117,6 +2166,47 @@ textarea {
   font-size: 0.56rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
+}
+
+.prompt-detail__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.prompt-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.prompt-tag--active {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.prompt-tag--idle {
+  color: var(--muted);
+}
+
+.prompt-detail__note {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  line-height: 1.5;
+}
+
+.prompt-detail p.is-inactive {
+  color: var(--muted);
+  opacity: 0.75;
 }
 
 .prompt-detail > div p {

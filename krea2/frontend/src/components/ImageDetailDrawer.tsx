@@ -1,4 +1,6 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   Download,
   FileJson2,
@@ -38,6 +40,10 @@ interface ImageDetailDrawerProps {
   onClose: () => void;
   onDeleted: (image: ImageRecord) => void;
   onToast: (message: string, tone?: "success" | "error" | "info") => void;
+  onPrevious?: (() => void) | null;
+  onNext?: (() => void) | null;
+  position?: number;
+  total?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -70,7 +76,42 @@ function displayValue(value: unknown): string {
 interface MetadataSummary {
   positivePrompt: string | null;
   negativePrompt: string | null;
+  negativeApplied: boolean;
+  negativeDetail: string;
   rows: Array<{ label: string; value: string }>;
+}
+
+function numberValue(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+export function describeNegativeUse(base: Record<string, unknown> | null): {
+  applied: boolean;
+  detail: string;
+} {
+  const guidance =
+    base && isRecord(base.negative_guidance) ? base.negative_guidance : null;
+  const cfg = numberValue(base?.cfg);
+  const strength = numberValue(guidance?.strength) ?? 0;
+  const steps =
+    numberValue(guidance?.effective_steps) ?? numberValue(guidance?.steps) ?? 0;
+
+  if (guidance?.enabled === true && strength > 0 && steps > 0) {
+    return {
+      applied: true,
+      detail: `Negative guidance ${strength} for the first ${steps} ${
+        steps === 1 ? "step" : "steps"
+      }`,
+    };
+  }
+  if (cfg !== null && cfg > 1) {
+    return { applied: true, detail: `Classifier-free guidance at CFG ${cfg}` };
+  }
+  return {
+    applied: false,
+    detail:
+      "Stored with the image but not applied: CFG is 1 and negative guidance is off.",
+  };
 }
 
 function summarizeMetadata(
@@ -84,10 +125,13 @@ function summarizeMetadata(
   const seed = base?.seed;
   const width = imageData?.width ?? base?.width ?? image.width;
   const height = imageData?.height ?? base?.height ?? image.height;
+  const negative = describeNegativeUse(base);
 
   return {
     positivePrompt: stringValue(prompt?.positive),
     negativePrompt: stringValue(prompt?.negative),
+    negativeApplied: negative.applied,
+    negativeDetail: negative.detail,
     rows: [
       { label: "Dimensions", value: `${width} × ${height}` },
       {
@@ -112,6 +156,10 @@ export function ImageDetailDrawer({
   onClose,
   onDeleted,
   onToast,
+  onPrevious = null,
+  onNext = null,
+  position,
+  total,
 }: ImageDetailDrawerProps) {
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(true);
@@ -126,7 +174,10 @@ export function ImageDetailDrawer({
   const closeRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
   const deletingRef = useRef(false);
+  const handlersRef = useRef({ onClose, onPrevious, onNext });
+  handlersRef.current = { onClose, onPrevious, onNext };
   const summary = useMemo(
     () => summarizeMetadata(metadata, image),
     [image, metadata],
@@ -139,7 +190,10 @@ export function ImageDetailDrawer({
     setPreviewLoaded(false);
     setFullRequested(false);
     setFullLoaded(false);
-  }, [image]);
+    setConfirmingDelete(false);
+    setDeleteError(null);
+    drawerRef.current?.scrollTo({ top: 0 });
+  }, [image.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -169,7 +223,7 @@ export function ImageDetailDrawer({
         }
       });
     return () => controller.abort();
-  }, [image]);
+  }, [image.id, image.urls.generation_data]);
 
   useEffect(() => {
     deletingRef.current = deleting;
@@ -182,10 +236,25 @@ export function ImageDetailDrawer({
         ? document.activeElement
         : null;
     document.body.classList.add("modal-open");
-    closeRef.current?.focus();
+    closeRef.current?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deletingRef.current) {
-        onClose();
+      const { onClose: close, onPrevious: previous, onNext: next } =
+        handlersRef.current;
+      if (deletingRef.current) {
+        return;
+      }
+      if (event.key === "Escape") {
+        close();
+        return;
+      }
+      if (event.key === "ArrowLeft" && previous) {
+        event.preventDefault();
+        previous();
+        return;
+      }
+      if (event.key === "ArrowRight" && next) {
+        event.preventDefault();
+        next();
         return;
       }
       if (event.key !== "Tab") {
@@ -208,14 +277,14 @@ export function ImageDetailDrawer({
           !dialogRef.current?.contains(document.activeElement))
       ) {
         event.preventDefault();
-        last?.focus();
+        last?.focus({ preventScroll: true });
       } else if (
         !event.shiftKey &&
         (document.activeElement === last ||
           !dialogRef.current?.contains(document.activeElement))
       ) {
         event.preventDefault();
-        first?.focus();
+        first?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -224,9 +293,9 @@ export function ImageDetailDrawer({
         document.body.classList.remove("modal-open");
       }
       document.removeEventListener("keydown", handleKeyDown);
-      previousFocus?.focus();
+      previousFocus?.focus({ preventScroll: true });
     };
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     if (confirmingDelete) {
@@ -310,6 +379,11 @@ export function ImageDetailDrawer({
                   ? `Full ${image.width} × ${image.height}`
                   : `Preview ${preview.width} × ${preview.height} WebP`}
               </span>
+              {position !== undefined && total !== undefined && total > 0 && (
+                <span className="viewer__count">
+                  {position} / {total}
+                </span>
+              )}
               {offersFullResolution && !fullLoaded && (
                 <button
                   type="button"
@@ -329,6 +403,30 @@ export function ImageDetailDrawer({
               )}
             </div>
           </div>
+          {(onPrevious || onNext) && (
+            <div className="viewer-nav">
+              <button
+                type="button"
+                className="viewer-nav__button viewer-nav__button--previous"
+                onClick={() => onPrevious?.()}
+                disabled={!onPrevious || deleting}
+                aria-label="Previous image"
+                title="Previous image (←)"
+              >
+                <ChevronLeft size={22} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="viewer-nav__button viewer-nav__button--next"
+                onClick={() => onNext?.()}
+                disabled={!onNext || deleting}
+                aria-label="Next image"
+                title="Next image (→)"
+              >
+                <ChevronRight size={22} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <div className="image-detail__visual-meta">
             <span className={`origin-badge origin-badge--${image.origin}`}>
               {image.origin === "job" ? "Studio" : "Source"}
@@ -339,7 +437,7 @@ export function ImageDetailDrawer({
           </div>
         </div>
 
-        <aside className="image-detail__drawer">
+        <aside className="image-detail__drawer" ref={drawerRef}>
           <div className="image-detail__header">
             <div>
               <p className="eyebrow">Generation detail</p>
@@ -475,8 +573,28 @@ export function ImageDetailDrawer({
                 </p>
                 {summary.negativePrompt && (
                   <div>
-                    <small>Negative prompt</small>
-                    <p>{summary.negativePrompt}</p>
+                    <div className="prompt-detail__label">
+                      <small>Negative prompt</small>
+                      <span
+                        className={`prompt-tag ${
+                          summary.negativeApplied
+                            ? "prompt-tag--active"
+                            : "prompt-tag--idle"
+                        }`}
+                      >
+                        {summary.negativeApplied ? "Applied" : "Not applied"}
+                      </span>
+                    </div>
+                    <p className="prompt-detail__note">
+                      {summary.negativeDetail}
+                    </p>
+                    <p
+                      className={
+                        summary.negativeApplied ? undefined : "is-inactive"
+                      }
+                    >
+                      {summary.negativePrompt}
+                    </p>
                   </div>
                 )}
               </section>

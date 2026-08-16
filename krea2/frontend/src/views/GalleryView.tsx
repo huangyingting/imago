@@ -19,6 +19,7 @@ import {
 } from "../lib/format";
 import {
   GRID_THUMBNAIL_SIDES,
+  previewSource,
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../lib/images";
@@ -77,12 +78,34 @@ export function GalleryView({ onToast }: GalleryViewProps) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [selected, setSelected] = useState<ImageRecord | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const controllerRef = useRef<AbortController | null>(null);
   const sizes =
     DENSITIES.find((option) => option.id === density)?.sizes ??
     DENSITIES[1].sizes;
+  const selectedIndex = selectedId
+    ? images.findIndex((image) => image.id === selectedId)
+    : -1;
+  const selected = selectedIndex >= 0 ? images[selectedIndex] : null;
+  const previousImage = selectedIndex > 0 ? images[selectedIndex - 1] : null;
+  const nextImage =
+    selectedIndex >= 0 && selectedIndex < images.length - 1
+      ? images[selectedIndex + 1]
+      : null;
+
+  useEffect(() => {
+    if (!selected) {
+      return;
+    }
+    [previousImage, nextImage].forEach((neighbour) => {
+      if (neighbour) {
+        const preload = new Image();
+        preload.decoding = "async";
+        preload.src = previewSource(neighbour).src;
+      }
+    });
+  }, [selected, previousImage, nextImage]);
 
   const fetchPage = useCallback(
     async (cursor: string | null, replace: boolean) => {
@@ -136,7 +159,7 @@ export function GalleryView({ onToast }: GalleryViewProps) {
 
   const handleDeleted = (image: ImageRecord) => {
     setImages((current) => current.filter((item) => item.id !== image.id));
-    setSelected(null);
+    setSelectedId(null);
   };
 
   return (
@@ -239,7 +262,7 @@ export function GalleryView({ onToast }: GalleryViewProps) {
                 <button
                   type="button"
                   className="gallery-card__button"
-                  onClick={() => setSelected(image)}
+                  onClick={() => setSelectedId(image.id)}
                   aria-label={`View details for ${image.path}`}
                 >
                   <span className="gallery-card__image">
@@ -325,9 +348,15 @@ export function GalleryView({ onToast }: GalleryViewProps) {
       {selected && (
         <ImageDetailDrawer
           image={selected}
-          onClose={() => setSelected(null)}
+          onClose={() => setSelectedId(null)}
           onDeleted={handleDeleted}
           onToast={onToast}
+          onPrevious={
+            previousImage ? () => setSelectedId(previousImage.id) : null
+          }
+          onNext={nextImage ? () => setSelectedId(nextImage.id) : null}
+          position={selectedIndex + 1}
+          total={images.length}
         />
       )}
     </div>
