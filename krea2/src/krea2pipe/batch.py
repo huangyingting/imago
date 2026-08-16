@@ -16,20 +16,22 @@ import tempfile
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from hashlib import blake2b
 from pathlib import Path
-from typing import Iterator
 
 from pathspec import PathSpec
 from watchfiles import watch
 
 from .prompting import EXPANSION_SYSTEM_PROMPT
+from .state import resolve_sqlite_state
 
 #: Text extensions considered prompt files when a folder is given.
 PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")
 
-SOURCE_QUEUE_NAME = ".krea2pipe-source.sqlite3"
+SOURCE_QUEUE_DATABASE_NAME = ".krea2pipe-source-queue.sqlite3"
+_LEGACY_SOURCE_QUEUE_DATABASE_NAMES = (".krea2pipe-source.sqlite3",)
 THEME_PROGRESS_NAME = ".krea2pipe-theme-progress.json"
 
 LOCK_NAME = ".krea2pipe.lock"
@@ -310,13 +312,20 @@ class SourceSpec:
                 return False
         return True
 
-    def iter_files(self) -> Iterator[Path]:
+    def iter_files(
+        self,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Iterator[Path]:
         explicit = set(self.explicit_files)
         for file in self.explicit_files:
+            if should_stop is not None and should_stop():
+                return
             if file.is_file() and self.includes_file(file):
                 yield file
         for root in self.scan_roots:
             for file in root.rglob("*"):
+                if should_stop is not None and should_stop():
+                    return
                 if file not in explicit and file.is_file() and self.includes_file(file):
                     yield file
 
@@ -343,11 +352,11 @@ class SourceQueue:
     """Compact incremental SQLite index backed by immutable source-file ranges."""
 
     # Bump this for every table or index change so incompatible state is rejected.
-    _SCHEMA_VERSION = 2
+    _SCHEMA_VERSION = 3
     _TAIL_BYTES = 4096
     _INSERT_BATCH = 1000
     _PROMPT_UPSERT = """
-        INSERT INTO queue_prompts(
+        INSERT INTO source_prompts(
             source_id, prompt_id, file_id, line_number,
             byte_offset, byte_length, text_hash, occurrence, active
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -375,7 +384,11 @@ class SourceQueue:
         self.source_id = blake2b(identity.encode(), digest_size=16).digest()
         state = Path(state_dir).expanduser()
         state.mkdir(parents=True, exist_ok=True)
-        self.path = state / SOURCE_QUEUE_NAME
+        self.path = resolve_sqlite_state(
+            state,
+            SOURCE_QUEUE_DATABASE_NAME,
+            _LEGACY_SOURCE_QUEUE_DATABASE_NAMES,
+        )
         self._db = sqlite3.connect(self.path, timeout=30)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -407,6 +420,8 @@ class SourceQueue:
         }
         application_tables = tables & {
             "source_files",
+            "source_prompts",
+            "source_prompt_completions",
             "queue_prompts",
             "completed_prompts",
         }
@@ -415,19 +430,33 @@ class SourceQueue:
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, self._SCHEMA_VERSION}:
+        if version not in {0, 2, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
             )
         self._db.execute("BEGIN")
         try:
+            if version == 2:
+                self._migrate_v2()
             self._create_schema()
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._db.commit()
         except BaseException:
             self._db.rollback()
             raise
+
+    def _migrate_v2(self) -> None:
+        self._db.execute("DROP INDEX IF EXISTS queue_prompts_pending")
+        self._db.execute(
+            "ALTER TABLE queue_prompts RENAME TO source_prompts"
+        )
+        self._db.execute(
+            """
+            ALTER TABLE completed_prompts
+            RENAME TO source_prompt_completions
+            """
+        )
 
     def _create_schema(self) -> None:
         self._db.execute(
@@ -453,7 +482,7 @@ class SourceQueue:
         )
         self._db.execute(
             """
-            CREATE TABLE IF NOT EXISTS queue_prompts (
+            CREATE TABLE IF NOT EXISTS source_prompts (
                 source_id BLOB NOT NULL,
                 prompt_id BLOB NOT NULL,
                 file_id INTEGER NOT NULL REFERENCES source_files(file_id)
@@ -482,15 +511,15 @@ class SourceQueue:
         )
         self._db.execute(
             """
-            CREATE INDEX IF NOT EXISTS queue_prompts_pending
-            ON queue_prompts (
+            CREATE INDEX IF NOT EXISTS source_prompts_pending
+            ON source_prompts (
                 source_id, active, file_id, line_number, prompt_id
             )
             """
         )
         self._db.execute(
             """
-            CREATE TABLE IF NOT EXISTS completed_prompts (
+            CREATE TABLE IF NOT EXISTS source_prompt_completions (
                 prompt_id BLOB PRIMARY KEY,
                 completed_at INTEGER NOT NULL
             ) WITHOUT ROWID
@@ -602,7 +631,7 @@ class SourceQueue:
                     for row in self._db.execute(
                         """
                         SELECT text_hash, COUNT(*) AS count
-                        FROM queue_prompts
+                        FROM source_prompts
                         WHERE source_id = ? AND file_id = ?
                         GROUP BY text_hash
                         """,
@@ -641,7 +670,7 @@ class SourceQueue:
             )
             self._db.execute(
                 """
-                UPDATE queue_prompts SET active = 1
+                UPDATE source_prompts SET active = 1
                 WHERE source_id = ? AND file_id = ?
                 """,
                 (self.source_id, file_id),
@@ -765,7 +794,7 @@ class SourceQueue:
             file_id = int(stored["file_id"])
             file_key = bytes(stored["file_key"])
             self._db.execute(
-                "UPDATE queue_prompts SET active = 0 "
+                "UPDATE source_prompts SET active = 0 "
                 "WHERE source_id = ? AND file_id = ?",
                 (self.source_id, file_id),
             )
@@ -798,7 +827,7 @@ class SourceQueue:
             if self._snapshot(before) != self._snapshot(after):
                 raise _FileChangedDuringIndex(file_string)
             self._db.execute(
-                "DELETE FROM queue_prompts "
+                "DELETE FROM source_prompts "
                 "WHERE source_id = ? AND file_id = ? AND active = 0",
                 (self.source_id, file_id),
             )
@@ -863,7 +892,7 @@ class SourceQueue:
                             row = self._db.execute(
                                 """
                                 SELECT COALESCE(MAX(occurrence), 0) AS occurrence
-                                FROM queue_prompts
+                                FROM source_prompts
                                 WHERE source_id = ? AND file_id = ?
                                   AND text_hash = ?
                                 """,
@@ -964,25 +993,34 @@ class SourceQueue:
                 )
                 self._db.execute(
                     """
-                    UPDATE queue_prompts SET active = 0
+                    UPDATE source_prompts SET active = 0
                     WHERE source_id = ? AND file_id = ?
                     """,
                     (self.source_id, row["file_id"]),
                 )
         return len(rows)
 
-    def reconcile(self) -> int:
-        """Discover files and index only new, appended, or changed content."""
+    def reconcile(
+        self,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> int | None:
+        """Index source changes, or return ``None`` when a caller interrupts."""
         scan = time.time_ns()
         changed = 0
-        for file in self.spec.iter_files():
+        for file in self.spec.iter_files(should_stop):
+            if should_stop is not None and should_stop():
+                return None
             changed += int(self.index_file(file, scan))
+        if should_stop is not None and should_stop():
+            return None
         stale = self._db.execute(
             "SELECT path FROM source_files "
             "WHERE source_id = ? AND active = 1 AND seen_scan != ?",
             (self.source_id, scan),
         ).fetchall()
         for row in stale:
+            if should_stop is not None and should_stop():
+                return None
             changed += self._remove_path(Path(row["path"]))
         return changed
 
@@ -1020,9 +1058,10 @@ class SourceQueue:
                 SELECT f.path, f.file_id, f.file_key, q.line_number,
                        q.byte_offset, q.byte_length, q.text_hash,
                        q.occurrence, q.prompt_id
-                FROM queue_prompts AS q
+                FROM source_prompts AS q
                 JOIN source_files AS f ON f.file_id = q.file_id
-                LEFT JOIN completed_prompts AS c ON c.prompt_id = q.prompt_id
+                LEFT JOIN source_prompt_completions AS c
+                    ON c.prompt_id = q.prompt_id
                 WHERE q.source_id = ? AND q.active = 1
                   AND c.prompt_id IS NULL
                 ORDER BY f.path, q.line_number, q.prompt_id
@@ -1074,8 +1113,9 @@ class SourceQueue:
             SELECT
                 COUNT(*) AS total,
                 COALESCE(SUM(c.prompt_id IS NOT NULL), 0) AS done
-            FROM queue_prompts AS q
-            LEFT JOIN completed_prompts AS c ON c.prompt_id = q.prompt_id
+            FROM source_prompts AS q
+            LEFT JOIN source_prompt_completions AS c
+                ON c.prompt_id = q.prompt_id
             WHERE q.source_id = ? AND q.active = 1
             """,
             (self.source_id,),
@@ -1088,7 +1128,9 @@ class SourceQueue:
         with self._db:
             self._db.execute(
                 """
-                INSERT OR IGNORE INTO completed_prompts(prompt_id, completed_at)
+                INSERT OR IGNORE INTO source_prompt_completions(
+                    prompt_id, completed_at
+                )
                 VALUES (?, ?)
                 """,
                 (prompt.identifier, int(time.time())),
@@ -1099,9 +1141,9 @@ class SourceQueue:
         with self._db:
             cursor = self._db.execute(
                 """
-                DELETE FROM completed_prompts
+                DELETE FROM source_prompt_completions
                 WHERE prompt_id IN (
-                    SELECT prompt_id FROM queue_prompts
+                    SELECT prompt_id FROM source_prompts
                     WHERE source_id = ? AND active = 1
                 )
                 """,
@@ -1122,6 +1164,7 @@ class SourceWatcher:
         self._condition = threading.Condition()
         self._pending: set[Path] = set()
         self._error: BaseException | None = None
+        self._external_wake = False
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._thread = threading.Thread(
@@ -1175,14 +1218,25 @@ class SourceWatcher:
     def wait(self, timeout: float) -> set[Path]:
         with self._condition:
             self._condition.wait_for(
-                lambda: bool(self._pending) or self._error is not None,
+                lambda: (
+                    bool(self._pending)
+                    or self._error is not None
+                    or self._external_wake
+                ),
                 timeout=timeout,
             )
             if self._error is not None:
                 raise SourceWatchError(str(self._error)) from self._error
             paths = set(self._pending)
             self._pending.clear()
+            self._external_wake = False
             return paths
+
+    def wake(self) -> None:
+        """Interrupt a wait so the worker can check non-filesystem work."""
+        with self._condition:
+            self._external_wake = True
+            self._condition.notify_all()
 
 
 class ThemeProgress:

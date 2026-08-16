@@ -13,14 +13,14 @@ import sqlite3
 import sys
 import time
 from collections.abc import Collection
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from dataclasses import replace
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import torch
 
-from . import batch, blend, color_match, enhancers, loaders, sampling
+from . import batch, blend, color_match, enhancers, jobs, loaders, sampling
 from .config import (
     apply_pipeline_profile,
     config_options,
@@ -709,6 +709,56 @@ def _render(
     return result
 
 
+def _render_next_submitted(
+    cfg: WorkflowConfig,
+    submitted_jobs: jobs.SubmittedJobQueue,
+    runtime: RuntimeStatus | None = None,
+) -> bool:
+    """Render the oldest submitted prompt, if one is queued."""
+    job = submitted_jobs.claim_next()
+    if job is None:
+        return False
+    print(
+        f"=== [submitted job {job.job_id}] {job.prompt[:70]}",
+        flush=True,
+    )
+    if runtime is not None:
+        runtime.begin(
+            {
+                "source": "submitted",
+                "job_id": job.job_id,
+                "prompt": job.prompt[:500],
+            }
+        )
+    try:
+        render_cfg = replace(cfg, prompt=job.prompt)
+        result = (
+            _render(render_cfg, runtime)
+            if runtime is not None
+            else _render(render_cfg)
+        )
+        if not result.paths:
+            raise RuntimeError(
+                f"no output was saved for submitted job {job.job_id}"
+            )
+    except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
+        submitted_jobs.fail(job.job_id, exc)
+        if runtime is not None:
+            runtime.fail(exc)
+        raise
+    except Exception as exc:
+        submitted_jobs.fail(job.job_id, exc)
+        if runtime is not None:
+            runtime.job_failed(exc)
+        logger.exception("submitted job %s failed", job.job_id)
+        return True
+    submitted_jobs.complete(job.job_id, result.paths)
+    if runtime is not None:
+        runtime.complete(result.paths)
+    logger.info("submitted job %s succeeded", job.job_id)
+    return True
+
+
 def _render_pending(
     cfg: WorkflowConfig,
     queue: batch.SourceQueue,
@@ -790,6 +840,7 @@ def _run_source_queue(
     source_spec: batch.SourceSpec,
     reconcile_interval: float,
     runtime: RuntimeStatus | None = None,
+    submitted_jobs: jobs.SubmittedJobQueue | None = None,
 ) -> int:
     """Run an event-driven source queue with periodic full reconciliation."""
     with batch.SourceQueue(
@@ -797,33 +848,70 @@ def _run_source_queue(
         cfg.state_dir,
     ) as queue:
         if reconcile_interval == 0:
-            queue.reconcile()
+            _reconcile_source_with_priority(
+                cfg,
+                queue,
+                submitted_jobs,
+                runtime,
+            )
             _render_pending(cfg, queue, announce_empty=True, runtime=runtime)
             return 0
 
         try:
             with batch.SourceWatcher(source_spec) as watcher:
-                queue.reconcile()
-                last_reconcile = time.monotonic()
-                announce = True
-                while True:
-                    options = {"announce_empty": announce, "max_prompts": 1}
-                    if runtime is not None:
-                        options["runtime"] = runtime
-                    rendered = _render_pending(cfg, queue, **options)
-                    announce = False
-                    remaining = max(
-                        0.1,
-                        reconcile_interval - (time.monotonic() - last_reconcile),
+                if submitted_jobs is not None:
+                    submitted_jobs.set_wake_callback(watcher.wake)
+                try:
+                    _reconcile_source_with_priority(
+                        cfg,
+                        queue,
+                        submitted_jobs,
+                        runtime,
                     )
-                    changed_paths = watcher.wait(0 if rendered else remaining)
-                    if changed_paths:
-                        queue.update_paths(changed_paths)
-                        _update_source_status(queue, runtime)
-                    if time.monotonic() - last_reconcile >= reconcile_interval:
-                        queue.reconcile()
-                        _update_source_status(queue, runtime)
-                        last_reconcile = time.monotonic()
+                    last_reconcile = time.monotonic()
+                    announce = True
+                    while True:
+                        if (
+                            submitted_jobs is not None
+                            and _render_next_submitted(
+                                cfg,
+                                submitted_jobs,
+                                runtime,
+                            )
+                        ):
+                            announce = False
+                            continue
+                        options = {"announce_empty": announce, "max_prompts": 1}
+                        if runtime is not None:
+                            options["runtime"] = runtime
+                        rendered = _render_pending(cfg, queue, **options)
+                        announce = False
+                        remaining = max(
+                            0.1,
+                            reconcile_interval
+                            - (time.monotonic() - last_reconcile),
+                        )
+                        changed_paths = watcher.wait(
+                            0 if rendered else remaining
+                        )
+                        if changed_paths:
+                            queue.update_paths(changed_paths)
+                            _update_source_status(queue, runtime)
+                        if (
+                            time.monotonic() - last_reconcile
+                            >= reconcile_interval
+                        ):
+                            _reconcile_source_with_priority(
+                                cfg,
+                                queue,
+                                submitted_jobs,
+                                runtime,
+                            )
+                            _update_source_status(queue, runtime)
+                            last_reconcile = time.monotonic()
+                finally:
+                    if submitted_jobs is not None:
+                        submitted_jobs.set_wake_callback(None)
         except batch.SourceWatchError as exc:
             logger.warning(
                 "filesystem events unavailable (%s); using %.0fs reconciliation fallback",
@@ -835,6 +923,7 @@ def _run_source_queue(
                 queue,
                 reconcile_interval,
                 runtime,
+                submitted_jobs,
             )
 
 
@@ -848,17 +937,50 @@ def _update_source_status(
     runtime.set_queue(total=total, completed=completed, pending=pending)
 
 
+def _reconcile_source_with_priority(
+    cfg: WorkflowConfig,
+    queue: batch.SourceQueue,
+    submitted_jobs: jobs.SubmittedJobQueue | None,
+    runtime: RuntimeStatus | None,
+) -> None:
+    while True:
+        while submitted_jobs is not None and _render_next_submitted(
+            cfg,
+            submitted_jobs,
+            runtime,
+        ):
+            pass
+        if submitted_jobs is None:
+            queue.reconcile()
+            return
+        if queue.reconcile(submitted_jobs.has_queued) is not None:
+            return
+
+
 def _run_reconciliation_fallback(
     cfg: WorkflowConfig,
     queue: batch.SourceQueue,
     reconcile_interval: float,
     runtime: RuntimeStatus | None = None,
+    submitted_jobs: jobs.SubmittedJobQueue | None = None,
 ) -> None:
     """Keep reconciliation periodic when filesystem events are unavailable."""
-    queue.reconcile()
+    _reconcile_source_with_priority(
+        cfg,
+        queue,
+        submitted_jobs,
+        runtime,
+    )
     last_reconcile = time.monotonic()
     announce = True
     while True:
+        if submitted_jobs is not None and _render_next_submitted(
+            cfg,
+            submitted_jobs,
+            runtime,
+        ):
+            announce = False
+            continue
         options = {"announce_empty": announce, "max_prompts": 1}
         if runtime is not None:
             options["runtime"] = runtime
@@ -866,12 +988,26 @@ def _run_reconciliation_fallback(
         announce = False
         now = time.monotonic()
         if now - last_reconcile >= reconcile_interval:
-            queue.reconcile()
+            _reconcile_source_with_priority(
+                cfg,
+                queue,
+                submitted_jobs,
+                runtime,
+            )
             _update_source_status(queue, runtime)
             last_reconcile = time.monotonic()
         elif not rendered:
-            time.sleep(reconcile_interval - (now - last_reconcile))
-            queue.reconcile()
+            delay = reconcile_interval - (now - last_reconcile)
+            if submitted_jobs is not None and submitted_jobs.wait(delay):
+                continue
+            if submitted_jobs is None:
+                time.sleep(delay)
+            _reconcile_source_with_priority(
+                cfg,
+                queue,
+                submitted_jobs,
+                runtime,
+            )
             _update_source_status(queue, runtime)
             last_reconcile = time.monotonic()
 
@@ -881,6 +1017,7 @@ def _render_theme(
     theme: str,
     prompt_count: int,
     runtime: RuntimeStatus | None = None,
+    submitted_jobs: jobs.SubmittedJobQueue | None = None,
 ) -> int:
     progress = batch.ThemeProgress(
         cfg.state_dir,
@@ -889,7 +1026,7 @@ def _render_theme(
         cfg.theme_system_prompt,
     )
     seeds = progress.seeds
-    cfg = replace(
+    theme_cfg = replace(
         cfg,
         seed=seeds["base"],
         tiled_redraw_seed=seeds["tiled_redraw"],
@@ -905,7 +1042,13 @@ def _render_theme(
         )
     rendered = 0
     while prompt_count == 0 or index < prompt_count:
-        prompt_seed = (cfg.seed + index) & MAX_SEED
+        if submitted_jobs is not None and _render_next_submitted(
+            cfg,
+            submitted_jobs,
+            runtime,
+        ):
+            continue
+        prompt_seed = (theme_cfg.seed + index) & MAX_SEED
         if runtime is not None:
             runtime.begin(
                 {
@@ -918,7 +1061,7 @@ def _render_theme(
             )
         print(f"=== [theme {index}] expanding prompt (seed {prompt_seed})", flush=True)
         try:
-            prompt = expand_theme(cfg, theme, prompt_seed)
+            prompt = expand_theme(theme_cfg, theme, prompt_seed)
         except BaseException as exc:
             if runtime is not None:
                 runtime.fail(exc)
@@ -927,16 +1070,16 @@ def _render_theme(
             runtime.set_prompt(prompt)
         print(f"expanded prompt: {prompt}", flush=True)
         render_cfg = replace(
-            cfg,
+            theme_cfg,
             prompt=prompt,
             prompt_theme=theme,
             prompt_index=index,
             prompt_seed=prompt_seed,
-            seed=(cfg.seed + index) & MAX_SEED,
-            tiled_redraw_seed=(cfg.tiled_redraw_seed + index) & MAX_SEED,
+            seed=(theme_cfg.seed + index) & MAX_SEED,
+            tiled_redraw_seed=(theme_cfg.tiled_redraw_seed + index) & MAX_SEED,
             seedvr2=replace(
-                cfg.seedvr2,
-                seed=(cfg.seedvr2.seed + index) & MAX_SEEDVR2,
+                theme_cfg.seedvr2,
+                seed=(theme_cfg.seedvr2.seed + index) & MAX_SEEDVR2,
             ),
         )
         try:
@@ -961,6 +1104,18 @@ def _render_theme(
                 target=None if prompt_count == 0 else prompt_count,
             )
     return rendered
+
+
+def _run_submitted_idle(
+    cfg: WorkflowConfig,
+    submitted_jobs: jobs.SubmittedJobQueue,
+    runtime: RuntimeStatus,
+) -> None:
+    """Keep a finite service available for future submitted prompts."""
+    while True:
+        if _render_next_submitted(cfg, submitted_jobs, runtime):
+            continue
+        submitted_jobs.wait(3600)
 
 
 def _configure_logging(level_name: str, verbose: bool, log_file: str | None) -> None:
@@ -1277,18 +1432,29 @@ def main(argv: list[str] | None = None) -> int:
         if cfg.service_mode and not args.reset_status and mode != "prompt"
         else None
     )
-    api = (
-        HttpApiServer(
-            cfg.api_host,
-            cfg.api_port,
-            ImageCatalog(cfg.output_dir, cfg.state_dir),
-            runtime,
-        )
-        if runtime is not None
-        else nullcontext()
-    )
     try:
-        with lock, api:
+        with ExitStack() as stack:
+            stack.enter_context(lock)
+            submitted_jobs: jobs.SubmittedJobQueue | None = None
+            if runtime is not None:
+                submitted_jobs = stack.enter_context(
+                    jobs.SubmittedJobQueue(cfg.state_dir)
+                )
+                recovered = submitted_jobs.recover_running()
+                if recovered:
+                    logger.warning(
+                        "requeued %d interrupted submitted job(s)",
+                        recovered,
+                    )
+                stack.enter_context(
+                    HttpApiServer(
+                        cfg.api_host,
+                        cfg.api_port,
+                        ImageCatalog(cfg.output_dir, cfg.state_dir),
+                        runtime,
+                        submitted_jobs,
+                    )
+                )
             if runtime is not None:
                 runtime.ready()
             logger.info(
@@ -1309,15 +1475,18 @@ def main(argv: list[str] | None = None) -> int:
                 if runtime is None:
                     _render_theme(cfg, args.theme, args.prompt_count)
                 else:
+                    if submitted_jobs is None:
+                        raise RuntimeError(
+                            "service mode requires a submitted-job queue"
+                        )
                     _render_theme(
                         cfg,
                         args.theme,
                         args.prompt_count,
                         runtime,
+                        submitted_jobs,
                     )
-                if runtime is not None:
-                    while True:
-                        time.sleep(3600)
+                    _run_submitted_idle(cfg, submitted_jobs, runtime)
                 return 0
 
             if source_spec is None:
@@ -1328,6 +1497,7 @@ def main(argv: list[str] | None = None) -> int:
                     source_spec,
                     args.reconcile_interval,
                     runtime,
+                    submitted_jobs,
                 )
                 if runtime is not None
                 else _run_source_queue(
@@ -1337,8 +1507,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             if runtime is not None:
-                while True:
-                    time.sleep(3600)
+                if submitted_jobs is None:
+                    raise RuntimeError(
+                        "service mode requires a submitted-job queue"
+                    )
+                _run_submitted_idle(cfg, submitted_jobs, runtime)
             return result
     except KeyboardInterrupt:
         logger.warning("interrupted; the active prompt remains pending for the next run")
@@ -1356,6 +1529,7 @@ def main(argv: list[str] | None = None) -> int:
         batch.AlreadyRunningError,
         batch.SourceWatchError,
         batch.ThemeProgressError,
+        jobs.SubmittedJobSchemaError,
         DeviceConfigurationError,
         OSError,
         sqlite3.DatabaseError,

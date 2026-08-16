@@ -648,11 +648,11 @@ subdir = "%hostname"
 Source mode is an event-driven consumer. Linux filesystem events index newly
 added files immediately; existing immutable files are not reread. Byte offsets,
 lengths, compact prompt IDs, and completion state live in
-`STATE_DIR/.krea2pipe-source.sqlite3`; full prompt text remains only in source
-files and one prompt is read on demand. A metadata-only tree reconciliation
-runs every five minutes by default to recover from missed events or unsupported
-filesystems. Set `reconcile-interval = 0` for a finite run that consumes the
-current files and exits.
+`STATE_DIR/.krea2pipe-source-queue.sqlite3`; full prompt text remains only in
+source files and one prompt is read on demand. A metadata-only tree
+reconciliation runs every five minutes by default to recover from missed events
+or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
+consumes the current files and exits.
 
 Each indexed file receives a persistent random identity. Same-filesystem
 renames retain it through device/inode matching; Git-style moves that recreate
@@ -820,7 +820,7 @@ This provides `Python.h` for locked dependencies that need to compile native
 extensions. The check is idempotent, so later deployments skip `apt-get` when
 `python3-dev` is already installed.
 
-### Local HTTP image API
+### Local HTTP service API
 
 Service mode is configured with three flat TOML keys:
 
@@ -838,11 +838,31 @@ api-port = 8787
 
 There is intentionally no authentication or TLS. Loopback-only binding is
 therefore mandatory; use operating-system access controls or an authenticated
-local proxy if another trust boundary is needed. The API does not accept
-generation prompts: watched files/folders and configured themes remain the only
-inputs. Source service mode requires `reconcile-interval > 0` so watching stays
-active. When a finite theme reaches `prompt-count`, generation becomes idle but
-the API continues running.
+local proxy if another trust boundary is needed. Source service mode requires
+`reconcile-interval > 0` so watching stays active. When a finite theme reaches
+`prompt-count`, generation becomes idle but the API continues running.
+
+Local clients can submit a prompt-only job. Submitted jobs form a persistent
+high-priority FIFO lane: an idle worker starts one immediately, while a busy
+worker finishes its current source, theme, or submitted render and then runs
+submitted jobs before taking more source/theme work. A running GPU call is
+never interrupted. Jobs use the service's existing immutable generation
+configuration; arbitrary per-request pipeline overrides are not accepted.
+
+Submitted prompts and state are stored in
+`state-dir/.krea2pipe-submitted-job-queue.sqlite3`. On restart, a job that was
+`running` is returned to `queued`; terminal jobs remain queryable. This gives
+at-least-once execution: a hard crash after saving output but before recording
+success can produce a duplicate on retry. Failed submitted jobs record their
+error and normally leave the worker ready for later work. Because this lane
+always has precedence, a continuous stream of submissions can delay file/theme
+work.
+
+On first open, the legacy `.krea2pipe-source.sqlite3` and
+`submitted-jobs.sqlite3` names are checkpointed and atomically migrated. If a
+legacy and canonical file both exist, startup stops rather than guessing which
+queue is authoritative.
+
 The installer enforces `service-mode = true` and `api-host = "127.0.0.1"`.
 It preserves a configured API port and changes an explicit finite
 `reconcile-interval = 0` to 300 seconds so the deployed
@@ -852,6 +872,8 @@ source watcher remains persistent.
 | --- | --- |
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
+| `POST /v1/jobs` | Queue `{"prompt":"..."}` and return HTTP 202 with the durable job record |
+| `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `GET /v1/images?limit=50&cursor=ID` | Newest-first catalog; `limit` defaults to 50 and accepts 1–200 |
 | `GET /v1/images/{id}` | Download the original image |
 | `GET /v1/images/{id}/thumbnail?max_side=512` | Cached WebP thumbnail; defaults to 512 and accepts 1–1024 without upscaling |
@@ -861,6 +883,10 @@ source watcher remains persistent.
 ```bash
 curl http://127.0.0.1:8787/health
 curl http://127.0.0.1:8787/v1/status
+curl -X POST http://127.0.0.1:8787/v1/jobs \
+  -H 'Content-Type: application/json' \
+  --data '{"prompt":"A candid environmental portrait in a busy night market"}'
+curl http://127.0.0.1:8787/v1/jobs/JOB_ID
 curl 'http://127.0.0.1:8787/v1/images?limit=20'
 curl -o thumbnail.webp \
   'http://127.0.0.1:8787/v1/images/IMAGE_ID/thumbnail?max_side=1024'
@@ -872,7 +898,9 @@ JSON errors consistently use
 `{"error":{"code":"...","message":"..."}}`. The image-list response contains
 an `images` array and a nullable `next_cursor`; pass that cursor unchanged to
 fetch the next page. Status states are `starting`, `idle`, `running`,
-`degraded`, and `stopping`.
+`degraded`, and `stopping`. Job states are `queued`, `running`, `succeeded`,
+and `failed`. Job requests must be UTF-8 JSON no larger than 64 KiB, contain
+only `prompt`, and use a non-empty prompt of at most 32,768 characters.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
 `output-dir`, so manual additions and deletions are reflected without a second
