@@ -858,7 +858,11 @@ local proxy if another trust boundary is needed. Source service mode requires
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Create, Queue, and Gallery views over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, and guarded image deletion. Gallery tiles
+jobs, generation metadata, downloads, and guarded image deletion. It subscribes
+to `GET /v1/events`, so worker progress, queue transitions, and new images are
+pushed rather than polled; service health lives in the shell and job outcomes
+surface as keyed notifications. Polling resumes automatically only when the
+stream is unavailable. Gallery tiles
 stream 256/512 px WebP thumbnails through `srcset`, opening an image loads a
 1024 px WebP preview, and the original file is fetched only when the full
 resolution or a download is requested. The interface ships a light and a dark
@@ -938,6 +942,7 @@ with the previous code and configuration before restarting the old service.
 | `GET /` | Serve the bundled local Krea2 Studio interface |
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
+| `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` |
 | `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
@@ -950,6 +955,7 @@ with the previous code and configuration before restarting the old service.
 ```bash
 curl http://127.0.0.1:8787/health
 curl http://127.0.0.1:8787/v1/status
+curl -N http://127.0.0.1:8787/v1/events
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
@@ -979,6 +985,17 @@ an `images` array and a nullable `next_cursor`; pass that cursor unchanged to
 fetch the next page. The job-list response follows the same cursor convention
 and also returns `counts` for `queued`, `running`, `succeeded`, and `failed`.
 Status states are `starting`, `idle`, `running`, `degraded`, and `stopping`.
+`GET /v1/events` pushes those transitions instead of requiring polling. It
+opens with a `hello` frame carrying the current status snapshot, job counts,
+the newest event id, and the heartbeat interval, then emits `status` frames on
+every worker transition, `jobs` frames on queue transitions with refreshed
+`counts`, and an `images` frame when new outputs land. Comment heartbeats
+arrive every 15 seconds. Clients may resume after a drop by sending
+`Last-Event-ID` (or `?last_event_id=`); missed events are replayed when they
+are still buffered and `hello.resumed` reports whether the replay succeeded.
+Consecutive `status` frames are coalesced so a slow reader receives the latest
+state rather than a backlog, and the server accepts at most 8 concurrent
+streams, answering further attempts with HTTP 503 `too_many_streams`.
 Job states are `queued`, `running`, `succeeded`, and `failed`. Job requests
 must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`, and
 `output`, and use a non-empty prompt of at most 32,768 characters. Submission

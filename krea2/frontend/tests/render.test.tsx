@@ -33,11 +33,21 @@ describe("App", () => {
     expect(html).toContain("Advanced controls");
     expect(html).toContain('class="view-swap"');
   });
+
+  it("keeps service health in the shell instead of the compose page", () => {
+    window.history.replaceState(null, "", "#create");
+
+    const html = renderToString(<App />);
+
+    expect(html).toContain('aria-label="Service status"');
+    expect(html).toContain("Connecting");
+    expect(html).not.toContain("Recent creations");
+  });
 });
 
 describe("GalleryView", () => {
   it("renders a density-aware responsive grid", () => {
-    const html = renderToString(<GalleryView onToast={() => {}} />);
+    const html = renderToString(<GalleryView revision={0} onNotify={() => {}} />);
 
     expect(html).toContain('class="gallery-grid gallery-grid--loading"');
     expect(html).toContain('data-density="cozy"');
@@ -45,7 +55,7 @@ describe("GalleryView", () => {
   });
 
   it("streams pages on scroll instead of a load-more button", () => {
-    const html = renderToString(<GalleryView onToast={() => {}} />);
+    const html = renderToString(<GalleryView revision={0} onNotify={() => {}} />);
 
     expect(html).not.toContain("Load more");
   });
@@ -58,7 +68,7 @@ describe("ImageDetailDrawer", () => {
         image={image}
         onClose={() => {}}
         onDeleted={() => {}}
-        onToast={() => {}}
+        onNotify={() => {}}
       />,
     );
 
@@ -75,7 +85,7 @@ describe("ImageDetailDrawer", () => {
         image={image}
         onClose={() => {}}
         onDeleted={() => {}}
-        onToast={() => {}}
+        onNotify={() => {}}
       />,
     );
 
@@ -89,7 +99,7 @@ describe("ImageDetailDrawer", () => {
         image={image}
         onClose={() => {}}
         onDeleted={() => {}}
-        onToast={() => {}}
+        onNotify={() => {}}
         onPrevious={() => {}}
         onNext={null}
         position={7}

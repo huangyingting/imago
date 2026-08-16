@@ -8,7 +8,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { StateBadge } from "../components/StateBadge";
 import { usePolling } from "../hooks/usePolling";
@@ -23,8 +23,14 @@ import type { Job, JobCounts, JobsResponse } from "../types/api";
 
 interface QueueViewProps {
   acceptedJobs: Job[];
+  /** Bumped by the live event stream whenever a job changes state. */
+  revision: number;
+  live: boolean;
   onOpenGallery: () => void;
 }
+
+const LIVE_SAFETY_POLL_MS = 30_000;
+const FALLBACK_POLL_MS = 4_000;
 
 const EMPTY_COUNTS: JobCounts = {
   queued: 0,
@@ -225,6 +231,8 @@ function JobCard({
 
 export function QueueView({
   acceptedJobs,
+  revision,
+  live,
   onOpenGallery,
 }: QueueViewProps) {
   const load = useCallback(
@@ -246,8 +254,15 @@ export function QueueView({
   );
   const polling = usePolling({
     load,
-    intervalMs: 3_000,
+    intervalMs: live ? LIVE_SAFETY_POLL_MS : FALLBACK_POLL_MS,
   });
+  const { refresh } = polling;
+
+  useEffect(() => {
+    if (revision > 0) {
+      refresh();
+    }
+  }, [refresh, revision]);
   const jobs = useMemo(
     () => mergeJobs(polling.data?.jobs ?? [], acceptedJobs),
     [acceptedJobs, polling.data],

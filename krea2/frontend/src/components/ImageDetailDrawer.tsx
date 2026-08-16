@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 
+import type { NotificationInput } from "../hooks/useNotifications";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
   fileName,
@@ -39,7 +40,7 @@ interface ImageDetailDrawerProps {
   image: ImageRecord;
   onClose: () => void;
   onDeleted: (image: ImageRecord) => void;
-  onToast: (message: string, tone?: "success" | "error" | "info") => void;
+  onNotify: (input: NotificationInput) => void;
   onPrevious?: (() => void) | null;
   onNext?: (() => void) | null;
   position?: number;
@@ -155,7 +156,7 @@ export function ImageDetailDrawer({
   image,
   onClose,
   onDeleted,
-  onToast,
+  onNotify,
   onPrevious = null,
   onNext = null,
   position,
@@ -308,12 +309,20 @@ export function ImageDetailDrawer({
     setDeleteError(null);
     try {
       await api.deleteImage(image.id);
-      onToast("Image deleted from local storage.", "success");
+      onNotify({
+        tone: "success",
+        title: "Image deleted",
+        description: "The file was removed from local storage.",
+      });
       onDeleted(image);
     } catch (error) {
       const message = errorMessage(error);
       setDeleteError(message);
-      onToast(message, "error");
+      onNotify({
+        tone: "error",
+        title: "Could not delete that image",
+        description: message,
+      });
     } finally {
       setDeleting(false);
     }
