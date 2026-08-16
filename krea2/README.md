@@ -858,7 +858,11 @@ local proxy if another trust boundary is needed. Source service mode requires
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Create, Queue, and Gallery views over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, and guarded image deletion. Queue shows
+jobs, generation metadata, downloads, and guarded image deletion. Create reads
+`GET /v1/defaults` and prefills every setting with the value the service would
+have applied, so the form shows real numbers instead of "Default" placeholders;
+the seed stays `random` because that is the configured value, and a reset link
+restores the published defaults after an edit. Queue shows
 the background source or theme lane next to a dense, filterable list of
 submitted jobs whose rows expand for settings, timings, and outputs. The
 interface subscribes to `GET /v1/events`, so worker progress, queue
@@ -945,6 +949,7 @@ with the previous code and configuration before restarting the old service.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` |
+| `GET /v1/defaults` | Effective generation parameters the service applies when a request omits them; HTTP 404 when no job config is loaded |
 | `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
@@ -957,6 +962,7 @@ with the previous code and configuration before restarting the old service.
 ```bash
 curl http://127.0.0.1:8787/health
 curl http://127.0.0.1:8787/v1/status
+curl http://127.0.0.1:8787/v1/defaults
 curl -N http://127.0.0.1:8787/v1/events
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \

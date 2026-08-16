@@ -33,6 +33,7 @@ from .events import (
 from .jobs import (
     InvalidJobRequest,
     JobNotFoundError,
+    JobParameters,
     SubmittedJobQueue,
     SubmittedJobSchemaError,
 )
@@ -960,6 +961,28 @@ class HttpApiServer:
                                 "status does not accept query parameters"
                             )
                         self._json(HTTPStatus.OK, runtime.snapshot())
+                        return
+                    if target.path == "/v1/defaults":
+                        if target.query:
+                            raise InvalidImageRequest(
+                                "defaults does not accept query parameters"
+                            )
+                        if job_config is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "endpoint not found",
+                            )
+                            return
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "params": JobParameters.effective_json(
+                                    job_config
+                                ),
+                                "output": {"subdir": ""},
+                            },
+                        )
                         return
                     if target.path == "/v1/events":
                         query = self._query(target.query, {"last_event_id"})
