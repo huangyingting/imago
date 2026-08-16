@@ -8,12 +8,21 @@ import {
 import type { ComponentType, ReactNode } from "react";
 
 import { useTheme } from "../hooks/useTheme";
-import type { ViewId } from "../types/api";
+import type {
+  JobCounts,
+  ServiceStatus,
+  StreamState,
+  ViewId,
+} from "../types/api";
+import { ServicePulse, describeService } from "./ServicePulse";
 
 interface AppShellProps {
   view: ViewId;
   onNavigate: (view: ViewId) => void;
   serviceReady: boolean | null;
+  status?: ServiceStatus | null;
+  streamState?: StreamState;
+  counts?: JobCounts | null;
   children: ReactNode;
 }
 
@@ -111,22 +120,19 @@ export function AppShell({
   view,
   onNavigate,
   serviceReady,
+  status = null,
+  streamState = "connecting",
+  counts = null,
   children,
 }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
-  const serviceLabel =
-    serviceReady === null
-      ? "Connecting"
-      : serviceReady
-        ? "Service ready"
-        : "Service degraded";
-  const dotClass = `connection-dot ${
-    serviceReady === true
-      ? "is-ready"
-      : serviceReady === false
-        ? "is-degraded"
-        : ""
-  }`;
+  const service = describeService(status);
+  const serviceLabel = status
+    ? service.label
+    : serviceReady === false
+      ? "Service degraded"
+      : "Connecting";
+  const dotClass = `connection-dot is-${service.tone}`;
 
   return (
     <div className="app-shell">
@@ -137,20 +143,27 @@ export function AppShell({
         <Brand />
         <Navigation view={view} onNavigate={onNavigate} />
         <div className="sidebar__footer">
-          <span className={dotClass} aria-hidden="true" />
-          <span>
-            <small>Local service</small>
-            <strong>{serviceLabel}</strong>
-          </span>
+          <ServicePulse
+            status={status}
+            streamState={streamState}
+            counts={counts}
+          />
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
 
       <header className="mobile-header">
         <Brand />
-        <span className={dotClass} title={serviceLabel} aria-label={serviceLabel} />
+        <span className="mobile-header__status">
+          <span className={dotClass} aria-hidden="true" />
+          <span>{serviceLabel}</span>
+        </span>
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
+
+      {status?.state === "running" && (
+        <span className="app-shell__beam" aria-hidden="true" />
+      )}
 
       <main id="main-content" className="main-content" tabIndex={-1}>
         <div className="view-swap" key={view}>

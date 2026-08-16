@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
+import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import {
   fileName,
@@ -26,7 +27,9 @@ import {
 import type { ImageRecord } from "../types/api";
 
 interface GalleryViewProps {
-  onToast: (message: string, tone?: "success" | "error" | "info") => void;
+  /** Bumped by the live event stream when the service writes new images. */
+  revision: number;
+  onNotify: (input: NotificationInput) => void;
 }
 
 type Density = "compact" | "cozy" | "roomy";
@@ -72,7 +75,7 @@ function mergeImages(current: ImageRecord[], next: ImageRecord[]) {
   return [...images.values()];
 }
 
-export function GalleryView({ onToast }: GalleryViewProps) {
+export function GalleryView({ revision, onNotify }: GalleryViewProps) {
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -168,6 +171,12 @@ export function GalleryView({ onToast }: GalleryViewProps) {
     void fetchPage(null, true);
     return () => controllerRef.current?.abort();
   }, [fetchPage]);
+
+  useEffect(() => {
+    if (revision > 0) {
+      void fetchPage(null, true);
+    }
+  }, [fetchPage, revision]);
 
   const canLoadMore = Boolean(nextCursor) && !loading && !loadingMore && !error;
   const readyRef = useRef({ nextCursor, canLoadMore });
@@ -393,7 +402,7 @@ export function GalleryView({ onToast }: GalleryViewProps) {
           image={selected}
           onClose={() => setSelectedId(null)}
           onDeleted={handleDeleted}
-          onToast={onToast}
+          onNotify={onNotify}
           onPrevious={
             previousImage ? () => setSelectedId(previousImage.id) : null
           }

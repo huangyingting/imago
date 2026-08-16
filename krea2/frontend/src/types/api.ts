@@ -142,3 +142,16 @@ export interface ImagesResponse {
 }
 
 export type GenerationData = Record<string, unknown>;
+
+export type StreamState = "connecting" | "live" | "reconnecting" | "offline";
+
+export interface JobEvent {
+  event: JobState;
+  job: Job;
+  counts?: JobCounts;
+}
+
+export interface ImagesEvent {
+  outputs: string[];
+  count: number;
+}
