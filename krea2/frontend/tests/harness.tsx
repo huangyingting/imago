@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 declare global {
@@ -40,6 +40,43 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
     rerender() {
       act(() => {
         root?.render(<Probe />);
+      });
+    },
+    unmount() {
+      act(() => {
+        root?.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+export interface RenderHarness {
+  readonly container: HTMLElement;
+  act: (fn: () => void | Promise<void>) => Promise<void>;
+  unmount: () => void;
+}
+
+/**
+ * Renders a real element into the document so pointer and keyboard events can
+ * be dispatched against it.
+ */
+export function render(element: ReactNode): RenderHarness {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  document.body.append(container);
+  let root: Root | null = null;
+
+  act(() => {
+    root = createRoot(container);
+    root.render(element);
+  });
+
+  return {
+    container,
+    async act(fn) {
+      await act(async () => {
+        await fn();
       });
     },
     unmount() {

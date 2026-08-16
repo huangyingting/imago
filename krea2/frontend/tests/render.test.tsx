@@ -43,6 +43,14 @@ describe("App", () => {
     expect(html).toContain("Connecting");
     expect(html).not.toContain("Recent creations");
   });
+
+  it("no longer sweeps a progress beam across the header", () => {
+    window.history.replaceState(null, "", "#create");
+
+    const html = renderToString(<App />);
+
+    expect(html).not.toContain("app-shell__beam");
+  });
 });
 
 describe("GalleryView", () => {
