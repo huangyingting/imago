@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from krea2pipe import batch, cli
+from krea2pipe import batch, cli, jobs as jobs_module
 from krea2pipe.jobs import (
     InvalidJobRequest,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
@@ -62,6 +63,30 @@ def test_submitted_job_queue_recovers_interrupted_running_job(tmp_path):
         assert claimed_again.attempts == 2
 
 
+def test_submitted_job_queue_upgrades_v1_payload_schema(tmp_path):
+    state = tmp_path / "state"
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit("legacy request")
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                ('{"prompt":"legacy request"}', submitted.job_id),
+            )
+            queue._db.execute("PRAGMA user_version=1")
+
+    with SubmittedJobQueue(state) as queue:
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 1
+        restored = queue.get(submitted.job_id)
+        queue.submit(
+            "new request",
+            WorkflowConfig(job_output_dir=str(tmp_path / "jobs")),
+        )
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 2
+
+    assert restored.prompt == "legacy request"
+    assert restored.config_snapshot is None
+
+
 def test_submitted_job_queue_migrates_legacy_database_name(tmp_path):
     state = tmp_path / "state"
     with SubmittedJobQueue(state) as queue:
@@ -118,6 +143,225 @@ def test_submitted_job_queue_validates_and_serializes_concurrent_submissions(
         assert [job.sequence for job in claimed] == sorted(
             job.sequence for job in claimed
         )
+
+
+def test_submitted_job_snapshots_normalized_parameters_and_output(
+    tmp_path,
+    monkeypatch,
+):
+    model_root = tmp_path / "models"
+    model = model_root / "diffusion_models" / "alternate.safetensors"
+    model.parent.mkdir(parents=True)
+    model.touch()
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        output_dir=str(tmp_path / "source-output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        subdir="source/%hostname",
+        seed=10,
+        width=1024,
+        height=1024,
+    )
+    monkeypatch.setattr(jobs_module.secrets, "randbits", lambda _bits: 4242)
+    state = tmp_path / "state"
+    request = {
+        "prompt": " portrait ",
+        "params": {
+            "seed": "random",
+            "width": 1536,
+            "height": 1024,
+            "steps": 12,
+            "model": "alternate.safetensors",
+            "negative_prompt": " blurry ",
+            "negative_guidance_strength": 0.4,
+            "negative_guidance_steps": 8,
+            "cfg": 1.0,
+            "sampler": "euler",
+            "scheduler": "simple",
+        },
+        "output": {"subdir": " campaign-42/portraits "},
+    }
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(request, base)
+        payload = submitted.as_json()
+        assert payload["request"] == {
+            "prompt": "portrait",
+            "params": {
+                "seed": 4242,
+                "width": 1536,
+                "height": 1024,
+                "steps": 12,
+                "model": "alternate.safetensors",
+                "negative_prompt": "blurry",
+                "negative_guidance_strength": 0.4,
+                "negative_guidance_steps": 8,
+                "cfg": 1.0,
+                "sampler": "euler",
+                "scheduler": "simple",
+            },
+            "output": {"subdir": "campaign-42/portraits"},
+        }
+        assert payload["effective"]["params"]["seed"] == 4242
+        assert payload["effective"]["params"]["width"] == 1536
+
+    changed = replace(
+        base,
+        seed=999,
+        steps=2,
+        job_output_dir=str(tmp_path / "different-output"),
+    )
+    with SubmittedJobQueue(state) as queue:
+        restored = queue.get(submitted.job_id)
+        cfg = restored.render_config(changed)
+
+    assert cfg.prompt == "portrait"
+    assert cfg.seed == 4242
+    assert (cfg.width, cfg.height, cfg.steps) == (1536, 1024, 12)
+    assert cfg.dit_model_name == "alternate.safetensors"
+    assert cfg.negative_prompt == "blurry"
+    assert cfg.output_dir == str(tmp_path / "job-output")
+    assert cfg.subdir == "campaign-42/portraits"
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (
+            {"prompt": "ok", "params": {"width": 1024}},
+            "width and params.height",
+        ),
+        (
+            {
+                "prompt": "ok",
+                "params": {"width": 4104, "height": 1024},
+            },
+            "must not exceed 4096",
+        ),
+        (
+            {"prompt": "ok", "params": {"steps": 101}},
+            "between 1 and 100",
+        ),
+        (
+            {"prompt": "ok", "params": {"model": "../model.safetensors"}},
+            "model ID",
+        ),
+        (
+            {"prompt": "ok", "params": {"unknown": 1}},
+            "unknown job parameter",
+        ),
+        (
+            {"prompt": "ok", "output": {"subdir": "../escape"}},
+            "must not contain",
+        ),
+        (
+            {"prompt": "ok", "output": {"subdir": ".hidden"}},
+            "hidden path components",
+        ),
+        (
+            {"prompt": "ok", "output": {"path": "elsewhere"}},
+            "unknown output field",
+        ),
+    ],
+)
+def test_submitted_job_rejects_unsafe_or_invalid_overrides(
+    tmp_path,
+    payload,
+    message,
+):
+    cfg = WorkflowConfig(
+        model_root=str(tmp_path / "models"),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match=message):
+            queue.submit(payload, cfg)
+
+
+def test_submitted_job_rejects_missing_model_override(tmp_path):
+    model_root = tmp_path / "models"
+    model_root.mkdir()
+    cfg = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="checkpoint not found"):
+            queue.submit(
+                {
+                    "prompt": "ok",
+                    "params": {"model": "missing.safetensors"},
+                },
+                cfg,
+            )
+
+
+def test_legacy_prompt_only_job_uses_current_job_output_root(tmp_path):
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+        subdir="source",
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit("legacy prompt")
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                ('{"prompt":"legacy prompt"}', submitted.job_id),
+            )
+        cfg = queue.get(submitted.job_id).render_config(base)
+
+    assert cfg.output_dir == str(tmp_path / "jobs")
+    assert cfg.subdir == ""
+    assert cfg.prompt == "legacy prompt"
+
+
+def test_submitted_job_worker_applies_persisted_render_config(
+    tmp_path,
+    monkeypatch,
+):
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+        seed=1,
+    )
+    observed = []
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "custom render",
+                "params": {
+                    "seed": 123,
+                    "width": 1024,
+                    "height": 768,
+                    "steps": 11,
+                },
+                "output": {"subdir": "client-a"},
+            },
+            base,
+        )
+        monkeypatch.setattr(
+            cli,
+            "_render",
+            lambda cfg, _runtime=None: (
+                observed.append(cfg)
+                or SimpleNamespace(paths=["job.png"])
+            ),
+        )
+
+        assert cli._render_next_submitted(base, queue)
+        assert queue.get(submitted.job_id).state == "succeeded"
+
+    assert len(observed) == 1
+    cfg = observed[0]
+    assert (cfg.seed, cfg.width, cfg.height, cfg.steps) == (
+        123,
+        1024,
+        768,
+        11,
+    )
+    assert cfg.output_dir == str(tmp_path / "jobs")
+    assert cfg.subdir == "client-a"
 
 
 def test_submitted_job_wakes_source_waiter(tmp_path):

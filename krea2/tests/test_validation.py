@@ -88,6 +88,20 @@ def test_preflight_creates_and_probes_the_resolved_output_destination(
     assert probed[-1] == destination
 
 
+def test_service_preflight_creates_separate_job_output_root(tmp_path):
+    cfg = _minimal_model_root(tmp_path / "models")
+    cfg.save = True
+    cfg.service_mode = True
+    cfg.state_dir = str(tmp_path / "state")
+    cfg.output_dir = str(tmp_path / "source-output")
+    cfg.job_output_dir = str(tmp_path / "job-output")
+
+    validation.preflight(cfg)
+
+    assert (tmp_path / "source-output").is_dir()
+    assert (tmp_path / "job-output").is_dir()
+
+
 @pytest.mark.parametrize(
     ("changes", "message"),
     [

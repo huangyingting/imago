@@ -10,6 +10,7 @@ versioned profile, e.g.::
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
     state-dir = "/data/state"
     output-dir = "/data/renders"
+    job-output-dir = "/data/job-renders"
     reconcile-interval = 300 # Safety scan every five minutes
 
     [pipeline-overrides]
@@ -113,7 +114,8 @@ _HELP_OVERRIDES = {
     "edit_subject_boost_mask": "IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
     "edit_prompt_prefix": "IDENTITY EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
-    "output_dir": "Image output root; it may be removed while the service is idle without losing queue completion state; relative paths resolve from the working directory",
+    "output_dir": "Source and theme image output root; it may be removed while the service is idle without losing queue completion state; relative paths resolve from the working directory",
+    "job_output_dir": "Submitted-job image output root; request subdirectories are contained below it and relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
     "subdir": "Subdirectory below output-dir; supports %hostname; an empty string writes directly to the output root",
     "quality": "JPEG/WebP quality from 1 to 100; PNG ignores this value",
@@ -144,8 +146,8 @@ _GROUP_INTROS = {
         "Base dimensions are rounded to multiple-of before upscaling.",
     ),
     "sampling": (
-        "Random seeds are resolved once per process and embedded in every output image.",
-        "File prompts receive durable source/content identities; theme seeds resume from the atomic theme progress file; submitted jobs use the configured service seeds.",
+        "Configured random seeds resolve once per process; a per-job random seed resolves at submission.",
+        "File prompts receive durable source/content identities; theme seeds resume from the atomic theme progress file; submitted jobs inherit the service seed unless they override it.",
     ),
     "conditioning enhancers": (
         "Both enhancers are opt-in; their zero-strength defaults preserve the original conditioning exactly.",
@@ -163,14 +165,15 @@ _GROUP_INTROS = {
     ),
     "output": (
         "PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible parameters.",
+        "Source/theme images use output-dir; submitted jobs use job-output-dir.",
         "Relative state and output paths resolve from the process working directory, not from the TOML file location.",
     ),
     "HTTP service": (
-        "The API provides health, runtime status, durable prompt-only job submission/status, image listing/download, thumbnails, embedded generation data, and deletion.",
-        "Submitted jobs run FIFO before the next source/theme item, without interrupting an active render, and use this file's fixed generation configuration.",
+        "The API provides health, runtime status, durable job submission/status, image listing/download, thumbnails, embedded generation data, and deletion.",
+        "Submitted jobs run FIFO before the next source/theme item and may override the documented generation parameters without interrupting an active render.",
         "No authentication or TLS is provided, so the server deliberately accepts only numeric loopback IP addresses.",
         "Source service mode requires a positive reconcile-interval so file watching remains active; a finite theme remains available for image management after reaching prompt-count.",
-        "Thumbnail cache files live under state-dir/thumbnails and never pollute output-dir.",
+        "Thumbnail cache files live under state-dir/thumbnails and never pollute either output root.",
     ),
     "stages / runtime": (
         "Disabled stages are skipped entirely, including their model validation and loading.",

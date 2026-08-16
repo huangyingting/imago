@@ -337,8 +337,8 @@ metadata rules. Source/theme completion still waits for every required output.
 
 ## Service request flow
 
-The HTTP thread reads runtime status and output files, or durably queues a
-prompt-only job. It never enters the generation workflow.
+The HTTP thread reads runtime status and output files, or validates and durably
+queues a parameterized job. It never enters the generation workflow.
 
 ```mermaid
 flowchart TD
@@ -346,7 +346,7 @@ flowchart TD
     V -- no --> E[Structured JSON error]
     V -- yes --> H{Endpoint}
     H -->|health or status| S[RuntimeStatus snapshot]
-    H -->|submit job| Q[(Submitted-job SQLite FIFO)]
+    H -->|normalize overrides and snapshot config| Q[(Submitted-job SQLite FIFO)]
     H -->|job status| Q
     H -->|list or get| C[Filesystem catalog]
     H -->|thumbnail| T[Validated cached derivative]
@@ -355,13 +355,18 @@ flowchart TD
     Q -->|wake and claim in main thread| W[Generation workflow]
 ```
 
-The catalog reconciles filesystem changes on demand. Image IDs are hashes of
-relative paths and therefore change if a file is renamed.
+The catalog reconciles both configured output roots on demand. Image IDs hash
+the `source` or `job` origin together with the relative path, so equal paths in
+the two roots remain distinct.
 
 The scheduler checks the submitted FIFO before each source/theme item. It lets
 the current render finish, drains queued submitted jobs in arrival order, and
 then resumes configured work. Submitted jobs snapshot prompt text and use the
-service's fixed workflow configuration. Their state transitions are
+allowlisted request parameters over the service configuration. The complete
+effective render configuration, including the concrete seed and
+`job-output-dir`, is snapshotted at submission so retries do not drift after a
+restart or TOML edit. An optional safe relative subdirectory is appended below
+the job root. Their state transitions are
 `queued -> running -> succeeded|failed`; startup changes stale `running` rows
 back to `queued`.
 

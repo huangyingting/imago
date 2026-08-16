@@ -4,19 +4,27 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import torch
+
+from . import loaders
+from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
+from .validation import validate_settings
+from .workflow import WorkflowConfig
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +35,31 @@ _LEGACY_SUBMITTED_JOB_QUEUE_DATABASE_NAMES = ("submitted-jobs.sqlite3",)
 JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 MAX_PROMPT_CHARS = 32_768
 MAX_ERROR_CHARS = 4_000
+MAX_JOB_DIMENSION = 4_096
+MAX_JOB_PIXELS = 16_777_216
+MAX_JOB_STEPS = 100
+MAX_JOB_SUBDIR_CHARS = 1_024
+JOB_REQUEST_SCHEMA_VERSION = 2
+JOB_PARAMETER_NAMES = frozenset(
+    {
+        "seed",
+        "width",
+        "height",
+        "steps",
+        "model",
+        "negative_prompt",
+        "negative_guidance_strength",
+        "negative_guidance_steps",
+        "cfg",
+        "sampler",
+        "scheduler",
+    }
+)
+_DTYPES = {
+    "bfloat16": torch.bfloat16,
+    "float16": torch.float16,
+    "float32": torch.float32,
+}
 
 
 class InvalidJobRequest(ValueError):
@@ -41,6 +74,324 @@ class SubmittedJobSchemaError(RuntimeError):
     """Raised when durable submitted-job state has an unsupported schema."""
 
 
+def _integer(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidJobRequest(f"params.{name} must be an integer")
+    return value
+
+
+def _number(value: object, name: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise InvalidJobRequest(f"params.{name} must be a finite number")
+    return float(value)
+
+
+def _text(
+    value: object,
+    name: str,
+    *,
+    allow_empty: bool = False,
+) -> str:
+    if not isinstance(value, str):
+        raise InvalidJobRequest(f"{name} must be a string")
+    normalized = value.strip()
+    if not normalized and not allow_empty:
+        raise InvalidJobRequest(f"{name} must not be empty")
+    try:
+        normalized.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise InvalidJobRequest(f"{name} must contain valid Unicode") from exc
+    return normalized
+
+
+def _model_id(value: object) -> str:
+    model = _text(value, "params.model")
+    if (
+        len(model) > 255
+        or model in {".", ".."}
+        or "/" in model
+        or "\\" in model
+        or Path(model).is_absolute()
+    ):
+        raise InvalidJobRequest(
+            "params.model must be a model ID, not a path"
+        )
+    return model
+
+
+def _output_subdir(value: object) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, dict):
+        raise InvalidJobRequest("output must be a JSON object")
+    unknown = set(value) - {"subdir"}
+    if unknown:
+        raise InvalidJobRequest(
+            f"unknown output field: {sorted(unknown)[0]}"
+        )
+    raw = value.get("subdir", "")
+    subdir = _text(raw, "output.subdir", allow_empty=True)
+    if len(subdir) > MAX_JOB_SUBDIR_CHARS:
+        raise InvalidJobRequest(
+            f"output.subdir must be at most {MAX_JOB_SUBDIR_CHARS} characters"
+        )
+    if "\0" in subdir or "\\" in subdir or Path(subdir).is_absolute():
+        raise InvalidJobRequest("output.subdir must be a relative path")
+    parts = Path(subdir).parts
+    if any(part == ".." for part in parts):
+        raise InvalidJobRequest("output.subdir must not contain '..'")
+    if any(part.startswith(".") for part in parts):
+        raise InvalidJobRequest(
+            "output.subdir must not contain hidden path components"
+        )
+    return Path(*parts).as_posix() if parts else ""
+
+
+@dataclass(frozen=True)
+class JobParameters:
+    """Allowlisted per-job generation overrides."""
+
+    seed: int | None = None
+    width: int | None = None
+    height: int | None = None
+    steps: int | None = None
+    model: str | None = None
+    negative_prompt: str | None = None
+    negative_guidance_strength: float | None = None
+    negative_guidance_steps: int | None = None
+    cfg: float | None = None
+    sampler: str | None = None
+    scheduler: str | None = None
+
+    @classmethod
+    def from_json(cls, value: object) -> JobParameters:
+        if value is None:
+            return cls()
+        if not isinstance(value, dict):
+            raise InvalidJobRequest("params must be a JSON object")
+        unknown = set(value) - JOB_PARAMETER_NAMES
+        if unknown:
+            raise InvalidJobRequest(
+                f"unknown job parameter: {sorted(unknown)[0]}"
+            )
+
+        normalized: dict[str, Any] = {}
+        if "seed" in value:
+            raw_seed = value["seed"]
+            if isinstance(raw_seed, str) and raw_seed.strip().lower() == "random":
+                normalized["seed"] = secrets.randbits(64)
+            else:
+                seed = _integer(raw_seed, "seed")
+                if not 0 <= seed <= (1 << 64) - 1:
+                    raise InvalidJobRequest(
+                        "params.seed must be an unsigned 64-bit integer "
+                        "or 'random'"
+                    )
+                normalized["seed"] = seed
+
+        for name in ("width", "height"):
+            if name in value:
+                normalized[name] = _integer(value[name], name)
+        if ("width" in normalized) != ("height" in normalized):
+            raise InvalidJobRequest(
+                "params.width and params.height must be supplied together"
+            )
+        if "width" in normalized:
+            width = normalized["width"]
+            height = normalized["height"]
+            if width <= 0 or height <= 0:
+                raise InvalidJobRequest(
+                    "params.width and params.height must be greater than zero"
+                )
+            if width % 8 or height % 8:
+                raise InvalidJobRequest(
+                    "params.width and params.height must be multiples of 8"
+                )
+            if width > MAX_JOB_DIMENSION or height > MAX_JOB_DIMENSION:
+                raise InvalidJobRequest(
+                    "params.width and params.height must not exceed "
+                    f"{MAX_JOB_DIMENSION}"
+                )
+            if width * height > MAX_JOB_PIXELS:
+                raise InvalidJobRequest(
+                    f"job base image must not exceed {MAX_JOB_PIXELS} pixels"
+                )
+
+        if "steps" in value:
+            steps = _integer(value["steps"], "steps")
+            if not 1 <= steps <= MAX_JOB_STEPS:
+                raise InvalidJobRequest(
+                    f"params.steps must be between 1 and {MAX_JOB_STEPS}"
+                )
+            normalized["steps"] = steps
+        if "model" in value:
+            normalized["model"] = _model_id(value["model"])
+        if "negative_prompt" in value:
+            negative = _text(
+                value["negative_prompt"],
+                "params.negative_prompt",
+                allow_empty=True,
+            )
+            if len(negative) > MAX_PROMPT_CHARS:
+                raise InvalidJobRequest(
+                    "params.negative_prompt must be at most "
+                    f"{MAX_PROMPT_CHARS} characters"
+                )
+            normalized["negative_prompt"] = negative
+        if "negative_guidance_strength" in value:
+            normalized["negative_guidance_strength"] = _number(
+                value["negative_guidance_strength"],
+                "negative_guidance_strength",
+            )
+        if "negative_guidance_steps" in value:
+            guidance_steps = _integer(
+                value["negative_guidance_steps"],
+                "negative_guidance_steps",
+            )
+            if not 1 <= guidance_steps <= MAX_JOB_STEPS:
+                raise InvalidJobRequest(
+                    "params.negative_guidance_steps must be between 1 and "
+                    f"{MAX_JOB_STEPS}"
+                )
+            normalized["negative_guidance_steps"] = guidance_steps
+        if "cfg" in value:
+            normalized["cfg"] = _number(value["cfg"], "cfg")
+        for name in ("sampler", "scheduler"):
+            if name in value:
+                normalized[name] = _text(
+                    value[name],
+                    f"params.{name}",
+                )
+        return cls(**normalized)
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            field.name: value
+            for field in fields(self)
+            if (value := getattr(self, field.name)) is not None
+        }
+
+    def apply(
+        self,
+        base: WorkflowConfig,
+        prompt: str,
+        output_subdir: str,
+    ) -> WorkflowConfig:
+        updates: dict[str, Any] = {
+            "prompt": prompt,
+            "prompt_theme": None,
+            "prompt_index": None,
+            "prompt_seed": None,
+            "output_dir": base.job_output_dir,
+            "subdir": output_subdir,
+            "service_mode": False,
+        }
+        for name in (
+            "seed",
+            "width",
+            "height",
+            "steps",
+            "negative_prompt",
+            "negative_guidance_strength",
+            "negative_guidance_steps",
+            "cfg",
+            "scheduler",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                updates[name] = value
+        if self.model is not None:
+            updates["dit_model_name"] = self.model
+        if self.sampler is not None:
+            updates["sampler_name"] = self.sampler
+        cfg = replace(base, **updates)
+        try:
+            validate_settings(cfg)
+        except ValueError as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        if self.model is not None:
+            try:
+                loaders.require_model(
+                    "diffusion_models",
+                    self.model,
+                    cfg.model_root,
+                    "Krea 2 checkpoint",
+                )
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
+        return cfg
+
+    @staticmethod
+    def effective_json(cfg: WorkflowConfig) -> dict[str, Any]:
+        width, height = cfg.resolve_size()
+        model = Path(cfg.dit_model_name).expanduser()
+        return {
+            "seed": cfg.seed,
+            "width": width,
+            "height": height,
+            "steps": cfg.steps,
+            "model": (
+                model.name if model.is_absolute() else cfg.dit_model_name
+            ),
+            "negative_prompt": cfg.negative_prompt,
+            "negative_guidance_strength": cfg.negative_guidance_strength,
+            "negative_guidance_steps": cfg.negative_guidance_steps,
+            "cfg": cfg.cfg,
+            "sampler": cfg.sampler_name,
+            "scheduler": cfg.scheduler,
+        }
+
+
+def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
+    snapshot = asdict(cfg)
+    snapshot["dtype"] = str(cfg.dtype).removeprefix("torch.")
+    return snapshot
+
+
+def _restore_config(snapshot: object) -> WorkflowConfig:
+    if not isinstance(snapshot, dict):
+        raise SubmittedJobSchemaError("invalid submitted-job config snapshot")
+    values = dict(snapshot)
+    unknown = set(values) - {field.name for field in fields(WorkflowConfig)}
+    if unknown:
+        raise SubmittedJobSchemaError(
+            f"unknown submitted-job config field: {sorted(unknown)[0]}"
+        )
+    dtype_name = values.pop("dtype", "bfloat16")
+    dtype = _DTYPES.get(dtype_name)
+    if dtype is None:
+        raise SubmittedJobSchemaError(
+            f"unsupported submitted-job dtype: {dtype_name!r}"
+        )
+    seedvr2_raw = values.pop("seedvr2", {})
+    if not isinstance(seedvr2_raw, dict):
+        raise SubmittedJobSchemaError(
+            "invalid submitted-job SeedVR2 snapshot"
+        )
+    try:
+        seedvr2 = SeedVR2Config(**seedvr2_raw)
+        if "loras" in values:
+            values["loras"] = [
+                tuple(item) for item in values["loras"]
+            ]
+        cfg = replace(
+            WorkflowConfig(),
+            **values,
+            dtype=dtype,
+            seedvr2=seedvr2,
+        )
+        validate_settings(cfg)
+    except (TypeError, ValueError) as exc:
+        raise SubmittedJobSchemaError(
+            f"invalid submitted-job config snapshot: {exc}"
+        ) from exc
+    return cfg
+
+
 @dataclass(frozen=True)
 class SubmittedJob:
     """Immutable snapshot of one submitted prompt and its execution state."""
@@ -48,6 +399,9 @@ class SubmittedJob:
     job_id: str
     sequence: int
     prompt: str
+    parameters: JobParameters
+    output_subdir: str
+    config_snapshot: dict[str, Any] | None
     state: str
     attempts: int
     created_at: int
@@ -66,10 +420,16 @@ class SubmittedJob:
         ).isoformat()
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        request: dict[str, Any] = {"prompt": self.prompt}
+        params = self.parameters.as_json()
+        if params:
+            request["params"] = params
+        if self.output_subdir:
+            request["output"] = {"subdir": self.output_subdir}
+        response = {
             "id": self.job_id,
             "state": self.state,
-            "request": {"prompt": self.prompt},
+            "request": request,
             "attempts": self.attempts,
             "created_at": self._timestamp(self.created_at),
             "started_at": self._timestamp(self.started_at),
@@ -82,12 +442,28 @@ class SubmittedJob:
             "error": self.error,
             "url": f"/v1/jobs/{self.job_id}",
         }
+        if self.config_snapshot is not None:
+            cfg = _restore_config(self.config_snapshot)
+            response["effective"] = {
+                "params": JobParameters.effective_json(cfg),
+                "output": {"subdir": self.output_subdir},
+            }
+        return response
+
+    def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
+        """Return the immutable submitted render config, or upgrade a v1 job."""
+        if self.config_snapshot is not None:
+            return replace(
+                _restore_config(self.config_snapshot),
+                prompt=self.prompt,
+            )
+        return self.parameters.apply(base, self.prompt, self.output_subdir)
 
 
 class SubmittedJobQueue:
     """Thread-safe persistent queue shared by HTTP request and worker threads."""
 
-    _SCHEMA_VERSION = 1
+    _SCHEMA_VERSION = 2
     _STATES = {"queued", "running", "succeeded", "failed"}
 
     def __init__(self, state_dir: str | os.PathLike):
@@ -163,7 +539,7 @@ class SubmittedJobQueue:
             raise SubmittedJobSchemaError(
                 f"unversioned submitted-job schema in {self.path}"
             )
-        if version not in {0, self._SCHEMA_VERSION}:
+        if version not in {0, 1, self._SCHEMA_VERSION}:
             raise SubmittedJobSchemaError(
                 f"unsupported submitted-job schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -194,7 +570,10 @@ class SubmittedJobQueue:
                 ON submitted_jobs (state, sequence)
                 """
             )
-            self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
+            persisted_version = (
+                self._SCHEMA_VERSION if version == self._SCHEMA_VERSION else 1
+            )
+            self._db.execute(f"PRAGMA user_version={persisted_version}")
             self._db.commit()
         except BaseException:
             self._db.rollback()
@@ -241,10 +620,41 @@ class SubmittedJobQueue:
         """Return whether a queued job is currently known to be available."""
         return self._available.is_set()
 
-    def submit(self, prompt: object) -> SubmittedJob:
-        normalized = self._normalize_prompt(prompt)
+    def submit(
+        self,
+        request: object,
+        base_config: WorkflowConfig | None = None,
+    ) -> SubmittedJob:
+        payload = request if isinstance(request, dict) else {"prompt": request}
+        unknown = set(payload) - {"prompt", "params", "output"}
+        if unknown:
+            raise InvalidJobRequest(
+                f"unknown request field: {sorted(unknown)[0]}"
+            )
+        normalized = self._normalize_prompt(payload.get("prompt"))
+        parameters = JobParameters.from_json(payload.get("params"))
+        output_subdir = _output_subdir(payload.get("output"))
+        config_snapshot = None
+        if base_config is not None:
+            config_snapshot = _snapshot_config(
+                parameters.apply(
+                    base_config,
+                    normalized,
+                    output_subdir,
+                )
+            )
+        elif parameters.as_json() or output_subdir:
+            raise InvalidJobRequest(
+                "job parameters require a configured service"
+            )
         request_json = json.dumps(
-            {"prompt": normalized},
+            {
+                "schema_version": JOB_REQUEST_SCHEMA_VERSION,
+                "prompt": normalized,
+                "params": parameters.as_json(),
+                "output": {"subdir": output_subdir},
+                "config": config_snapshot,
+            },
             ensure_ascii=False,
             separators=(",", ":"),
         )
@@ -259,12 +669,16 @@ class SubmittedJobQueue:
                 """,
                 (job_id, request_json, created_at),
             )
+            self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             sequence = int(cursor.lastrowid)
             self._available.set()
         job = SubmittedJob(
             job_id=job_id,
             sequence=sequence,
             prompt=normalized,
+            parameters=parameters,
+            output_subdir=output_subdir,
+            config_snapshot=config_snapshot,
             state="queued",
             attempts=0,
             created_at=created_at,
@@ -417,6 +831,13 @@ class SubmittedJobQueue:
     @staticmethod
     def _record(row: sqlite3.Row) -> SubmittedJob:
         request = json.loads(row["request_json"])
+        schema_version = request.get("schema_version")
+        if schema_version not in {None, JOB_REQUEST_SCHEMA_VERSION}:
+            raise SubmittedJobSchemaError(
+                f"unsupported submitted-job request schema {schema_version}"
+            )
+        parameters = JobParameters.from_json(request.get("params"))
+        output_subdir = _output_subdir(request.get("output"))
         result = (
             json.loads(row["result_json"])
             if row["result_json"] is not None
@@ -426,6 +847,9 @@ class SubmittedJobQueue:
             job_id=row["job_id"],
             sequence=int(row["sequence"]),
             prompt=request["prompt"],
+            parameters=parameters,
+            output_subdir=output_subdir,
+            config_snapshot=request.get("config"),
             state=row["state"],
             attempts=int(row["attempts"]),
             created_at=int(row["created_at"]),
