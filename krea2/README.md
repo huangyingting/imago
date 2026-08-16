@@ -858,14 +858,16 @@ local proxy if another trust boundary is needed. Source service mode requires
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Create, Queue, and Gallery views over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, and guarded image deletion. It subscribes
-to `GET /v1/events`, so worker progress, queue transitions, and new images are
-pushed rather than polled; service health lives in the shell and job outcomes
-surface as keyed notifications. Polling resumes automatically only when the
-stream is unavailable. Gallery tiles
-stream 256/512 px WebP thumbnails through `srcset`, opening an image loads a
-1024 px WebP preview, and the original file is fetched only when the full
-resolution or a download is requested. The interface ships a light and a dark
+jobs, generation metadata, downloads, and guarded image deletion. Queue shows
+the background source or theme lane next to a dense, filterable list of
+submitted jobs whose rows expand for settings, timings, and outputs. The
+interface subscribes to `GET /v1/events`, so worker progress, queue
+transitions, and new images are pushed rather than polled; service health lives
+in the shell and job outcomes surface as keyed notifications. Polling resumes
+automatically only when the stream is unavailable. Gallery tiles stream 256/512
+px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
+preview, and the original file is fetched only when the full resolution or a
+download is requested. The interface ships a light and a dark
 theme with locally vendored Inter and Space Mono webfonts, so it never issues an
 external request. The UI is a prebuilt static bundle inside the Python package;
 production deployment does not install Node.js or run a frontend build.

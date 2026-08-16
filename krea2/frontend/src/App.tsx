@@ -142,6 +142,7 @@ export default function App() {
           acceptedJobs={acceptedJobs}
           revision={jobsVersion}
           live={streamLive}
+          status={status}
           onOpenGallery={() => setView("gallery")}
         />
       )}
