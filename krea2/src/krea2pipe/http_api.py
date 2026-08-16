@@ -737,6 +737,11 @@ class HttpApiServer:
                         "image_not_found",
                         "image no longer exists",
                     )
+                except ConnectionError:
+                    logger.debug(
+                        "HTTP client disconnected while streaming %s",
+                        path,
+                    )
 
             def _ui(self, request_path: str) -> bool:
                 if request_path == "/":
