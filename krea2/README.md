@@ -303,6 +303,8 @@ difference is 0.45/255.
 pytest                                  # CPU suite; GPU tests skip as needed
 pytest -m gpu                           # real-model GPU tests
 KREA2_SEEDVR2_REFERENCE=1 pytest -m gpu # include the official SeedVR2 check
+npm ci && npm test                      # frontend unit tests
+npm run typecheck && npm run build      # rebuild the committed UI bundle
 ```
 
 These commands assume the monorepo root `.venv` is active. In a standalone
@@ -312,6 +314,10 @@ GPU tests are skipped automatically when CUDA or `KREA2_MODEL_ROOT` is absent.
 
 The official SeedVR2 check also requires `SEEDVR2_REFERENCE_ROOT`; ordinary GPU
 tests do not.
+
+Frontend sources live under `frontend/`; Vite writes the production bundle to
+`src/krea2pipe/web/`. Commit both source changes and the rebuilt bundle so the
+Python wheel and systemd installer do not require Node.js.
 
 ---
 
@@ -847,6 +853,13 @@ local proxy if another trust boundary is needed. Source service mode requires
 `reconcile-interval > 0` so watching stays active. When a finite theme reaches
 `prompt-count`, generation becomes idle but the API continues running.
 
+Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
+provides responsive Create, Queue, and Gallery views over the same-origin API,
+including advanced generation overrides, live worker progress, durable recent
+jobs, generation metadata, downloads, and guarded image deletion. The UI is a
+prebuilt static bundle inside the Python package; production deployment does
+not install Node.js or run a frontend build.
+
 Local clients can submit a prompt plus an allowlisted `params` object and an
 optional safe output subdirectory. Submitted jobs form a persistent
 high-priority FIFO lane: an idle worker starts one immediately, while a busy
@@ -916,9 +929,11 @@ with the previous code and configuration before restarting the old service.
 
 | Endpoint | Behavior |
 | --- | --- |
+| `GET /` | Serve the bundled local Krea2 Studio interface |
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
+| `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `GET /v1/images?limit=50&cursor=ID` | Newest-first catalog; `limit` defaults to 50 and accepts 1–200 |
 | `GET /v1/images/{id}` | Download the original image |
@@ -929,6 +944,7 @@ with the previous code and configuration before restarting the old service.
 ```bash
 curl http://127.0.0.1:8787/health
 curl http://127.0.0.1:8787/v1/status
+curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
   --data '{
@@ -954,12 +970,14 @@ curl -X DELETE http://127.0.0.1:8787/v1/images/IMAGE_ID
 JSON errors consistently use
 `{"error":{"code":"...","message":"..."}}`. The image-list response contains
 an `images` array and a nullable `next_cursor`; pass that cursor unchanged to
-fetch the next page. Status states are `starting`, `idle`, `running`,
-`degraded`, and `stopping`. Job states are `queued`, `running`, `succeeded`,
-and `failed`. Job requests must be UTF-8 JSON no larger than 64 KiB, contain
-only `prompt`, `params`, and `output`, and use a non-empty prompt of at most
-32,768 characters. Submission can temporarily return HTTP 503 while a
-deployment health check is in progress.
+fetch the next page. The job-list response follows the same cursor convention
+and also returns `counts` for `queued`, `running`, `succeeded`, and `failed`.
+Status states are `starting`, `idle`, `running`, `degraded`, and `stopping`.
+Job states are `queued`, `running`, `succeeded`, and `failed`. Job requests
+must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`, and
+`output`, and use a non-empty prompt of at most 32,768 characters. Submission
+can temporarily return HTTP 503 while a deployment health check is in
+progress.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
 `output-dir` and `job-output-dir`, so manual additions and deletions are
@@ -1139,6 +1157,8 @@ src/krea2pipe/
   seedvr2/         embedded official SeedVR2 implementation (Apache-2.0)
     vae/tiling.py  spatial tiled VAE encode/decode
 tests/               pytest suite (CPU + opt-in GPU)
+frontend/            React/TypeScript source and Vitest tests
+package.json         frontend build scripts and locked npm dependencies
 ```
 
 ## Licence / attribution

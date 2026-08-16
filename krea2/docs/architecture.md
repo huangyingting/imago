@@ -353,6 +353,13 @@ mtime, ctime, root containment, and non-symlink status. Thumbnails include
 source metadata in their cache key, so replacing an image invalidates prior
 derivatives.
 
+The local React interface is compiled into `src/krea2pipe/web` and served by
+the same `ThreadingHTTPServer` as the JSON API. Same-origin delivery avoids a
+CORS or token layer inside the loopback-only trust boundary. Hashed assets use
+immutable caching while the HTML shell is revalidated; a restrictive content
+security policy permits only same-origin scripts, styles, connections, and
+images.
+
 ## Concurrency model
 
 | Activity | Thread/process |
@@ -376,10 +383,12 @@ The supplied installer targets a Debian/Ubuntu systemd host:
   .venv/                 locked runtime environment
   bin/uv                 application-local package manager
   src/krea2pipe/         deployed source
+    web/                  prebuilt Krea2 Studio static bundle
   krea2pipe.toml         preserved installation config
   state/                 queue and API state
   prompts/               default source root
   output/                generated images
+  job-output/            submitted-job images
 
 /usr/local/libexec/krea2pipe-service
 /etc/systemd/system/krea2pipe.service
@@ -409,13 +418,17 @@ Important dependency boundaries are:
 - `comfy-kitchen` for INT8 ConvRot operators;
 - watchfiles and pathspec for incremental source ingestion;
 - Pillow, piexif, OpenCV, SciPy, and color-matcher for image and metadata stages.
+- React for the bundled local interface; Vite and TypeScript are build-time
+  frontend dependencies only.
 
 ## Verification architecture
 
 CPU tests cover parsing, profiles, state machines, queue identity, image
-operations, metadata, samplers, validation, API behavior, and deployment
-rendering. GPU tests are guarded and exercise real model/stage integration when
-the required device and checkpoints are present.
+operations, metadata, samplers, validation, API/UI delivery behavior, and
+deployment rendering. Frontend unit tests cover request construction and
+client behavior; TypeScript checking and the Vite production build verify the
+bundled UI. GPU tests are guarded and exercise real model/stage integration
+when the required device and checkpoints are present.
 
 The optional `tools/seedvr2_reference.py` check compares fixed tensors against
 the official SeedVR2 implementation. It is not a production dependency.

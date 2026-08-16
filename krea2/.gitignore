@@ -2,12 +2,15 @@
 .pytest_cache/
 __pycache__/
 *.py[cod]
+*.tsbuildinfo
 *.egg-info/
 
 build/
 dist/
+node_modules/
 output/
 /test-round/
+frontend/coverage/
 
 .krea2pipe-progress.tsv
 .krea2pipe-source.sqlite3
