@@ -22,6 +22,7 @@ from krea2pipe.http_api import (
     RuntimeStatus,
 )
 from krea2pipe.jobs import SubmittedJobQueue
+from krea2pipe.workflow import WorkflowConfig
 
 
 def _image(
@@ -102,6 +103,31 @@ def test_image_catalog_lists_only_safe_supported_images(tmp_path):
     )
     assert (first_record.width, first_record.height) == (1600, 800)
     assert first_record.as_json()["urls"]["thumbnail"].endswith("/thumbnail")
+    assert first_record.as_json()["origin"] == "source"
+
+
+def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
+    source_output = tmp_path / "source-output"
+    job_output = tmp_path / "job-output"
+    _image(source_output / "same.png")
+    _image(job_output / "same.png")
+    _image(job_output / "client-a" / "job.png")
+
+    catalog = ImageCatalog(
+        source_output,
+        tmp_path / "state",
+        job_output,
+    )
+    records, cursor = catalog.list()
+
+    assert cursor is None
+    assert {(item.origin, item.relative_path) for item in records} == {
+        ("source", "same.png"),
+        ("job", "same.png"),
+        ("job", "client-a/job.png"),
+    }
+    same = [item for item in records if item.relative_path == "same.png"]
+    assert len({item.image_id for item in same}) == 2
 
 
 def test_image_catalog_paginates_with_stable_opaque_cursors(tmp_path):
@@ -322,6 +348,13 @@ def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
 def test_http_api_submits_and_reports_jobs(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        seed=100,
+        width=1024,
+        height=1024,
+    )
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
         HttpApiServer(
@@ -330,6 +363,7 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
             catalog,
             runtime,
             jobs,
+            config,
         ) as server,
     ):
         host, port = server.address
@@ -338,7 +372,19 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
             base,
             "/v1/jobs",
             method="POST",
-            data=json.dumps({"prompt": "portrait prompt"}).encode(),
+            data=json.dumps(
+                {
+                    "prompt": "portrait prompt",
+                    "params": {
+                        "seed": 123,
+                        "width": 1536,
+                        "height": 1024,
+                        "steps": 12,
+                        "negative_prompt": "blurry",
+                    },
+                    "output": {"subdir": "client-a"},
+                }
+            ).encode(),
             headers={"Content-Type": "application/json"},
         )
 
@@ -349,10 +395,16 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         submitted = json.loads(body)["job"]
         assert submitted["state"] == "queued"
         assert submitted["request"]["prompt"] == "portrait prompt"
+        assert submitted["request"]["params"]["seed"] == 123
+        assert submitted["request"]["output"]["subdir"] == "client-a"
+        assert submitted["effective"]["params"]["width"] == 1536
 
         claimed = jobs.claim_next()
         assert claimed is not None
         assert claimed.job_id == submitted["id"]
+        render_cfg = claimed.render_config(config)
+        assert render_cfg.output_dir == str(tmp_path / "job-output")
+        assert render_cfg.subdir == "client-a"
         code, _content_type, body = _request(
             base,
             submitted["url"],
@@ -404,8 +456,17 @@ def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
                 "invalid_json",
             ),
             (b"[]", "invalid_job"),
+            (b'"prompt"', "invalid_job"),
             (b"{}", "invalid_job"),
             (b'{"prompt":"ok","seed":1}', "invalid_job"),
+            (
+                b'{"prompt":"ok","params":{"width":1024}}',
+                "invalid_job",
+            ),
+            (
+                b'{"prompt":"ok","output":{"subdir":"../escape"}}',
+                "invalid_job",
+            ),
             (b'{"prompt":"\\ud800"}', "invalid_job"),
         ]
         for data, error_code in invalid_cases:

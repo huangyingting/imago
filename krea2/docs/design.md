@@ -224,22 +224,35 @@ starting it. Failed startup or health checks restore the previous deployment.
 
 ## Service and API trust boundary
 
-The HTTP API exposes health, status, prompt-only job submission/status, output
-catalog, downloads, thumbnails, embedded generation data, and deletion.
-Request threads may write the submitted-job queue but never perform generation;
-the main worker remains the only workflow caller.
+The HTTP API exposes health, status, parameterized job submission/status,
+output catalog, downloads, thumbnails, embedded generation data, and deletion.
+Request threads may validate and snapshot a job into the submitted-job queue
+but never perform generation; the main worker remains the only workflow caller.
 
 There is no authentication or TLS, so the server accepts only numeric loopback
 addresses. Remote access must cross an independently authenticated local proxy
 or operating-system boundary.
 
-The catalog treats `output-dir` as untrusted mutable storage:
+The catalog treats both `output-dir` and `job-output-dir` as untrusted mutable
+storage:
 
 - symlinks, hidden files, incomplete files, and unsupported formats are
   excluded;
 - resolved files must remain below the configured root;
 - cached inode and timestamp data are revalidated before use;
 - thumbnail cache data stays under `state-dir`, not among original outputs.
+
+Requests cannot replace either output root. Jobs may select only a normalized
+relative `output.subdir` below `job-output-dir`; traversal and absolute paths
+are rejected before persistence and output resolution rechecks containment
+before every save. Catalog IDs include the source/job namespace.
+
+Job generation overrides are an explicit API allowlist rather than arbitrary
+TOML keys. Type/range validation runs before insertion, model values are
+filename IDs under the configured diffusion-model directory, and the resulting
+effective workflow configuration is stored with the request. Operational
+settings, model roots, devices, state paths, and API settings remain
+server-owned.
 
 ## Model and backend policy
 

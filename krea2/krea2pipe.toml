@@ -109,9 +109,11 @@ negative-prompt = ""
 batch-size = 1
 
 # --- Sampling ---
-# Random seeds are resolved once per process and embedded in every output image.
+# Configured random seeds resolve once per process; a per-job random seed resolves at
+# submission.
 # File prompts receive durable source/content identities; theme seeds resume from the
-# atomic theme progress file; submitted jobs use these configured service seeds.
+# atomic theme progress file; submitted jobs inherit the service seed unless they
+# override it.
 #
 # Integer seed or 'random' (chosen once at startup)
 seed = "random"
@@ -152,16 +154,21 @@ seedvr2-seed = "random"
 # --- Output ---
 # PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
 # parameters.
-# Relative state and output paths resolve from the process working directory, not from
-# the TOML file location.
+# Source/theme images use output-dir; submitted jobs use job-output-dir.
+# Relative state and output paths resolve from the process working directory, not
+# from the TOML file location.
 #
 # Persistent operational state root containing the SQLite source queue, theme
 # progress, and process lock; keep it separate from disposable image output; relative
 # paths resolve from the working directory
 state-dir = "state"
-# Image output root; it may be removed while the service is idle without losing queue
-# completion state; relative paths resolve from the working directory
+# Source and theme image output root; it may be removed while the service is idle
+# without losing queue completion state; relative paths resolve from the working
+# directory
 output-dir = "output"
+# Submitted-job image output root; request subdirectories are contained below it and
+# relative paths resolve from the working directory
+job-output-dir = "job-output"
 # Filename template supporting %time, %date, %width, %height, and %counter; collisions
 # are resolved safely
 filename = "%time"
@@ -179,16 +186,17 @@ save-intermediates = false
 save = true
 
 # --- HTTP service ---
-# The API provides health, runtime status, durable prompt-only job submission/status,
-# image listing/download, thumbnails, embedded generation data, and deletion.
+# The API provides health, runtime status, durable job submission/status, image
+# listing/download, thumbnails, embedded generation data, and deletion.
 # Submitted jobs run FIFO before the next source/theme item, without interrupting an
-# active render, and use this file's fixed generation configuration.
+# active render, and may override the documented generation parameters.
 # No authentication or TLS is provided, so the server deliberately accepts only
 # numeric loopback IP addresses.
 # Source service mode requires a positive reconcile-interval so file watching remains
 # active; a finite theme remains available for image management after reaching prompt-
 # count.
-# Thumbnail cache files live under state-dir/thumbnails and never pollute output-dir.
+# Thumbnail cache files live under state-dir/thumbnails and never pollute either
+# output root.
 #
 # Run the loopback service API alongside persistent source or theme processing; CLI
 # --prompt and --reset-status do not start it

@@ -642,6 +642,7 @@ sources = [
 batch-size = 2
 state-dir = "/data/krea2/state"
 output-dir = "/data/krea2/output"
+job-output-dir = "/data/krea2/job-output"
 subdir = "%hostname"
 ```
 
@@ -666,8 +667,9 @@ outside the configured `sources` patterns are inactive until they return.
 SQLite uses WAL with `synchronous=NORMAL`, so status commits do not fsync every
 image. Process crashes remain transactional; an abrupt power loss may replay a
 recent prompt rather than incorrectly skipping unfinished work. Keep
-`state-dir` persistent. `output-dir` contains images only and may be removed
-while the service is idle without losing queue completion state.
+`state-dir` persistent. `output-dir` and `job-output-dir` contain images only
+and may be removed while the service is idle without losing queue completion
+state.
 
 Normal `sources` entries include files and leading-`!` entries exclude them.
 Patterns support Git-style `*`, `**`, `?`, and character classes such as
@@ -738,12 +740,13 @@ The installer runs the service as `azureuser`, installs the locked environment a
 application under `/data/krea2`, configures `/data/ComfyUI/models` as the model
 root, and enables the systemd service. Prompt files placed under
 `/data/krea2/prompts` are consumed recursively and images are written under
-`/data/krea2/output/<hostname>`. The portable `%hostname` subdirectory token is
-resolved when each image is saved. Existing configuration and outputs are
-preserved when the installer is rerun. Pass `--no-start` to install or update
-the service without starting it. The deployment script targets a Debian/Ubuntu
-systemd host; the `azureuser` account and `/data/ComfyUI/models` must already
-exist.
+`/data/krea2/output/<hostname>`; submitted jobs default to the separate
+`/data/krea2/job-output` root. The portable `%hostname` subdirectory token is
+resolved when each source/theme image is saved. Existing configuration and
+outputs are preserved when the installer is rerun. Pass `--no-start` to install
+or update the service without starting it. The deployment script targets a
+Debian/Ubuntu systemd host; the `azureuser` account and
+`/data/ComfyUI/models` must already exist.
 
 Deployment does not change the selected pipeline unless requested. To switch
 profiles after installing the new code:
@@ -822,12 +825,13 @@ extensions. The check is idempotent, so later deployments skip `apt-get` when
 
 ### Local HTTP service API
 
-Service mode is configured with three flat TOML keys:
+Service mode and its submitted-job output root use flat TOML keys:
 
 ```toml
 service-mode = true
 api-host = "127.0.0.1"
 api-port = 8787
+job-output-dir = "/data/krea2/job-output"
 ```
 
 | Setting | Default | Meaning |
@@ -835,6 +839,7 @@ api-port = 8787
 | `service-mode` | `false` | Run the API alongside source/theme processing. The deployment installer changes this to `true`. CLI `--prompt` and `--reset-status` never start the API. |
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
+| `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
 
 There is intentionally no authentication or TLS. Loopback-only binding is
 therefore mandatory; use operating-system access controls or an authenticated
@@ -842,12 +847,43 @@ local proxy if another trust boundary is needed. Source service mode requires
 `reconcile-interval > 0` so watching stays active. When a finite theme reaches
 `prompt-count`, generation becomes idle but the API continues running.
 
-Local clients can submit a prompt-only job. Submitted jobs form a persistent
+Local clients can submit a prompt plus an allowlisted `params` object and an
+optional safe output subdirectory. Submitted jobs form a persistent
 high-priority FIFO lane: an idle worker starts one immediately, while a busy
 worker finishes its current source, theme, or submitted render and then runs
 submitted jobs before taking more source/theme work. A running GPU call is
-never interrupted. Jobs use the service's existing immutable generation
-configuration; arbitrary per-request pipeline overrides are not accepted.
+never interrupted.
+
+Omitted parameters inherit the effective service configuration. At submission,
+`"random"` is resolved to a concrete 64-bit seed and the complete effective
+workflow configuration is stored with the job. A restart or later TOML change
+therefore cannot alter queued work. Unknown fields are rejected rather than
+silently ignored. `model` is a readable filename directly under
+`model-root/diffusion_models`; absolute paths and path components are rejected.
+The process keeps only one primary pipeline bundle cached, so switching models
+replaces the previous cached bundle instead of growing the cache without bound.
+
+| Job parameter | Accepted value |
+| --- | --- |
+| `seed` | Base-generation unsigned 64-bit integer or `"random"` |
+| `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
+| `steps` | Integer from 1 through 100 |
+| `model` | Existing model ID under `diffusion_models`, not a path |
+| `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
+| `negative_guidance_strength` | Number from 0 through 1 |
+| `negative_guidance_steps` | Integer from 1 through 100 |
+| `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
+| `sampler` | `er_sde`, `euler`, or `euler_ancestral` |
+| `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
+
+Setting only `negative_prompt` does not implicitly enable negative guidance.
+When the inherited strength is zero, submit
+`negative_guidance_strength` as well.
+
+Submitted images are written below `job-output-dir`; source and theme images
+continue to use `output-dir`. `output.subdir` is optional, relative, limited to
+1,024 characters, and cannot contain hidden components, `..`, or escape the
+configured job root.
 
 Submitted prompts and state are stored in
 `state-dir/.krea2pipe-submitted-job-queue.sqlite3`. On restart, a job that was
@@ -872,7 +908,7 @@ source watcher remains persistent.
 | --- | --- |
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
-| `POST /v1/jobs` | Queue `{"prompt":"..."}` and return HTTP 202 with the durable job record |
+| `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `GET /v1/images?limit=50&cursor=ID` | Newest-first catalog; `limit` defaults to 50 and accepts 1–200 |
 | `GET /v1/images/{id}` | Download the original image |
@@ -885,7 +921,18 @@ curl http://127.0.0.1:8787/health
 curl http://127.0.0.1:8787/v1/status
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
-  --data '{"prompt":"A candid environmental portrait in a busy night market"}'
+  --data '{
+    "prompt":"A candid environmental portrait in a busy night market",
+    "params":{
+      "seed":"random",
+      "width":1536,
+      "height":1024,
+      "steps":12,
+      "negative_prompt":"blurry, distorted anatomy",
+      "negative_guidance_strength":0.4
+    },
+    "output":{"subdir":"campaign-42"}
+  }'
 curl http://127.0.0.1:8787/v1/jobs/JOB_ID
 curl 'http://127.0.0.1:8787/v1/images?limit=20'
 curl -o thumbnail.webp \
@@ -900,16 +947,20 @@ an `images` array and a nullable `next_cursor`; pass that cursor unchanged to
 fetch the next page. Status states are `starting`, `idle`, `running`,
 `degraded`, and `stopping`. Job states are `queued`, `running`, `succeeded`,
 and `failed`. Job requests must be UTF-8 JSON no larger than 64 KiB, contain
-only `prompt`, and use a non-empty prompt of at most 32,768 characters.
+only `prompt`, `params`, and `output`, and use a non-empty prompt of at most
+32,768 characters.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
-`output-dir`, so manual additions and deletions are reflected without a second
-database. Hidden files, unsupported files, unsafe symlinks, and incomplete
-atomic-save temporary files are excluded. Generated thumbnails are cached under
-`state-dir/thumbnails`; deleting `output-dir` while idle remains safe. Image IDs
-are opaque hashes of relative output paths and therefore change if files are
-renamed. A missing manifest returns 404; malformed or unsupported embedded data
-returns 422. Deletion is immediate and irreversible.
+`output-dir` and `job-output-dir`, so manual additions and deletions are
+reflected without a second database. Each image record includes
+`origin: "source" | "job"`; IDs include that namespace so equal relative paths
+cannot collide. Hidden files, unsupported files, unsafe symlinks, and
+incomplete atomic-save temporary files are excluded. Generated thumbnails are
+cached under `state-dir/thumbnails`; deleting either output root while idle
+remains safe. Image IDs are opaque hashes of origin and relative output path
+and therefore change if files are renamed. A missing manifest returns 404;
+malformed or unsupported embedded data returns 422. Deletion is immediate and
+irreversible.
 Deleting an image does not reset source/theme completion state, so it will not
 automatically regenerate; use `--reset-status` when regeneration is intended.
 
