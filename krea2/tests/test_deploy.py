@@ -84,10 +84,8 @@ def test_service_installer_provisions_requested_paths():
         'PROFILE_COMMAND=('
     )
     assert '"${APP_HOME}/bin/uv" sync' in script
-    assert "Upgraded {path} to config schema 3." in script
-    assert 'if "job-output-dir" not in config:' in script
-    assert '"job-output-dir = \\"job-output\\"\\n"' in script
-    assert "Added job-output-dir to {path}." in script
+    assert "from krea2pipe.config import migrate_service_config" in script
+    assert "migrate_service_config(sys.argv[1])" in script
     assert 'SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"' in script
     assert 'install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"' in script
     assert 'install -m 0644 <(render_unit) "${UNIT_PATH}"' in script

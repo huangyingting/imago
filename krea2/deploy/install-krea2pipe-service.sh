@@ -560,52 +560,11 @@ runuser -u "${SERVICE_USER}" -- env \
 runuser -u "${SERVICE_USER}" -- env \
     HOME="${APP_HOME}" \
     "${APP_HOME}/.venv/bin/python" \
-    -c 'import os
-import re
-import sys
-import tomllib
-from pathlib import Path
+    -c 'import sys
+from krea2pipe.config import migrate_service_config
 
-path = Path(sys.argv[1])
-text = path.read_text()
-config = tomllib.loads(text)
-changed = False
-if config.get("config-schema") == 2:
-    pattern = r"(?m)^(\s*config-schema\s*=\s*)2(\s*(?:#.*)?)$"
-    upgraded, count = re.subn(pattern, r"\g<1>3\g<2>", text, count=1)
-    if count != 1:
-        raise SystemExit(f"cannot upgrade config-schema header in {path}")
-    text = upgraded
-    changed = True
-    print(f"Upgraded {path} to config schema 3.")
-if "job-output-dir" not in config:
-    output_pattern = r"(?m)^(\s*output-dir\s*=\s*[^\n]+)$"
-    migrated, count = re.subn(
-        output_pattern,
-        r"\1\njob-output-dir = \"job-output\"",
-        text,
-        count=1,
-    )
-    if count != 1:
-        table = re.search(r"(?m)^\s*\[", text)
-        position = table.start() if table else len(text)
-        separator = "" if position == 0 or text[:position].endswith("\n") else "\n"
-        migrated = (
-            text[:position]
-            + separator
-            + "job-output-dir = \"job-output\"\n"
-            + text[position:]
-        )
-    text = migrated
-    changed = True
-    print(f"Added job-output-dir to {path}.")
-tomllib.loads(text)
-if changed:
-    temporary = path.with_name(f".{path.name}.config-migration")
-    temporary.write_text(text)
-    os.chmod(temporary, 0o660)
-    os.replace(temporary, path)
-' \
+for change in migrate_service_config(sys.argv[1]):
+    print(f"{change}: {sys.argv[1]}")' \
     "${CONFIG_PATH}"
 
 PROFILE_COMMAND=(
