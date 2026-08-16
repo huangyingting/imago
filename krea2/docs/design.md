@@ -203,11 +203,12 @@ The durability boundary is saved output:
 
 1. Generate every image in the batch.
 2. Save all required files atomically.
-3. Commit source completion in SQLite or advance theme progress atomically.
+3. Commit source completion in SQLite, advance theme progress atomically, or
+   record submitted-job success.
 
 If generation, saving, or completion persistence fails, the prompt remains
-pending. This intentionally favors duplicate output after abrupt failure over
-lost work.
+pending. A submitted job interrupted in `running` state is requeued at startup.
+This intentionally favors duplicate output after abrupt failure over lost work.
 
 ### Atomic files
 
@@ -223,9 +224,10 @@ starting it. Failed startup or health checks restore the previous deployment.
 
 ## Service and API trust boundary
 
-The HTTP API is operational, not generative. It exposes health, status, output
-catalog, downloads, thumbnails, embedded generation data, and deletion. It
-does not accept prompts.
+The HTTP API exposes health, status, prompt-only job submission/status, output
+catalog, downloads, thumbnails, embedded generation data, and deletion.
+Request threads may write the submitted-job queue but never perform generation;
+the main worker remains the only workflow caller.
 
 There is no authentication or TLS, so the server accepts only numeric loopback
 addresses. Remote access must cross an independently authenticated local proxy

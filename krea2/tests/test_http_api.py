@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from http import HTTPStatus
 from pathlib import Path
@@ -17,8 +18,10 @@ from krea2pipe.http_api import (
     ImageCatalog,
     ImageNotFoundError,
     InvalidImageRequest,
+    MAX_JOB_REQUEST_BYTES,
     RuntimeStatus,
 )
+from krea2pipe.jobs import SubmittedJobQueue
 
 
 def _image(
@@ -51,8 +54,15 @@ def _request(
     path: str,
     *,
     method: str = "GET",
+    data: bytes | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, str, bytes]:
-    request = Request(base + path, method=method)
+    request = Request(
+        base + path,
+        data=data,
+        headers=headers or {},
+        method=method,
+    )
     try:
         response = urlopen(request, timeout=5)
     except HTTPError as exc:
@@ -307,6 +317,145 @@ def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
         code, _content_type, body = _request(base, "/health?verbose=true")
         assert code == HTTPStatus.BAD_REQUEST
         assert json.loads(body)["error"]["code"] == "invalid_request"
+
+
+def test_http_api_submits_and_reports_jobs(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps({"prompt": "portrait prompt"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert (code, content_type) == (
+            HTTPStatus.ACCEPTED,
+            "application/json",
+        )
+        submitted = json.loads(body)["job"]
+        assert submitted["state"] == "queued"
+        assert submitted["request"]["prompt"] == "portrait prompt"
+
+        claimed = jobs.claim_next()
+        assert claimed is not None
+        assert claimed.job_id == submitted["id"]
+        code, _content_type, body = _request(
+            base,
+            submitted["url"],
+        )
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["job"]["state"] == "running"
+
+        jobs.complete(claimed.job_id, ["/data/output/portrait.png"])
+        code, _content_type, body = _request(
+            base,
+            submitted["url"],
+        )
+        completed = json.loads(body)["job"]
+        assert code == HTTPStatus.OK
+        assert completed["state"] == "succeeded"
+        assert completed["result"]["paths"] == [
+            "/data/output/portrait.png"
+        ]
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs/00000000000000000000000000000000",
+        )
+        assert code == HTTPStatus.NOT_FOUND
+        assert json.loads(body)["error"]["code"] == "job_not_found"
+
+
+def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        headers = {"Content-Type": "application/json"}
+        invalid_cases = [
+            (b"{", "invalid_json"),
+            (b"[" * 10_000 + b"]" * 10_000, "invalid_json"),
+            (
+                b'{"prompt":' + b"9" * 5_000 + b"}",
+                "invalid_json",
+            ),
+            (b"[]", "invalid_job"),
+            (b"{}", "invalid_job"),
+            (b'{"prompt":"ok","seed":1}', "invalid_job"),
+            (b'{"prompt":"\\ud800"}', "invalid_job"),
+        ]
+        for data, error_code in invalid_cases:
+            code, _content_type, body = _request(
+                base,
+                "/v1/jobs",
+                method="POST",
+                data=data,
+                headers=headers,
+            )
+            assert code == HTTPStatus.BAD_REQUEST
+            assert json.loads(body)["error"]["code"] == error_code
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=b'{"prompt":"ok"}',
+            headers={"Content-Type": "text/plain"},
+        )
+        assert code == HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+        assert json.loads(body)["error"]["code"] == "unsupported_media_type"
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=b"x" * (MAX_JOB_REQUEST_BYTES + 1),
+            headers=headers,
+        )
+        assert code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+        assert json.loads(body)["error"]["code"] == "request_too_large"
+
+        def submit(index: int) -> tuple[int, str]:
+            code, _content_type, body = _request(
+                base,
+                "/v1/jobs",
+                method="POST",
+                data=json.dumps({"prompt": f"prompt {index}"}).encode(),
+                headers=headers,
+            )
+            return code, json.loads(body)["job"]["id"]
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            submitted = list(executor.map(submit, range(20)))
+        assert {code for code, _job_id in submitted} == {
+            HTTPStatus.ACCEPTED
+        }
+        assert len({job_id for _code, job_id in submitted}) == 20
+        assert jobs.counts()["queued"] == 20
 
 
 def test_http_api_rejects_mutation_and_non_loopback_binding(tmp_path):
