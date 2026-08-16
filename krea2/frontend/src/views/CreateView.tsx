@@ -353,10 +353,6 @@ export function CreateView({
             Turn an idea into
             <span>something tangible.</span>
           </h1>
-          <p className="create-hero__lede">
-            Compose with intent, tune only what matters, and keep every
-            creation on your machine.
-          </p>
         </div>
 
         <form
@@ -801,19 +797,6 @@ export function CreateView({
           refreshing={statusRefreshing}
           onRefresh={onRefreshStatus}
         />
-        <div className="local-first-note panel">
-          <span>
-            <Sparkles size={18} aria-hidden="true" />
-          </span>
-          <div>
-            <p className="eyebrow">Built for focus</p>
-            <h2>Private by default.</h2>
-            <p>
-              Prompts, jobs, and images remain on this host. No cloud account
-              or external asset request is required.
-            </p>
-          </div>
-        </div>
       </div>
 
       <RecentCreations onOpenGallery={onOpenGallery} />
