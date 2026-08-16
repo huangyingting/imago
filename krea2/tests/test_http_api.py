@@ -363,6 +363,17 @@ def test_http_api_serves_bundled_ui_with_restricted_assets(tmp_path):
         assert code == HTTPStatus.NOT_FOUND
         assert json.loads(body)["error"]["code"] == "not_found"
 
+        fonts = sorted((UI_ROOT / "assets").glob("*.woff2"))
+        assert fonts, "the UI bundle must vendor its webfonts"
+        for font in fonts:
+            with urlopen(f"{base}/assets/{font.name}", timeout=5) as response:
+                assert response.status == HTTPStatus.OK
+                assert response.headers.get_content_type() == "font/woff2"
+                assert response.headers["Cache-Control"] == (
+                    "public, max-age=31536000, immutable"
+                )
+                assert response.read()
+
 
 def test_http_api_ignores_client_disconnect_while_streaming(
     tmp_path,

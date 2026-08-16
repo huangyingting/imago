@@ -235,7 +235,14 @@ There is no authentication or TLS, so the server accepts only numeric loopback
 addresses. Remote access must cross an independently authenticated local proxy
 or operating-system boundary. Static responses use a restrictive content
 security policy, deny framing, and do not load third-party fonts, scripts, or
-services.
+services; the interface typefaces are vendored into the bundle and served from
+`/assets/`.
+
+The interface loads images in three deliberate steps to keep transfers small:
+gallery tiles request 256 or 512 px cached WebP thumbnails through `srcset`,
+opening an image renders the cached 512 px frame immediately and fetches a
+1024 px WebP preview, and the original file is transferred only for an explicit
+full-resolution view or download.
 
 The catalog treats both `output-dir` and `job-output-dir` as untrusted mutable
 storage:

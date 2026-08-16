@@ -4,6 +4,7 @@ import {
   FileJson2,
   ImageIcon,
   LoaderCircle,
+  Maximize2,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,6 +23,11 @@ import {
   formatSeed,
   sentenceCase,
 } from "../lib/format";
+import {
+  hasFullResolution,
+  placeholderSource,
+  previewSource,
+} from "../lib/images";
 import type {
   GenerationData,
   ImageRecord,
@@ -114,6 +120,9 @@ export function ImageDetailDrawer({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [previewLoaded, setPreviewLoaded] = useState(false);
+  const [fullRequested, setFullRequested] = useState(false);
+  const [fullLoaded, setFullLoaded] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -122,6 +131,15 @@ export function ImageDetailDrawer({
     () => summarizeMetadata(metadata, image),
     [image, metadata],
   );
+  const placeholder = useMemo(() => placeholderSource(image), [image]);
+  const preview = useMemo(() => previewSource(image), [image]);
+  const offersFullResolution = hasFullResolution(image);
+
+  useEffect(() => {
+    setPreviewLoaded(false);
+    setFullRequested(false);
+    setFullLoaded(false);
+  }, [image]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -249,10 +267,68 @@ export function ImageDetailDrawer({
         ref={dialogRef}
       >
         <div className="image-detail__visual">
-          <img
-            src={image.urls.image}
-            alt={summary.positivePrompt ?? image.path}
-          />
+          <div
+            className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
+              fullLoaded ? "is-full-ready" : ""
+            }`}
+          >
+            <div className="viewer__frame">
+              <img
+                className="viewer__layer viewer__layer--placeholder"
+                src={placeholder.src}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+              />
+              <img
+                className={`viewer__layer viewer__layer--preview ${
+                  previewLoaded ? "is-loaded" : ""
+                }`}
+                src={preview.src}
+                width={preview.width}
+                height={preview.height}
+                alt={summary.positivePrompt ?? image.path}
+                decoding="async"
+                onLoad={() => setPreviewLoaded(true)}
+              />
+              {fullRequested && (
+                <img
+                  className={`viewer__layer viewer__layer--full ${
+                    fullLoaded ? "is-loaded" : ""
+                  }`}
+                  src={image.urls.image}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  onLoad={() => setFullLoaded(true)}
+                />
+              )}
+            </div>
+            <div className="viewer__bar">
+              <span className="viewer__quality">
+                {fullLoaded
+                  ? `Full ${image.width} × ${image.height}`
+                  : `Preview ${preview.width} × ${preview.height} WebP`}
+              </span>
+              {offersFullResolution && !fullLoaded && (
+                <button
+                  type="button"
+                  className="viewer__button"
+                  onClick={() => setFullRequested(true)}
+                  disabled={fullRequested}
+                >
+                  {fullRequested ? (
+                    <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                  ) : (
+                    <Maximize2 size={13} aria-hidden="true" />
+                  )}
+                  {fullRequested
+                    ? "Loading…"
+                    : `Full · ${formatBytes(image.size)}`}
+                </button>
+              )}
+            </div>
+          </div>
           <div className="image-detail__visual-meta">
             <span className={`origin-badge origin-badge--${image.origin}`}>
               {image.origin === "job" ? "Studio" : "Source"}
