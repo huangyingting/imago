@@ -17,10 +17,52 @@ import {
   fileName,
   formatRelativeTime,
 } from "../lib/format";
+import {
+  GRID_THUMBNAIL_SIDES,
+  thumbnailSrcSet,
+  thumbnailUrl,
+} from "../lib/images";
 import type { ImageRecord } from "../types/api";
 
 interface GalleryViewProps {
   onToast: (message: string, tone?: "success" | "error" | "info") => void;
+}
+
+type Density = "compact" | "cozy" | "roomy";
+
+const DENSITIES: Array<{ id: Density; label: string; sizes: string }> = [
+  {
+    id: "compact",
+    label: "Dense",
+    sizes: "(max-width: 430px) 40vw, (max-width: 980px) 25vw, 150px",
+  },
+  {
+    id: "cozy",
+    label: "Standard",
+    sizes: "(max-width: 430px) 45vw, (max-width: 980px) 33vw, 240px",
+  },
+  {
+    id: "roomy",
+    label: "Large",
+    sizes: "(max-width: 430px) 90vw, (max-width: 980px) 50vw, 340px",
+  },
+];
+
+const DENSITY_KEY = "krea2-studio-density";
+
+function initialDensity(): Density {
+  if (typeof window === "undefined") {
+    return "cozy";
+  }
+  try {
+    const stored = window.localStorage.getItem(DENSITY_KEY);
+    if (stored === "compact" || stored === "cozy" || stored === "roomy") {
+      return stored;
+    }
+  } catch {
+    /* Persistence is best effort only. */
+  }
+  return "cozy";
 }
 
 function mergeImages(current: ImageRecord[], next: ImageRecord[]) {
@@ -36,7 +78,11 @@ export function GalleryView({ onToast }: GalleryViewProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState<ImageRecord | null>(null);
+  const [density, setDensity] = useState<Density>(initialDensity);
   const controllerRef = useRef<AbortController | null>(null);
+  const sizes =
+    DENSITIES.find((option) => option.id === density)?.sizes ??
+    DENSITIES[1].sizes;
 
   const fetchPage = useCallback(
     async (cursor: string | null, replace: boolean) => {
@@ -79,6 +125,15 @@ export function GalleryView({ onToast }: GalleryViewProps) {
     return () => controllerRef.current?.abort();
   }, [fetchPage]);
 
+  const changeDensity = (next: Density) => {
+    setDensity(next);
+    try {
+      window.localStorage.setItem(DENSITY_KEY, next);
+    } catch {
+      /* Persistence is best effort only. */
+    }
+  };
+
   const handleDeleted = (image: ImageRecord) => {
     setImages((current) => current.filter((item) => item.id !== image.id));
     setSelected(null);
@@ -118,6 +173,31 @@ export function GalleryView({ onToast }: GalleryViewProps) {
         </div>
       </header>
 
+      <div className="gallery-toolbar">
+        <span className="gallery-toolbar__label">
+          Thumbnails stream as WebP · previews load on open
+        </span>
+        <div
+          className="density-toggle"
+          role="group"
+          aria-label="Gallery tile size"
+        >
+          {DENSITIES.map((option) => (
+            <button
+              type="button"
+              key={option.id}
+              className={`density-toggle__option ${
+                density === option.id ? "is-active" : ""
+              }`}
+              onClick={() => changeDensity(option.id)}
+              aria-pressed={density === option.id}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {Boolean(error) && images.length > 0 && (
         <div className="notice notice--warning">
           <CircleAlert size={17} aria-hidden="true" />
@@ -135,8 +215,12 @@ export function GalleryView({ onToast }: GalleryViewProps) {
       )}
 
       {loading && images.length === 0 ? (
-        <div className="gallery-grid gallery-grid--loading" aria-label="Loading gallery">
-          {Array.from({ length: 9 }, (_, index) => (
+        <div
+          className="gallery-grid gallery-grid--loading"
+          data-density={density}
+          aria-label="Loading gallery"
+        >
+          {Array.from({ length: 12 }, (_, index) => (
             <div
               className="gallery-card gallery-card--skeleton skeleton"
               key={index}
@@ -145,8 +229,12 @@ export function GalleryView({ onToast }: GalleryViewProps) {
         </div>
       ) : images.length > 0 ? (
         <>
-          <section className="gallery-grid" aria-label="Image gallery">
-            {images.map((image) => (
+          <section
+            className="gallery-grid"
+            data-density={density}
+            aria-label="Image gallery"
+          >
+            {images.map((image, index) => (
               <article className="gallery-card" key={image.id}>
                 <button
                   type="button"
@@ -156,11 +244,14 @@ export function GalleryView({ onToast }: GalleryViewProps) {
                 >
                   <span className="gallery-card__image">
                     <img
-                      src={image.urls.thumbnail}
+                      src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[1])}
+                      srcSet={thumbnailSrcSet(image)}
+                      sizes={sizes}
                       alt={image.path}
-                      loading="lazy"
-                      width={image.width}
-                      height={image.height}
+                      loading={index < 8 ? "eager" : "lazy"}
+                      decoding="async"
+                      fetchPriority={index < 4 ? "high" : "auto"}
+                      draggable={false}
                     />
                     <span
                       className={`origin-badge origin-badge--${image.origin}`}

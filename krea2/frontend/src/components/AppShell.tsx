@@ -1,11 +1,13 @@
 import {
   Images,
   ListTodo,
+  Moon,
   Sparkles,
-  WandSparkles,
+  Sun,
 } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
+import { useTheme } from "../hooks/useTheme";
 import type { ViewId } from "../types/api";
 
 interface AppShellProps {
@@ -32,7 +34,13 @@ function Brand() {
   return (
     <div className="brand" aria-label="Krea2 Studio">
       <span className="brand__mark" aria-hidden="true">
-        <WandSparkles size={20} />
+        <svg width="22" height="22" viewBox="0 0 24 24" role="presentation">
+          <path
+            d="M4 20V4h3v6.6L13.1 4H17l-6.5 7.1L17.6 20h-3.8L8.6 12.9 7 14.6V20H4z"
+            fill="currentColor"
+          />
+          <circle cx="19" cy="5.5" r="2.2" fill="currentColor" />
+        </svg>
       </span>
       <span className="brand__text">
         <strong>Krea2</strong>
@@ -65,12 +73,37 @@ function Navigation({
             onClick={() => onNavigate(item.id)}
             aria-current={active ? "page" : undefined}
           >
-            <Icon size={mobile ? 20 : 18} aria-hidden={true} />
+            <Icon size={mobile ? 18 : 17} aria-hidden={true} />
             <span>{mobile ? item.shortLabel : item.label}</span>
           </button>
         );
       })}
     </nav>
+  );
+}
+
+function ThemeToggle({
+  theme,
+  onToggle,
+}: {
+  theme: "light" | "dark";
+  onToggle: () => void;
+}) {
+  const label = theme === "light" ? "Switch to dark theme" : "Switch to light theme";
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={onToggle}
+      aria-label={label}
+      title={label}
+    >
+      {theme === "light" ? (
+        <Moon size={16} aria-hidden="true" />
+      ) : (
+        <Sun size={16} aria-hidden="true" />
+      )}
+    </button>
   );
 }
 
@@ -80,12 +113,20 @@ export function AppShell({
   serviceReady,
   children,
 }: AppShellProps) {
+  const { theme, toggleTheme } = useTheme();
   const serviceLabel =
     serviceReady === null
       ? "Connecting"
       : serviceReady
         ? "Service ready"
         : "Service degraded";
+  const dotClass = `connection-dot ${
+    serviceReady === true
+      ? "is-ready"
+      : serviceReady === false
+        ? "is-degraded"
+        : ""
+  }`;
 
   return (
     <div className="app-shell">
@@ -96,36 +137,19 @@ export function AppShell({
         <Brand />
         <Navigation view={view} onNavigate={onNavigate} />
         <div className="sidebar__footer">
-          <span
-            className={`connection-dot ${
-              serviceReady === true
-                ? "is-ready"
-                : serviceReady === false
-                  ? "is-degraded"
-                  : ""
-            }`}
-            aria-hidden="true"
-          />
+          <span className={dotClass} aria-hidden="true" />
           <span>
             <small>Local service</small>
             <strong>{serviceLabel}</strong>
           </span>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
 
       <header className="mobile-header">
         <Brand />
-        <span
-          className={`connection-dot ${
-            serviceReady === true
-              ? "is-ready"
-              : serviceReady === false
-                ? "is-degraded"
-                : ""
-          }`}
-          title={serviceLabel}
-          aria-label={serviceLabel}
-        />
+        <span className={dotClass} title={serviceLabel} aria-label={serviceLabel} />
+        <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
 
       <main id="main-content" className="main-content" tabIndex={-1}>

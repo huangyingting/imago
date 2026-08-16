@@ -317,7 +317,9 @@ tests do not.
 
 Frontend sources live under `frontend/`; Vite writes the production bundle to
 `src/krea2pipe/web/`. Commit both source changes and the rebuilt bundle so the
-Python wheel and systemd installer do not require Node.js.
+Python wheel and systemd installer do not require Node.js. Webfont subsets are
+vendored under `frontend/src/fonts/` and emitted into `assets/`; no CDN or
+external font request is ever made.
 
 ---
 
@@ -856,9 +858,13 @@ local proxy if another trust boundary is needed. Source service mode requires
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Create, Queue, and Gallery views over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, and guarded image deletion. The UI is a
-prebuilt static bundle inside the Python package; production deployment does
-not install Node.js or run a frontend build.
+jobs, generation metadata, downloads, and guarded image deletion. Gallery tiles
+stream 256/512 px WebP thumbnails through `srcset`, opening an image loads a
+1024 px WebP preview, and the original file is fetched only when the full
+resolution or a download is requested. The interface ships a light and a dark
+theme with locally vendored Inter and Space Mono webfonts, so it never issues an
+external request. The UI is a prebuilt static bundle inside the Python package;
+production deployment does not install Node.js or run a frontend build.
 
 Local clients can submit a prompt plus an allowlisted `params` object and an
 optional safe output subdirectory. Submitted jobs form a persistent

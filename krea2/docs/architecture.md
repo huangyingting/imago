@@ -358,7 +358,11 @@ the same `ThreadingHTTPServer` as the JSON API. Same-origin delivery avoids a
 CORS or token layer inside the loopback-only trust boundary. Hashed assets use
 immutable caching while the HTML shell is revalidated; a restrictive content
 security policy permits only same-origin scripts, styles, connections, and
-images.
+images. Interface typefaces are vendored into the same hashed asset directory,
+so the bundle stays self-contained and offline. Image delivery escalates on
+demand: 256/512 px WebP thumbnails for gallery tiles, a 1024 px WebP preview
+when an image is opened, and the original file only for full-resolution viewing
+or download.
 
 ## Concurrency model
 

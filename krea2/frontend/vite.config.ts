@@ -7,6 +7,14 @@ export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "/",
   plugins: [react()],
+  server: {
+    proxy: {
+      "/v1": {
+        target: process.env.KREA2_API ?? "http://127.0.0.1:8787",
+        changeOrigin: false,
+      },
+    },
+  },
   build: {
     outDir: fileURLToPath(
       new URL("../src/krea2pipe/web", import.meta.url),
