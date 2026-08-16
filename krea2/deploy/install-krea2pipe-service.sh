@@ -448,7 +448,8 @@ install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
 install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${APP_HOME}/prompts"
 install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-    "${APP_HOME}/output"
+    "${APP_HOME}/output" \
+    "${APP_HOME}/job-output"
 
 if [[ -n "${UV_SOURCE}" ]]; then
     if [[ "${UV_SOURCE}" != "${APP_HOME}/bin/uv" ]]; then
@@ -567,16 +568,44 @@ from pathlib import Path
 
 path = Path(sys.argv[1])
 text = path.read_text()
-if tomllib.loads(text).get("config-schema") == 2:
+config = tomllib.loads(text)
+changed = False
+if config.get("config-schema") == 2:
     pattern = r"(?m)^(\s*config-schema\s*=\s*)2(\s*(?:#.*)?)$"
     upgraded, count = re.subn(pattern, r"\g<1>3\g<2>", text, count=1)
     if count != 1:
         raise SystemExit(f"cannot upgrade config-schema header in {path}")
-    temporary = path.with_name(f".{path.name}.schema-upgrade")
-    temporary.write_text(upgraded)
+    text = upgraded
+    changed = True
+    print(f"Upgraded {path} to config schema 3.")
+if "job-output-dir" not in config:
+    output_pattern = r"(?m)^(\s*output-dir\s*=\s*[^\n]+)$"
+    migrated, count = re.subn(
+        output_pattern,
+        r"\1\njob-output-dir = \"job-output\"",
+        text,
+        count=1,
+    )
+    if count != 1:
+        table = re.search(r"(?m)^\s*\[", text)
+        position = table.start() if table else len(text)
+        separator = "" if position == 0 or text[:position].endswith("\n") else "\n"
+        migrated = (
+            text[:position]
+            + separator
+            + "job-output-dir = \"job-output\"\n"
+            + text[position:]
+        )
+    text = migrated
+    changed = True
+    print(f"Added job-output-dir to {path}.")
+tomllib.loads(text)
+if changed:
+    temporary = path.with_name(f".{path.name}.config-migration")
+    temporary.write_text(text)
     os.chmod(temporary, 0o660)
     os.replace(temporary, path)
-    print(f"Upgraded {path} to config schema 3.")' \
+' \
     "${CONFIG_PATH}"
 
 PROFILE_COMMAND=(
@@ -666,3 +695,4 @@ printf 'Configuration: %s\n' "${CONFIG_PATH}"
 printf 'State directory: %s\n' "${APP_HOME}/state"
 printf 'Prompt directory: %s\n' "${APP_HOME}/prompts"
 printf 'Output directory: %s\n' "${APP_HOME}/output"
+printf 'Job output directory: %s\n' "${APP_HOME}/job-output"
