@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
+from http.client import HTTPConnection, IncompleteRead
 from http import HTTPStatus
 from pathlib import Path
 from urllib.error import HTTPError
@@ -361,6 +362,43 @@ def test_http_api_serves_bundled_ui_with_restricted_assets(tmp_path):
         code, _content_type, body = _request(base, "/assets/missing.js")
         assert code == HTTPStatus.NOT_FOUND
         assert json.loads(body)["error"]["code"] == "not_found"
+
+
+def test_http_api_ignores_client_disconnect_while_streaming(
+    tmp_path,
+    monkeypatch,
+    caplog,
+):
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    def disconnect(*_args, **_kwargs):
+        raise BrokenPipeError
+
+    monkeypatch.setattr(
+        "krea2pipe.http_api.shutil.copyfileobj",
+        disconnect,
+    )
+    caplog.set_level("DEBUG", logger="krea2pipe.http_api")
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=5)
+        connection.request("GET", "/")
+        response = connection.getresponse()
+        assert response.status == HTTPStatus.OK
+        with pytest.raises(IncompleteRead):
+            response.read()
+        connection.close()
+
+        code, _content_type, _body = _request(
+            f"http://{host}:{port}",
+            "/health",
+        )
+        assert code == HTTPStatus.OK
+
+    assert "HTTP client disconnected while streaming" in caplog.text
+    assert "image API request failed" not in caplog.text
 
 
 def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
