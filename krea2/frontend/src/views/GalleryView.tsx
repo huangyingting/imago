@@ -81,6 +81,20 @@ export function GalleryView({ onToast }: GalleryViewProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const controllerRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const observerRef = useRef<IntersectionObserver | null>(null);
+  const attachSentinel = useCallback((node: HTMLDivElement | null) => {
+    sentinelRef.current = node;
+    const observer = observerRef.current;
+    if (!observer) {
+      return;
+    }
+    observer.disconnect();
+    if (node) {
+      observer.observe(node);
+    }
+  }, []);
   const sizes =
     DENSITIES.find((option) => option.id === density)?.sizes ??
     DENSITIES[1].sizes;
@@ -109,9 +123,13 @@ export function GalleryView({ onToast }: GalleryViewProps) {
 
   const fetchPage = useCallback(
     async (cursor: string | null, replace: boolean) => {
+      if (inFlightRef.current && !replace) {
+        return;
+      }
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
+      inFlightRef.current = true;
       if (replace) {
         setLoading(true);
       } else {
@@ -134,9 +152,12 @@ export function GalleryView({ onToast }: GalleryViewProps) {
           setError(nextError);
         }
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          setLoadingMore(false);
+        if (controllerRef.current === controller) {
+          inFlightRef.current = false;
+          if (!controller.signal.aborted) {
+            setLoading(false);
+            setLoadingMore(false);
+          }
         }
       }
     },
@@ -147,6 +168,43 @@ export function GalleryView({ onToast }: GalleryViewProps) {
     void fetchPage(null, true);
     return () => controllerRef.current?.abort();
   }, [fetchPage]);
+
+  const canLoadMore = Boolean(nextCursor) && !loading && !loadingMore && !error;
+  const readyRef = useRef({ nextCursor, canLoadMore });
+  readyRef.current = { nextCursor, canLoadMore };
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const { nextCursor: cursor, canLoadMore: ready } = readyRef.current;
+        if (entries.some((entry) => entry.isIntersecting) && cursor && ready) {
+          void fetchPage(cursor, false);
+        }
+      },
+      { rootMargin: "900px 0px" },
+    );
+    observerRef.current = observer;
+    if (sentinelRef.current) {
+      observer.observe(sentinelRef.current);
+    }
+    return () => {
+      observer.disconnect();
+      observerRef.current = null;
+    };
+  }, [fetchPage]);
+
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !nextCursor || !canLoadMore) {
+      return;
+    }
+    if (node.getBoundingClientRect().top <= window.innerHeight + 900) {
+      void fetchPage(nextCursor, false);
+    }
+  }, [canLoadMore, fetchPage, images.length, nextCursor]);
 
   const changeDensity = (next: Density) => {
     setDensity(next);
@@ -166,60 +224,51 @@ export function GalleryView({ onToast }: GalleryViewProps) {
     <div className="view gallery-view">
       <header className="view-header gallery-header">
         <div>
-          <p className="eyebrow">Generated locally</p>
+          <p className="eyebrow">Local gallery</p>
           <h1>Gallery</h1>
-          <p>
-            Browse source and Studio images, inspect every setting, and keep
-            only what matters.
-          </p>
         </div>
         <div className="gallery-header__actions">
           {images.length > 0 && (
-            <span>
-              {images.length.toLocaleString()}{" "}
-              {images.length === 1 ? "image" : "images"} loaded
+            <span className="count-chip">
+              {images.length.toLocaleString()}
+              {nextCursor ? "+" : ""}
             </span>
           )}
+          <div
+            className="density-toggle"
+            role="group"
+            aria-label="Gallery tile size"
+          >
+            {DENSITIES.map((option) => (
+              <button
+                type="button"
+                key={option.id}
+                className={`density-toggle__option ${
+                  density === option.id ? "is-active" : ""
+                }`}
+                onClick={() => changeDensity(option.id)}
+                aria-pressed={density === option.id}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
-            className="button button--secondary"
+            className="icon-button"
             onClick={() => void fetchPage(null, true)}
             disabled={loading}
+            aria-label="Refresh gallery"
+            title="Refresh gallery"
           >
             <RefreshCw
-              size={16}
+              size={17}
               className={loading ? "spin" : undefined}
               aria-hidden="true"
             />
-            Refresh
           </button>
         </div>
       </header>
-
-      <div className="gallery-toolbar">
-        <span className="gallery-toolbar__label">
-          Thumbnails stream as WebP · previews load on open
-        </span>
-        <div
-          className="density-toggle"
-          role="group"
-          aria-label="Gallery tile size"
-        >
-          {DENSITIES.map((option) => (
-            <button
-              type="button"
-              key={option.id}
-              className={`density-toggle__option ${
-                density === option.id ? "is-active" : ""
-              }`}
-              onClick={() => changeDensity(option.id)}
-              aria-pressed={density === option.id}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </div>
 
       {Boolean(error) && images.length > 0 && (
         <div className="notice notice--warning">
@@ -281,17 +330,17 @@ export function GalleryView({ onToast }: GalleryViewProps) {
                     >
                       {image.origin === "job" ? "Studio" : "Source"}
                     </span>
-                  </span>
-                  <span className="gallery-card__caption">
-                    <strong title={image.path}>{fileName(image.path)}</strong>
-                    <span>
-                      {image.width} × {image.height}
-                      <time
-                        dateTime={image.modified_at}
-                        title={new Date(image.modified_at).toLocaleString()}
-                      >
-                        {formatRelativeTime(image.modified_at)}
-                      </time>
+                    <span className="gallery-card__meta">
+                      <strong title={image.path}>{fileName(image.path)}</strong>
+                      <span>
+                        {image.width} × {image.height}
+                        <time
+                          dateTime={image.modified_at}
+                          title={new Date(image.modified_at).toLocaleString()}
+                        >
+                          {formatRelativeTime(image.modified_at)}
+                        </time>
+                      </span>
                     </span>
                   </span>
                 </button>
@@ -299,25 +348,19 @@ export function GalleryView({ onToast }: GalleryViewProps) {
             ))}
           </section>
 
-          {nextCursor && (
-            <div className="load-more">
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => void fetchPage(nextCursor, false)}
-                disabled={loadingMore}
-              >
-                {loadingMore && (
-                  <LoaderCircle
-                    size={16}
-                    className="spin"
-                    aria-hidden="true"
-                  />
-                )}
-                {loadingMore ? "Loading…" : "Load more"}
-              </button>
-            </div>
-          )}
+          <div className="gallery-sentinel" ref={attachSentinel}>
+            {loadingMore && (
+              <span className="gallery-sentinel__status">
+                <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                Loading more
+              </span>
+            )}
+            {!loadingMore && !nextCursor && images.length > 12 && (
+              <span className="gallery-sentinel__status gallery-sentinel__status--end">
+                End of library
+              </span>
+            )}
+          </div>
         </>
       ) : error ? (
         <section className="empty-state panel">

@@ -153,7 +153,9 @@ export function AppShell({
       </header>
 
       <main id="main-content" className="main-content" tabIndex={-1}>
-        {children}
+        <div className="view-swap" key={view}>
+          {children}
+        </div>
       </main>
 
       <Navigation view={view} onNavigate={onNavigate} mobile />
