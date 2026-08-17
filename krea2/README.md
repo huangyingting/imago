@@ -153,6 +153,57 @@ file is rewritten. They are persisted as JSON in
 `<state-dir>/anatomy-labels.json`, which is the file an offline scorer should
 read.
 
+#### Surplus-limb census
+
+The defect the labelled set is dominated by is a limb that belongs to nobody:
+a third leg on one hip, a pelvis with no torso, an arm with no shoulder. Of 14
+human-flagged renders, 12 fail at the hip-to-leg junction.
+
+Nothing that *asks* the model about it works, and this was measured rather than
+guessed. Asked whether every limb can be traced to its body, it answered yes
+for all 14 known-bad renders; asked whether any limb cannot, it answered no for
+all 74 images in the set — the reply follows the polarity of the question, not
+the picture. Asked to list limbs with an owner it never gives anyone a third
+leg, it opens a new owner instead. Asked to draw a box around a loose part it
+returns none, on every image. Asked to count bodies and legs in one reply it
+returns exactly twice as many legs as bodies, because it is reciting that a
+body has two legs rather than looking.
+
+What survives measurement is a bare count with the decision taken in code:
+crop the band where hips and legs live, ask for the number of thighs as a
+single digit, and reject the render when there are more than two. Against 36
+human-flagged and 150 human-cleared renders that detects **11 of 36 defects
+(31%) and costs 13 false flags in 150 clean renders (9%)**.
+
+That is the whole operating range, not a starting point. Raising the threshold
+to four thighs cuts false flags to 1 in 150 but detection to 3 of 36, and the
+model almost never reports five, so there is nothing above it. Raising the
+resolution does not help either — 1024 px, 1280 px and 2048 px each cost extra
+false flags for no extra detections — so the census runs at 768 px on one crop
+and costs a single call returning three tokens, which makes it the cheapest
+check in the gate.
+
+Set `--anatomy-review-limb-census` to enable it. It is **off by default**, and
+the numbers above are why: it finds under a third of the defects while
+discarding roughly one clean render in eleven, which is worth it only when
+another render is cheaper than shipping a bad one. The count is recorded in the
+manifest under `thigh_count`.
+
+#### Measuring a detector
+
+`python -m krea2pipe.image_analysis --limb-census IMAGES --output report.jsonl`
+writes one JSON record per image, and
+
+```bash
+python -m krea2pipe.anatomy_score report.jsonl \
+  --labels /data/krea2/state/anatomy-labels.json
+```
+
+grades that report against the labels collected in the Label view, reporting
+the detection rate, the false-flag rate, and how many report entries nobody has
+labelled yet. Any change to a prompt or threshold should be justified by this
+number rather than by how the reply reads.
+
 ## Engineering documentation
 
 - [Design](docs/design.md): goals, constraints, configuration ownership, and

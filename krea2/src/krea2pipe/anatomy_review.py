@@ -66,6 +66,46 @@ HEAD_MATCH_VIEWS: tuple[tuple[str, tuple[float, float, float, float]], ...] = (
     ("full", (0.0, 0.0, 1.0, 1.0)),
 )
 
+#: Question asked for the thigh census.
+#:
+#: Every attempt to make the model *judge* this defect class failed against a
+#: human-labelled set: asked whether a limb is misplaced the model answers from
+#: the polarity of the question, clearing 14/14 known-bad images when asked
+#: whether the limbs look right and flagging almost nothing when asked whether
+#: one looks wrong. Asked to enumerate limbs with an owner, it never assigns a
+#: third leg to anyone -- it opens a new owner instead. Asked to point at a
+#: loose part with a bounding box, it returns none on every image.
+#:
+#: What survives measurement is a bare count, with the decision taken in code.
+#: A surplus thigh is the single most common form of the defect, and unlike a
+#: judgement the count cannot be talked out of the number it sees.
+LIMB_CENSUS_PROMPT = (
+    "Count the separate human thighs you can see, whole or partly. "
+    "Answer with one digit only."
+)
+
+#: Crop the census runs on: the band where hips and legs live.
+#:
+#: The defect concentrates at the hip-to-leg junction, and cropping there both
+#: enlarges it and removes the faces and upper bodies that otherwise dominate
+#: the model's attention.
+LIMB_CENSUS_VIEW: tuple[float, float, float, float] = (0.0, 0.40, 1.0, 1.0)
+
+#: Grounding resolution for the census.
+#:
+#: Higher is not better here: measured against the same labels, 1024 px and
+#: 1280 px each cost extra false flags for no extra detections, and 2048 px was
+#: worse still. Counting a handful of large shapes does not need the detail,
+#: and the smaller image also makes this the cheapest check in the gate.
+LIMB_CENSUS_PX = 768
+
+#: A body has two thighs, so a third one belongs to nobody.
+#:
+#: The threshold is not tunable up: the model almost never reports more than
+#: four, so every count above two is already at the top of its range.
+LIMB_CENSUS_MAX = 2
+
+
 
 class SupportsImageAnalysis(Protocol):
     def analyze_images(
@@ -120,6 +160,20 @@ def parse_head_match(answer: str) -> bool:
     return False
 
 
+def parse_limb_census(answer: str) -> int | None:
+    """Return the thigh count from a census reply, or ``None`` if unreadable.
+
+    The reply is asked for as a bare digit. An unreadable answer must not be
+    coerced to a number: a missing count is not the same as a count of zero,
+    and treating it as either would let a parse failure decide a render's fate.
+    """
+    for character in answer.strip():
+        if character.isdigit():
+            return int(character)
+    logger.warning("limb census returned an unparsable count: %.60r", answer)
+    return None
+
+
 def crop_view(
     image: "Tensor",
     box: tuple[float, float, float, float],
@@ -127,7 +181,7 @@ def crop_view(
     """Crop a BHWC image tensor to a fractional ``(left, top, right, bottom)`` box."""
     left, top, right, bottom = box
     if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0):
-        raise ValueError(f"head match view box out of range: {box}")
+        raise ValueError(f"view box out of range: {box}")
     height, width = int(image.shape[1]), int(image.shape[2])
     x0, x1 = int(left * width), max(int(right * width), int(left * width) + 1)
     y0, y1 = int(top * height), max(int(bottom * height), int(top * height) + 1)
@@ -162,6 +216,7 @@ class AnatomyVerdict:
     verification: str | None = None
     elapsed_seconds: float = 0.0
     head_match_views: tuple[tuple[str, bool], ...] = ()
+    thigh_count: int | None = None
 
     @property
     def head_mismatch(self) -> bool:
@@ -169,6 +224,11 @@ class AnatomyVerdict:
         return bool(self.head_match_views) and all(
             mismatch for _, mismatch in self.head_match_views
         )
+
+    @property
+    def limb_surplus(self) -> bool:
+        """True when the census counted more thighs than a body can own."""
+        return self.thigh_count is not None and self.thigh_count > LIMB_CENSUS_MAX
 
     def as_json(self) -> dict[str, object]:
         record: dict[str, object] = {
@@ -186,6 +246,9 @@ class AnatomyVerdict:
                 for name, mismatch in self.head_match_views
             }
             record["head_mismatch"] = self.head_mismatch
+        if self.thigh_count is not None:
+            record["thigh_count"] = self.thigh_count
+            record["limb_surplus"] = self.limb_surplus
         return record
 
 
@@ -199,6 +262,7 @@ class AnatomyReviewSettings:
     max_new_tokens: int = 128
     instruction: str = DEFAULT_INSTRUCTION
     head_match: bool = True
+    limb_census: bool = False
 
     def __post_init__(self) -> None:
         if self.attempts < 1:
@@ -268,6 +332,34 @@ def review_head_match(
     return tuple(votes)
 
 
+def review_limb_census(
+    encoder: SupportsImageAnalysis,
+    image: "Tensor",
+    settings: AnatomyReviewSettings,
+    *,
+    seed: int = 0,
+) -> int | None:
+    """Count the thighs in the hip band, or return ``None`` if unreadable.
+
+    One short call returning a single digit, which makes this the cheapest
+    check in the gate. The count is returned rather than a verdict because the
+    decision belongs to the caller: what the model is good for here is the
+    number, not the judgement.
+    """
+    from .models.text_encoder import LIMB_CENSUS_SYSTEM_PROMPT
+
+    answer = encoder.analyze_images(
+        [crop_view(image, LIMB_CENSUS_VIEW)],
+        LIMB_CENSUS_PROMPT,
+        grounding_px=LIMB_CENSUS_PX,
+        max_new_tokens=3,
+        seed=seed,
+        temperature=0.0,
+        system_prompt=LIMB_CENSUS_SYSTEM_PROMPT,
+    )
+    return parse_limb_census(answer)
+
+
 def review_image(
     encoder: SupportsImageAnalysis,
     image: "Tensor",
@@ -327,6 +419,16 @@ def review_image(
                 "SEVERE ANATOMY: head is grossly mismatched to the body it is "
                 f"attached to (unanimous across views: {views})"
             )
+    thigh_count: int | None = None
+    if settings.limb_census and not flagged:
+        thigh_count = review_limb_census(encoder, image, settings, seed=seed)
+        if thigh_count is not None and thigh_count > LIMB_CENSUS_MAX:
+            flagged = True
+            analysis = (
+                "RESULT: FLAG\n"
+                f"SEVERE ANATOMY: {thigh_count} thighs counted in the hip band, "
+                "so at least one leg belongs to no body"
+            )
     return AnatomyVerdict(
         attempt=attempt,
         seed=seed,
@@ -335,4 +437,5 @@ def review_image(
         verification=verification,
         elapsed_seconds=clock() - started,
         head_match_views=head_match_views,
+        thigh_count=thigh_count,
     )

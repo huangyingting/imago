@@ -15,10 +15,12 @@ from PIL import Image, ImageOps
 from . import image_ops, loaders
 from .anatomy_review import (
     DEFAULT_INSTRUCTION,
+    LIMB_CENSUS_MAX,
     AnatomyReviewSettings,
     parse_anatomy_flag,
     parse_anatomy_verification,
     review_head_match,
+    review_limb_census,
 )
 from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT
 
@@ -129,6 +131,12 @@ def _parser() -> argparse.ArgumentParser:
         help="skip the multi-view vote that catches a head grossly mismatched "
              "to its body",
     )
+    parser.add_argument(
+        "--limb-census",
+        action="store_true",
+        help="count thighs in the hip band and flag more than "
+             f"{LIMB_CENSUS_MAX}",
+    )
     return parser
 
 
@@ -205,6 +213,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "SEVERE ANATOMY: head is grossly mismatched to the body "
                         "it is attached to"
                     )
+            thigh_count = None
+            if args.limb_census and not flagged:
+                thigh_count = review_limb_census(
+                    encoder,
+                    image,
+                    AnatomyReviewSettings(),
+                    seed=args.seed + index - 1,
+                )
+                if thigh_count is not None and thigh_count > LIMB_CENSUS_MAX:
+                    flagged = True
+                    analysis = (
+                        "RESULT: FLAG\n"
+                        f"SEVERE ANATOMY: {thigh_count} thighs counted in the "
+                        "hip band, so at least one leg belongs to no body"
+                    )
             record = {
                 "analysis": analysis,
                 "elapsed_seconds": round(time.monotonic() - started, 3),
@@ -214,6 +237,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
             if verification is not None:
                 record["verification"] = verification
+            if thigh_count is not None:
+                record["thigh_count"] = thigh_count
             if head_match_views:
                 record["head_match_views"] = {
                     name: ("mismatch" if mismatch else "match")
