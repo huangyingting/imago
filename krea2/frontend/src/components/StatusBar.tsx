@@ -4,7 +4,7 @@ import { formatDuration } from "../lib/format";
 import { describeService, laneProgress } from "../lib/service";
 import type { JobCounts, ServiceStatus, StreamState } from "../types/api";
 
-interface StatusDockProps {
+interface StatusBarProps {
   status: ServiceStatus | null;
   streamState: StreamState;
   counts: JobCounts | null;
@@ -13,17 +13,16 @@ interface StatusDockProps {
 }
 
 /**
- * Always-on console at the foot of the workspace: service health on the left,
- * what the worker is doing in the middle, and the queue handle on the right.
- * It replaces the old status page so the studio stays a single surface.
+ * Service readout that rides in the top bar: health, what the worker is doing,
+ * background lane progress, and the handle that opens the queue drawer.
  */
-export function StatusDock({
+export function StatusBar({
   status,
   streamState,
   counts,
   queueOpen,
   onToggleQueue,
-}: StatusDockProps) {
+}: StatusBarProps) {
   const service = describeService(status);
   const live = streamState === "live";
   const lane = laneProgress(status);
@@ -35,21 +34,21 @@ export function StatusDock({
   const uptime = status ? formatDuration(status.uptime_seconds) : null;
 
   return (
-    <div className={`dock dock--${service.tone}`} aria-label="Service status">
+    <div className={`status status--${service.tone}`} aria-label="Service status">
       {lane?.percent !== null && lane !== null && (
         <progress
-          className="dock__thread"
+          className="status__thread"
           value={lane.completed}
           max={lane.total ?? undefined}
           aria-hidden="true"
         />
       )}
 
-      <span className="dock__pulse">
-        <span className="dock__dot" aria-hidden="true" />
-        <span className="dock__state">{service.label}</span>
+      <span className="status__pulse">
+        <span className="status__dot" aria-hidden="true" />
+        <span className="status__state">{service.label}</span>
         <span
-          className={`dock__link ${live ? "is-live" : ""}`}
+          className={`status__link ${live ? "is-live" : ""}`}
           title={
             live
               ? "Streaming live updates"
@@ -65,29 +64,29 @@ export function StatusDock({
         </span>
       </span>
 
-      <span className="dock__feed" aria-live="polite">
+      <span className="status__feed" aria-live="polite">
         {degraded ? (
           <span
-            className="dock__stage dock__stage--error"
+            className="status__stage status__stage--error"
             title={status?.last_error ?? undefined}
           >
             <CircleAlert size={12} aria-hidden="true" />
             <span>{status?.last_error}</span>
           </span>
         ) : stage ? (
-          <span className="dock__stage" title={stage}>
+          <span className="status__stage" title={stage}>
             <Activity size={12} aria-hidden="true" />
             <span>{stage}</span>
           </span>
         ) : uptime ? (
-          <span className="dock__stage dock__stage--quiet">
+          <span className="status__stage status__stage--quiet">
             <span>Up {uptime}</span>
           </span>
         ) : null}
       </span>
 
       {lane && (
-        <span className="dock__lane">
+        <span className="status__lane">
           <strong>{lane.completed.toLocaleString()}</strong> done
           {lane.pending !== null && (
             <>
@@ -101,7 +100,7 @@ export function StatusDock({
 
       <button
         type="button"
-        className={`dock__queue ${queueOpen ? "is-open" : ""}`}
+        className={`status__queue ${queueOpen ? "is-open" : ""}`}
         onClick={onToggleQueue}
         aria-expanded={queueOpen}
         aria-label={`${queueOpen ? "Hide" : "Show"} the job queue`}
@@ -109,7 +108,7 @@ export function StatusDock({
         <ListTodo size={15} aria-hidden="true" />
         <span>Queue</span>
         {active > 0 && (
-          <span className="dock__badge">
+          <span className="status__badge">
             {active}
             <span className="sr-only"> active jobs</span>
           </span>

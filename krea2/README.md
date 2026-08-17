@@ -863,11 +863,12 @@ jobs, generation metadata, downloads, and guarded image deletion. Studio reads
 have applied, so the form shows real numbers instead of "Default" placeholders;
 the seed stays `random` because that is the configured value, and a reset link
 restores the published defaults after an edit. Composing and watching share one
-page: a slim icon rail carries navigation, a status dock pinned to the foot of
-the workspace reports service state, the current stage, and background lane
-progress, and its Queue button opens a right-side drawer with the source or
+page: a single sticky top bar carries navigation together with service state,
+the current stage, and background lane progress drawn as a hairline along its
+bottom edge, and its Queue button opens a right-side drawer with the source or
 theme lane above a dense, filterable list of submitted jobs whose rows expand
-for settings, timings, and outputs. Legacy `#create` and `#queue` links still
+for settings, timings, and outputs. Nothing floats over the canvas, so the
+workspace below the bar is entirely content. Legacy `#create` and `#queue` links still
 resolve, with `#queue` opening the drawer. The
 interface subscribes to `GET /v1/events`, so worker progress, queue
 transitions, and new images are pushed rather than polled; job outcomes surface
