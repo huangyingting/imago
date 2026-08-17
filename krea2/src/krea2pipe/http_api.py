@@ -37,6 +37,14 @@ from .jobs import (
     SubmittedJobQueue,
     SubmittedJobSchemaError,
 )
+from .labels import (
+    DEFAULT_BATCH_SIZE,
+    InvalidLabelRequest,
+    Label,
+    LabelStore,
+    MAX_BATCH_SIZE,
+    select_batch,
+)
 from .metadata import read_generation_manifest
 
 if TYPE_CHECKING:
@@ -396,6 +404,24 @@ class ImageCatalog:
             )
             return page, next_cursor
 
+    def snapshot(self) -> list[ImageRecord]:
+        """Every known record, newest first.
+
+        Labelling samples across the whole corpus, which the paginated
+        ``list`` cannot express without walking every page.
+        """
+        self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
+        with self._lock:
+            return sorted(
+                self._records.values(),
+                key=lambda item: (
+                    item.mtime_ns,
+                    item.origin,
+                    item.relative_path,
+                ),
+                reverse=True,
+            )
+
     def get(self, image_id: str) -> ImageRecord:
         if not IMAGE_ID_PATTERN.fullmatch(image_id):
             raise ImageNotFoundError(image_id)
@@ -697,11 +723,13 @@ class HttpApiServer:
         job_config: WorkflowConfig | None = None,
         deployment_marker: str | os.PathLike | None = None,
         max_event_streams: int = MAX_EVENT_STREAMS,
+        labels: LabelStore | None = None,
     ):
         self.host = host
         self.port = port
         self.catalog = catalog
         self.status = status
+        self.labels = labels
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
         configured_marker = (
@@ -790,6 +818,7 @@ class HttpApiServer:
 
     def _handler_type(self) -> type[BaseHTTPRequestHandler]:
         catalog = self.catalog
+        labels = self.labels
         runtime = self.status
         events = self.events
         submitted_jobs = self.submitted_jobs
@@ -1192,6 +1221,77 @@ class HttpApiServer:
                             {"job": submitted_jobs.get(parts[2]).as_json()},
                         )
                         return
+                    if target.path in ("/v1/labels", "/v1/labels/batch"):
+                        if labels is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "labelling is not enabled",
+                            )
+                            return
+                        recorded = labels.all()
+                        if target.path == "/v1/labels":
+                            if target.query:
+                                raise InvalidLabelRequest(
+                                    "labels does not accept query parameters"
+                                )
+                            self._json(
+                                HTTPStatus.OK,
+                                {
+                                    "labels": [
+                                        label.as_json()
+                                        for label in sorted(
+                                            recorded.values(),
+                                            key=lambda item: item.path,
+                                        )
+                                    ],
+                                    "summary": labels.summary(),
+                                },
+                            )
+                            return
+                        query = self._query(
+                            target.query,
+                            {"size", "include_labelled"},
+                        )
+                        try:
+                            size = int(query.get("size", DEFAULT_BATCH_SIZE))
+                        except ValueError as exc:
+                            raise InvalidLabelRequest(
+                                "size must be an integer"
+                            ) from exc
+                        include = query.get("include_labelled") == "true"
+                        records = catalog.snapshot()
+                        batch = select_batch(
+                            records,
+                            recorded,
+                            size=size,
+                            include_labelled=include,
+                        )
+                        remaining = sum(
+                            1
+                            for record in records
+                            if record.relative_path not in recorded
+                        )
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "images": [
+                                    dict(
+                                        record.as_json(),
+                                        verdict=(
+                                            recorded[record.relative_path].verdict
+                                            if record.relative_path in recorded
+                                            else None
+                                        ),
+                                    )
+                                    for record in batch
+                                ],
+                                "remaining": remaining,
+                                "total": len(records),
+                                "summary": labels.summary(),
+                            },
+                        )
+                        return
                     if target.path == "/v1/images":
                         query = self._query(target.query, {"limit", "cursor"})
                         try:
@@ -1307,6 +1407,12 @@ class HttpApiServer:
                         "generation_data_not_found",
                         "image has no embedded krea2pipe generation data",
                     )
+                except InvalidLabelRequest as exc:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        str(exc),
+                    )
                 except InvalidImageRequest as exc:
                     self._error(
                         HTTPStatus.BAD_REQUEST,
@@ -1377,10 +1483,12 @@ class HttpApiServer:
 
             def do_POST(self) -> None:
                 target = urlsplit(self.path)
-                if target.path != "/v1/jobs" or submitted_jobs is None:
+                is_jobs = target.path == "/v1/jobs" and submitted_jobs is not None
+                is_labels = target.path == "/v1/labels" and labels is not None
+                if not (is_jobs or is_labels):
                     self._method_not_allowed()
                     return
-                if _deployment_active(deployment_marker):
+                if is_jobs and _deployment_active(deployment_marker):
                     self._error(
                         HTTPStatus.SERVICE_UNAVAILABLE,
                         "service_unavailable",
@@ -1391,7 +1499,7 @@ class HttpApiServer:
                     self._error(
                         HTTPStatus.BAD_REQUEST,
                         "invalid_request",
-                        "job submission does not accept query parameters",
+                        "this endpoint does not accept query parameters",
                     )
                     return
                 if self.headers.get("Transfer-Encoding") is not None:
@@ -1454,6 +1562,61 @@ class HttpApiServer:
                         HTTPStatus.BAD_REQUEST,
                         "invalid_json",
                         "request body must be valid UTF-8 JSON",
+                    )
+                    return
+                if is_labels:
+                    try:
+                        if not isinstance(payload, dict):
+                            raise InvalidLabelRequest(
+                                "request body must be a JSON object"
+                            )
+                        entries = payload.get("labels")
+                        if not isinstance(entries, list):
+                            raise InvalidLabelRequest(
+                                "labels must be a list"
+                            )
+                        staged: list[Label] = []
+                        for entry in entries:
+                            if not isinstance(entry, dict):
+                                raise InvalidLabelRequest(
+                                    "each label must be a JSON object"
+                                )
+                            path_value = entry.get("path")
+                            verdict = entry.get("verdict")
+                            if not isinstance(path_value, str):
+                                raise InvalidLabelRequest(
+                                    "each label needs a path"
+                                )
+                            if not isinstance(verdict, str):
+                                raise InvalidLabelRequest(
+                                    "each label needs a verdict"
+                                )
+                            note = entry.get("note", "")
+                            staged.append(
+                                Label(
+                                    path=path_value,
+                                    verdict=verdict,
+                                    note=str(note) if note is not None else "",
+                                )
+                            )
+                        saved = labels.record(staged)
+                    except InvalidLabelRequest as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_request",
+                            str(exc),
+                        )
+                        return
+                    except OSError as exc:
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "label_store_unavailable",
+                            str(exc),
+                        )
+                        return
+                    self._json(
+                        HTTPStatus.OK,
+                        {"saved": saved, "summary": labels.summary()},
                     )
                     return
                 try:

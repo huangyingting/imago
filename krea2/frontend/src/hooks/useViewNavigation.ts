@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ViewId } from "../types/api";
 
 const STORAGE_KEY = "krea2-studio:view";
-const VIEWS = new Set<ViewId>(["studio", "gallery"]);
+const VIEWS = new Set<ViewId>(["studio", "gallery", "label"]);
 
 /** Older links used a page per task; both now land on the studio. */
 const ALIASES: Record<string, ViewId> = {
