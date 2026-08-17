@@ -76,6 +76,29 @@ function mergeImages(current: ImageRecord[], next: ImageRecord[]) {
   return [...images.values()];
 }
 
+/**
+ * Splices a freshly fetched first page onto the front of the list. A new
+ * render only invalidates the newest page, so the pages the reader already
+ * scrolled through are kept instead of being dropped and re-fetched.
+ */
+export function refreshHead(
+  current: ImageRecord[],
+  head: ImageRecord[],
+  hasMore: boolean,
+) {
+  if (!hasMore) {
+    return head;
+  }
+  const fresh = new Set(head.map((image) => image.id));
+  const oldest = head[head.length - 1];
+  const tail = current.filter(
+    (image) =>
+      !fresh.has(image.id) &&
+      (!oldest || image.modified_at <= oldest.modified_at),
+  );
+  return [...head, ...tail];
+}
+
 export function GalleryView({ revision, onNotify }: GalleryViewProps) {
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -85,6 +108,8 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const controllerRef = useRef<AbortController | null>(null);
+  const imagesRef = useRef<ImageRecord[]>(images);
+  imagesRef.current = images;
   const inFlightRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -126,7 +151,7 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
   }, [selected, previousImage, nextImage]);
 
   const fetchPage = useCallback(
-    async (cursor: string | null, replace: boolean) => {
+    async (cursor: string | null, replace: boolean, keepTail = false) => {
       if (inFlightRef.current && !replace) {
         return;
       }
@@ -142,12 +167,25 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
       setError(null);
       try {
         const response = await api.images(50, cursor, controller.signal);
-        setImages((current) =>
-          replace
-            ? response.images
-            : mergeImages(current, response.images),
-        );
-        setNextCursor(response.next_cursor);
+        const merged =
+          replace && keepTail
+            ? refreshHead(
+                imagesRef.current,
+                response.images,
+                Boolean(response.next_cursor),
+              )
+            : null;
+        setImages((current) => {
+          if (merged) {
+            return merged;
+          }
+          return replace ? response.images : mergeImages(current, response.images);
+        });
+        // A preserved tail already reaches further than the refreshed page,
+        // so its cursor is the one that still points at unseen images.
+        if (!merged || merged.length <= response.images.length) {
+          setNextCursor(response.next_cursor);
+        }
       } catch (nextError) {
         if (
           !(nextError instanceof DOMException) ||
@@ -175,7 +213,7 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
 
   useEffect(() => {
     if (revision > 0) {
-      void fetchPage(null, true);
+      void fetchPage(null, true, true);
     }
   }, [fetchPage, revision]);
 

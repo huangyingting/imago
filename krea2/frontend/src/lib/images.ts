@@ -23,9 +23,23 @@ function clampSide(maxSide: number): number {
   return Math.min(Math.max(rounded, 1), MAX_THUMBNAIL_SIDE);
 }
 
+/**
+ * Token that changes whenever the file behind the record changes. Thumbnails
+ * are served as immutable, so the URL has to carry the revision itself —
+ * otherwise a regenerated image would keep serving the cached tile.
+ */
+function revision(image: ImageRecord): string {
+  const modified = Date.parse(image.modified_at);
+  const stamp = Number.isFinite(modified) ? modified : 0;
+  return `${stamp.toString(36)}${Math.max(0, Math.round(image.size)).toString(36)}`;
+}
+
 export function thumbnailUrl(image: ImageRecord, maxSide: number): string {
   const separator = image.urls.thumbnail.includes("?") ? "&" : "?";
-  return `${image.urls.thumbnail}${separator}max_side=${clampSide(maxSide)}`;
+  return (
+    `${image.urls.thumbnail}${separator}max_side=${clampSide(maxSide)}` +
+    `&rev=${revision(image)}`
+  );
 }
 
 /**
