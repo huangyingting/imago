@@ -77,6 +77,7 @@ directory. It is off by default and enabled with `anatomy-review`:
 anatomy-review = true
 anatomy-review-attempts = 3
 anatomy-review-on-reject = "abort"
+anatomy-review-head-match = true
 ```
 
 The gate inspects the base render only, immediately after the VAE decode and
@@ -90,6 +91,26 @@ the prompt: only the sampling seed changes.
 A first-pass flag is treated as a candidate, not a verdict. It is re-sent with
 the stricter verification prompt and dropped unless that pass confirms it, and
 malformed model output fails the render rather than silently passing.
+
+#### Head-to-body mismatch
+
+A render that clears the checks above is then voted on for a head that is
+grossly mismatched to the body it sits on — wrong scale, or joined through an
+impossible neck. This defect needs its own pass because the conservative
+single-pass detector is blind to it: asked directly, and even told that an
+error is present, the model reports normal proportions and will invent an
+unrelated finding rather than locate the real one.
+
+What does work is a short forced `MATCH`/`MISMATCH` judgement, repeated over
+several crops of the same render. A single view is far too noisy to act on, so
+a render is only rejected when **every** view agrees. On a 30-render control
+set no sound image ever reached unanimity, while a lone dissenting view was
+common. Voting stops at the first `MATCH`, since unanimity is then impossible;
+the most reliably-clean view runs first, so a sound render normally costs one
+extra call rather than three.
+
+Set `anatomy-review-head-match = false` to skip this vote. Each view's ballot
+is recorded in the manifest under `head_match_views`.
 
 `anatomy-review-attempts` bounds the number of base renders. Each retry draws
 a hashed, well-separated seed rather than an adjacent one, because neighbouring

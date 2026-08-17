@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from krea2pipe import image_analysis
 from krea2pipe.image_analysis import (
     discover_images,
     parse_anatomy_flag,
@@ -67,3 +68,15 @@ def test_parse_anatomy_verification(verification: str, expected: bool):
 def test_parse_anatomy_verification_rejects_malformed_output():
     with pytest.raises(RuntimeError, match="did not return"):
         parse_anatomy_verification("Probably confirmed.")
+
+
+def test_head_match_vote_is_on_by_default_and_can_be_disabled():
+    parser = image_analysis._parser()
+
+    assert parser.parse_args(["x.jpg", "--output", "r.jsonl"]).head_match is True
+    assert (
+        parser.parse_args(
+            ["x.jpg", "--output", "r.jsonl", "--no-head-match"]
+        ).head_match
+        is False
+    )
