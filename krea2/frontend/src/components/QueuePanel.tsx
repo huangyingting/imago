@@ -13,8 +13,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { SourceLane } from "../components/SourceLane";
-import { StateBadge } from "../components/StateBadge";
+import { SourceLane } from "./SourceLane";
+import { StateBadge } from "./StateBadge";
 import { usePolling } from "../hooks/usePolling";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
@@ -32,7 +32,7 @@ import type {
   ServiceStatus,
 } from "../types/api";
 
-interface QueueViewProps {
+interface QueuePanelProps {
   acceptedJobs: Job[];
   /** Bumped by the live event stream whenever a job changes state. */
   revision: number;
@@ -284,13 +284,17 @@ function JobRow({
   );
 }
 
-export function QueueView({
+/**
+ * Job history for the studio drawer: filters, the background lane, and the
+ * expandable rows. The drawer owns the heading and the close affordance.
+ */
+export function QueuePanel({
   acceptedJobs,
   revision,
   live,
   status,
   onOpenGallery,
-}: QueueViewProps) {
+}: QueuePanelProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
 
@@ -337,45 +341,39 @@ export function QueueView({
   );
 
   return (
-    <div className="view queue-view">
-      <header className="view-header queue-header">
-        <div>
-          <p className="eyebrow">Generation activity</p>
-          <h1>Queue</h1>
+    <div className="queue-panel">
+      <div className="queue-panel__toolbar">
+        <div className="segmented" role="group" aria-label="Filter jobs">
+          {FILTERS.map((option) => (
+            <button
+              type="button"
+              key={option.id}
+              className={`segmented__option ${
+                filter === option.id ? "is-active" : ""
+              }`}
+              onClick={() => setFilter(option.id)}
+              aria-pressed={filter === option.id}
+            >
+              {option.label}
+              <small>{filterTotal(counts, option.id).toLocaleString()}</small>
+            </button>
+          ))}
         </div>
-        <div className="queue-header__actions">
-          <div className="segmented" role="group" aria-label="Filter jobs">
-            {FILTERS.map((option) => (
-              <button
-                type="button"
-                key={option.id}
-                className={`segmented__option ${
-                  filter === option.id ? "is-active" : ""
-                }`}
-                onClick={() => setFilter(option.id)}
-                aria-pressed={filter === option.id}
-              >
-                {option.label}
-                <small>{filterTotal(counts, option.id).toLocaleString()}</small>
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={polling.refresh}
-            disabled={polling.refreshing}
-            aria-label="Refresh queue"
-            title="Refresh queue"
-          >
-            <RefreshCw
-              size={17}
-              className={polling.refreshing ? "spin" : undefined}
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </header>
+        <button
+          type="button"
+          className="icon-button icon-button--quiet"
+          onClick={polling.refresh}
+          disabled={polling.refreshing}
+          aria-label="Refresh queue"
+          title="Refresh queue"
+        >
+          <RefreshCw
+            size={16}
+            className={polling.refreshing ? "spin" : undefined}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
 
       <SourceLane status={status} />
 
@@ -414,7 +412,7 @@ export function QueueView({
           ))}
         </ul>
       ) : polling.error ? (
-        <section className="empty-state panel">
+        <section className="empty-state">
           <span className="empty-state__icon">
             <CircleAlert size={24} aria-hidden="true" />
           </span>
@@ -435,12 +433,12 @@ export function QueueView({
           {jobs.length}.
         </p>
       ) : (
-        <section className="empty-state panel">
+        <section className="empty-state">
           <span className="empty-state__icon">
             <ListTodo size={24} aria-hidden="true" />
           </span>
           <h2>No submitted jobs yet</h2>
-          <p>Submit a prompt from Create and its progress will appear here.</p>
+          <p>Generate a prompt and its progress lands here.</p>
         </section>
       )}
     </div>

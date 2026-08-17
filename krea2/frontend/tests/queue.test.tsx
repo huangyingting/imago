@@ -2,7 +2,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { SourceLane } from "../src/components/SourceLane";
-import { QueueView } from "../src/views/QueueView";
+import { QueuePanel } from "../src/components/QueuePanel";
 import type { Job, ServiceStatus } from "../src/types/api";
 
 function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
@@ -91,10 +91,10 @@ describe("SourceLane", () => {
   });
 });
 
-describe("QueueView", () => {
+describe("QueuePanel", () => {
   it("lists jobs as dense collapsed rows instead of cards", () => {
     const html = renderToString(
-      <QueueView
+      <QueuePanel
         acceptedJobs={[job()]}
         revision={0}
         live
@@ -115,7 +115,7 @@ describe("QueueView", () => {
 
   it("keeps the counts inside the filter control", () => {
     const html = renderToString(
-      <QueueView
+      <QueuePanel
         acceptedJobs={[job(), job({ id: "b", state: "failed", error: "boom" })]}
         revision={0}
         live
@@ -132,7 +132,7 @@ describe("QueueView", () => {
 
   it("shows the source lane alongside submitted jobs", () => {
     const html = renderToString(
-      <QueueView
+      <QueuePanel
         acceptedJobs={[]}
         revision={0}
         live
