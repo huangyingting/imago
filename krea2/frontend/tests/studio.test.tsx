@@ -72,14 +72,18 @@ describe("studio shell", () => {
     expect(html).not.toContain('aria-current="page">Queue');
   });
 
-  it("docks service status at the foot of the workspace", () => {
+  it("keeps navigation, health, and the queue handle in one top bar", () => {
     window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
-    expect(html).toContain('class="dock-slot"');
-    expect(html).toContain('aria-label="Service status"');
-    expect(html).toContain("Show the job queue");
+    const bar = html.slice(
+      html.indexOf('class="topbar"'),
+      html.indexOf("</header>"),
+    );
+    expect(bar).toContain('class="topnav"');
+    expect(bar).toContain('aria-label="Service status"');
+    expect(bar).toContain("Show the job queue");
   });
 
   it("redirects the retired queue page onto the studio", () => {
@@ -92,14 +96,14 @@ describe("studio shell", () => {
 });
 
 describe("queue drawer", () => {
-  it("opens from the dock and closes on Escape", async () => {
+  it("opens from the top bar and closes on Escape", async () => {
     window.history.replaceState(null, "", "#studio");
     const harness = await mount();
 
     expect(harness.container.querySelector(".drawer")).toBeNull();
 
     const toggle = harness.container.querySelector<HTMLButtonElement>(
-      ".dock__queue",
+      ".status__queue",
     );
     expect(toggle).not.toBeNull();
     await harness.act(async () => {
@@ -136,7 +140,7 @@ describe("queue drawer", () => {
     expect(document.body.classList.contains("modal-open")).toBe(false);
 
     const toggle = harness.container.querySelector<HTMLButtonElement>(
-      ".dock__queue",
+      ".status__queue",
     );
     await harness.act(async () => {
       toggle?.click();

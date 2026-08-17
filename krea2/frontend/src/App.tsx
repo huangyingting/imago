@@ -4,7 +4,7 @@ import { AppShell } from "./components/AppShell";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { QueuePanel } from "./components/QueuePanel";
 import { SideDrawer } from "./components/SideDrawer";
-import { StatusDock } from "./components/StatusDock";
+import { StatusBar } from "./components/StatusBar";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
@@ -132,8 +132,8 @@ export default function App() {
     <AppShell
       view={view}
       onNavigate={setView}
-      dock={
-        <StatusDock
+      status={
+        <StatusBar
           status={status}
           streamState={stream.state}
           counts={counts}
