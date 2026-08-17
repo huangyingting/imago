@@ -152,6 +152,7 @@ class WorkflowConfig:
     anatomy_review_max_new_tokens: int = 128
     anatomy_review_instruction: str = ANATOMY_REVIEW_INSTRUCTION
     anatomy_review_head_match: bool = True
+    anatomy_review_limb_census: bool = False
 
     # --- color match ---
     color_match_method: str = "hm-mkl-hm"
@@ -242,6 +243,7 @@ class WorkflowConfig:
             max_new_tokens=self.anatomy_review_max_new_tokens,
             instruction=self.anatomy_review_instruction,
             head_match=self.anatomy_review_head_match,
+            limb_census=self.anatomy_review_limb_census,
         )
 
     def resolve_seedvr2(self) -> SeedVR2Config:
