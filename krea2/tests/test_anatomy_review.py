@@ -27,7 +27,12 @@ class FakeEncoder:
 
 
 def settings(**overrides) -> AnatomyReviewSettings:
-    return AnatomyReviewSettings(**overrides)
+    """Settings for the primary gate.
+
+    ``head_match`` defaults off here so these tests exercise one pass at a time;
+    the multi-view vote has its own dedicated tests below.
+    """
+    return AnatomyReviewSettings(**{"head_match": False, **overrides})
 
 
 def test_review_passes_without_a_verification_pass():
@@ -239,7 +244,7 @@ def gated_workflow(monkeypatch):
             run_blend=False,
             device="cpu",
             dtype=torch.float32,
-            **overrides,
+            **{"anatomy_review_head_match": False, **overrides},
         )
         return workflow.run_workflow(cfg)
 
@@ -379,6 +384,7 @@ def test_workflow_reports_the_retry_in_its_progress_messages(monkeypatch):
             device="cpu",
             dtype=torch.float32,
             anatomy_review=True,
+            anatomy_review_head_match=False,
         ),
         progress=messages.append,
     )
@@ -387,3 +393,151 @@ def test_workflow_reports_the_retry_in_its_progress_messages(monkeypatch):
     assert "anatomy review flagged attempt 1/3" in joined
     assert "retry 2/3" in joined
     assert "anatomy review passed on attempt 2/3" in joined
+
+
+# --- head-to-body mismatch vote ------------------------------------------------
+
+MATCH = "MATCH. Head proportionate to torso, neck joins naturally."
+MISMATCH = "MISMATCH. Head is grossly oversized for the torso it sits on."
+ALL_VIEWS = len(anatomy_review.HEAD_MATCH_VIEWS)
+
+
+def test_parse_head_match_reads_only_the_leading_verdict():
+    assert anatomy_review.parse_head_match(MISMATCH) is True
+    assert anatomy_review.parse_head_match(MATCH) is False
+    assert anatomy_review.parse_head_match("  mismatch, oversized head") is True
+
+
+def test_parse_head_match_treats_unreadable_answers_as_a_match():
+    """An unparsable view must never help build a unanimous rejection."""
+    assert anatomy_review.parse_head_match("The proportions look fine.") is False
+    assert anatomy_review.parse_head_match("") is False
+
+
+def test_crop_view_slices_a_fractional_box():
+    image = torch.zeros(1, 100, 200, 3)
+
+    cropped = anatomy_review.crop_view(image, (0.5, 0.25, 1.0, 0.75))
+
+    assert cropped.shape == (1, 50, 100, 3)
+
+
+def test_crop_view_keeps_at_least_one_pixel():
+    cropped = anatomy_review.crop_view(torch.zeros(1, 4, 4, 3), (0.0, 0.0, 0.1, 0.1))
+
+    assert cropped.shape[1] >= 1 and cropped.shape[2] >= 1
+
+
+@pytest.mark.parametrize("box", [(0.5, 0.0, 0.5, 1.0), (0.0, 0.0, 1.5, 1.0)])
+def test_crop_view_rejects_an_invalid_box(box):
+    with pytest.raises(ValueError, match="out of range"):
+        anatomy_review.crop_view(torch.zeros(1, 4, 4, 3), box)
+
+
+def test_head_mismatch_requires_every_view_to_agree():
+    encoder = FakeEncoder(PASS, *([MISMATCH] * ALL_VIEWS))
+
+    verdict = review_image(
+        encoder, torch.zeros(1, 8, 8, 3), settings(head_match=True)
+    )
+
+    assert verdict.flagged is True
+    assert verdict.head_mismatch is True
+    assert verdict.analysis.startswith("RESULT: FLAG")
+    assert "head is grossly mismatched" in verdict.analysis
+    assert len(encoder.calls) == 1 + ALL_VIEWS
+
+
+def test_a_single_matching_view_clears_the_render():
+    encoder = FakeEncoder(PASS, MISMATCH, MATCH, MISMATCH)
+
+    verdict = review_image(
+        encoder, torch.zeros(1, 8, 8, 3), settings(head_match=True)
+    )
+
+    assert verdict.flagged is False
+    assert verdict.head_mismatch is False
+
+
+def test_head_match_stops_voting_at_the_first_match():
+    """A MATCH makes unanimity impossible, so the remaining views are wasted work."""
+    encoder = FakeEncoder(PASS, MATCH)
+
+    verdict = review_image(
+        encoder, torch.zeros(1, 8, 8, 3), settings(head_match=True)
+    )
+
+    assert verdict.flagged is False
+    assert len(encoder.calls) == 2
+    assert [name for name, _ in verdict.head_match_views] == [
+        anatomy_review.HEAD_MATCH_VIEWS[0][0]
+    ]
+
+
+def test_head_match_votes_on_distinct_crops():
+    encoder = FakeEncoder(PASS, *([MISMATCH] * ALL_VIEWS))
+
+    review_image(encoder, torch.zeros(1, 64, 64, 3), settings(head_match=True))
+
+    shapes = [tuple(call["images"][0].shape) for call in encoder.calls[1:]]
+    assert len(set(shapes)) == ALL_VIEWS
+    assert all(call["system_prompt"] for call in encoder.calls[1:])
+
+
+def test_head_match_is_skipped_when_the_primary_gate_already_flagged():
+    encoder = FakeEncoder(FLAG, "VERIFICATION: CONFIRMED")
+
+    verdict = review_image(
+        encoder, torch.zeros(1, 8, 8, 3), settings(head_match=True)
+    )
+
+    assert verdict.flagged is True
+    assert verdict.head_match_views == ()
+    assert len(encoder.calls) == 2
+
+
+def test_head_match_can_be_disabled():
+    encoder = FakeEncoder(PASS)
+
+    verdict = review_image(
+        encoder, torch.zeros(1, 8, 8, 3), settings(head_match=False)
+    )
+
+    assert verdict.flagged is False
+    assert verdict.head_match_views == ()
+    assert len(encoder.calls) == 1
+
+
+def test_head_match_views_are_recorded_in_the_manifest():
+    encoder = FakeEncoder(PASS, *([MISMATCH] * ALL_VIEWS))
+
+    verdict = review_image(
+        encoder, torch.zeros(1, 8, 8, 3), settings(head_match=True)
+    )
+    record = verdict.as_json()
+
+    assert record["head_mismatch"] is True
+    assert record["head_match_views"] == {
+        name: "mismatch" for name, _ in anatomy_review.HEAD_MATCH_VIEWS
+    }
+
+
+def test_a_verdict_without_a_head_vote_omits_it_from_the_manifest():
+    verdict = AnatomyVerdict(attempt=1, seed=1, flagged=False, analysis=PASS)
+
+    assert "head_match_views" not in verdict.as_json()
+    assert verdict.head_mismatch is False
+
+
+def test_workflow_retries_a_head_mismatch_with_a_fresh_seed(gated_workflow):
+    pipeline = ReviewPipeline(
+        PASS, *([MISMATCH] * ALL_VIEWS), PASS, MATCH
+    )
+
+    result = gated_workflow(
+        pipeline, anatomy_review=True, anatomy_review_head_match=True
+    )
+
+    assert pipeline.seeds == [1234, retry_seed(1234, 1)]
+    assert [verdict.flagged for verdict in result.anatomy_verdicts] == [True, False]
+    assert result.seed == retry_seed(1234, 1)

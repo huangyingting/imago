@@ -15,8 +15,10 @@ from PIL import Image, ImageOps
 from . import image_ops, loaders
 from .anatomy_review import (
     DEFAULT_INSTRUCTION,
+    AnatomyReviewSettings,
     parse_anatomy_flag,
     parse_anatomy_verification,
+    review_head_match,
 )
 from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT
 
@@ -120,6 +122,13 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_INSTRUCTION,
         help="anatomy-check instruction sent with each image",
     )
+    parser.add_argument(
+        "--no-head-match",
+        dest="head_match",
+        action="store_false",
+        help="skip the multi-view vote that catches a head grossly mismatched "
+             "to its body",
+    )
     return parser
 
 
@@ -178,6 +187,24 @@ def main(argv: Sequence[str] | None = None) -> int:
                 flagged = parse_anatomy_verification(verification)
                 if not flagged:
                     analysis = "RESULT: PASS"
+            head_match_views: tuple[tuple[str, bool], ...] = ()
+            if args.head_match and not flagged:
+                head_match_views = review_head_match(
+                    encoder,
+                    image,
+                    AnatomyReviewSettings(
+                        grounding_px=args.grounding_px,
+                        max_new_tokens=args.max_new_tokens,
+                    ),
+                    seed=args.seed + index - 1,
+                )
+                if head_match_views and all(m for _, m in head_match_views):
+                    flagged = True
+                    analysis = (
+                        "RESULT: FLAG\n"
+                        "SEVERE ANATOMY: head is grossly mismatched to the body "
+                        "it is attached to"
+                    )
             record = {
                 "analysis": analysis,
                 "elapsed_seconds": round(time.monotonic() - started, 3),
@@ -187,6 +214,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
             if verification is not None:
                 record["verification"] = verification
+            if head_match_views:
+                record["head_match_views"] = {
+                    name: ("mismatch" if mismatch else "match")
+                    for name, mismatch in head_match_views
+                }
             report.write(
                 json.dumps(
                     record,

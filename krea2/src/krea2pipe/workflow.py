@@ -151,6 +151,7 @@ class WorkflowConfig:
     anatomy_review_grounding_px: int = 768
     anatomy_review_max_new_tokens: int = 128
     anatomy_review_instruction: str = ANATOMY_REVIEW_INSTRUCTION
+    anatomy_review_head_match: bool = True
 
     # --- color match ---
     color_match_method: str = "hm-mkl-hm"
@@ -240,6 +241,7 @@ class WorkflowConfig:
             grounding_px=self.anatomy_review_grounding_px,
             max_new_tokens=self.anatomy_review_max_new_tokens,
             instruction=self.anatomy_review_instruction,
+            head_match=self.anatomy_review_head_match,
         )
 
     def resolve_seedvr2(self) -> SeedVR2Config:

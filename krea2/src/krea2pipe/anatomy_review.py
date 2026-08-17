@@ -45,6 +45,27 @@ VERIFICATION_PROMPT = (
 #: Actions taken once every attempt has been rejected.
 ON_REJECT_ACTIONS = ("abort", "keep")
 
+#: Question asked of each head-match view. The forced binary answer is what makes
+#: the defect visible at all; an open question about the same image returns
+#: "proportions are normal".
+HEAD_MATCH_PROMPT = (
+    "Consider the person whose head is visible in this crop. Is that head "
+    "correctly proportioned for the torso and body it is attached to, and does "
+    "the neck join them naturally? Answer 'MATCH' or 'MISMATCH' first, then one "
+    "short reason."
+)
+
+#: Fractional ``(left, top, right, bottom)`` crops voted on for a head mismatch.
+#:
+#: Ordered so the view that most reliably answers MATCH on a sound render runs
+#: first: a single MATCH makes unanimity impossible and ends the check, so a
+#: clean image usually costs one call instead of three.
+HEAD_MATCH_VIEWS: tuple[tuple[str, tuple[float, float, float, float]], ...] = (
+    ("upper", (0.0, 0.0, 1.0, 0.55)),
+    ("centre", (0.35, 0.25, 0.85, 0.70)),
+    ("full", (0.0, 0.0, 1.0, 1.0)),
+)
+
 
 class SupportsImageAnalysis(Protocol):
     def analyze_images(
@@ -83,6 +104,36 @@ def parse_anatomy_verification(verification: str) -> bool:
     )
 
 
+def parse_head_match(answer: str) -> bool:
+    """Return ``True`` when a head-match view reports a mismatch.
+
+    The reply is prose after the verdict word, so only the leading token is
+    authoritative. An unreadable answer counts as MATCH: a view that cannot be
+    parsed must not help build a unanimous rejection.
+    """
+    head = answer.strip().upper()
+    if head.startswith("MISMATCH"):
+        return True
+    if head.startswith("MATCH"):
+        return False
+    logger.warning("head match view returned an unparsable verdict: %.60r", answer)
+    return False
+
+
+def crop_view(
+    image: "Tensor",
+    box: tuple[float, float, float, float],
+) -> "Tensor":
+    """Crop a BHWC image tensor to a fractional ``(left, top, right, bottom)`` box."""
+    left, top, right, bottom = box
+    if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0):
+        raise ValueError(f"head match view box out of range: {box}")
+    height, width = int(image.shape[1]), int(image.shape[2])
+    x0, x1 = int(left * width), max(int(right * width), int(left * width) + 1)
+    y0, y1 = int(top * height), max(int(bottom * height), int(top * height) + 1)
+    return image[:, y0:y1, x0:x1, :]
+
+
 class AnatomyReviewRejected(RuntimeError):
     """Every attempt was rejected and the configured action is to abort."""
 
@@ -110,6 +161,14 @@ class AnatomyVerdict:
     analysis: str
     verification: str | None = None
     elapsed_seconds: float = 0.0
+    head_match_views: tuple[tuple[str, bool], ...] = ()
+
+    @property
+    def head_mismatch(self) -> bool:
+        """True when every head-match view voted mismatch."""
+        return bool(self.head_match_views) and all(
+            mismatch for _, mismatch in self.head_match_views
+        )
 
     def as_json(self) -> dict[str, object]:
         record: dict[str, object] = {
@@ -121,6 +180,12 @@ class AnatomyVerdict:
         }
         if self.verification is not None:
             record["verification"] = self.verification
+        if self.head_match_views:
+            record["head_match_views"] = {
+                name: ("mismatch" if mismatch else "match")
+                for name, mismatch in self.head_match_views
+            }
+            record["head_mismatch"] = self.head_mismatch
         return record
 
 
@@ -133,6 +198,7 @@ class AnatomyReviewSettings:
     grounding_px: int = 768
     max_new_tokens: int = 128
     instruction: str = DEFAULT_INSTRUCTION
+    head_match: bool = True
 
     def __post_init__(self) -> None:
         if self.attempts < 1:
@@ -168,6 +234,40 @@ def retry_seed(seed: int, attempt: int) -> int:
     return int.from_bytes(digest, "big") & MAX_SEED
 
 
+def review_head_match(
+    encoder: SupportsImageAnalysis,
+    image: "Tensor",
+    settings: AnatomyReviewSettings,
+    *,
+    seed: int = 0,
+) -> tuple[tuple[str, bool], ...]:
+    """Vote on whether a head is grossly mismatched to the body it sits on.
+
+    Each view is judged independently and only a unanimous mismatch counts. On a
+    30-render control set no sound image ever reached unanimity, while a
+    single dissenting view was common, so anything less than unanimity would
+    discard usable work. Voting stops at the first MATCH.
+    """
+    from .models.text_encoder import HEAD_MATCH_SYSTEM_PROMPT
+
+    votes: list[tuple[str, bool]] = []
+    for name, box in HEAD_MATCH_VIEWS:
+        answer = encoder.analyze_images(
+            [crop_view(image, box)],
+            HEAD_MATCH_PROMPT,
+            grounding_px=settings.grounding_px,
+            max_new_tokens=min(settings.max_new_tokens, 80),
+            seed=seed,
+            temperature=0.0,
+            system_prompt=HEAD_MATCH_SYSTEM_PROMPT,
+        )
+        mismatch = parse_head_match(answer)
+        votes.append((name, mismatch))
+        if not mismatch:
+            break
+    return tuple(votes)
+
+
 def review_image(
     encoder: SupportsImageAnalysis,
     image: "Tensor",
@@ -180,7 +280,9 @@ def review_image(
     """Review one rendered image and return its verdict.
 
     A flag from the first pass is only a candidate: it is escalated to the
-    verification pass and dropped unless that pass confirms it.
+    verification pass and dropped unless that pass confirms it. An image that
+    survives that gate is then checked for a head-to-body mismatch, which the
+    single-pass detector is blind to.
     """
     # Imported lazily: the review core is pulled in by the CLI and the HTTP
     # API, which must not pay for transformers at startup.
@@ -213,6 +315,18 @@ def review_image(
         flagged = parse_anatomy_verification(verification)
         if not flagged:
             analysis = "RESULT: PASS"
+    head_match_views: tuple[tuple[str, bool], ...] = ()
+    if settings.head_match and not flagged:
+        # Only worth the extra views when nothing else rejected the render.
+        head_match_views = review_head_match(encoder, image, settings, seed=seed)
+        if head_match_views and all(m for _, m in head_match_views):
+            flagged = True
+            views = ", ".join(name for name, _ in head_match_views)
+            analysis = (
+                "RESULT: FLAG\n"
+                "SEVERE ANATOMY: head is grossly mismatched to the body it is "
+                f"attached to (unanimous across views: {views})"
+            )
     return AnatomyVerdict(
         attempt=attempt,
         seed=seed,
@@ -220,4 +334,5 @@ def review_image(
         analysis=analysis,
         verification=verification,
         elapsed_seconds=clock() - started,
+        head_match_views=head_match_views,
     )

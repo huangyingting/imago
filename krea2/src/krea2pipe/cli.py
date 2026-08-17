@@ -456,6 +456,11 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--anatomy-review-instruction",
                    default=d.anatomy_review_instruction,
                    help="instruction sent to the vision model for each review")
+    g.add_argument("--no-anatomy-review-head-match",
+                   dest="anatomy_review_head_match", action="store_false",
+                   default=d.anatomy_review_head_match,
+                   help="skip the multi-view vote that catches a head grossly "
+                        "mismatched to its body")
 
     g = p.add_argument_group("stages / runtime")
     g.add_argument("--no-tiled-redraw", dest="run_tiled_redraw", action="store_false",
@@ -686,6 +691,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         anatomy_review_grounding_px=args.anatomy_review_grounding_px,
         anatomy_review_max_new_tokens=args.anatomy_review_max_new_tokens,
         anatomy_review_instruction=args.anatomy_review_instruction,
+        anatomy_review_head_match=args.anatomy_review_head_match,
         run_tiled_redraw=args.run_tiled_redraw,
         run_seedvr2=args.run_seedvr2,
         run_blend=args.run_blend,
