@@ -36,6 +36,7 @@ import type {
   GenerationData,
   ImageRecord,
 } from "../types/api";
+import { Tooltip } from "./Tooltip";
 
 interface ImageDetailDrawerProps {
   image: ImageRecord;
@@ -342,7 +343,113 @@ export function ImageDetailDrawer({
         aria-labelledby="image-detail-title"
         ref={dialogRef}
       >
-        <div className="image-detail__visual">
+        <header className="image-detail__bar">
+          {(onPrevious || onNext) && (
+            <div className="image-detail__nav">
+              <Tooltip label="Previous image (←)" placement="bottom">
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet"
+                  onClick={() => onPrevious?.()}
+                  disabled={!onPrevious || deleting}
+                  aria-label="Previous image"
+                >
+                  <ChevronLeft size={18} aria-hidden="true" />
+                </button>
+              </Tooltip>
+              {position !== undefined && total !== undefined && total > 0 && (
+                <span className="image-detail__count">
+                  {position} / {total}
+                </span>
+              )}
+              <Tooltip label="Next image (→)" placement="bottom">
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet"
+                  onClick={() => onNext?.()}
+                  disabled={!onNext || deleting}
+                  aria-label="Next image"
+                >
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
+          )}
+
+          <div className="image-detail__title">
+            <Tooltip label={image.path} placement="bottom">
+              <h2 id="image-detail-title">{fileName(image.path)}</h2>
+            </Tooltip>
+            <p>
+              <span className={`origin-badge origin-badge--${image.origin}`}>
+                {image.origin === "job" ? "Studio" : "Source"}
+              </span>
+              <span className="image-detail__quality">
+                {fullLoaded
+                  ? `Full ${image.width} × ${image.height}`
+                  : `Preview ${preview.width} × ${preview.height} WebP`}
+              </span>
+            </p>
+          </div>
+
+          <div className="image-detail__tools">
+            {offersFullResolution && !fullLoaded && (
+              <Tooltip
+                label={`Load full resolution · ${formatBytes(image.size)}`}
+                placement="bottom"
+              >
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet"
+                  onClick={() => setFullRequested(true)}
+                  disabled={fullRequested}
+                  aria-label={`Load full resolution, ${formatBytes(image.size)}`}
+                >
+                  {fullRequested ? (
+                    <LoaderCircle size={17} className="spin" aria-hidden="true" />
+                  ) : (
+                    <Maximize2 size={17} aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip label="Download original" placement="bottom">
+              <a
+                className="icon-button icon-button--quiet"
+                href={image.urls.image}
+                download={fileName(image.path)}
+                aria-label="Download original"
+              >
+                <Download size={17} aria-hidden="true" />
+              </a>
+            </Tooltip>
+            <Tooltip label="Delete image" placement="bottom">
+              <button
+                type="button"
+                className="icon-button icon-button--quiet icon-button--danger"
+                onClick={() => setConfirmingDelete(true)}
+                disabled={deleting}
+                aria-label="Delete image"
+              >
+                <Trash2 size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Close (Esc)" placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                onClick={onClose}
+                aria-label="Close image detail"
+                ref={closeRef}
+                disabled={deleting}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
+        </header>
+
+        <div className="image-detail__stage">
           <div
             className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
               fullLoaded ? "is-full-ready" : ""
@@ -380,110 +487,10 @@ export function ImageDetailDrawer({
                 />
               )}
             </div>
-            <div className="viewer__bar">
-              <span className="viewer__quality">
-                {fullLoaded
-                  ? `Full ${image.width} × ${image.height}`
-                  : `Preview ${preview.width} × ${preview.height} WebP`}
-              </span>
-              {position !== undefined && total !== undefined && total > 0 && (
-                <span className="viewer__count">
-                  {position} / {total}
-                </span>
-              )}
-              {offersFullResolution && !fullLoaded && (
-                <button
-                  type="button"
-                  className="viewer__button"
-                  onClick={() => setFullRequested(true)}
-                  disabled={fullRequested}
-                >
-                  {fullRequested ? (
-                    <LoaderCircle size={13} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Maximize2 size={13} aria-hidden="true" />
-                  )}
-                  {fullRequested
-                    ? "Loading…"
-                    : `Full · ${formatBytes(image.size)}`}
-                </button>
-              )}
-            </div>
-          </div>
-          {(onPrevious || onNext) && (
-            <div className="viewer-nav">
-              <button
-                type="button"
-                className="viewer-nav__button viewer-nav__button--previous"
-                onClick={() => onPrevious?.()}
-                disabled={!onPrevious || deleting}
-                aria-label="Previous image"
-                title="Previous image (←)"
-              >
-                <ChevronLeft size={22} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="viewer-nav__button viewer-nav__button--next"
-                onClick={() => onNext?.()}
-                disabled={!onNext || deleting}
-                aria-label="Next image"
-                title="Next image (→)"
-              >
-                <ChevronRight size={22} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          <div className="image-detail__visual-meta">
-            <span className={`origin-badge origin-badge--${image.origin}`}>
-              {image.origin === "job" ? "Studio" : "Source"}
-            </span>
-            <span>
-              {image.width} × {image.height}
-            </span>
           </div>
         </div>
 
         <aside className="image-detail__drawer" ref={drawerRef}>
-          <div className="image-detail__header">
-            <div>
-              <p className="eyebrow">Generation detail</p>
-              <h2 id="image-detail-title" title={image.path}>
-                {fileName(image.path)}
-              </h2>
-            </div>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={onClose}
-              aria-label="Close image detail"
-              ref={closeRef}
-              disabled={deleting}
-            >
-              <X size={19} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="image-detail__actions">
-            <a
-              className="button button--primary"
-              href={image.urls.image}
-              download={fileName(image.path)}
-            >
-              <Download size={16} aria-hidden="true" />
-              Download
-            </a>
-            <button
-              type="button"
-              className="button button--danger-quiet"
-              onClick={() => setConfirmingDelete(true)}
-              disabled={deleting}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-              Delete
-            </button>
-          </div>
-
           {confirmingDelete && (
             <div className="delete-confirmation" role="alert">
               <CircleAlert size={18} aria-hidden="true" />
@@ -543,7 +550,7 @@ export function ImageDetailDrawer({
             </div>
             <div>
               <dt>Path</dt>
-              <dd title={image.path}>{image.path}</dd>
+              <dd>{image.path}</dd>
             </div>
           </dl>
 
@@ -610,7 +617,7 @@ export function ImageDetailDrawer({
                 {summary.rows.map((row) => (
                   <div key={row.label}>
                     <dt>{row.label}</dt>
-                    <dd title={row.value}>{row.value}</dd>
+                    <dd>{row.value}</dd>
                   </div>
                 ))}
               </dl>

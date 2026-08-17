@@ -3,6 +3,7 @@ import { Activity, CircleAlert, ListTodo, Radio, RefreshCw } from "lucide-react"
 import { formatDuration } from "../lib/format";
 import { describeService, laneProgress } from "../lib/service";
 import type { JobCounts, ServiceStatus, StreamState } from "../types/api";
+import { Tooltip } from "./Tooltip";
 
 interface StatusBarProps {
   status: ServiceStatus | null;
@@ -47,37 +48,40 @@ export function StatusBar({
       <span className="status__pulse">
         <span className="status__dot" aria-hidden="true" />
         <span className="status__state">{service.label}</span>
-        <span
-          className={`status__link ${live ? "is-live" : ""}`}
-          title={
+        <Tooltip
+          label={
             live
               ? "Streaming live updates"
               : "Live stream unavailable — polling instead"
           }
+          placement="bottom"
         >
-          {live ? (
-            <Radio size={11} aria-hidden="true" />
-          ) : (
-            <RefreshCw size={11} aria-hidden="true" />
-          )}
-          {live ? "Live" : "Polling"}
-        </span>
+          <span className={`status__link ${live ? "is-live" : ""}`}>
+            {live ? (
+              <Radio size={11} aria-hidden="true" />
+            ) : (
+              <RefreshCw size={11} aria-hidden="true" />
+            )}
+            {live ? "Live" : "Polling"}
+          </span>
+        </Tooltip>
       </span>
 
       <span className="status__feed" aria-live="polite">
         {degraded ? (
-          <span
-            className="status__stage status__stage--error"
-            title={status?.last_error ?? undefined}
-          >
-            <CircleAlert size={12} aria-hidden="true" />
-            <span>{status?.last_error}</span>
-          </span>
+          <Tooltip label={status?.last_error ?? ""} placement="bottom">
+            <span className="status__stage status__stage--error">
+              <CircleAlert size={12} aria-hidden="true" />
+              <span>{status?.last_error}</span>
+            </span>
+          </Tooltip>
         ) : stage ? (
-          <span className="status__stage" title={stage}>
-            <Activity size={12} aria-hidden="true" />
-            <span>{stage}</span>
-          </span>
+          <Tooltip label={stage} placement="bottom">
+            <span className="status__stage">
+              <Activity size={12} aria-hidden="true" />
+              <span>{stage}</span>
+            </span>
+          </Tooltip>
         ) : uptime ? (
           <span className="status__stage status__stage--quiet">
             <span>Up {uptime}</span>
@@ -98,22 +102,27 @@ export function StatusBar({
         </span>
       )}
 
-      <button
-        type="button"
-        className={`status__queue ${queueOpen ? "is-open" : ""}`}
-        onClick={onToggleQueue}
-        aria-expanded={queueOpen}
-        aria-label={`${queueOpen ? "Hide" : "Show"} the job queue`}
+      <Tooltip
+        label={queueOpen ? "Hide the job queue" : "Show the job queue"}
+        placement="bottom"
       >
-        <ListTodo size={15} aria-hidden="true" />
-        <span>Queue</span>
-        {active > 0 && (
-          <span className="status__badge">
-            {active}
-            <span className="sr-only"> active jobs</span>
-          </span>
-        )}
-      </button>
+        <button
+          type="button"
+          className={`status__queue ${queueOpen ? "is-open" : ""}`}
+          onClick={onToggleQueue}
+          aria-expanded={queueOpen}
+          aria-label={`${queueOpen ? "Hide" : "Show"} the job queue`}
+        >
+          <ListTodo size={15} aria-hidden="true" />
+          <span>Queue</span>
+          {active > 0 && (
+            <span className="status__badge">
+              {active}
+              <span className="sr-only"> active jobs</span>
+            </span>
+          )}
+        </button>
+      </Tooltip>
     </div>
   );
 }

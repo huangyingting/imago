@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode } from "react";
 
 import { useTheme } from "../hooks/useTheme";
 import type { ViewId } from "../types/api";
+import { Tooltip } from "./Tooltip";
 
 interface AppShellProps {
   view: ViewId;
@@ -80,19 +81,20 @@ function ThemeToggle({
 }) {
   const label = theme === "light" ? "Switch to dark theme" : "Switch to light theme";
   return (
-    <button
-      type="button"
-      className="theme-toggle"
-      onClick={onToggle}
-      aria-label={label}
-      title={label}
-    >
-      {theme === "light" ? (
-        <Moon size={16} aria-hidden="true" />
-      ) : (
-        <Sun size={16} aria-hidden="true" />
-      )}
-    </button>
+    <Tooltip label={label} placement="bottom">
+      <button
+        type="button"
+        className="theme-toggle"
+        onClick={onToggle}
+        aria-label={label}
+      >
+        {theme === "light" ? (
+          <Moon size={16} aria-hidden="true" />
+        ) : (
+          <Sun size={16} aria-hidden="true" />
+        )}
+      </button>
+    </Tooltip>
   );
 }
 

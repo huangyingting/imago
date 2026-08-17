@@ -1,0 +1,218 @@
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { createPortal } from "react-dom";
+
+type Placement = "top" | "bottom" | "left" | "right";
+
+interface TooltipProps {
+  label: ReactNode;
+  placement?: Placement;
+  /** Milliseconds of hover before the bubble appears. */
+  delay?: number;
+  children: ReactElement;
+}
+
+const GAP = 9;
+const EDGE = 8;
+
+interface Position {
+  x: number;
+  y: number;
+  placement: Placement;
+}
+
+function place(
+  anchor: DOMRect,
+  bubble: DOMRect,
+  preferred: Placement,
+): Position {
+  const fits = {
+    top: anchor.top - bubble.height - GAP >= EDGE,
+    bottom: anchor.bottom + bubble.height + GAP <= window.innerHeight - EDGE,
+    left: anchor.left - bubble.width - GAP >= EDGE,
+    right: anchor.right + bubble.width + GAP <= window.innerWidth - EDGE,
+  };
+  const opposite: Record<Placement, Placement> = {
+    top: "bottom",
+    bottom: "top",
+    left: "right",
+    right: "left",
+  };
+  const placement = fits[preferred] ? preferred : opposite[preferred];
+  const clamp = (value: number, size: number, limit: number) =>
+    Math.max(EDGE, Math.min(value, limit - size - EDGE));
+
+  if (placement === "top" || placement === "bottom") {
+    return {
+      placement,
+      x: clamp(
+        anchor.left + anchor.width / 2 - bubble.width / 2,
+        bubble.width,
+        window.innerWidth,
+      ),
+      y:
+        placement === "top"
+          ? anchor.top - bubble.height - GAP
+          : anchor.bottom + GAP,
+    };
+  }
+  return {
+    placement,
+    x:
+      placement === "left"
+        ? anchor.left - bubble.width - GAP
+        : anchor.right + GAP,
+    y: clamp(
+      anchor.top + anchor.height / 2 - bubble.height / 2,
+      bubble.height,
+      window.innerHeight,
+    ),
+  };
+}
+
+/**
+ * Hover and focus tooltip that replaces the platform `title` bubble, so hints
+ * appear instantly and share the interface typography.
+ *
+ * The bubble is decorative: interactive anchors carry their own accessible
+ * name, so it is hidden from assistive technology rather than duplicated.
+ * Coordinates are written through the CSSOM instead of a `style` attribute,
+ * which keeps the strict `style-src 'self'` policy intact.
+ */
+export function Tooltip({
+  label,
+  placement = "top",
+  delay = 140,
+  children,
+}: TooltipProps) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLElement | null>(null);
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const id = `${useId()}-tip`;
+
+  const cancel = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const hide = useCallback(() => {
+    cancel();
+    setOpen(false);
+  }, [cancel]);
+
+  const show = useCallback(
+    (immediate: boolean) => {
+      cancel();
+      if (immediate || delay <= 0) {
+        setOpen(true);
+        return;
+      }
+      timerRef.current = window.setTimeout(() => setOpen(true), delay);
+    },
+    [cancel, delay],
+  );
+
+  useEffect(() => cancel, [cancel]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const reposition = () => {
+      const anchor = anchorRef.current?.getBoundingClientRect();
+      const bubble = bubbleRef.current;
+      if (!anchor || !bubble) {
+        return;
+      }
+      const next = place(anchor, bubble.getBoundingClientRect(), placement);
+      bubble.style.setProperty("--tip-x", `${Math.round(next.x)}px`);
+      bubble.style.setProperty("--tip-y", `${Math.round(next.y)}px`);
+      bubble.dataset.placement = next.placement;
+      bubble.dataset.ready = "true";
+    };
+    reposition();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        hide();
+      }
+    };
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [hide, open, placement]);
+
+  if (!isValidElement(children)) {
+    return children;
+  }
+
+  const child = Children.only(children) as ReactElement<
+    Record<string, unknown> & { ref?: Ref<HTMLElement> }
+  >;
+  const childProps = child.props;
+
+  const wrap =
+    (name: string, handler: (event: never) => void) =>
+    (event: never) => {
+      (childProps[name] as ((event: never) => void) | undefined)?.(event);
+      handler(event);
+    };
+
+  const anchor = cloneElement(child, {
+    ref: (node: HTMLElement | null) => {
+      anchorRef.current = node;
+      const ref = childProps.ref;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref && typeof ref === "object") {
+        (ref as { current: HTMLElement | null }).current = node;
+      }
+    },
+    onPointerEnter: wrap("onPointerEnter", (event: PointerEvent) => {
+      if (event.pointerType !== "touch") {
+        show(false);
+      }
+    }),
+    onPointerLeave: wrap("onPointerLeave", hide),
+    onPointerDown: wrap("onPointerDown", hide),
+    onFocus: wrap("onFocus", () => show(true)),
+    onBlur: wrap("onBlur", hide),
+  });
+
+  return (
+    <>
+      {anchor}
+      {open &&
+        createPortal(
+          <div
+            className="tooltip"
+            id={id}
+            role="tooltip"
+            aria-hidden="true"
+            ref={bubbleRef}
+          >
+            {label}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

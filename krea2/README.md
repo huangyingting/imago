@@ -866,17 +866,27 @@ restores the published defaults after an edit. Composing and watching share one
 page: a single sticky top bar carries navigation together with service state,
 the current stage, and background lane progress drawn as a hairline along its
 bottom edge, and its Queue button opens a right-side drawer with the source or
-theme lane above a dense, filterable list of submitted jobs whose rows expand
-for settings, timings, and outputs. Nothing floats over the canvas, so the
+theme lane above a dense, filterable list of submitted jobs. Queue rows lead
+with what the job produced — size, steps, seed, runtime, and output filenames —
+and expand for the prompt, timings, and the rest of the settings. The composer
+fills exactly one screen: a prompt canvas that grows to the available height
+sits beside a settings rail that scrolls on its own, so the page itself never
+gains a scrollbar on the desktop layout. Dropdown menus are rendered in a
+portal, so no panel can clip them. Nothing floats over the canvas, so the
 workspace below the bar is entirely content. Legacy `#create` and `#queue` links still
-resolve, with `#queue` opening the drawer. The
+resolve, with `#queue` opening the drawer. Every hint uses an in-app tooltip
+instead of the platform `title` bubble, so hints appear instantly and share the
+interface typography. The
 interface subscribes to `GET /v1/events`, so worker progress, queue
 transitions, and new images are pushed rather than polled; job outcomes surface
 as keyed notifications. Polling resumes
 automatically only when the stream is unavailable. Gallery tiles stream 256/512
 px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
 preview, and the original file is fetched only when the full resolution or a
-download is requested. The interface ships a light and a dark
+download is requested. The image dialog keeps every control — browsing, full
+resolution, download, delete, and close — on one icon toolbar above the
+artwork, so nothing overlaps the image and the metadata column scrolls
+independently beside it. The interface ships a light and a dark
 theme in an "aurora studio" look — cool graphite neutrals lit by a fixed
 violet-to-cyan gradient field, soft squircle surfaces, pill controls, and a
 violet-to-fuchsia accent ramp — with locally vendored Inter and Space Mono

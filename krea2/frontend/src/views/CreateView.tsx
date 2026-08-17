@@ -17,6 +17,7 @@ import {
 } from "react";
 
 import { Select } from "../components/Select";
+import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import {
@@ -308,27 +309,31 @@ export function CreateView({
 
   return (
     <div className="view create-view">
-      <section className="create-hero">
-        <div className="create-hero__intro">
-          <p className="eyebrow">Local image generation</p>
-          <h1>
-            Turn an idea into
-            <span>something tangible.</span>
-          </h1>
-        </div>
+      <form
+        className="composer"
+        onSubmit={handleSubmit}
+        noValidate
+        ref={formRef}
+      >
+        <section className="composer__canvas panel">
+          <header className="composer__head">
+            <p className="eyebrow">Local image generation</p>
+            <h1>
+              Turn an idea into <span>something tangible.</span>
+            </h1>
+          </header>
 
-        <form
-          className="composer panel"
-          onSubmit={handleSubmit}
-          noValidate
-          ref={formRef}
-        >
-          <Field id="prompt" label="Describe your image" error={promptError}>
+          <Field
+            id="prompt"
+            label="Describe your image"
+            error={promptError}
+            className="field--grow"
+          >
             <div className="prompt-input">
               <textarea
                 id="prompt"
                 name="prompt"
-                rows={5}
+                rows={4}
                 value={values.prompt}
                 onChange={(event) => setField("prompt", event.target.value)}
                 onBlur={() => touch("prompt")}
@@ -346,7 +351,59 @@ export function CreateView({
             </div>
           </Field>
 
-          <div className="essential-controls">
+          {serviceWarning && (
+            <p className="composer__service-note" role="status">
+              <CircleAlert size={15} aria-hidden="true" />
+              {serviceWarning}
+            </p>
+          )}
+
+          {(attempted && !validation.payload) || submitError ? (
+            <div className="composer__error-summary" role="alert">
+              <CircleAlert size={17} aria-hidden="true" />
+              <span>
+                {submitError ??
+                  "Review the highlighted fields before generating."}
+              </span>
+            </div>
+          ) : null}
+
+          <div className="composer__footer">
+            <p>
+              Images stay local.{" "}
+              {dirty ? (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={resetToDefaults}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  Reset to service defaults
+                </button>
+              ) : defaults ? (
+                "Settings match the service defaults."
+              ) : (
+                "Blank settings inherit service defaults."
+              )}
+            </p>
+            <button
+              type="submit"
+              className="button button--primary button--generate"
+              disabled={submitting}
+            >
+              {submitting ? (
+                <LoaderCircle className="spin" size={18} aria-hidden="true" />
+              ) : (
+                <Sparkles size={18} aria-hidden="true" />
+              )}
+              {submitting ? "Submitting…" : "Generate"}
+            </button>
+          </div>
+        </section>
+
+        <aside className="composer__rail panel">
+          <div className="composer__rail-scroll">
+            <div className="essential-controls">
             <Field id="size-preset" label="Size preset">
               <Select
                 id="size-preset"
@@ -479,19 +536,20 @@ export function CreateView({
                     seedHint,
                   )}
                 />
-                <button
-                  type="button"
-                  onClick={() => setField("seed", "random")}
-                  aria-label="Use a random seed"
-                  title="Use a random seed"
-                >
-                  <Dices size={17} aria-hidden="true" />
-                </button>
+                <Tooltip label="Use a random seed" placement="left">
+                  <button
+                    type="button"
+                    onClick={() => setField("seed", "random")}
+                    aria-label="Use a random seed"
+                  >
+                    <Dices size={17} aria-hidden="true" />
+                  </button>
+                </Tooltip>
               </div>
             </Field>
-          </div>
+            </div>
 
-          <div className="advanced">
+            <div className="advanced">
             <button
               type="button"
               className="advanced__toggle"
@@ -500,13 +558,13 @@ export function CreateView({
               aria-controls="advanced-controls"
             >
               <span>
-                <SlidersHorizontal size={17} aria-hidden="true" />
-                Advanced controls
+                <SlidersHorizontal size={16} aria-hidden="true" />
+                Advanced
               </span>
               <span className="advanced__toggle-meta">
-                {defaults ? "Prefilled from the service" : "Inherited from the service"}
+                <span>{defaults ? "Prefilled" : "Inherited"}</span>
                 <ChevronDown
-                  size={17}
+                  size={16}
                   className={advancedOpen ? "rotate" : undefined}
                   aria-hidden="true"
                 />
@@ -717,59 +775,10 @@ export function CreateView({
                 </div>
               </div>
             )}
-          </div>
-
-          {serviceWarning && (
-            <p className="composer__service-note" role="status">
-              <CircleAlert size={15} aria-hidden="true" />
-              {serviceWarning}
-            </p>
-          )}
-
-          {(attempted && !validation.payload) || submitError ? (
-            <div className="composer__error-summary" role="alert">
-              <CircleAlert size={17} aria-hidden="true" />
-              <span>
-                {submitError ??
-                  "Review the highlighted fields before generating."}
-              </span>
             </div>
-          ) : null}
-
-          <div className="composer__footer">
-            <p>
-              Images stay local.{" "}
-              {dirty ? (
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={resetToDefaults}
-                >
-                  <RotateCcw size={13} aria-hidden="true" />
-                  Reset to service defaults
-                </button>
-              ) : defaults ? (
-                "Settings match the service defaults."
-              ) : (
-                "Blank settings inherit service defaults."
-              )}
-            </p>
-            <button
-              type="submit"
-              className="button button--primary button--generate"
-              disabled={submitting}
-            >
-              {submitting ? (
-                <LoaderCircle className="spin" size={18} aria-hidden="true" />
-              ) : (
-                <Sparkles size={18} aria-hidden="true" />
-              )}
-              {submitting ? "Submitting…" : "Generate"}
-            </button>
           </div>
-        </form>
-      </section>
-
+        </aside>
+      </form>
     </div>
   );
 }

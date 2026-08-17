@@ -58,6 +58,7 @@
 
   --gutter: clamp(18px, 3vw, 44px);
   --topbar-h: 62px;
+  --main-pad: clamp(18px, 2.6vw, 32px);
   --page: 1200px;
   --page-wide: 1560px;
 
@@ -107,6 +108,9 @@
     0 18px 40px -30px rgba(12, 14, 26, 0.45);
   --shadow-pop: 0 30px 70px -32px rgba(12, 14, 26, 0.5);
   --scrim: rgba(10, 10, 20, 0.6);
+  --tip-bg: #16182a;
+  --tip-line: #2a2d44;
+  --tip-ink: #f4f5fb;
 }
 
 [data-theme="dark"] {
@@ -144,6 +148,9 @@
     0 20px 40px -30px rgba(0, 0, 0, 0.95);
   --shadow-pop: 0 34px 80px -34px rgba(0, 0, 0, 0.95);
   --scrim: rgba(4, 4, 10, 0.76);
+  --tip-bg: #262a3d;
+  --tip-line: #3a3f57;
+  --tip-ink: #f4f5fb;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -182,6 +189,9 @@
       0 20px 40px -30px rgba(0, 0, 0, 0.95);
     --shadow-pop: 0 34px 80px -34px rgba(0, 0, 0, 0.95);
     --scrim: rgba(4, 4, 10, 0.76);
+    --tip-bg: #262a3d;
+    --tip-line: #3a3f57;
+    --tip-ink: #f4f5fb;
   }
 }
 
@@ -468,7 +478,7 @@ textarea {
 
 .main-content {
   min-width: 0;
-  padding: clamp(24px, 3.4vw, 44px) var(--gutter) 64px;
+  padding: var(--main-pad) var(--gutter);
 }
 
 .main-content:focus {
@@ -500,6 +510,7 @@ textarea {
 
 .gallery-view {
   max-width: var(--page-wide);
+  padding-bottom: 40px;
 }
 
 .view-header {
@@ -745,6 +756,83 @@ textarea {
 
 .status--degraded .status__dot {
   background: var(--hot);
+}
+
+/* ------------------------------------------------------------------ tooltip */
+
+.tooltip {
+  position: fixed;
+  left: var(--tip-x, 0);
+  top: var(--tip-y, 0);
+  z-index: 200;
+  max-width: 34ch;
+  padding: 6px 10px;
+  background: var(--tip-bg);
+  border: 1px solid var(--tip-line);
+  border-radius: 9px;
+  box-shadow: var(--shadow-pop);
+  color: var(--tip-ink);
+  font-size: 0.74rem;
+  font-weight: 520;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  overflow-wrap: anywhere;
+}
+
+.tooltip[data-ready="true"] {
+  animation: tip-in 0.14s var(--ease) forwards;
+}
+
+.tooltip::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  background: inherit;
+  border: inherit;
+  transform: rotate(45deg);
+}
+
+.tooltip[data-placement="top"]::after {
+  left: 50%;
+  bottom: -4.5px;
+  margin-left: -4px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.tooltip[data-placement="bottom"]::after {
+  left: 50%;
+  top: -4.5px;
+  margin-left: -4px;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.tooltip[data-placement="left"]::after {
+  top: 50%;
+  right: -4.5px;
+  margin-top: -4px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.tooltip[data-placement="right"]::after {
+  top: 50%;
+  left: -4.5px;
+  margin-top: -4px;
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* --------------------------------------------------------------- side drawer */
@@ -1063,12 +1151,12 @@ textarea {
 }
 
 .select__menu {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  max-height: 244px;
+  position: fixed;
+  z-index: 90;
+  top: var(--menu-y, -999px);
+  left: var(--menu-x, 0);
+  width: var(--menu-w, 200px);
+  max-height: var(--menu-max, 244px);
   margin: 0;
   padding: 5px;
   overflow-y: auto;
@@ -1082,16 +1170,15 @@ textarea {
   animation: select-in 0.14s var(--ease) backwards;
 }
 
-.select--up .select__menu {
-  top: auto;
-  bottom: calc(100% + 6px);
+.select__menu[data-placement="up"] {
+  translate: 0 -100%;
   animation-name: select-in-up;
 }
 
 @keyframes select-in-up {
   from {
     opacity: 0;
-    translate: 0 4px;
+    translate: 0 calc(-100% + 4px);
   }
 }
 
@@ -1244,9 +1331,85 @@ textarea {
 /* ------------------------------------------------------------ create view */
 
 .create-view {
-  max-width: 900px;
+  max-width: 1240px;
   margin-inline: auto;
   width: 100%;
+  /* The composer is meant to sit inside one screen: it owns the viewport
+     height that is left over once the top bar and the page gutters are gone,
+     and only the settings rail scrolls. */
+  height: calc(100dvh - var(--topbar-h) - var(--main-pad) * 2);
+  min-height: 540px;
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(296px, 25vw, 352px);
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+}
+
+.composer__canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: clamp(18px, 2.1vw, 28px);
+}
+
+.composer__head {
+  display: grid;
+  gap: 6px;
+}
+
+.composer__head h1 {
+  font-size: clamp(1.5rem, 2.6vw, 2.2rem);
+  line-height: 1.1;
+}
+
+.composer__head h1 span {
+  background: var(--accent-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.field--grow {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.field--grow .prompt-input {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.field--grow .prompt-input textarea {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  resize: none;
+}
+
+.composer__rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.composer__rail-scroll {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: clamp(16px, 1.8vw, 22px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .composer__service-note {
@@ -1265,37 +1428,10 @@ textarea {
   flex: none;
 }
 
-.create-hero {
-  display: grid;
-  gap: clamp(24px, 3vw, 40px);
-}
-
-.create-hero__intro {
-  display: grid;
-  gap: 16px;
-  align-content: start;
-  max-width: 46ch;
-}
-
-.create-hero__intro h1 span {
-  display: block;
-  width: fit-content;
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.composer {
-  display: grid;
-  gap: 20px;
-  padding: clamp(20px, 2.4vw, 30px);
-}
-
 .essential-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 
 .dimension-fields {
@@ -1328,8 +1464,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 13px 16px;
+  gap: 12px;
+  padding: 12px 14px;
   background: none;
   border: 0;
   color: var(--ink);
@@ -1348,7 +1484,8 @@ textarea {
 .advanced__toggle-meta {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  white-space: nowrap;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 0.62rem;
@@ -1366,15 +1503,15 @@ textarea {
 }
 
 .advanced__panel {
-  padding: 4px 16px 18px;
+  padding: 2px 14px 16px;
   border-top: 1px solid var(--line);
 }
 
 .advanced-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
-  padding-top: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-top: 14px;
 }
 
 .composer__error-summary {
@@ -1710,16 +1847,12 @@ textarea {
   --row: var(--hot);
 }
 
-/* The queue lives in a narrow drawer, so rows stack rather than truncate. */
+/* Rows lead with what the job produced — the prompt only shows once expanded. */
 .job-row__summary {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    "state prompt chevron"
-    ".     meta   time";
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 12px;
-  row-gap: 3px;
+  gap: 10px;
   width: 100%;
   padding: 9px 12px;
   background: none;
@@ -1731,7 +1864,6 @@ textarea {
 }
 
 .job-row__state {
-  grid-area: state;
   display: inline-flex;
   color: var(--row);
 }
@@ -1748,26 +1880,54 @@ textarea {
   overflow: hidden;
 }
 
-.job-row__prompt {
+.job-row__lead {
+  display: grid;
+  gap: 2px;
   min-width: 0;
-  font-size: var(--step-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.job-row__meta {
-  color: var(--muted);
+.job-row__facts-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.68rem;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.job-row__fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.job-row__dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.job-row__sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--step-1);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 46ch;
 }
 
-.job-row__meta--error {
+.job-row__sub svg {
+  flex: none;
+}
+
+.job-row__sub--error {
   color: var(--hot);
 }
 
@@ -1781,24 +1941,6 @@ textarea {
 .job-row__chevron {
   color: var(--muted);
   transition: transform 0.18s var(--ease);
-}
-
-.job-row__prompt {
-  grid-area: prompt;
-}
-
-.job-row__chevron {
-  grid-area: chevron;
-}
-
-.job-row__meta {
-  grid-area: meta;
-  max-width: 100%;
-}
-
-.job-row__summary > time {
-  grid-area: time;
-  text-align: right;
 }
 
 .lane__stats {
@@ -1828,8 +1970,16 @@ textarea {
   }
 }
 
-.job-row__full {
+.job-row__label {
   padding-top: 11px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.job-row__full {
   font-size: var(--step-2);
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -2263,12 +2413,14 @@ textarea {
 }
 
 .image-detail {
-  --detail-max: min(92vh, 940px, calc(100vh - 2 * clamp(0px, 3vw, 40px)));
-  --viewer-max: calc(var(--detail-max) - 40px);
+  --detail-max: min(92vh, 960px, calc(100vh - 2 * clamp(0px, 3vw, 40px)));
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(330px, 0.85fr);
-  grid-template-rows: minmax(0, 1fr);
-  width: min(1360px, 100%);
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.85fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "bar bar"
+    "stage info";
+  width: min(1320px, 100%);
   height: var(--detail-max);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -2277,67 +2429,135 @@ textarea {
   overflow: hidden;
 }
 
-.image-detail__visual {
-  position: relative;
+/* Every control lives on one bar so nothing ever sits on top of the image. */
+.image-detail__bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.image-detail__nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.image-detail__count {
+  min-width: 6ch;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.image-detail__title {
   display: grid;
-  place-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.image-detail__title h2 {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.image-detail__title p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.image-detail__title .origin-badge {
+  position: static;
+}
+
+.image-detail__quality {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.image-detail__tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.icon-button--danger:hover:not(:disabled) {
+  color: var(--hot);
+  border-color: color-mix(in srgb, var(--hot) 45%, transparent);
+}
+
+.image-detail__stage {
+  grid-area: stage;
+  position: relative;
   min-height: 0;
-  padding: 18px;
+  min-width: 0;
+  padding: 16px;
   background: var(--mat);
 }
 
 .viewer {
   position: relative;
-  display: grid;
-  place-items: center;
   width: 100%;
   height: 100%;
   min-height: 0;
 }
 
+/* Layers are stacked and contained, so the frame follows the real aspect
+   ratio of the image without locking itself to a square. */
 .viewer__frame {
   position: relative;
-  display: inline-block;
-  max-width: 100%;
-  line-height: 0;
+  width: 100%;
+  height: 100%;
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
-.viewer__layer--preview {
-  position: relative;
-  z-index: 1;
-  display: block;
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: var(--viewer-max);
+.viewer__layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  opacity: 0;
   transition: opacity 0.35s var(--ease);
+}
+
+.viewer__layer--preview {
+  z-index: 1;
+  opacity: 0;
 }
 
 .viewer__layer--placeholder {
-  position: absolute;
-  inset: 0;
   z-index: 0;
-  width: 100%;
-  height: 100%;
   object-fit: cover;
-  filter: blur(14px);
-  transform: scale(1.06);
-  transition: opacity 0.35s var(--ease);
+  filter: blur(22px);
+  transform: scale(1.08);
+  opacity: 0.55;
 }
 
 .viewer__layer--full {
-  position: absolute;
-  inset: 0;
   z-index: 2;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   opacity: 0;
-  transition: opacity 0.35s var(--ease);
 }
 
 .viewer__layer--preview.is-loaded,
@@ -2350,132 +2570,13 @@ textarea {
   opacity: 0;
 }
 
-.viewer__bar {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px 6px 14px;
-  background: color-mix(in srgb, var(--mat) 78%, transparent);
-  border: 1px solid rgba(244, 241, 234, 0.16);
-  border-radius: 999px;
-  color: #efece4;
-  transform: translateX(-50%);
-  backdrop-filter: blur(8px);
-}
-
-.viewer__quality {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.viewer__count {
-  padding-left: 10px;
-  border-left: 1px solid rgba(244, 241, 234, 0.22);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-}
-
-.viewer-nav {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px;
-  pointer-events: none;
-}
-
-.viewer-nav__button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 46px;
-  background: color-mix(in srgb, var(--mat) 72%, transparent);
-  border: 1px solid rgba(244, 241, 234, 0.18);
-  border-radius: 50%;
-  color: #efece4;
-  cursor: pointer;
-  pointer-events: auto;
-  backdrop-filter: blur(8px);
-  transition:
-    background-color 0.16s var(--ease),
-    transform 0.16s var(--ease),
-    opacity 0.16s var(--ease);
-}
-
-.viewer-nav__button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--mat) 92%, transparent);
-  transform: scale(1.06);
-}
-
-.viewer-nav__button:disabled {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.viewer__button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  background: rgba(244, 241, 234, 0.12);
-  border: 1px solid rgba(244, 241, 234, 0.2);
-  border-radius: 999px;
-  color: #efece4;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: background-color 0.16s var(--ease);
-}
-
-.viewer__button:hover:not(:disabled) {
-  background: rgba(244, 241, 234, 0.24);
-}
-
-.viewer__button:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.image-detail__visual-meta {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #efece4;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  letter-spacing: 0.1em;
-}
-
-.image-detail__visual-meta .origin-badge {
-  position: static;
-}
-
 .image-detail__drawer {
+  grid-area: info;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   min-height: 0;
-  padding: 24px;
+  padding: 18px;
   border-left: 1px solid var(--line);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2484,34 +2585,6 @@ textarea {
 
 .image-detail__drawer > * {
   flex: 0 0 auto;
-}
-
-.image-detail__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.image-detail__header > div {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-
-.image-detail__header h2 {
-  font-family: var(--font-mono);
-  font-size: 0.86rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
-  word-break: break-all;
-}
-
-.image-detail__actions {
-  display: flex;
-  gap: 9px;
-  flex-wrap: wrap;
 }
 
 .detail-divider {
@@ -2974,30 +3047,50 @@ textarea {
 
 /* ------------------------------------------------------------ responsive */
 
-@media (min-width: 1180px) {
-  .create-hero {
-    grid-template-columns: minmax(250px, 0.78fr) minmax(0, 1.5fr);
-    align-items: center;
-    gap: 44px;
-  }
-}
-
-/* Compose is a single focused block, so on tall screens it sits in the
-   optical centre instead of leaving a void under the form. */
-@media (min-width: 1180px) and (min-height: 820px) {
+/* Below the two-column breakpoint the composer stacks and the page — rather
+   than the rail — takes over the scrolling. */
+@media (max-width: 980px), (max-height: 620px) {
   .create-view {
-    min-height: calc(100vh - var(--topbar-h) - 140px);
-    display: grid;
-    align-content: center;
+    height: auto;
+    min-height: 0;
+    padding-bottom: 32px;
+  }
+
+  .composer {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .composer__rail {
+    overflow: visible;
+  }
+
+  .composer__rail-scroll {
+    overflow: visible;
+  }
+
+  .field--grow .prompt-input textarea {
+    min-height: 168px;
+  }
+
+  .essential-controls {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  }
+
+  .advanced-grid {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   }
 }
 
 @media (max-width: 1080px) {
   .image-detail {
-    --detail-max: 100vh;
-    --viewer-max: calc(54vh - 40px);
+    --detail-max: 100dvh;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "bar"
+      "stage"
+      "info";
     border-radius: 0;
   }
 
@@ -3005,8 +3098,12 @@ textarea {
     padding: 0;
   }
 
+  .image-detail__stage {
+    padding: 10px;
+  }
+
   .image-detail__drawer {
-    max-height: 46vh;
+    max-height: 44dvh;
     border-left: 0;
     border-top: 1px solid var(--line);
   }
@@ -3152,9 +3249,6 @@ textarea {
     display: none;
   }
 
-  .image-detail__actions .button {
-    flex: 1;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

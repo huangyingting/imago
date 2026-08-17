@@ -109,9 +109,10 @@ describe("CreateView defaults", () => {
     await harness.act(async () => {
       (preset as HTMLButtonElement).click();
     });
-    const options = [
-      ...harness.container.querySelectorAll(".select__option"),
-    ].map((node) => node.textContent);
+    // The menu is portalled to the body so no panel can clip it.
+    const options = [...document.querySelectorAll(".select__option")].map(
+      (node) => node.textContent,
+    );
     expect(options[0]).toBe("Service default2048 × 2048");
     harness.unmount();
   });
