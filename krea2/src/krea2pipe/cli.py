@@ -31,6 +31,7 @@ from .config import (
 )
 from .http_api import HttpApiServer, ImageCatalog, RuntimeStatus
 from .int8 import INT8_BACKENDS
+from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
@@ -1504,6 +1505,7 @@ def main(argv: list[str] | None = None) -> int:
                         runtime,
                         submitted_jobs,
                         cfg,
+                        labels=LabelStore(cfg.state_dir),
                     )
                 )
             if runtime is not None:

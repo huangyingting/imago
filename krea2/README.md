@@ -127,6 +127,32 @@ Jobs submitted over the HTTP API can override the switch per job with the
 `anatomy_review` parameter, and Krea2 Studio exposes it under **Advanced** in
 the composer.
 
+#### Labelled defect set
+
+Tuning a detector against renders nobody has adjudicated cannot work: an
+unlabelled control set makes a false flag and a real catch look identical, so
+every measured "detection rate" is unfalsifiable. The **Label** view in Krea2
+Studio exists to produce the missing ground truth. It draws 64 images at a
+time, shows them as a grid of toggles, and stores what you flag.
+
+Two decisions are deliberate:
+
+- **The batch is sampled at random, not taken newest-first.** Consecutive
+  renders share a prompt and a composition, so a contiguous slice describes one
+  corner of the corpus rather than the corpus.
+- **Every tile in a saved batch is recorded, not just the flagged ones.**
+  Unflagged images are stored as `clean`, because a detection rate is
+  meaningless without negatives and the negatives are what make the false-flag
+  rate measurable. Images already labelled are excluded from later batches, and
+  a revisited `defect` stays pre-selected so re-saving cannot silently
+  downgrade it.
+
+Labels are keyed by the image's path relative to the output directory rather
+than by image id, since ids derive from device and inode and change whenever a
+file is rewritten. They are persisted as JSON in
+`<state-dir>/anatomy-labels.json`, which is the file an offline scorer should
+read.
+
 ## Engineering documentation
 
 - [Design](docs/design.md): goals, constraints, configuration ownership, and
@@ -917,7 +943,8 @@ local proxy if another trust boundary is needed. Source service mode requires
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides a responsive Studio workspace and Gallery over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, and guarded image deletion. Studio reads
+jobs, generation metadata, downloads, guarded image deletion, and a Label view
+for building the anatomy defect set described above. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
 have applied, so the form shows real numbers instead of "Default" placeholders;
 the seed stays `random` because that is the configured value, and a reset link
@@ -1048,6 +1075,9 @@ with the previous code and configuration before restarting the old service.
 | `GET /v1/images/{id}/thumbnail?max_side=512` | Cached WebP thumbnail; defaults to 512 and accepts 1–1024 without upscaling |
 | `GET /v1/images/{id}/generation-data` | Extract the embedded krea2pipe reproducibility manifest as JSON |
 | `DELETE /v1/images/{id}` | Permanently remove the image and cached thumbnails |
+| `GET /v1/labels/batch?size=64` | Random unlabelled images to review; `size` defaults to 64 and accepts 1–256. `include_labelled=true` draws from the whole catalog and returns each image's existing `verdict` |
+| `GET /v1/labels` | Every stored label plus per-verdict counts |
+| `POST /v1/labels` | Store a batch of `{"path":…,"verdict":…}` records; verdicts are `defect`, `clean`, or `skip` |
 
 ```bash
 curl http://127.0.0.1:8787/health
@@ -1075,6 +1105,14 @@ curl -o thumbnail.webp \
   'http://127.0.0.1:8787/v1/images/IMAGE_ID/thumbnail?max_side=1024'
 curl http://127.0.0.1:8787/v1/images/IMAGE_ID/generation-data
 curl -X DELETE http://127.0.0.1:8787/v1/images/IMAGE_ID
+curl 'http://127.0.0.1:8787/v1/labels/batch?size=64'
+curl http://127.0.0.1:8787/v1/labels
+curl -X POST http://127.0.0.1:8787/v1/labels \
+  -H 'Content-Type: application/json' \
+  --data '{"labels":[
+    {"path":"AIID/2026-08-17-041648.jpg","verdict":"defect"},
+    {"path":"AIID/2026-08-17-044933.jpg","verdict":"clean"}
+  ]}'
 ```
 
 JSON errors consistently use

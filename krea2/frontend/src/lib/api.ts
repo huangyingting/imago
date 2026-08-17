@@ -4,6 +4,10 @@ import type {
   HealthResponse,
   ImagesResponse,
   JobResponse,
+  LabelBatchResponse,
+  LabelSaveResponse,
+  LabelsResponse,
+  LabelVerdict,
   JobsResponse,
   JobSubmission,
   ServiceStatus,
@@ -256,6 +260,34 @@ export const api = {
     signal?: AbortSignal,
   ): Promise<GenerationData> {
     return requestJson(url, { signal });
+  },
+
+  labelBatch(
+    size = 64,
+    includeLabelled = false,
+    signal?: AbortSignal,
+  ): Promise<LabelBatchResponse> {
+    const search = new URLSearchParams({ size: String(size) });
+    if (includeLabelled) {
+      search.set("include_labelled", "true");
+    }
+    return requestJson(`/v1/labels/batch?${search.toString()}`, { signal });
+  },
+
+  labels(signal?: AbortSignal): Promise<LabelsResponse> {
+    return requestJson("/v1/labels", { signal });
+  },
+
+  saveLabels(
+    labels: { path: string; verdict: LabelVerdict; note?: string }[],
+    signal?: AbortSignal,
+  ): Promise<LabelSaveResponse> {
+    return requestJson("/v1/labels", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ labels }),
+      signal,
+    });
   },
 
   async deleteImage(id: string, signal?: AbortSignal): Promise<void> {

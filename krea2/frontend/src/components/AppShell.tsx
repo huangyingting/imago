@@ -1,4 +1,4 @@
-import { Images, Moon, Sparkles, Sun } from "lucide-react";
+import { ClipboardCheck, Images, Moon, Sparkles, Sun } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
 import { useTheme } from "../hooks/useTheme";
@@ -24,6 +24,7 @@ interface NavigationItem {
 const NAVIGATION: NavigationItem[] = [
   { id: "studio", label: "Studio", icon: Sparkles },
   { id: "gallery", label: "Gallery", icon: Images },
+  { id: "label", label: "Label", icon: ClipboardCheck },
 ];
 
 function Brand() {
