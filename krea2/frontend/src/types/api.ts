@@ -1,4 +1,4 @@
-export type ViewId = "studio" | "gallery";
+export type ViewId = "studio" | "gallery" | "label";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed";
 
@@ -161,6 +161,44 @@ export interface ImageRecord {
 export interface ImagesResponse {
   images: ImageRecord[];
   next_cursor: string | null;
+}
+
+export type LabelVerdict = "defect" | "clean" | "skip";
+
+export interface LabelRecord {
+  path: string;
+  verdict: LabelVerdict;
+  note: string;
+  labelled_at: string;
+}
+
+export interface LabelSummary {
+  defect: number;
+  clean: number;
+  skip: number;
+  total: number;
+}
+
+/** A batch image is a catalog record plus any verdict already recorded. */
+export interface LabelCandidate extends ImageRecord {
+  verdict: LabelVerdict | null;
+}
+
+export interface LabelBatchResponse {
+  images: LabelCandidate[];
+  remaining: number;
+  total: number;
+  summary: LabelSummary;
+}
+
+export interface LabelsResponse {
+  labels: LabelRecord[];
+  summary: LabelSummary;
+}
+
+export interface LabelSaveResponse {
+  saved: number;
+  summary: LabelSummary;
 }
 
 export type GenerationData = Record<string, unknown>;

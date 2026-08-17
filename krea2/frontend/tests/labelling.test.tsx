@@ -1,0 +1,163 @@
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "../src/lib/api";
+import { LabelView } from "../src/views/LabelView";
+import type { LabelBatchResponse, LabelCandidate } from "../src/types/api";
+import { render, type RenderHarness } from "./harness";
+
+function makeCandidate(
+  index: number,
+  overrides: Partial<LabelCandidate> = {},
+): LabelCandidate {
+  return {
+    id: `image-${index}`,
+    origin: "source",
+    path: `VM01/${index}.jpg`,
+    width: 1024,
+    height: 1024,
+    format: "jpeg",
+    size: 1_000_000,
+    modified_at: "2026-08-17T10:44:40Z",
+    urls: {
+      image: `/v1/images/image-${index}`,
+      thumbnail: `/v1/images/image-${index}/thumbnail`,
+      generation_data: `/v1/images/image-${index}/generation-data`,
+    },
+    verdict: null,
+    ...overrides,
+  };
+}
+
+function makeBatch(
+  images: LabelCandidate[],
+  overrides: Partial<LabelBatchResponse> = {},
+): LabelBatchResponse {
+  return {
+    images,
+    remaining: 100,
+    total: 164,
+    summary: { defect: 0, clean: 0, skip: 0, total: 0 },
+    ...overrides,
+  };
+}
+
+/** Settles the batch request the view issues while mounting. */
+async function mount(element: ReactElement): Promise<RenderHarness> {
+  const harness = render(element);
+  await harness.act(async () => {
+    await Promise.resolve();
+  });
+  return harness;
+}
+
+function tiles(harness: RenderHarness): HTMLButtonElement[] {
+  return Array.from(
+    harness.container.querySelectorAll<HTMLButtonElement>(".labelling__tile"),
+  );
+}
+
+function saveButton(harness: RenderHarness): HTMLButtonElement | null {
+  return harness.container.querySelector<HTMLButtonElement>(".button--primary");
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("LabelView", () => {
+  it("saves every tile, recording the unflagged ones as clean", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(
+      makeBatch([makeCandidate(0), makeCandidate(1)]),
+    );
+    const save = vi.spyOn(api, "saveLabels").mockResolvedValue({
+      saved: 2,
+      summary: { defect: 1, clean: 1, skip: 0, total: 2 },
+    });
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    await harness.act(async () => {
+      tiles(harness)[0]?.click();
+    });
+    await harness.act(async () => {
+      saveButton(harness)?.click();
+    });
+
+    // The negatives are the half that makes a false-flag rate measurable, so
+    // an unflagged tile must be saved rather than left absent.
+    expect(save).toHaveBeenCalledWith([
+      { path: "VM01/0.jpg", verdict: "defect" },
+      { path: "VM01/1.jpg", verdict: "clean" },
+    ]);
+  });
+
+  it("toggles a flag off again", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
+    const save = vi.spyOn(api, "saveLabels").mockResolvedValue({
+      saved: 1,
+      summary: { defect: 0, clean: 1, skip: 0, total: 1 },
+    });
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    await harness.act(async () => {
+      tiles(harness)[0]?.click();
+    });
+    expect(tiles(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
+
+    await harness.act(async () => {
+      tiles(harness)[0]?.click();
+    });
+    await harness.act(async () => {
+      saveButton(harness)?.click();
+    });
+
+    expect(save).toHaveBeenCalledWith([{ path: "VM01/0.jpg", verdict: "clean" }]);
+  });
+
+  it("keeps a defect verdict when an image is revisited", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(
+      makeBatch([makeCandidate(0, { verdict: "defect" })]),
+    );
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+
+    // Pre-selected, so saving the batch cannot silently downgrade it to clean.
+    expect(tiles(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("reports a load failure instead of showing an empty grid", async () => {
+    vi.spyOn(api, "labelBatch").mockRejectedValue(new Error("service down"));
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+
+    expect(
+      harness.container.querySelector('[role="alert"]')?.textContent,
+    ).toContain("service down");
+  });
+
+  it("says so when nothing is left to label", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([], { remaining: 0 }));
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+
+    expect(harness.container.textContent).toContain(
+      "Every image has been labelled",
+    );
+  });
+
+  it("notifies when saving fails", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
+    vi.spyOn(api, "saveLabels").mockRejectedValue(new Error("disk full"));
+    const notify = vi.fn();
+
+    const harness = await mount(<LabelView onNotify={notify} />);
+    await harness.act(async () => {
+      saveButton(harness)?.click();
+    });
+
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: "error", description: "disk full" }),
+    );
+  });
+});

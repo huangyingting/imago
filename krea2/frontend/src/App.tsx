@@ -16,6 +16,7 @@ import { api } from "./lib/api";
 import type { Job, JobCounts, JobEvent, ServiceStatus } from "./types/api";
 import { CreateView } from "./views/CreateView";
 import { GalleryView, type GalleryFocus } from "./views/GalleryView";
+import { LabelView } from "./views/LabelView";
 
 const FALLBACK_POLL_MS = 5_000;
 
@@ -187,6 +188,7 @@ export default function App() {
           onNotify={notify}
         />
       )}
+      {view === "label" && <LabelView onNotify={notify} />}
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}
