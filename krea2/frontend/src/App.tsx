@@ -117,13 +117,14 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view]);
 
+  // Submitting already raises a notification, so the drawer stays under the
+  // reader's control instead of covering the composer they just used.
   const handleAccepted = (job: Job) => {
     setAcceptedJobs((current) => [
       job,
       ...current.filter((item) => item.id !== job.id),
     ]);
     setJobsVersion((version) => version + 1);
-    setQueueOpen(true);
   };
 
   const statusError = streamLive ? null : fallback.error;

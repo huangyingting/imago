@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
 import { api } from "../src/lib/api";
-import type { JobCounts, ServiceStatus } from "../src/types/api";
+import type { Job, JobCounts, ServiceStatus } from "../src/types/api";
 import { render } from "./harness";
 
 const STATUS: ServiceStatus = {
@@ -130,6 +130,51 @@ describe("queue drawer", () => {
     const harness = await mount();
 
     expect(harness.container.querySelector('[role="dialog"]')).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("stays closed when a prompt is submitted", async () => {
+    window.history.replaceState(null, "", "#studio");
+    const job: Job = {
+      id: "job-1",
+      state: "queued",
+      request: { prompt: "a quiet harbour at dawn" },
+      attempts: 0,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: null,
+      error: null,
+      url: "/v1/jobs/job-1",
+    };
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job });
+    const harness = await mount();
+
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "textarea#prompt",
+    );
+    expect(prompt).not.toBeNull();
+    await harness.act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(prompt, "a quiet harbour at dawn");
+      prompt?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+    });
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    // The submission already raises a notification, so the drawer must not
+    // slide over the composer the reader is still using.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.classList.contains("modal-open")).toBe(false);
+    expect(document.body.textContent).toContain("Queued for generation");
     harness.unmount();
   });
 
