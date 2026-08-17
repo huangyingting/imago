@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { SourceLane } from "./SourceLane";
 import { StateBadge } from "./StateBadge";
+import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
@@ -162,19 +163,30 @@ function JobRow({
   const duration = runtime(job);
   const StateIcon = STATE_ICONS[job.state] ?? Clock3;
 
-  const summary =
+  // The row leads with what came out of the job; the prompt is detail, so it
+  // only appears once the row is expanded.
+  const facts = [
+    width && height ? `${width}×${height}` : null,
+    steps ? `${steps} steps` : null,
+    seed === undefined ? null : `seed ${formatSeed(seed)}`,
+    duration,
+  ].filter(Boolean) as string[];
+
+  const outputLabel = outputs.length
+    ? outputs.length === 1
+      ? fileName(outputs[0])
+      : `${outputs.length} images · ${outputs.map(fileName).join(", ")}`
+    : null;
+
+  const sub =
     job.state === "failed" && job.error
       ? job.error
-      : [
-          width && height ? `${width}×${height}` : null,
-          steps ? `${steps} steps` : null,
-          outputs.length
-            ? `${outputs.length} ${outputs.length === 1 ? "image" : "images"}`
-            : null,
-          duration,
-        ]
-          .filter(Boolean)
-          .join(" · ");
+      : outputLabel ??
+        (job.state === "running"
+          ? "Rendering…"
+          : job.state === "queued"
+            ? "Waiting for a slot"
+            : "No output recorded");
 
   return (
     <li className={`job-row job-row--${job.state}`}>
@@ -192,22 +204,43 @@ function JobRow({
           />
           <span className="sr-only">{sentenceCase(job.state)}</span>
         </span>
-        <span className="job-row__prompt">{job.request.prompt}</span>
-        <span
-          className={`job-row__meta ${
-            job.state === "failed" ? "job-row__meta--error" : ""
-          }`}
-        >
-          {summary}
+        <span className="job-row__lead">
+          <span className="job-row__facts-line">
+            {facts.length > 0 ? (
+              facts.map((fact, index) => (
+                <span key={fact} className="job-row__fact">
+                  {index > 0 && (
+                    <i className="job-row__dot" aria-hidden="true" />
+                  )}
+                  {fact}
+                </span>
+              ))
+            ) : (
+              <span className="job-row__fact">Inherited settings</span>
+            )}
+          </span>
+          <span
+            className={`job-row__sub ${
+              job.state === "failed" ? "job-row__sub--error" : ""
+            }`}
+          >
+            {outputLabel && job.state !== "failed" && (
+              <ImageIcon size={12} aria-hidden="true" />
+            )}
+            {sub}
+          </span>
         </span>
-        <time dateTime={job.created_at} title={formatDate(job.created_at)}>
-          {formatRelativeTime(job.created_at)}
-        </time>
+        <Tooltip label={formatDate(job.created_at)} placement="left">
+          <time dateTime={job.created_at}>
+            {formatRelativeTime(job.created_at)}
+          </time>
+        </Tooltip>
         <ChevronDown size={15} className="job-row__chevron" aria-hidden="true" />
       </button>
 
       {expanded && (
         <div className="job-row__detail">
+          <p className="job-row__label">Prompt</p>
           <p className="job-row__full">{job.request.prompt}</p>
 
           <dl className="job-specs">
@@ -221,31 +254,41 @@ function JobRow({
             </div>
             <div>
               <dt>Seed</dt>
-              <dd title={seed === undefined ? undefined : formatSeed(seed)}>
-                {seed === undefined ? "Inherited" : formatSeed(seed)}
-              </dd>
+              <dd>{seed === undefined ? "Inherited" : formatSeed(seed)}</dd>
             </div>
             <div>
               <dt>Model</dt>
-              <dd title={model}>{model ? fileName(model) : "Inherited"}</dd>
+              <dd>
+                {model ? (
+                  <Tooltip label={model}>
+                    <span>{fileName(model)}</span>
+                  </Tooltip>
+                ) : (
+                  "Inherited"
+                )}
+              </dd>
             </div>
           </dl>
 
           <div className="job-row__facts">
             <StateBadge state={job.state} compact />
-            <span title={job.id}>
-              <code>{job.id.slice(0, 8)}</code>
-            </span>
+            <Tooltip label={job.id}>
+              <span>
+                <code>{job.id.slice(0, 8)}</code>
+              </span>
+            </Tooltip>
             <span>Queued {formatDate(job.created_at)}</span>
             {job.started_at && <span>Started {formatDate(job.started_at)}</span>}
             {job.finished_at && (
               <span>Finished {formatDate(job.finished_at)}</span>
             )}
             {subdir && (
-              <span title={subdir}>
-                <FolderOutput size={12} aria-hidden="true" />
-                {subdir}
-              </span>
+              <Tooltip label={subdir}>
+                <span>
+                  <FolderOutput size={12} aria-hidden="true" />
+                  {subdir}
+                </span>
+              </Tooltip>
             )}
             {job.attempts > 1 && (
               <span>
@@ -264,10 +307,12 @@ function JobRow({
 
           {outputs.length > 0 && (
             <div className="job-row__outputs">
-              <span title={outputs.join("\n")}>
-                <ImageIcon size={14} aria-hidden="true" />
-                {outputs.map(fileName).join(", ")}
-              </span>
+              <Tooltip label={outputs.join("\n")}>
+                <span>
+                  <ImageIcon size={14} aria-hidden="true" />
+                  {outputs.map(fileName).join(", ")}
+                </span>
+              </Tooltip>
               <button
                 type="button"
                 className="text-button"
@@ -359,20 +404,21 @@ export function QueuePanel({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="icon-button icon-button--quiet"
-          onClick={polling.refresh}
-          disabled={polling.refreshing}
-          aria-label="Refresh queue"
-          title="Refresh queue"
-        >
-          <RefreshCw
-            size={16}
-            className={polling.refreshing ? "spin" : undefined}
-            aria-hidden="true"
-          />
-        </button>
+        <Tooltip label="Refresh queue" placement="left">
+          <button
+            type="button"
+            className="icon-button icon-button--quiet"
+            onClick={polling.refresh}
+            disabled={polling.refreshing}
+            aria-label="Refresh queue"
+          >
+            <RefreshCw
+              size={16}
+              className={polling.refreshing ? "spin" : undefined}
+              aria-hidden="true"
+            />
+          </button>
+        </Tooltip>
       </div>
 
       <SourceLane status={status} />

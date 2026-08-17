@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 /** Keep in sync with the `.select__menu` max-height in the stylesheet. */
 const MENU_MAX_HEIGHT = 250;
@@ -42,7 +43,6 @@ export function Select({
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [flipped, setFlipped] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -69,12 +69,47 @@ export function Select({
     [close, onChange, options],
   );
 
+  /**
+   * The menu is portalled to the body so no scroll container can clip it, which
+   * means its position has to be written by hand. Values go through the CSSOM
+   * rather than a `style` attribute to stay inside the `style-src 'self'` CSP.
+   */
+  const place = useCallback(() => {
+    const trigger = triggerRef.current;
+    const menu = listRef.current;
+    if (!trigger || !menu) {
+      return;
+    }
+    const rect = trigger.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const content =
+      menu.scrollHeight > 0 ? menu.scrollHeight + 12 : MENU_MAX_HEIGHT;
+    const wanted = Math.min(MENU_MAX_HEIGHT, content);
+    const up = below < wanted && above > below;
+    menu.style.setProperty("--menu-x", `${Math.round(rect.left)}px`);
+    menu.style.setProperty("--menu-w", `${Math.round(rect.width)}px`);
+    menu.style.setProperty(
+      "--menu-y",
+      `${Math.round(up ? rect.top - 6 : rect.bottom + 6)}px`,
+    );
+    menu.style.setProperty(
+      "--menu-max",
+      `${Math.round(Math.max(132, Math.min(MENU_MAX_HEIGHT, up ? above : below)))}px`,
+    );
+    menu.dataset.placement = up ? "up" : "down";
+  }, []);
+
   useEffect(() => {
     if (!open) {
       return;
     }
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !rootRef.current?.contains(target) &&
+        !listRef.current?.contains(target)
+      ) {
         setOpen(false);
       }
     };
@@ -84,22 +119,38 @@ export function Select({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    // Reposition rather than close: closing here would fight the open-time
+    // `scrollIntoView` below, which itself emits a scroll event.
+    const onScroll = (event: Event) => {
+      if (listRef.current?.contains(event.target as Node)) {
+        return;
+      }
+      place();
+    };
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, place]);
+
   useLayoutEffect(() => {
     if (!open) {
       return;
     }
+    place();
     const selectedOption = listRef.current?.querySelector<HTMLElement>(
       '[aria-selected="true"]',
     );
     selectedOption?.scrollIntoView?.({ block: "nearest" });
-  }, [open]);
+  }, [open, place]);
 
   const openAt = (index: number) => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) {
-      const below = window.innerHeight - rect.bottom;
-      setFlipped(below < MENU_MAX_HEIGHT && rect.top > below);
-    }
     setActive(Math.max(0, Math.min(options.length - 1, index)));
     setOpen(true);
   };
@@ -152,12 +203,7 @@ export function Select({
   };
 
   return (
-    <div
-      className={`select ${open ? "is-open" : ""} ${
-        flipped ? "select--up" : ""
-      }`}
-      ref={rootRef}
-    >
+    <div className={`select ${open ? "is-open" : ""}`} ref={rootRef}>
       <button
         type="button"
         id={id}
@@ -179,36 +225,39 @@ export function Select({
         <ChevronDown size={16} aria-hidden="true" />
       </button>
 
-      {open && (
-        <ul
-          className="select__menu"
-          id={listId}
-          role="listbox"
-          ref={listRef}
-        >
-          {options.map((option, index) => (
-            <li
-              key={option.value}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={option.value === value}
-              className={`select__option ${
-                index === active ? "is-active" : ""
-              }`}
-              onMouseEnter={() => setActive(index)}
-              onClick={() => commit(index)}
-            >
-              <span>
-                {option.label}
-                {option.hint && <small>{option.hint}</small>}
-              </span>
-              {option.value === value && (
-                <Check size={14} aria-hidden="true" />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      {open &&
+        createPortal(
+          <ul
+            className="select__menu"
+            id={listId}
+            role="listbox"
+            ref={listRef}
+            onKeyDown={handleKeyDown}
+          >
+            {options.map((option, index) => (
+              <li
+                key={option.value}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={option.value === value}
+                className={`select__option ${
+                  index === active ? "is-active" : ""
+                }`}
+                onMouseEnter={() => setActive(index)}
+                onClick={() => commit(index)}
+              >
+                <span>
+                  {option.label}
+                  {option.hint && <small>{option.hint}</small>}
+                </span>
+                {option.value === value && (
+                  <Check size={14} aria-hidden="true" />
+                )}
+              </li>
+            ))}
+          </ul>,
+          document.body,
+        )}
     </div>
   );
 }

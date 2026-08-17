@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
+import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
 import {
@@ -262,20 +263,21 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => void fetchPage(null, true)}
-            disabled={loading}
-            aria-label="Refresh gallery"
-            title="Refresh gallery"
-          >
-            <RefreshCw
-              size={17}
-              className={loading ? "spin" : undefined}
-              aria-hidden="true"
-            />
-          </button>
+          <Tooltip label="Refresh gallery" placement="bottom">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => void fetchPage(null, true)}
+              disabled={loading}
+              aria-label="Refresh gallery"
+            >
+              <RefreshCw
+                size={17}
+                className={loading ? "spin" : undefined}
+                aria-hidden="true"
+              />
+            </button>
+          </Tooltip>
         </div>
       </header>
 
@@ -340,13 +342,10 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
                       {image.origin === "job" ? "Studio" : "Source"}
                     </span>
                     <span className="gallery-card__meta">
-                      <strong title={image.path}>{fileName(image.path)}</strong>
+                      <strong>{fileName(image.path)}</strong>
                       <span>
                         {image.width} × {image.height}
-                        <time
-                          dateTime={image.modified_at}
-                          title={new Date(image.modified_at).toLocaleString()}
-                        >
+                        <time dateTime={image.modified_at}>
                           {formatRelativeTime(image.modified_at)}
                         </time>
                       </span>

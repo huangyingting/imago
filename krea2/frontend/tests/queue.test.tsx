@@ -106,8 +106,9 @@ describe("QueuePanel", () => {
     expect(html).toContain('class="job-rows"');
     expect(html).toContain('class="job-row job-row--succeeded"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("a quiet street at dawn");
+    // The row leads with the generated-image facts; the prompt is detail only.
     expect(html).toContain("12 steps");
+    expect(html).not.toContain("a quiet street at dawn");
     expect(html).toContain('class="sr-only">Succeeded');
     expect(html).not.toContain("job-card");
     expect(html).not.toContain("count-pill");
