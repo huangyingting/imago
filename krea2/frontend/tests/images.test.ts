@@ -30,10 +30,12 @@ function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   };
 }
 
+const REV = "mjuohs001ffuo";
+
 describe("thumbnailUrl", () => {
   it("requests an explicit max_side", () => {
     expect(thumbnailUrl(makeImage(), 512)).toBe(
-      "/v1/images/abc123/thumbnail?max_side=512",
+      `/v1/images/abc123/thumbnail?max_side=512&rev=${REV}`,
     );
   });
 
@@ -46,11 +48,24 @@ describe("thumbnailUrl", () => {
       },
     });
     expect(thumbnailUrl(image, 4096)).toBe(
-      "/v1/images/abc123/thumbnail?v=2&max_side=1024",
+      `/v1/images/abc123/thumbnail?v=2&max_side=1024&rev=${REV}`,
     );
     expect(thumbnailUrl(image, 0)).toBe(
-      "/v1/images/abc123/thumbnail?v=2&max_side=1",
+      `/v1/images/abc123/thumbnail?v=2&max_side=1&rev=${REV}`,
     );
+  });
+
+  it("changes the revision when the file behind the record changes", () => {
+    const before = thumbnailUrl(makeImage(), 512);
+    const resaved = thumbnailUrl(
+      makeImage({ modified_at: "2026-02-02T00:00:00Z" }),
+      512,
+    );
+    const resized = thumbnailUrl(makeImage({ size: 2_400_001 }), 512);
+
+    // Tiles are served as immutable, so a new file has to mean a new URL.
+    expect(resaved).not.toBe(before);
+    expect(resized).not.toBe(before);
   });
 });
 
@@ -72,8 +87,8 @@ describe("scaledSize", () => {
 describe("thumbnailSrcSet", () => {
   it("describes each candidate with its real decoded width", () => {
     expect(thumbnailSrcSet(makeImage())).toBe(
-      "/v1/images/abc123/thumbnail?max_side=256 256w, " +
-        "/v1/images/abc123/thumbnail?max_side=512 512w",
+      `/v1/images/abc123/thumbnail?max_side=256&rev=${REV} 256w, ` +
+        `/v1/images/abc123/thumbnail?max_side=512&rev=${REV} 512w`,
     );
   });
 
@@ -84,7 +99,7 @@ describe("thumbnailSrcSet", () => {
   it("drops duplicate widths for tiny images", () => {
     const tiny = makeImage({ width: 128, height: 128 });
     expect(thumbnailSrcSet(tiny)).toBe(
-      "/v1/images/abc123/thumbnail?max_side=256 128w",
+      `/v1/images/abc123/thumbnail?max_side=256&rev=${REV} 128w`,
     );
   });
 });
@@ -92,13 +107,15 @@ describe("thumbnailSrcSet", () => {
 describe("preview sources", () => {
   it("uses a cached 512px frame as the instant placeholder", () => {
     expect(placeholderSource(makeImage()).src).toBe(
-      "/v1/images/abc123/thumbnail?max_side=512",
+      `/v1/images/abc123/thumbnail?max_side=512&rev=${REV}`,
     );
   });
 
   it("loads a 1024px WebP preview instead of the original", () => {
     const preview = previewSource(makeImage());
-    expect(preview.src).toBe("/v1/images/abc123/thumbnail?max_side=1024");
+    expect(preview.src).toBe(
+      `/v1/images/abc123/thumbnail?max_side=1024&rev=${REV}`,
+    );
     expect(preview).toMatchObject({ width: 1024, height: 683 });
   });
 
