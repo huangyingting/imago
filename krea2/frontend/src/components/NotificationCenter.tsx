@@ -40,11 +40,22 @@ export function NotificationCenter({
     >
       {notifications.map((notice) => {
         const Icon = ICONS[notice.tone];
+        const act = notice.action
+          ? () => {
+              notice.action?.onSelect();
+              onDismiss(notice.id);
+            }
+          : null;
         return (
           <article
-            className={`notification notification--${notice.tone}`}
+            className={`notification notification--${notice.tone} ${
+              act ? "is-actionable" : ""
+            }`}
             key={notice.id}
             role={notice.tone === "error" ? "alert" : "status"}
+            // The whole card is a click target so the message itself acts on
+            // the thing it announces; the button below keeps the keyboard path.
+            onClick={act ?? undefined}
             onMouseEnter={() => onPause(notice.id)}
             onMouseLeave={() => onResume(notice.id)}
             onFocusCapture={() => onPause(notice.id)}
@@ -65,9 +76,9 @@ export function NotificationCenter({
                 <button
                   type="button"
                   className="notification__action"
-                  onClick={() => {
-                    notice.action?.onSelect();
-                    onDismiss(notice.id);
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    act?.();
                   }}
                 >
                   {notice.action.label}
@@ -77,7 +88,10 @@ export function NotificationCenter({
             <button
               type="button"
               className="icon-button icon-button--quiet notification__close"
-              onClick={() => onDismiss(notice.id)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onDismiss(notice.id);
+              }}
               aria-label="Dismiss notification"
             >
               <X size={15} aria-hidden="true" />

@@ -105,3 +105,20 @@ export function previewSource(image: ImageRecord): ImageSource {
 export function hasFullResolution(image: ImageRecord): boolean {
   return Math.max(image.width, image.height) > PREVIEW_SIDE;
 }
+
+/**
+ * Matches a catalog entry against an absolute path reported by a finished
+ * job. Records carry a path relative to their root, so the job's path is
+ * matched on that tail rather than compared outright.
+ */
+export function matchesOutputPath(
+  image: ImageRecord,
+  outputPath: string,
+): boolean {
+  const target = outputPath.replaceAll("\\", "/").trim();
+  const relative = image.path.replaceAll("\\", "/").trim();
+  if (!target || !relative) {
+    return false;
+  }
+  return target === relative || target.endsWith(`/${relative}`);
+}
