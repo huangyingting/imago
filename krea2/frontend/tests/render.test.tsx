@@ -148,11 +148,24 @@ describe("ImageDetailDrawer", () => {
       />,
     );
 
-    expect(html).toContain('aria-label="Previous image"');
-    expect(html).toContain('aria-label="Next image"');
     expect(html).toContain('class="image-detail__count"');
     expect(html).toContain("42");
     const nextIndex = html.indexOf('aria-label="Next image"');
     expect(html.slice(nextIndex - 200, nextIndex)).toContain("disabled");
+
+    // Browsing sits on the left and right edges of the image, not on the bar,
+    // so the pointer never has to leave the artwork to step through a set.
+    const stage = html.slice(html.indexOf('class="image-detail__stage"'));
+    expect(stage).toContain("image-detail__step--prev");
+    expect(stage).toContain("image-detail__step--next");
+    expect(stage.indexOf("image-detail__step--prev")).toBeLessThan(
+      stage.indexOf('class="viewer'),
+    );
+    const bar = html.slice(
+      html.indexOf('class="image-detail__bar"'),
+      html.indexOf('class="image-detail__stage"'),
+    );
+    expect(bar).not.toContain('aria-label="Previous image"');
+    expect(bar).not.toContain('aria-label="Next image"');
   });
 });

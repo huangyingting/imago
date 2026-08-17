@@ -344,36 +344,10 @@ export function ImageDetailDrawer({
         ref={dialogRef}
       >
         <header className="image-detail__bar">
-          {(onPrevious || onNext) && (
-            <div className="image-detail__nav">
-              <Tooltip label="Previous image (←)" placement="bottom">
-                <button
-                  type="button"
-                  className="icon-button icon-button--quiet"
-                  onClick={() => onPrevious?.()}
-                  disabled={!onPrevious || deleting}
-                  aria-label="Previous image"
-                >
-                  <ChevronLeft size={18} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              {position !== undefined && total !== undefined && total > 0 && (
-                <span className="image-detail__count">
-                  {position} / {total}
-                </span>
-              )}
-              <Tooltip label="Next image (→)" placement="bottom">
-                <button
-                  type="button"
-                  className="icon-button icon-button--quiet"
-                  onClick={() => onNext?.()}
-                  disabled={!onNext || deleting}
-                  aria-label="Next image"
-                >
-                  <ChevronRight size={18} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </div>
+          {position !== undefined && total !== undefined && total > 0 && (
+            <span className="image-detail__count">
+              {position} / {total}
+            </span>
           )}
 
           <div className="image-detail__title">
@@ -450,6 +424,32 @@ export function ImageDetailDrawer({
         </header>
 
         <div className="image-detail__stage">
+          {(onPrevious || onNext) && (
+            <>
+              <Tooltip label="Previous image (←)" placement="right">
+                <button
+                  type="button"
+                  className="image-detail__step image-detail__step--prev"
+                  onClick={() => onPrevious?.()}
+                  disabled={!onPrevious || deleting}
+                  aria-label="Previous image"
+                >
+                  <ChevronLeft size={22} aria-hidden="true" />
+                </button>
+              </Tooltip>
+              <Tooltip label="Next image (→)" placement="left">
+                <button
+                  type="button"
+                  className="image-detail__step image-detail__step--next"
+                  onClick={() => onNext?.()}
+                  disabled={!onNext || deleting}
+                  aria-label="Next image"
+                >
+                  <ChevronRight size={22} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </>
+          )}
           <div
             className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
               fullLoaded ? "is-full-ready" : ""
