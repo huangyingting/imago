@@ -866,7 +866,9 @@ restores the published defaults after an edit. Composing and watching share one
 page: a single sticky top bar carries navigation together with service state,
 the current stage, and background lane progress drawn as a hairline along its
 bottom edge, and its Queue button opens a right-side drawer with the source or
-theme lane above a dense, filterable list of submitted jobs. Queue rows lead
+theme lane above a dense, filterable list of submitted jobs; the drawer only
+opens when it is asked for, so submitting a prompt confirms with a
+notification instead of sliding a panel over the composer. Queue rows lead
 with what the job produced — size, steps, seed, runtime, and output filenames —
 and expand for the prompt, timings, and the rest of the settings. The composer
 fills exactly one screen: a prompt canvas that grows to the available height
