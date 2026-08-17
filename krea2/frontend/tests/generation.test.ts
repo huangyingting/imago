@@ -18,7 +18,26 @@ describe("validateGenerationForm", () => {
     expect(result.errors).toEqual({});
     expect(result.payload).toEqual({
       prompt: "soft editorial portrait",
+      params: { anatomy_review: false },
     });
+  });
+
+  it("always sends the anatomy review switch so it can turn a default off", () => {
+    const off = validateGenerationForm({
+      ...INITIAL_GENERATION_FORM,
+      prompt: "test",
+      seed: "",
+      anatomyReview: false,
+    });
+    const on = validateGenerationForm({
+      ...INITIAL_GENERATION_FORM,
+      prompt: "test",
+      seed: "",
+      anatomyReview: true,
+    });
+
+    expect(off.payload?.params?.anatomy_review).toBe(false);
+    expect(on.payload?.params?.anatomy_review).toBe(true);
   });
 
   it("builds the complete supported job payload", () => {
@@ -36,6 +55,7 @@ describe("validateGenerationForm", () => {
       scheduler: "simple",
       negativeGuidanceStrength: "0.35",
       negativeGuidanceSteps: "5",
+      anatomyReview: true,
       outputSubdir: "editorial/dusk",
     });
 
@@ -54,6 +74,7 @@ describe("validateGenerationForm", () => {
         scheduler: "simple",
         negative_guidance_strength: 0.35,
         negative_guidance_steps: 5,
+        anatomy_review: true,
       },
       output: { subdir: "editorial/dusk" },
     });
@@ -112,7 +133,7 @@ describe("validateGenerationForm", () => {
     expect(result.errors).toEqual({});
     expect(result.payload).toEqual({
       prompt: "test",
-      params: { negative_guidance_strength: 0.4 },
+      params: { negative_guidance_strength: 0.4, anatomy_review: false },
     });
   });
 });

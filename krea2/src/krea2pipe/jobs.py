@@ -53,6 +53,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "cfg",
         "sampler",
         "scheduler",
+        "anatomy_review",
     }
 )
 _DTYPES = {
@@ -166,6 +167,7 @@ class JobParameters:
     cfg: float | None = None
     sampler: str | None = None
     scheduler: str | None = None
+    anatomy_review: bool | None = None
 
     @classmethod
     def from_json(cls, value: object) -> JobParameters:
@@ -266,6 +268,11 @@ class JobParameters:
                     value[name],
                     f"params.{name}",
                 )
+        if "anatomy_review" in value:
+            flag = value["anatomy_review"]
+            if not isinstance(flag, bool):
+                raise InvalidJobRequest("params.anatomy_review must be a boolean")
+            normalized["anatomy_review"] = flag
         return cls(**normalized)
 
     def as_json(self) -> dict[str, Any]:
@@ -300,6 +307,7 @@ class JobParameters:
             "negative_guidance_steps",
             "cfg",
             "scheduler",
+            "anatomy_review",
         ):
             value = getattr(self, name)
             if value is not None:
@@ -343,6 +351,7 @@ class JobParameters:
             "cfg": cfg.cfg,
             "sampler": cfg.sampler_name,
             "scheduler": cfg.scheduler,
+            "anatomy_review": cfg.anatomy_review,
         }
 
 

@@ -75,7 +75,7 @@ _TEMPLATE_SKIP = {
     "keep_pipeline_overrides",
 }
 _TEMPLATE_HIDE: set[str] = set()
-_TEMPLATE_COMMENTED_DEFAULTS: set[str] = set()
+_TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
         "/data/krea2/prompts/**/*.txt",
@@ -142,6 +142,11 @@ _GROUP_INTROS = {
         "Source entries include paths; entries beginning with ! exclude paths and never re-include them.",
         "Source mode stores its queue in state-dir/.krea2pipe-source-queue.sqlite3 using WAL synchronous=NORMAL.",
         "Use `krea2pipe --config FILE --reset-status` to clear completion state without deleting images.",
+    ),
+    "anatomy review": (
+        "The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so it costs a short generation rather than a model load.",
+        "It runs on the base render only, before tiled redraw, SeedVR2 and blend, so a rejected image is discarded before the expensive stages run.",
+        "A first-pass flag is re-checked with a stricter verification prompt and only a confirmed flag rejects the candidate.",
     ),
     "resolution": (
         "Width and height override aspect-ratio and megapixels only when both are set.",

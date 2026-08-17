@@ -21,6 +21,7 @@ from pathlib import Path
 import torch
 
 from . import batch, blend, color_match, enhancers, jobs, loaders, sampling
+from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .config import (
     apply_pipeline_profile,
     config_options,
@@ -44,6 +45,7 @@ from .profiles import (
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .validation import DeviceConfigurationError, validate_settings
 from .workflow import (
+    AnatomyReviewRejected,
     PipelineOutOfMemoryError,
     WorkflowConfig,
     expand_theme,
@@ -433,6 +435,28 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--api-port", type=int, default=d.api_port,
                    help="TCP port used by the HTTP API")
 
+    g = p.add_argument_group("anatomy review")
+    g.add_argument("--anatomy-review", action="store_true",
+                   help="review the base render with the vision model and "
+                        "retry or abort when anatomy is clearly broken")
+    g.add_argument("--anatomy-review-attempts", type=int,
+                   default=d.anatomy_review_attempts,
+                   help="base renders to try before giving up; 1 gates without "
+                        "retrying")
+    g.add_argument("--anatomy-review-on-reject",
+                   default=d.anatomy_review_on_reject,
+                   choices=sorted(ANATOMY_ON_REJECT_ACTIONS),
+                   help="what to do once every attempt was flagged")
+    g.add_argument("--anatomy-review-grounding-px", type=int,
+                   default=d.anatomy_review_grounding_px,
+                   help="longest edge the reviewed image is resized to")
+    g.add_argument("--anatomy-review-max-new-tokens", type=int,
+                   default=d.anatomy_review_max_new_tokens,
+                   help="token budget for each review pass")
+    g.add_argument("--anatomy-review-instruction",
+                   default=d.anatomy_review_instruction,
+                   help="instruction sent to the vision model for each review")
+
     g = p.add_argument_group("stages / runtime")
     g.add_argument("--no-tiled-redraw", dest="run_tiled_redraw", action="store_false",
                    default=d.run_tiled_redraw,
@@ -656,6 +680,12 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         service_mode=args.service_mode,
         api_host=args.api_host,
         api_port=args.api_port,
+        anatomy_review=args.anatomy_review,
+        anatomy_review_attempts=args.anatomy_review_attempts,
+        anatomy_review_on_reject=args.anatomy_review_on_reject,
+        anatomy_review_grounding_px=args.anatomy_review_grounding_px,
+        anatomy_review_max_new_tokens=args.anatomy_review_max_new_tokens,
+        anatomy_review_instruction=args.anatomy_review_instruction,
         run_tiled_redraw=args.run_tiled_redraw,
         run_seedvr2=args.run_seedvr2,
         run_blend=args.run_blend,
@@ -749,6 +779,13 @@ def _render_next_submitted(
         if runtime is not None:
             runtime.fail(exc)
         raise
+    except AnatomyReviewRejected as exc:
+        # An expected outcome of the gate, not a fault: report it without a traceback.
+        submitted_jobs.fail(job.job_id, exc)
+        if runtime is not None:
+            runtime.job_failed(exc)
+        logger.info("submitted job %s rejected: %s", job.job_id, exc)
+        return True
     except Exception as exc:
         submitted_jobs.fail(job.job_id, exc)
         if runtime is not None:
