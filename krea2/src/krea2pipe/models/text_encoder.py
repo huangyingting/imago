@@ -357,6 +357,49 @@ def multimodal_position_ids(
     return positions.unsqueeze(1)
 
 
+class _LinearPatchProjection(torch.nn.Module):
+    """Drop-in replacement for ``Qwen3VLVisionPatchEmbed.proj``.
+
+    The original ``Conv3d`` uses a kernel and stride equal to the full patch
+    extent, so it is mathematically a per-patch linear projection. PyTorch's
+    half-precision 3D convolution kernels are pathologically slow for this shape
+    (~9s versus ~0.3ms for the equivalent matmul), which dominated every vision
+    tower forward pass. This is the same dispatch bug ``krea2pipe.conv3d_compat``
+    works around for the VAEs; here the convolution degenerates to a matmul, so
+    running it as one is both faster and slightly more accurate.
+    """
+
+    def __init__(self, conv: torch.nn.Conv3d):
+        super().__init__()
+        weight = conv.weight.detach().reshape(conv.weight.shape[0], -1)
+        self.weight = torch.nn.Parameter(weight, requires_grad=False)
+        bias = None
+        if conv.bias is not None:
+            bias = torch.nn.Parameter(conv.bias.detach(), requires_grad=False)
+        self.bias = bias
+
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        return F.linear(hidden_states.flatten(1), self.weight, self.bias)
+
+
+def _use_linear_patch_projection(visual) -> bool:
+    """Swap the vision tower's Conv3d patch embedding for a matmul."""
+    patch_embed = getattr(visual, "patch_embed", None)
+    conv = getattr(patch_embed, "proj", None)
+    if not isinstance(conv, torch.nn.Conv3d):
+        return False
+    if conv.weight.is_meta:
+        return False
+    if tuple(conv.kernel_size) != tuple(conv.stride):
+        return False
+    if conv.groups != 1 or any(p != 0 for p in conv.padding):
+        return False
+    if any(d != 1 for d in conv.dilation):
+        return False
+    patch_embed.proj = _LinearPatchProjection(conv)
+    return True
+
+
 class Krea2TextEncoder(torch.nn.Module):
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
                  tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
@@ -607,6 +650,7 @@ class Krea2TextEncoder(torch.nn.Module):
                 raise RuntimeError(
                     f"Qwen vision tensors left on meta device: {meta[:5]}"
                 )
+            _use_linear_patch_projection(visual)
             self._visual = visual.eval().requires_grad_(False)
             return self._visual
 
