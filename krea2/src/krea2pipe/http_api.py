@@ -50,6 +50,19 @@ DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
+# WebP effort. 4 encodes a 512px tile in roughly half the time of 6 and costs
+# about three percent more bytes, which is the better trade for a gallery that
+# renders dozens of tiles at once.
+THUMBNAIL_WEBP_METHOD = 4
+THUMBNAIL_WEBP_QUALITY = 85
+# A full walk stats every file under both roots, so repeat reads inside this
+# window reuse the previous scan. Writes through the API bypass it, and a miss
+# always forces a fresh walk, so a newly rendered image is never hidden.
+RECONCILE_INTERVAL_SECONDS = 1.0
+# Rendered files never change in place, and the identity below folds in size
+# and both timestamps, so a stale entry can only survive a revalidation.
+IMAGE_CACHE_CONTROL = "private, max-age=300"
+THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MAX_JOB_REQUEST_BYTES = 64 * 1024
 MAX_EVENT_STREAMS = 8
 EVENT_HEARTBEAT_SECONDS = 15.0
@@ -125,6 +138,11 @@ class ImageRecord:
     mtime_ns: int
     ctime_ns: int
 
+    @property
+    def revision(self) -> str:
+        """Short token that changes whenever the file on disk changes."""
+        return f"{self.mtime_ns:x}-{self.ctime_ns:x}-{self.size:x}"
+
     def as_json(self) -> dict[str, Any]:
         modified = datetime.fromtimestamp(
             self.mtime_ns / 1_000_000_000,
@@ -176,6 +194,13 @@ class ImageCatalog:
         )
         self._records: dict[str, ImageRecord] = {}
         self._lock = threading.RLock()
+        # Encoding must not run under the catalog lock, so each thumbnail gets
+        # its own gate: concurrent requests for different images proceed in
+        # parallel while requests for the same one wait instead of duplicating
+        # the work.
+        self._thumbnail_gates: dict[str, tuple[threading.Lock, list[int]]] = {}
+        self._gate_lock = threading.Lock()
+        self._reconciled_at = 0.0
 
     @staticmethod
     def _image_id(relative_path: str, origin: str = "source") -> str:
@@ -254,9 +279,19 @@ class ImageCatalog:
             ctime_ns=stat.st_ctime_ns,
         )
 
-    def reconcile(self) -> None:
-        """Refresh the catalog and discard files removed outside the API."""
+    def reconcile(self, *, max_age: float = 0.0) -> None:
+        """Refresh the catalog and discard files removed outside the API.
+
+        `max_age` reuses a scan younger than that many seconds; the default of
+        zero always walks the filesystem.
+        """
         with self._lock:
+            if (
+                max_age > 0.0
+                and self._reconciled_at > 0.0
+                and time.monotonic() - self._reconciled_at < max_age
+            ):
+                return
             discovered: dict[str, ImageRecord] = {}
             roots = tuple(self.output_roots.items())
             for origin, root in roots:
@@ -311,8 +346,14 @@ class ImageCatalog:
                     discovered[record.image_id] = record
             removed = set(self._records) - set(discovered)
             self._records = discovered
+            self._reconciled_at = time.monotonic()
             for image_id in removed:
                 self._remove_thumbnails(image_id)
+
+    def invalidate(self) -> None:
+        """Force the next listing to walk the filesystem again."""
+        with self._lock:
+            self._reconciled_at = 0.0
 
     def list(
         self,
@@ -324,7 +365,7 @@ class ImageCatalog:
             raise InvalidImageRequest(
                 f"limit must be between 1 and {MAX_PAGE_SIZE}"
             )
-        self.reconcile()
+        self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
         with self._lock:
             records = sorted(
                 self._records.values(),
@@ -392,60 +433,109 @@ class ImageCatalog:
             reconciled = True
 
     def generation_data(self, image_id: str) -> dict[str, Any]:
-        with self._lock:
-            record = self.get(image_id)
-            try:
-                manifest = read_generation_manifest(record.path)
-            except ValueError as exc:
-                raise InvalidGenerationDataError(str(exc)) from exc
-            if manifest is None:
-                raise GenerationDataNotFoundError(image_id)
-            return manifest
+        # Reading the manifest touches the disk, so it happens outside the
+        # catalog lock; `get` already validated that the file is unchanged.
+        record = self.get(image_id)
+        try:
+            manifest = read_generation_manifest(record.path)
+        except ValueError as exc:
+            raise InvalidGenerationDataError(str(exc)) from exc
+        if manifest is None:
+            raise GenerationDataNotFoundError(image_id)
+        return manifest
 
     def thumbnail(self, image_id: str, max_side: int) -> Path:
         if not 1 <= max_side <= MAX_THUMBNAIL_SIDE:
             raise InvalidImageRequest(
                 f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
             )
-        with self._lock:
-            record = self.get(image_id)
-            self.thumbnail_root.mkdir(parents=True, exist_ok=True)
-            target = self.thumbnail_root / (
-                f"{record.image_id}-{record.mtime_ns}-{record.ctime_ns}-"
-                f"{record.size}-{max_side}.webp"
-            )
-            if target.is_file() and not target.is_symlink():
-                return target
-            with Image.open(record.path) as opened:
-                image = ImageOps.exif_transpose(opened)
-                image.thumbnail(
-                    (max_side, max_side),
-                    resample=Image.Resampling.LANCZOS,
-                )
-                if image.mode not in {"RGB", "RGBA"}:
-                    image = image.convert("RGB")
-                fd, temporary = tempfile.mkstemp(
-                    prefix=f".{record.image_id}-",
-                    suffix=".webp",
-                    dir=self.thumbnail_root,
-                )
-                os.close(fd)
-                try:
-                    image.save(temporary, format="WEBP", quality=85, method=6)
-                    with open(temporary, "rb") as fh:
-                        os.fsync(fh.fileno())
-                    os.replace(temporary, target)
-                except BaseException:
-                    try:
-                        os.unlink(temporary)
-                    except FileNotFoundError:
-                        pass
-                    raise
+        record = self.get(image_id)
+        target = self._thumbnail_path(record, max_side)
+        if target.is_file() and not target.is_symlink():
             return target
+
+        gate = self._acquire_thumbnail_gate(target.name)
+        try:
+            with gate:
+                # A racing request may have finished while this one waited.
+                if target.is_file() and not target.is_symlink():
+                    return target
+                self.thumbnail_root.mkdir(parents=True, exist_ok=True)
+                self._encode_thumbnail(record.path, target, max_side)
+        finally:
+            self._release_thumbnail_gate(target.name)
+        return target
+
+    def _thumbnail_path(self, record: ImageRecord, max_side: int) -> Path:
+        return self.thumbnail_root / (
+            f"{record.image_id}-{record.mtime_ns}-{record.ctime_ns}-"
+            f"{record.size}-{max_side}.webp"
+        )
+
+    def _acquire_thumbnail_gate(self, name: str) -> threading.Lock:
+        with self._gate_lock:
+            entry = self._thumbnail_gates.get(name)
+            if entry is None:
+                entry = (threading.Lock(), [0])
+                self._thumbnail_gates[name] = entry
+            entry[1][0] += 1
+            return entry[0]
+
+    def _release_thumbnail_gate(self, name: str) -> None:
+        with self._gate_lock:
+            entry = self._thumbnail_gates.get(name)
+            if entry is None:
+                return
+            entry[1][0] -= 1
+            # The last waiter drops the gate; releasing it earlier would let a
+            # queued request wait on a lock nobody else can see.
+            if entry[1][0] <= 0:
+                self._thumbnail_gates.pop(name, None)
+
+    def _encode_thumbnail(
+        self,
+        source: Path,
+        target: Path,
+        max_side: int,
+    ) -> None:
+        with Image.open(source) as opened:
+            # JPEG can be decoded straight to a smaller size by libjpeg, which
+            # is far cheaper than decoding the full frame and resampling it.
+            opened.draft("RGB", (max_side, max_side))
+            image = ImageOps.exif_transpose(opened)
+            image.thumbnail(
+                (max_side, max_side),
+                resample=Image.Resampling.LANCZOS,
+            )
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGB")
+            fd, temporary = tempfile.mkstemp(
+                prefix=f".{target.stem}-",
+                suffix=".webp",
+                dir=self.thumbnail_root,
+            )
+            os.close(fd)
+            try:
+                image.save(
+                    temporary,
+                    format="WEBP",
+                    quality=THUMBNAIL_WEBP_QUALITY,
+                    method=THUMBNAIL_WEBP_METHOD,
+                )
+                with open(temporary, "rb") as fh:
+                    os.fsync(fh.fileno())
+                os.replace(temporary, target)
+            except BaseException:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
+                raise
 
     def delete(self, image_id: str) -> None:
         with self._lock:
             record = self.get(image_id)
+            self._reconciled_at = 0.0
             try:
                 record.path.unlink()
             except FileNotFoundError as exc:
@@ -664,6 +754,10 @@ class HttpApiServer:
     def _publish_status(self, reason: str, payload: dict[str, Any]) -> None:
         snapshot = dict(payload)
         outputs = snapshot.pop("outputs", None)
+        if reason == "completed":
+            # Drop the debounce before the event goes out, so the refresh it
+            # triggers cannot be answered from a scan taken moments earlier.
+            self.catalog.invalidate()
         self.events.publish("status", snapshot)
         if reason == "completed" and outputs:
             self.events.publish(
@@ -706,6 +800,10 @@ class HttpApiServer:
             server_version = "krea2pipe"
             sys_version = ""
 
+            # Keep-alive matters here: a gallery page pulls dozens of
+            # thumbnails, and HTTP/1.0 forced a fresh connection for each one.
+            protocol_version = "HTTP/1.1"
+
             def log_request(
                 self,
                 code: int | str = "-",
@@ -737,11 +835,18 @@ class HttpApiServer:
                 *,
                 cache_control: str = "no-store",
                 disposition: str | None = None,
+                etag: str | None = None,
             ) -> None:
                 self.send_response(status)
+                if self.close_connection:
+                    # Tell the client too, otherwise it waits for a reply that
+                    # can never arrive on a socket about to be closed.
+                    self.send_header("Connection", "close")
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(length))
                 self.send_header("Cache-Control", cache_control)
+                if etag is not None:
+                    self.send_header("ETag", etag)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
@@ -780,10 +885,32 @@ class HttpApiServer:
                 code: str,
                 message: str,
             ) -> None:
+                # A rejected request may still have an unread body sitting in
+                # the socket, which would be parsed as the next request on a
+                # kept-alive connection.
+                if self.command in {"POST", "PUT", "PATCH"}:
+                    self.close_connection = True
                 self._json(
                     status,
                     {"error": {"code": code, "message": message}},
                 )
+
+            def _not_modified(self, etag: str, cache_control: str) -> None:
+                self.send_response(HTTPStatus.NOT_MODIFIED)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", cache_control)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def _matches_etag(self, etag: str) -> bool:
+                header = self.headers.get("If-None-Match")
+                if not header:
+                    return False
+                candidates = {
+                    value.strip().removeprefix("W/")
+                    for value in header.split(",")
+                }
+                return etag in candidates or "*" in candidates
 
             def _stream_events(self, last_event_id: int | None) -> None:
                 """Serve /v1/events as a long-lived text/event-stream."""
@@ -847,8 +974,12 @@ class HttpApiServer:
                 *,
                 disposition: str | None = None,
                 cache_control: str = "no-store",
+                etag: str | None = None,
             ) -> None:
                 try:
+                    if etag is not None and self._matches_etag(etag):
+                        self._not_modified(etag, cache_control)
+                        return
                     size = path.stat().st_size
                     with path.open("rb") as fh:
                         self._headers(
@@ -857,8 +988,10 @@ class HttpApiServer:
                             size,
                             cache_control=cache_control,
                             disposition=disposition,
+                            etag=etag,
                         )
-                        shutil.copyfileobj(fh, self.wfile)
+                        if self.command != "HEAD":
+                            shutil.copyfileobj(fh, self.wfile)
                 except FileNotFoundError:
                     self._error(
                         HTTPStatus.NOT_FOUND,
@@ -866,6 +999,9 @@ class HttpApiServer:
                         "image no longer exists",
                     )
                 except ConnectionError:
+                    # The declared Content-Length can no longer be satisfied,
+                    # so the connection cannot carry another request.
+                    self.close_connection = True
                     logger.debug(
                         "HTTP client disconnected while streaming %s",
                         path,
@@ -1097,10 +1233,18 @@ class HttpApiServer:
                                 record.path,
                                 media_type,
                                 disposition=disposition,
+                                cache_control=IMAGE_CACHE_CONTROL,
+                                etag=f'"{record.image_id}-{record.revision}"',
                             )
                             return
                         if len(parts) == 4 and parts[3] == "thumbnail":
-                            query = self._query(target.query, {"max_side"})
+                            # `rev` only exists so the client can point at a
+                            # new URL when the file changes; the response is
+                            # keyed on the record identity either way.
+                            query = self._query(
+                                target.query,
+                                {"max_side", "rev"},
+                            )
                             try:
                                 max_side = int(
                                     query.get(
@@ -1112,9 +1256,22 @@ class HttpApiServer:
                                 raise InvalidImageRequest(
                                     "max_side must be an integer"
                                 ) from exc
+                            record = catalog.get(image_id)
+                            etag = (
+                                f'"{record.image_id}-{record.revision}'
+                                f'-{max_side}"'
+                            )
+                            if self._matches_etag(etag):
+                                self._not_modified(
+                                    etag,
+                                    THUMBNAIL_CACHE_CONTROL,
+                                )
+                                return
                             self._file(
                                 catalog.thumbnail(image_id, max_side),
                                 "image/webp",
+                                cache_control=THUMBNAIL_CACHE_CONTROL,
+                                etag=etag,
                             )
                             return
                         if len(parts) == 4 and parts[3] == "generation-data":

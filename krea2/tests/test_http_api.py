@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
+import threading
 from http.client import HTTPConnection, IncompleteRead
 from http import HTTPStatus
 from pathlib import Path
@@ -251,6 +252,74 @@ def test_cached_image_get_avoids_a_full_catalog_rescan(tmp_path, monkeypatch):
     assert catalog.get(record.image_id) == record
 
 
+def test_thumbnail_encoding_runs_outside_the_catalog_lock(tmp_path):
+    """Concurrent thumbnails must not serialise behind the catalog lock."""
+    output = tmp_path / "output"
+    for index in range(4):
+        _image(output / f"image-{index}.png", (900, 900))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    records = catalog.list()[0]
+    barrier = threading.Barrier(len(records), timeout=10)
+    original = catalog._encode_thumbnail
+
+    def encode(source, target, max_side):
+        # Every worker has to be inside the encoder at once, which is only
+        # possible while no shared lock is held.
+        barrier.wait()
+        original(source, target, max_side)
+
+    catalog._encode_thumbnail = encode
+    with ThreadPoolExecutor(len(records)) as pool:
+        paths = list(
+            pool.map(
+                lambda item: catalog.thumbnail(item.image_id, 128),
+                records,
+            )
+        )
+
+    assert len({path.name for path in paths}) == len(records)
+    assert all(path.is_file() for path in paths)
+    assert catalog._thumbnail_gates == {}
+
+
+def test_repeated_thumbnail_requests_encode_once(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "shared.png", (800, 800))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    record = catalog.list()[0][0]
+    calls: list[int] = []
+    original = catalog._encode_thumbnail
+
+    def encode(source, target, max_side):
+        calls.append(max_side)
+        original(source, target, max_side)
+
+    catalog._encode_thumbnail = encode
+    with ThreadPoolExecutor(6) as pool:
+        paths = list(
+            pool.map(lambda _index: catalog.thumbnail(record.image_id, 256), range(6))
+        )
+
+    assert len(set(paths)) == 1
+    assert calls == [256]
+    assert catalog._thumbnail_gates == {}
+
+
+def test_listing_reuses_a_recent_scan_until_invalidated(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "first.png", (400, 400))
+    catalog = ImageCatalog(output, tmp_path / "state")
+
+    assert len(catalog.list()[0]) == 1
+
+    _image(output / "second.png", (400, 400))
+    # The debounce window is still open, so the walk is skipped.
+    assert len(catalog.list()[0]) == 1
+
+    catalog.invalidate()
+    assert len(catalog.list()[0]) == 2
+
+
 def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
     output = tmp_path / "output"
     expected = _image(output / "generated.png", (1600, 800))
@@ -329,6 +398,96 @@ def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
         code, _content_type, body = _request(base, f"/v1/images/{image_id}")
         assert code == HTTPStatus.NOT_FOUND
         assert json.loads(body)["error"]["code"] == "image_not_found"
+
+
+def test_http_api_reuses_one_connection_and_revalidates_thumbnails(tmp_path):
+    """A gallery pulls dozens of tiles, so keep-alive and 304s both matter."""
+    output = tmp_path / "output"
+    _image(output / "generated.png", (1200, 600))
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(output, tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=5)
+
+        connection.request("GET", "/v1/images")
+        listing = connection.getresponse()
+        assert listing.status == HTTPStatus.OK
+        image_id = json.loads(listing.read())["images"][0]["id"]
+        assert listing.version == 11
+        assert not listing.will_close
+
+        path = f"/v1/images/{image_id}/thumbnail?max_side=256"
+        connection.request("GET", path)
+        first = connection.getresponse()
+        body = first.read()
+        etag = first.getheader("ETag")
+        assert first.status == HTTPStatus.OK
+        assert body[:4] == b"RIFF"
+        assert etag
+        assert "immutable" in first.getheader("Cache-Control")
+
+        # The same connection is still usable, and the tile is revalidated
+        # without sending the bytes again.
+        connection.request("GET", path, headers={"If-None-Match": etag})
+        cached = connection.getresponse()
+        assert cached.status == HTTPStatus.NOT_MODIFIED
+        assert cached.read() == b""
+        assert cached.getheader("ETag") == etag
+
+        connection.request("GET", f"/v1/images/{image_id}")
+        original = connection.getresponse()
+        original.read()
+        assert original.status == HTTPStatus.OK
+        original_etag = original.getheader("ETag")
+        assert original_etag and original_etag != etag
+
+        connection.request(
+            "GET",
+            f"/v1/images/{image_id}",
+            headers={"If-None-Match": original_etag},
+        )
+        revalidated = connection.getresponse()
+        assert revalidated.status == HTTPStatus.NOT_MODIFIED
+        assert revalidated.read() == b""
+
+        connection.close()
+
+
+def test_http_api_closes_the_connection_after_a_rejected_body(tmp_path):
+    """An unread request body would otherwise be parsed as the next request."""
+    output = tmp_path / "output"
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(output, tmp_path / "state")
+    jobs = SubmittedJobQueue(tmp_path / "state" / "jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        submitted_jobs=jobs,
+        job_config=WorkflowConfig(),
+    ) as server:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=5)
+        connection.request(
+            "POST",
+            "/v1/jobs",
+            body=b"{\"prompt\": \"hi\"}",
+            headers={"Content-Type": "text/plain"},
+        )
+        rejected = connection.getresponse()
+        rejected.read()
+
+        assert rejected.status == HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+        assert rejected.will_close
+        connection.close()
+
+    jobs.close()
 
 
 def test_http_api_serves_bundled_ui_with_restricted_assets(tmp_path):

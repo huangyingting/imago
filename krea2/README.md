@@ -883,7 +883,16 @@ as keyed notifications. Polling resumes
 automatically only when the stream is unavailable. Gallery tiles stream 256/512
 px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
 preview, and the original file is fetched only when the full resolution or a
-download is requested. The image dialog keeps every control — browsing, full
+download is requested. Thumbnail URLs carry a revision token derived from the
+file's timestamp and size, and the API serves them as immutable with a long
+`max-age`, so a repeat visit renders the grid from the browser cache without a
+single round trip; a regenerated file changes the token and the URL. Every
+image response also carries an `ETag`, the server speaks HTTP/1.1 with
+keep-alive so a cold grid reuses one connection, and thumbnail encoding runs
+outside the catalog lock behind a per-file gate, so concurrent tiles are
+encoded in parallel and a duplicate request waits for the in-flight encode
+instead of repeating it. Directory scans behind `GET /v1/images` are reused for
+a second and invalidated as soon as a render completes. The image dialog keeps every control — browsing, full
 resolution, download, delete, and close — on one icon toolbar above the
 artwork, so nothing overlaps the image and the metadata column scrolls
 independently beside it. The interface ships a light and a dark
