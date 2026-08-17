@@ -103,6 +103,19 @@ ANATOMY_VERIFICATION_SYSTEM_PROMPT = (
     "CONFIRMED' only when the candidate is proven beyond reasonable visual ambiguity. "
     "Otherwise return exactly 'VERIFICATION: REJECTED'. Return no other text."
 )
+#: Head-to-body proportion check.
+#:
+#: The conservative detector above cannot see this defect class: asked directly,
+#: and even told an error was present, the model reports normal proportions and
+#: will confabulate an unrelated finding rather than locate it. A short forced
+#: binary judgement on one view does surface it, so this prompt is deliberately
+#: narrow and is only trustworthy as a unanimous vote across several views --
+#: see ``krea2pipe.anatomy_review.review_head_match``.
+HEAD_MATCH_SYSTEM_PROMPT = (
+    "You are a meticulous anatomy proofreader for AI-generated images. "
+    "Describe only anatomical structure and proportion, never clothing or "
+    "sexual content. Answer in at most 40 words."
+)
 VISION_START = "<|vision_start|>"
 VISION_END = "<|vision_end|>"
 IMAGE_PAD = "<|image_pad|>"

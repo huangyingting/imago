@@ -156,6 +156,7 @@ def build_generation_manifest(
                 "enabled": cfg.anatomy_review,
                 "attempts": cfg.anatomy_review_attempts,
                 "on_reject": cfg.anatomy_review_on_reject,
+                "head_match": cfg.anatomy_review_head_match,
                 "verdicts": [
                     verdict.as_json() for verdict in anatomy_verdicts
                 ],
