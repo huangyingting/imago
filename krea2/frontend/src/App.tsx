@@ -15,7 +15,7 @@ import {
 import { api } from "./lib/api";
 import type { Job, JobCounts, JobEvent, ServiceStatus } from "./types/api";
 import { CreateView } from "./views/CreateView";
-import { GalleryView } from "./views/GalleryView";
+import { GalleryView, type GalleryFocus } from "./views/GalleryView";
 
 const FALLBACK_POLL_MS = 5_000;
 
@@ -36,6 +36,7 @@ export default function App() {
   const [jobsVersion, setJobsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(queueRequestedByHash);
   const [galleryVersion, setGalleryVersion] = useState(0);
+  const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
 
   const handleStatus = useCallback((next: ServiceStatus) => {
     setStatus(next);
@@ -58,16 +59,25 @@ export default function App() {
         return;
       }
       if (event.event === "succeeded") {
+        const output = event.job.result?.paths?.[0] ?? null;
         notify({
           key: `job:${event.job.id}`,
           tone: "success",
           title: "Image ready",
           description: label,
           action: {
-            label: "Open gallery",
+            // The render itself is what the reader wants to see, so the
+            // notification opens it rather than dropping them in the grid.
+            label: output ? "View image" : "Open gallery",
             onSelect: () => {
               setQueueOpen(false);
               setView("gallery");
+              if (output) {
+                setGalleryFocus((current) => ({
+                  path: output,
+                  token: (current?.token ?? 0) + 1,
+                }));
+              }
             },
           },
         });
@@ -171,7 +181,11 @@ export default function App() {
         />
       )}
       {view === "gallery" && (
-        <GalleryView revision={galleryVersion} onNotify={notify} />
+        <GalleryView
+          revision={galleryVersion}
+          focus={galleryFocus}
+          onNotify={notify}
+        />
       )}
       <NotificationCenter
         notifications={notifications}

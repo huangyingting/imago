@@ -21,16 +21,49 @@ import {
 } from "../lib/format";
 import {
   GRID_THUMBNAIL_SIDES,
+  matchesOutputPath,
   previewSource,
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../lib/images";
 import type { ImageRecord } from "../types/api";
 
+export interface GalleryFocus {
+  /** Absolute path reported by the job that produced the image. */
+  path: string;
+  /** Distinguishes repeat requests for the same path. */
+  token: number;
+}
+
 interface GalleryViewProps {
   /** Bumped by the live event stream when the service writes new images. */
   revision: number;
+  /** Opens a specific image as soon as the catalog reports it. */
+  focus?: GalleryFocus | null;
   onNotify: (input: NotificationInput) => void;
+}
+
+/**
+ * A focus request can arrive a moment before the catalog lists the image, so
+ * it waits for the next page of results rather than being dropped. The wait is
+ * bounded so a request for an image that never appears cannot open a dialog
+ * long after the reader forgot about it.
+ */
+const FOCUS_TIMEOUT_MS = 20_000;
+
+export function findFocused(
+  images: ImageRecord[],
+  path: string,
+): ImageRecord | null {
+  // Job outputs live in their own root, so they win a suffix tie with a
+  // source image that happens to share a file name.
+  return (
+    images.find(
+      (image) => image.origin === "job" && matchesOutputPath(image, path),
+    ) ??
+    images.find((image) => matchesOutputPath(image, path)) ??
+    null
+  );
 }
 
 type Density = "compact" | "cozy" | "roomy";
@@ -99,13 +132,18 @@ export function refreshHead(
   return [...head, ...tail];
 }
 
-export function GalleryView({ revision, onNotify }: GalleryViewProps) {
+export function GalleryView({
+  revision,
+  focus = null,
+  onNotify,
+}: GalleryViewProps) {
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<GalleryFocus | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const controllerRef = useRef<AbortController | null>(null);
   const imagesRef = useRef<ImageRecord[]>(images);
@@ -216,6 +254,34 @@ export function GalleryView({ revision, onNotify }: GalleryViewProps) {
       void fetchPage(null, true, true);
     }
   }, [fetchPage, revision]);
+
+  useEffect(() => {
+    if (!focus) {
+      return;
+    }
+    setPendingFocus(focus);
+    if (!findFocused(imagesRef.current, focus.path)) {
+      // The catalog may not have listed the new render yet, so ask again
+      // instead of waiting for the next event to arrive on its own.
+      void fetchPage(null, true, true);
+    }
+    const timer = window.setTimeout(
+      () => setPendingFocus((current) => (current === focus ? null : current)),
+      FOCUS_TIMEOUT_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [fetchPage, focus]);
+
+  useEffect(() => {
+    if (!pendingFocus) {
+      return;
+    }
+    const match = findFocused(images, pendingFocus.path);
+    if (match) {
+      setSelectedId(match.id);
+      setPendingFocus(null);
+    }
+  }, [images, pendingFocus]);
 
   const canLoadMore = Boolean(nextCursor) && !loading && !loadingMore && !error;
   const readyRef = useRef({ nextCursor, canLoadMore });
