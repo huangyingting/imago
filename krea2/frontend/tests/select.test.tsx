@@ -25,8 +25,9 @@ function trigger(container: HTMLElement) {
   return node;
 }
 
-function options(container: HTMLElement) {
-  return [...container.querySelectorAll<HTMLElement>(".select__option")];
+/** The menu is portalled to the body, so it never lives inside the container. */
+function options(_container?: HTMLElement) {
+  return [...document.querySelectorAll<HTMLElement>(".select__option")];
 }
 
 function key(node: HTMLElement, value: string) {
@@ -126,7 +127,7 @@ describe("Select", () => {
       trigger(view.container).click();
     });
     await view.act(() => {
-      view.container
+      document
         .querySelector(".select__menu")
         ?.dispatchEvent(new Event("scroll", { bubbles: true }));
       window.dispatchEvent(new Event("resize"));
@@ -151,8 +152,10 @@ describe("Select", () => {
     });
 
     expect(
-      view.container.querySelector(".select")?.className,
-    ).toContain("select--up");
+      document
+        .querySelector<HTMLElement>(".select__menu")
+        ?.dataset.placement,
+    ).toBe("up");
     view.unmount();
   });
 

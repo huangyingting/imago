@@ -30,8 +30,21 @@ describe("App", () => {
 
     expect(html).toContain("Turn an idea into");
     expect(html).toContain("Describe your image");
-    expect(html).toContain("Advanced controls");
+    expect(html).toContain('aria-controls="advanced-controls"');
     expect(html).toContain('class="view-swap"');
+  });
+
+  it("splits the composer into a prompt canvas and a settings rail", () => {
+    window.history.replaceState(null, "", "#create");
+
+    const html = renderToString(<App />);
+
+    // The composer owns one screen: only the rail scrolls, so the canvas and
+    // the rail have to be siblings inside a single form.
+    expect(html).toContain('class="composer__canvas panel"');
+    expect(html).toContain('class="composer__rail panel"');
+    expect(html).toContain('class="composer__rail-scroll"');
+    expect(html).not.toContain("create-hero");
   });
 
   it("keeps service health in the shell instead of the compose page", () => {
@@ -101,6 +114,26 @@ describe("ImageDetailDrawer", () => {
     expect(html).not.toContain("viewer__count");
   });
 
+  it("keeps every control on a bar instead of over the image", () => {
+    const html = renderToString(
+      <ImageDetailDrawer
+        image={image}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+
+    expect(html).toContain('class="image-detail__bar"');
+    expect(html).toContain('aria-label="Download original"');
+    expect(html).toContain('aria-label="Delete image"');
+    expect(html).toContain('aria-label="Close image detail"');
+    // Nothing may float above the artwork any more.
+    expect(html).not.toContain("viewer__bar");
+    expect(html).not.toContain("viewer-nav");
+    expect(html).not.toContain("image-detail__visual-meta");
+  });
+
   it("offers previous and next browsing with a position readout", () => {
     const html = renderToString(
       <ImageDetailDrawer
@@ -117,9 +150,9 @@ describe("ImageDetailDrawer", () => {
 
     expect(html).toContain('aria-label="Previous image"');
     expect(html).toContain('aria-label="Next image"');
-    expect(html).toContain('class="viewer__count"');
+    expect(html).toContain('class="image-detail__count"');
     expect(html).toContain("42");
-    const next = html.slice(html.indexOf("viewer-nav__button--next"));
-    expect(next.slice(0, 120)).toContain("disabled");
+    const nextIndex = html.indexOf('aria-label="Next image"');
+    expect(html.slice(nextIndex - 200, nextIndex)).toContain("disabled");
   });
 });

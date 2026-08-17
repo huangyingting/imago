@@ -2,6 +2,7 @@ import { Activity, FileText, Palette, Pause } from "lucide-react";
 
 import { fileName } from "../lib/format";
 import type { ServiceStatus } from "../types/api";
+import { Tooltip } from "./Tooltip";
 
 interface SourceLaneProps {
   status: ServiceStatus | null;
@@ -89,9 +90,9 @@ export function SourceLane({ status }: SourceLaneProps) {
             Paused for a submitted job
           </span>
         ) : item ? (
-          <span className="lane__item" title={item.title}>
-            {item.label}
-          </span>
+          <Tooltip label={item.title}>
+            <span className="lane__item">{item.label}</span>
+          </Tooltip>
         ) : null}
 
         <span className="lane__stats">
@@ -121,16 +122,18 @@ export function SourceLane({ status }: SourceLaneProps) {
       )}
 
       {running && status.stage && (
-        <p className="lane__stage" title={status.stage}>
-          <Activity size={12} aria-hidden="true" />
-          {status.stage}
-        </p>
+        <Tooltip label={status.stage}>
+          <p className="lane__stage">
+            <Activity size={12} aria-hidden="true" />
+            {status.stage}
+          </p>
+        </Tooltip>
       )}
 
       {prompt && (
-        <p className="lane__prompt" title={prompt}>
-          {prompt}
-        </p>
+        <Tooltip label={prompt}>
+          <p className="lane__prompt">{prompt}</p>
+        </Tooltip>
       )}
     </section>
   );
