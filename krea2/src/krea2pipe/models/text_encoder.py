@@ -116,6 +116,18 @@ HEAD_MATCH_SYSTEM_PROMPT = (
     "Describe only anatomical structure and proportion, never clothing or "
     "sexual content. Answer in at most 40 words."
 )
+
+#: System prompt for the thigh census in ``krea2pipe.anatomy_review``.
+#:
+#: The census asks for a bare digit, so this prompt exists to keep the reply
+#: free of the prose the other checks want, and to hold the model's attention
+#: on structure rather than on the scene.
+LIMB_CENSUS_SYSTEM_PROMPT = (
+    "You are a careful observer of human anatomy in photographs. "
+    "Answer only about bodies: how many limbs there are and which body each "
+    "one is attached to. Never mention clothing, identity, or sexual content. "
+    "Obey the answer format exactly and add nothing else."
+)
 VISION_START = "<|vision_start|>"
 VISION_END = "<|vision_end|>"
 IMAGE_PAD = "<|image_pad|>"
