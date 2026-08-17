@@ -36,6 +36,7 @@ export interface GenerationFormValues {
   scheduler: "" | Scheduler;
   negativeGuidanceStrength: string;
   negativeGuidanceSteps: string;
+  anatomyReview: boolean;
   outputSubdir: string;
 }
 
@@ -60,6 +61,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   scheduler: "",
   negativeGuidanceStrength: "",
   negativeGuidanceSteps: "",
+  anatomyReview: false,
   outputSubdir: "",
 };
 
@@ -247,6 +249,9 @@ export function validateGenerationForm(
     }
   }
 
+  // Sent unconditionally: a checkbox has no "unset" state, so omitting it
+  // would make turning the switch off unable to override a service default.
+  params.anatomy_review = values.anatomyReview;
   if (values.sampler) {
     params.sampler = values.sampler;
   }

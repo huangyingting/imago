@@ -6,12 +6,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import torch
 from PIL import Image
 
 from . import __version__, enhancers
+from .anatomy_review import AnatomyVerdict
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
@@ -54,6 +55,7 @@ def build_generation_manifest(
     edit_reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     edit_mask_id: Mapping[str, str] | None = None,
     rendered_prompt: str | None = None,
+    anatomy_verdicts: Sequence[AnatomyVerdict] = (),
 ) -> dict[str, Any]:
     """Capture all settings that affect generated pixels in a JSON-safe mapping."""
     seedvr2 = cfg.seedvr2
@@ -149,6 +151,14 @@ def build_generation_manifest(
                 ),
                 "strength": cfg.prompt_adherence_strength,
                 "text_scale": cfg.prompt_adherence_text_scale,
+            },
+            "anatomy_review": {
+                "enabled": cfg.anatomy_review,
+                "attempts": cfg.anatomy_review_attempts,
+                "on_reject": cfg.anatomy_review_on_reject,
+                "verdicts": [
+                    verdict.as_json() for verdict in anatomy_verdicts
+                ],
             },
             "negative_guidance": {
                 "enabled": bool(cfg.negative_guidance_strength),

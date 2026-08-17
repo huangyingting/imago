@@ -21,6 +21,7 @@ from . import (
     loaders,
     sampling,
 )
+from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
@@ -168,6 +169,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("save", cfg.save),
         ("save-intermediates", cfg.save_intermediates),
         ("service-mode", cfg.service_mode),
+        ("anatomy-review", cfg.anatomy_review),
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
@@ -180,6 +182,20 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     _positive(cfg.multiple_of, "multiple-of")
     if cfg.multiple_of % 8:
         raise ValueError("multiple-of must be divisible by 8")
+    if cfg.anatomy_review:
+        _positive(cfg.anatomy_review_attempts, "anatomy-review-attempts")
+        _positive(cfg.anatomy_review_grounding_px, "anatomy-review-grounding-px")
+        _positive(
+            cfg.anatomy_review_max_new_tokens,
+            "anatomy-review-max-new-tokens",
+        )
+        if cfg.anatomy_review_on_reject not in ANATOMY_ON_REJECT_ACTIONS:
+            choices = ", ".join(ANATOMY_ON_REJECT_ACTIONS)
+            raise ValueError(
+                f"anatomy-review-on-reject must be one of: {choices}"
+            )
+        if not cfg.anatomy_review_instruction.strip():
+            raise ValueError("anatomy-review-instruction must not be empty")
     _positive(cfg.quality, "quality")
     if cfg.quality > 100:
         raise ValueError("quality must be between 1 and 100")

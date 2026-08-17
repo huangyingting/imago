@@ -68,6 +68,44 @@ Use explicit image paths instead of a directory to select a representative
 sample. The stock `qwen3vl_4b_bf16.safetensors` checkpoint is the default and
 recommended reviewer; `--temperature 0` makes the report deterministic.
 
+### Anatomy review gate
+
+The same reviewer can run inside a render instead of over a finished
+directory. It is off by default and enabled with `anatomy-review`:
+
+```toml
+anatomy-review = true
+anatomy-review-attempts = 3
+anatomy-review-on-reject = "abort"
+```
+
+The gate inspects the base render only, immediately after the VAE decode and
+before tiled redraw, SeedVR2, and blend. Those later stages dominate the cost
+of a render, so a candidate with obviously broken anatomy is discarded before
+any of them run. The reviewer is the Qwen3-VL text encoder that is already
+resident for prompt encoding, so a review costs a short generation rather than
+another model load, and a retry re-uses the conditioning already computed for
+the prompt: only the sampling seed changes.
+
+A first-pass flag is treated as a candidate, not a verdict. It is re-sent with
+the stricter verification prompt and dropped unless that pass confirms it, and
+malformed model output fails the render rather than silently passing.
+
+`anatomy-review-attempts` bounds the number of base renders. Each retry draws
+a hashed, well-separated seed rather than an adjacent one, because neighbouring
+seeds tend to reproduce the composition that was just rejected. Set it to `1`
+to gate without ever retrying. When every attempt has been rejected,
+`anatomy-review-on-reject` decides between `abort` (fail the render, the
+default) and `keep` (upscale the last candidate anyway).
+
+Every verdict is recorded in the saved image's generation manifest under
+`base.anatomy_review`, and the seed the accepted render actually used is the
+one written to the manifest and the A1111 parameter string.
+
+Jobs submitted over the HTTP API can override the switch per job with the
+`anatomy_review` parameter, and Krea2 Studio exposes it under **Advanced** in
+the composer.
+
 ## Engineering documentation
 
 - [Design](docs/design.md): goals, constraints, configuration ownership, and
@@ -937,6 +975,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
 | `sampler` | `er_sde`, `euler`, or `euler_ancestral` |
 | `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
+| `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
 
 Setting only `negative_prompt` does not implicitly enable negative guidance.
 When the inherited strength is zero, submit

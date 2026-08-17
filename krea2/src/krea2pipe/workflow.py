@@ -19,6 +19,7 @@ from PIL import Image, ImageOps
 
 from . import (
     accel,
+    anatomy_review as anatomy,
     blend,
     color_match,
     enhancers,
@@ -28,6 +29,12 @@ from . import (
     metadata,
     resolution,
     tiled_redraw,
+)
+from .anatomy_review import (
+    DEFAULT_INSTRUCTION as ANATOMY_REVIEW_INSTRUCTION,
+    AnatomyReviewRejected,
+    AnatomyReviewSettings,
+    AnatomyVerdict,
 )
 from .image_ops import image_dimensions
 from .pipeline import Krea2Models, Krea2Pipeline
@@ -137,6 +144,14 @@ class WorkflowConfig:
     tiled_redraw_tile_padding: int = 96
     tiled_redraw_force_uniform_tiles: bool = True
 
+    # --- anatomy review ---
+    anatomy_review: bool = False
+    anatomy_review_attempts: int = 3
+    anatomy_review_on_reject: str = "abort"
+    anatomy_review_grounding_px: int = 768
+    anatomy_review_max_new_tokens: int = 128
+    anatomy_review_instruction: str = ANATOMY_REVIEW_INSTRUCTION
+
     # --- color match ---
     color_match_method: str = "hm-mkl-hm"
     color_match_strength: float = 0.22
@@ -217,6 +232,16 @@ class WorkflowConfig:
     def edit_enabled(self) -> bool:
         return self.edit_subject_image is not None
 
+    def resolve_anatomy_review(self) -> AnatomyReviewSettings:
+        """Resolve the review switch into validated settings."""
+        return AnatomyReviewSettings(
+            attempts=self.anatomy_review_attempts,
+            on_reject=self.anatomy_review_on_reject,
+            grounding_px=self.anatomy_review_grounding_px,
+            max_new_tokens=self.anatomy_review_max_new_tokens,
+            instruction=self.anatomy_review_instruction,
+        )
+
     def resolve_seedvr2(self) -> SeedVR2Config:
         model_dir = self.seedvr2.model_dir or os.path.join(
             self.model_root, "SEEDVR2"
@@ -247,6 +272,8 @@ class WorkflowResult:
     paths: list[str] = field(default_factory=list)
     stages: dict[str, Tensor] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
+    seed: int = 0
+    anatomy_verdicts: list[AnatomyVerdict] = field(default_factory=list)
 
 
 class PipelineOutOfMemoryError(RuntimeError):
@@ -262,14 +289,17 @@ class _Timer:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self.sink[self.name] = time.perf_counter() - self.t0
+        elapsed = time.perf_counter() - self.t0
+        # Accumulated, not assigned: a stage that repeats (a review retry
+        # re-samples the base) must still report the time it really spent.
+        self.sink[self.name] = self.sink.get(self.name, 0.0) + elapsed
         if exc_type is None:
-            logger.info("%s: %.1fs", self.name, self.sink[self.name])
+            logger.info("%s: %.1fs", self.name, elapsed)
         else:
             logger.warning(
                 "%s failed after %.1fs: %s",
                 self.name,
-                self.sink[self.name],
+                elapsed,
                 exc_value,
             )
         return False
@@ -545,15 +575,15 @@ def run_workflow(config: WorkflowConfig | None = None,
                 subject_boost_mask = None
     prefetch()
 
-    say(f"[2/6] sampling {cfg.steps} steps @ {width}x{height} (seed {cfg.seed})")
-    with _stage(timings, "base_sample", cfg, width, height):
+    def _sample_base(seed: int) -> Tensor:
+        """Render one base candidate; only the seed changes between attempts."""
         latent = pipe.empty_latent(width, height, cfg.batch_size)
         if cfg.edit_enabled:
             samples = pipe.sample_edit(
                 cond,
                 source_latents,
                 latent,
-                cfg.seed,
+                seed,
                 cfg.steps,
                 cfg.cfg,
                 cfg.sampler_name,
@@ -576,7 +606,7 @@ def run_workflow(config: WorkflowConfig | None = None,
             )
         else:
             samples = pipe.sample(
-                cond, latent, cfg.seed, cfg.steps, cfg.cfg,
+                cond, latent, seed, cfg.steps, cfg.cfg,
                 cfg.sampler_name, cfg.scheduler,
                 latent_is_empty=True,
                 prompt_adherence_strength=cfg.prompt_adherence_strength,
@@ -587,7 +617,47 @@ def run_workflow(config: WorkflowConfig | None = None,
                 ),
                 negative_guidance_steps=cfg.negative_guidance_steps,
             )
-        base = pipe.vae_decode(samples)
+        return pipe.vae_decode(samples)
+
+    review = cfg.resolve_anatomy_review() if cfg.anatomy_review else None
+    attempts = review.attempts if review else 1
+    verdicts: list[AnatomyVerdict] = []
+    seed = cfg.seed
+
+    for attempt in range(1, attempts + 1):
+        # Retries reuse the conditioning computed above: only the noise seed
+        # differs, so a rejected render costs one sampling pass, not a re-encode.
+        seed = anatomy.retry_seed(cfg.seed, attempt - 1)
+        suffix = f" (retry {attempt}/{attempts})" if attempt > 1 else ""
+        say(
+            f"[2/6] sampling {cfg.steps} steps @ {width}x{height} "
+            f"(seed {seed}){suffix}"
+        )
+        with _stage(timings, "base_sample", cfg, width, height):
+            base = _sample_base(seed)
+        if review is None:
+            break
+
+        with _stage(timings, "anatomy_review", cfg, width, height):
+            verdict = anatomy.review_image(
+                pipe, base, review, attempt=attempt, seed=seed
+            )
+        verdicts.append(verdict)
+        if not verdict.flagged:
+            say(f"[2/6] anatomy review passed on attempt {attempt}/{attempts}")
+            break
+        say(
+            f"[2/6] anatomy review flagged attempt {attempt}/{attempts}: "
+            f"{verdict.analysis.splitlines()[-1]}"
+        )
+    else:
+        # Every attempt was flagged. Stopping here is the whole point of the
+        # gate: the stages below cost far more than the base sample they follow.
+        if review.on_reject == "abort":
+            raise AnatomyReviewRejected(verdicts)
+        say(f"[2/6] anatomy review kept the last of {attempts} flagged attempts")
+
+    cfg = replace(cfg, seed=seed)
     stages["base"] = base
 
     if cfg.run_tiled_redraw:
@@ -720,6 +790,7 @@ def run_workflow(config: WorkflowConfig | None = None,
                 edit_reference_ids=reference_ids,
                 edit_mask_id=edit_mask_id,
                 rendered_prompt=rendered_prompt,
+                anatomy_verdicts=verdicts,
             )
             paths = image_output.save_image_batch(
                 final, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
@@ -746,5 +817,6 @@ def run_workflow(config: WorkflowConfig | None = None,
     say(f"done: {out_w}x{out_h} in {sum(timings.values()):.1f}s")
     return WorkflowResult(
         image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
-        paths=paths, stages=stages, timings=timings,
+        paths=paths, stages=stages, timings=timings, seed=seed,
+        anatomy_verdicts=verdicts,
     )

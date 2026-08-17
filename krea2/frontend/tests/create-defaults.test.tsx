@@ -18,6 +18,7 @@ const DEFAULTS: GenerationDefaults = {
     cfg: 1,
     sampler: "euler",
     scheduler: "simple",
+    anatomy_review: false,
   },
   output: { subdir: "" },
 };
@@ -126,6 +127,39 @@ describe("CreateView defaults", () => {
     expect(field(harness.container, "size-preset").textContent).toContain(
       "Custom",
     );
+    harness.unmount();
+  });
+
+  it("mirrors the service anatomy review switch", async () => {
+    const harness = await mount(async () => ({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, anatomy_review: true },
+    }));
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".advanced__toggle")
+        ?.click();
+    });
+
+    const toggle = field<HTMLInputElement>(harness.container, "anatomy-review");
+    expect(toggle.type).toBe("checkbox");
+    expect(toggle.checked).toBe(true);
+    harness.unmount();
+  });
+
+  it("leaves the anatomy review switch off when the service has it off", async () => {
+    const harness = await mount(async () => DEFAULTS);
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".advanced__toggle")
+        ?.click();
+    });
+
+    expect(
+      field<HTMLInputElement>(harness.container, "anatomy-review").checked,
+    ).toBe(false);
     harness.unmount();
   });
 
