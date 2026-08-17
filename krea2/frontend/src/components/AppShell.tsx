@@ -1,28 +1,16 @@
-import {
-  Images,
-  ListTodo,
-  Moon,
-  Sparkles,
-  Sun,
-} from "lucide-react";
+import { Images, Moon, Sparkles, Sun } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
 import { useTheme } from "../hooks/useTheme";
-import type {
-  JobCounts,
-  ServiceStatus,
-  StreamState,
-  ViewId,
-} from "../types/api";
-import { ServicePulse, describeService } from "./ServicePulse";
+import type { ViewId } from "../types/api";
 
 interface AppShellProps {
   view: ViewId;
   onNavigate: (view: ViewId) => void;
-  serviceReady: boolean | null;
-  status?: ServiceStatus | null;
-  streamState?: StreamState;
-  counts?: JobCounts | null;
+  /** Fixed console pinned to the foot of the workspace. */
+  dock?: ReactNode;
+  /** Drawers and lightboxes that float above the shell. */
+  overlay?: ReactNode;
   children: ReactNode;
 }
 
@@ -34,14 +22,13 @@ interface NavigationItem {
 }
 
 const NAVIGATION: NavigationItem[] = [
-  { id: "create", label: "Create", shortLabel: "Create", icon: Sparkles },
-  { id: "queue", label: "Queue", shortLabel: "Queue", icon: ListTodo },
+  { id: "studio", label: "Studio", shortLabel: "Studio", icon: Sparkles },
   { id: "gallery", label: "Gallery", shortLabel: "Gallery", icon: Images },
 ];
 
-function Brand() {
+function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="brand" aria-label="Krea2 Studio">
+    <div className={`brand ${compact ? "brand--compact" : ""}`} aria-label="Krea2 Studio">
       <span className="brand__mark" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" role="presentation">
           <path
@@ -81,8 +68,9 @@ function Navigation({
             }`}
             onClick={() => onNavigate(item.id)}
             aria-current={active ? "page" : undefined}
+            title={item.label}
           >
-            <Icon size={mobile ? 18 : 17} aria-hidden={true} />
+            <Icon size={mobile ? 18 : 19} aria-hidden={true} />
             <span>{mobile ? item.shortLabel : item.label}</span>
           </button>
         );
@@ -119,20 +107,11 @@ function ThemeToggle({
 export function AppShell({
   view,
   onNavigate,
-  serviceReady,
-  status = null,
-  streamState = "connecting",
-  counts = null,
+  dock,
+  overlay,
   children,
 }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
-  const service = describeService(status);
-  const serviceLabel = status
-    ? service.label
-    : serviceReady === false
-      ? "Service degraded"
-      : "Connecting";
-  const dotClass = `connection-dot is-${service.tone}`;
 
   return (
     <div className="app-shell">
@@ -140,26 +119,15 @@ export function AppShell({
         Skip to content
       </a>
       <aside className="sidebar">
-        <div className="sidebar__head">
-          <Brand />
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        </div>
+        <Brand compact />
         <Navigation view={view} onNavigate={onNavigate} />
-        <div className="sidebar__footer">
-          <ServicePulse
-            status={status}
-            streamState={streamState}
-            counts={counts}
-          />
+        <div className="sidebar__foot">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
 
       <header className="mobile-header">
         <Brand />
-        <span className="mobile-header__status">
-          <span className={dotClass} aria-hidden="true" />
-          <span>{serviceLabel}</span>
-        </span>
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
 
@@ -169,7 +137,10 @@ export function AppShell({
         </div>
       </main>
 
+      {dock && <div className="dock-slot">{dock}</div>}
+
       <Navigation view={view} onNavigate={onNavigate} mobile />
+      {overlay}
     </div>
   );
 }

@@ -2,15 +2,20 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "./components/AppShell";
 import { NotificationCenter } from "./components/NotificationCenter";
+import { QueuePanel } from "./components/QueuePanel";
+import { SideDrawer } from "./components/SideDrawer";
+import { StatusDock } from "./components/StatusDock";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
-import { useViewNavigation } from "./hooks/useViewNavigation";
+import {
+  queueRequestedByHash,
+  useViewNavigation,
+} from "./hooks/useViewNavigation";
 import { api } from "./lib/api";
 import type { Job, JobCounts, JobEvent, ServiceStatus } from "./types/api";
 import { CreateView } from "./views/CreateView";
 import { GalleryView } from "./views/GalleryView";
-import { QueueView } from "./views/QueueView";
 
 const FALLBACK_POLL_MS = 5_000;
 
@@ -29,6 +34,7 @@ export default function App() {
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
+  const [queueOpen, setQueueOpen] = useState(queueRequestedByHash);
   const [galleryVersion, setGalleryVersion] = useState(0);
 
   const handleStatus = useCallback((next: ServiceStatus) => {
@@ -59,7 +65,10 @@ export default function App() {
           description: label,
           action: {
             label: "Open gallery",
-            onSelect: () => setView("gallery"),
+            onSelect: () => {
+              setQueueOpen(false);
+              setView("gallery");
+            },
           },
         });
         return;
@@ -114,36 +123,50 @@ export default function App() {
       ...current.filter((item) => item.id !== job.id),
     ]);
     setJobsVersion((version) => version + 1);
-    setView("queue");
+    setQueueOpen(true);
   };
 
   const statusError = streamLive ? null : fallback.error;
-  const serviceReady = status?.ready ?? (statusError ? false : null);
 
   return (
     <AppShell
       view={view}
       onNavigate={setView}
-      serviceReady={serviceReady}
-      status={status}
-      streamState={stream.state}
-      counts={counts}
+      dock={
+        <StatusDock
+          status={status}
+          streamState={stream.state}
+          counts={counts}
+          queueOpen={queueOpen}
+          onToggleQueue={() => setQueueOpen((open) => !open)}
+        />
+      }
+      overlay={
+        <SideDrawer
+          open={queueOpen}
+          eyebrow="Live"
+          title="Queue"
+          onClose={() => setQueueOpen(false)}
+        >
+          <QueuePanel
+            acceptedJobs={acceptedJobs}
+            revision={jobsVersion}
+            live={streamLive}
+            status={status}
+            onOpenGallery={() => {
+              setQueueOpen(false);
+              setView("gallery");
+            }}
+          />
+        </SideDrawer>
+      }
     >
-      {view === "create" && (
+      {view === "studio" && (
         <CreateView
           status={status}
           statusError={statusError}
           onAccepted={handleAccepted}
           onNotify={notify}
-        />
-      )}
-      {view === "queue" && (
-        <QueueView
-          acceptedJobs={acceptedJobs}
-          revision={jobsVersion}
-          live={streamLive}
-          status={status}
-          onOpenGallery={() => setView("gallery")}
         />
       )}
       {view === "gallery" && (

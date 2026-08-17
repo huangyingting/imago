@@ -3,11 +3,29 @@ import { useCallback, useEffect, useState } from "react";
 import type { ViewId } from "../types/api";
 
 const STORAGE_KEY = "krea2-studio:view";
-const VIEWS = new Set<ViewId>(["create", "queue", "gallery"]);
+const VIEWS = new Set<ViewId>(["studio", "gallery"]);
+
+/** Older links used a page per task; both now land on the studio. */
+const ALIASES: Record<string, ViewId> = {
+  create: "studio",
+  queue: "studio",
+};
+
+function readHash(): string {
+  return window.location.hash.replace(/^#\/?/, "");
+}
 
 function viewFromHash(): ViewId | null {
-  const candidate = window.location.hash.replace(/^#\/?/, "") as ViewId;
-  return VIEWS.has(candidate) ? candidate : null;
+  const candidate = readHash();
+  if (VIEWS.has(candidate as ViewId)) {
+    return candidate as ViewId;
+  }
+  return ALIASES[candidate] ?? null;
+}
+
+/** True when the entry URL pointed at the standalone queue page. */
+export function queueRequestedByHash(): boolean {
+  return readHash() === "queue";
 }
 
 function initialView(): ViewId {
@@ -16,14 +34,17 @@ function initialView(): ViewId {
     return hashView;
   }
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY) as ViewId | null;
-    if (saved && VIEWS.has(saved)) {
-      return saved;
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved && VIEWS.has(saved as ViewId)) {
+      return saved as ViewId;
+    }
+    if (saved && ALIASES[saved]) {
+      return ALIASES[saved];
     }
   } catch {
     // Storage can be disabled; hash navigation still works.
   }
-  return "create";
+  return "studio";
 }
 
 export function useViewNavigation() {
@@ -47,7 +68,7 @@ export function useViewNavigation() {
       }
     };
     window.addEventListener("hashchange", handleHashChange);
-    if (!window.location.hash) {
+    if (!VIEWS.has(readHash() as ViewId)) {
       window.history.replaceState(null, "", `#${view}`);
     }
     return () => window.removeEventListener("hashchange", handleHashChange);

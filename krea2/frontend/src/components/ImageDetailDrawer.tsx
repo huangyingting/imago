@@ -18,6 +18,7 @@ import {
 } from "react";
 
 import type { NotificationInput } from "../hooks/useNotifications";
+import { lockScroll, unlockScroll } from "../hooks/useOverlay";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
   fileName,
@@ -231,12 +232,11 @@ export function ImageDetailDrawer({
   }, [deleting]);
 
   useEffect(() => {
-    const bodyAlreadyLocked = document.body.classList.contains("modal-open");
     const previousFocus =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    document.body.classList.add("modal-open");
+    lockScroll();
     closeRef.current?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
       const { onClose: close, onPrevious: previous, onNext: next } =
@@ -290,9 +290,7 @@ export function ImageDetailDrawer({
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      if (!bodyAlreadyLocked) {
-        document.body.classList.remove("modal-open");
-      }
+      unlockScroll();
       document.removeEventListener("keydown", handleKeyDown);
       previousFocus?.focus({ preventScroll: true });
     };

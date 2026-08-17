@@ -1,0 +1,152 @@
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import App from "../src/App";
+import { api } from "../src/lib/api";
+import type { JobCounts, ServiceStatus } from "../src/types/api";
+import { render } from "./harness";
+
+const STATUS: ServiceStatus = {
+  mode: "queue",
+  state: "running",
+  ready: true,
+  uptime_seconds: 7_200,
+  stage: "sampling 12/28",
+  current: null,
+  queue: { total: 400, completed: 120, pending: 280 },
+  last_error: null,
+  last_outputs: [],
+};
+
+const COUNTS: JobCounts = {
+  queued: 2,
+  running: 1,
+  succeeded: 9,
+  failed: 0,
+};
+
+class SilentEventSource {
+  static instances: SilentEventSource[] = [];
+  onerror: (() => void) | null = null;
+  addEventListener() {}
+  removeEventListener() {}
+  close() {}
+  constructor() {
+    SilentEventSource.instances.push(this);
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal("EventSource", SilentEventSource);
+  vi.spyOn(api, "status").mockResolvedValue(STATUS);
+  vi.spyOn(api, "defaults").mockRejectedValue(new Error("offline"));
+  vi.spyOn(api, "jobs").mockResolvedValue({
+    jobs: [],
+    counts: COUNTS,
+    next_cursor: null,
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "#studio");
+});
+
+async function mount() {
+  const harness = render(<App />);
+  await harness.act(async () => {
+    await Promise.resolve();
+  });
+  return harness;
+}
+
+describe("studio shell", () => {
+  it("keeps a single workspace with the queue off the primary nav", () => {
+    window.history.replaceState(null, "", "#studio");
+
+    const html = renderToString(<App />);
+
+    expect(html).toContain(">Studio<");
+    expect(html).toContain(">Gallery<");
+    expect(html).not.toContain('aria-current="page">Queue');
+  });
+
+  it("docks service status at the foot of the workspace", () => {
+    window.history.replaceState(null, "", "#studio");
+
+    const html = renderToString(<App />);
+
+    expect(html).toContain('class="dock-slot"');
+    expect(html).toContain('aria-label="Service status"');
+    expect(html).toContain("Show the job queue");
+  });
+
+  it("redirects the retired queue page onto the studio", () => {
+    window.history.replaceState(null, "", "#queue");
+
+    const html = renderToString(<App />);
+
+    expect(html).toContain("Describe your image");
+  });
+});
+
+describe("queue drawer", () => {
+  it("opens from the dock and closes on Escape", async () => {
+    window.history.replaceState(null, "", "#studio");
+    const harness = await mount();
+
+    expect(harness.container.querySelector(".drawer")).toBeNull();
+
+    const toggle = harness.container.querySelector<HTMLButtonElement>(
+      ".dock__queue",
+    );
+    expect(toggle).not.toBeNull();
+    await harness.act(async () => {
+      toggle?.click();
+    });
+
+    const drawer = document.querySelector('[role="dialog"]');
+    expect(drawer).not.toBeNull();
+    expect(drawer?.getAttribute("aria-label")).toBe("Queue");
+    expect(drawer?.querySelector(".queue-panel")).not.toBeNull();
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    harness.unmount();
+  });
+
+  it("opens straight away for #queue deep links", async () => {
+    window.history.replaceState(null, "", "#queue");
+    const harness = await mount();
+
+    expect(harness.container.querySelector('[role="dialog"]')).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("locks page scrolling only while an overlay is open", async () => {
+    window.history.replaceState(null, "", "#studio");
+    const harness = await mount();
+
+    expect(document.body.classList.contains("modal-open")).toBe(false);
+
+    const toggle = harness.container.querySelector<HTMLButtonElement>(
+      ".dock__queue",
+    );
+    await harness.act(async () => {
+      toggle?.click();
+    });
+    expect(document.body.classList.contains("modal-open")).toBe(true);
+
+    await harness.act(async () => {
+      toggle?.click();
+    });
+    expect(document.body.classList.contains("modal-open")).toBe(false);
+    harness.unmount();
+  });
+});
