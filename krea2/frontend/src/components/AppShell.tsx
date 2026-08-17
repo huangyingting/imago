@@ -7,8 +7,8 @@ import type { ViewId } from "../types/api";
 interface AppShellProps {
   view: ViewId;
   onNavigate: (view: ViewId) => void;
-  /** Fixed console pinned to the foot of the workspace. */
-  dock?: ReactNode;
+  /** Service readout that shares the top bar with navigation. */
+  status?: ReactNode;
   /** Drawers and lightboxes that float above the shell. */
   overlay?: ReactNode;
   children: ReactNode;
@@ -17,18 +17,17 @@ interface AppShellProps {
 interface NavigationItem {
   id: ViewId;
   label: string;
-  shortLabel: string;
   icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
 }
 
 const NAVIGATION: NavigationItem[] = [
-  { id: "studio", label: "Studio", shortLabel: "Studio", icon: Sparkles },
-  { id: "gallery", label: "Gallery", shortLabel: "Gallery", icon: Images },
+  { id: "studio", label: "Studio", icon: Sparkles },
+  { id: "gallery", label: "Gallery", icon: Images },
 ];
 
-function Brand({ compact = false }: { compact?: boolean }) {
+function Brand() {
   return (
-    <div className={`brand ${compact ? "brand--compact" : ""}`} aria-label="Krea2 Studio">
+    <div className="brand" aria-label="Krea2 Studio">
       <span className="brand__mark" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" role="presentation">
           <path
@@ -49,13 +48,9 @@ function Brand({ compact = false }: { compact?: boolean }) {
 function Navigation({
   view,
   onNavigate,
-  mobile = false,
-}: Pick<AppShellProps, "view" | "onNavigate"> & { mobile?: boolean }) {
+}: Pick<AppShellProps, "view" | "onNavigate">) {
   return (
-    <nav
-      className={mobile ? "mobile-nav" : "sidebar-nav"}
-      aria-label="Primary"
-    >
+    <nav className="topnav" aria-label="Primary">
       {NAVIGATION.map((item) => {
         const Icon = item.icon;
         const active = view === item.id;
@@ -63,15 +58,12 @@ function Navigation({
           <button
             type="button"
             key={item.id}
-            className={`${mobile ? "mobile-nav__item" : "sidebar-nav__item"} ${
-              active ? "is-active" : ""
-            }`}
+            className={`topnav__item ${active ? "is-active" : ""}`}
             onClick={() => onNavigate(item.id)}
             aria-current={active ? "page" : undefined}
-            title={item.label}
           >
-            <Icon size={mobile ? 18 : 19} aria-hidden={true} />
-            <span>{mobile ? item.shortLabel : item.label}</span>
+            <Icon size={16} aria-hidden={true} />
+            <span>{item.label}</span>
           </button>
         );
       })}
@@ -107,7 +99,7 @@ function ThemeToggle({
 export function AppShell({
   view,
   onNavigate,
-  dock,
+  status,
   overlay,
   children,
 }: AppShellProps) {
@@ -118,17 +110,16 @@ export function AppShell({
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      <aside className="sidebar">
-        <Brand compact />
-        <Navigation view={view} onNavigate={onNavigate} />
-        <div className="sidebar__foot">
+
+      {/* Navigation, service health, and the queue handle share one bar so
+          the workspace below is nothing but canvas. */}
+      <header className="topbar">
+        <div className="topbar__inner">
+          <Brand />
+          <Navigation view={view} onNavigate={onNavigate} />
+          {status}
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
-      </aside>
-
-      <header className="mobile-header">
-        <Brand />
-        <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
 
       <main id="main-content" className="main-content" tabIndex={-1}>
@@ -137,9 +128,6 @@ export function AppShell({
         </div>
       </main>
 
-      {dock && <div className="dock-slot">{dock}</div>}
-
-      <Navigation view={view} onNavigate={onNavigate} mobile />
       {overlay}
     </div>
   );
