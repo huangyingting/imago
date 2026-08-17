@@ -108,6 +108,7 @@ function formFromDefaults(
       : "",
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
+    anatomyReview: params.anatomy_review,
     outputSubdir: defaults.output.subdir,
   };
 }
@@ -120,6 +121,7 @@ const ADVANCED_FIELDS = new Set<GenerationField>([
   "scheduler",
   "negativeGuidanceStrength",
   "negativeGuidanceSteps",
+  "anatomyReview",
   "outputSubdir",
 ]);
 
@@ -206,9 +208,9 @@ export function CreateView({
     return validation.errors[field];
   };
 
-  const setField = (
-    field: keyof GenerationFormValues,
-    value: string,
+  const setField = <K extends keyof GenerationFormValues>(
+    field: K,
+    value: GenerationFormValues[K],
   ) => {
     setValues((current) => ({ ...current, [field]: value }));
     setSubmitError(null);
@@ -657,7 +659,12 @@ export function CreateView({
                     <Select
                       id="sampler"
                       value={values.sampler}
-                      onChange={(value) => setField("sampler", value)}
+                      onChange={(value) =>
+                        setField(
+                          "sampler",
+                          value as GenerationFormValues["sampler"],
+                        )
+                      }
                       options={[
                         { value: "", label: "Inherit" },
                         ...SAMPLERS.map((sampler) => ({
@@ -672,7 +679,12 @@ export function CreateView({
                     <Select
                       id="scheduler"
                       value={values.scheduler}
-                      onChange={(value) => setField("scheduler", value)}
+                      onChange={(value) =>
+                        setField(
+                          "scheduler",
+                          value as GenerationFormValues["scheduler"],
+                        )
+                      }
                       options={[
                         { value: "", label: "Inherit" },
                         ...SCHEDULERS.map((scheduler) => ({
@@ -744,6 +756,35 @@ export function CreateView({
                         displayedError("negativeGuidanceSteps"),
                       )}
                     />
+                  </Field>
+
+                  <Field
+                    id="anatomy-review"
+                    label="Anatomy review"
+                    optional
+                    hint="Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken."
+                    className="field--wide"
+                  >
+                    <label className="field__switch" htmlFor="anatomy-review">
+                      <input
+                        id="anatomy-review"
+                        type="checkbox"
+                        checked={values.anatomyReview}
+                        onChange={(event) =>
+                          setField("anatomyReview", event.target.checked)
+                        }
+                        aria-describedby={controlDescription(
+                          "anatomy-review",
+                          undefined,
+                          "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.",
+                        )}
+                      />
+                      <span>
+                        {values.anatomyReview
+                          ? "Reject broken anatomy before upscaling"
+                          : "Off — every render is upscaled"}
+                      </span>
+                    </label>
                   </Field>
 
                   <Field

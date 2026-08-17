@@ -13,18 +13,22 @@ import torch
 from PIL import Image, ImageOps
 
 from . import image_ops, loaders
+from .anatomy_review import (
+    DEFAULT_INSTRUCTION,
+    parse_anatomy_flag,
+    parse_anatomy_verification,
+)
 from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT
 
+__all__ = [
+    "DEFAULT_INSTRUCTION",
+    "discover_images",
+    "main",
+    "parse_anatomy_flag",
+    "parse_anatomy_verification",
+]
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
-DEFAULT_INSTRUCTION = (
-    "Check only whether one visible body has more than two attached arms, more "
-    "than two attached legs, more than one attached head, or an unmistakably "
-    "terminated missing arm or leg; or whether a fully visible head is clearly "
-    "detached, or a major external organ such as a penis has an unobstructed root "
-    "connected to a grossly impossible non-groin body region. Apply the strict "
-    "ownership and visibility rules and exact PASS/FLAG response format."
-)
 
 
 def discover_images(
@@ -57,34 +61,6 @@ def discover_images(
     if not images:
         raise FileNotFoundError("no supported images found")
     return images[:limit] if limit else images
-
-
-def parse_anatomy_flag(analysis: str) -> bool:
-    """Parse the required anatomy result without treating malformed output as a pass."""
-    first_line = analysis.lstrip().splitlines()[0] if analysis.strip() else ""
-    if first_line == "RESULT: PASS":
-        return False
-    if first_line == "RESULT: FLAG":
-        return True
-    raise RuntimeError(
-        "Qwen anatomy analysis did not start with RESULT: PASS or RESULT: FLAG"
-    )
-
-
-def parse_anatomy_verification(verification: str) -> bool:
-    """Parse the mandatory second-pass verdict for a candidate flag."""
-    first_line = (
-        verification.lstrip().splitlines()[0]
-        if verification.strip()
-        else ""
-    )
-    if first_line == "VERIFICATION: CONFIRMED":
-        return True
-    if first_line == "VERIFICATION: REJECTED":
-        return False
-    raise RuntimeError(
-        "Qwen anatomy verification did not return CONFIRMED or REJECTED"
-    )
 
 
 def _parser() -> argparse.ArgumentParser:

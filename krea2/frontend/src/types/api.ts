@@ -43,6 +43,7 @@ export interface JobSubmitParams {
   cfg?: number;
   sampler?: Sampler;
   scheduler?: Scheduler;
+  anatomy_review?: boolean;
 }
 
 export interface JobSubmission {
@@ -79,6 +80,7 @@ export interface EffectiveJob {
     cfg: number;
     sampler: string;
     scheduler: string;
+    anatomy_review: boolean;
   };
   output: {
     subdir: string;
@@ -121,6 +123,7 @@ export interface GenerationDefaults {
     cfg: number;
     sampler: string;
     scheduler: string;
+    anatomy_review: boolean;
   };
   output: {
     subdir: string;

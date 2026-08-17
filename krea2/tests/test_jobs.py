@@ -7,9 +7,11 @@ import pytest
 from krea2pipe import batch, cli, jobs as jobs_module
 from krea2pipe.jobs import (
     InvalidJobRequest,
+    JobParameters,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
+from krea2pipe.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -313,6 +315,10 @@ def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
             "unknown job parameter",
         ),
         (
+            {"prompt": "ok", "params": {"anatomy_review": "yes"}},
+            "anatomy_review must be a boolean",
+        ),
+        (
             {"prompt": "ok", "output": {"subdir": "../escape"}},
             "must not contain",
         ),
@@ -595,3 +601,70 @@ def test_submitted_theme_job_uses_service_seeds_not_resumed_theme_seeds(
         ) == 1
 
     assert observed == [("urgent prompt", 999), ("theme 101", 101)]
+
+
+def test_job_parameters_carry_the_anatomy_review_switch():
+    params = JobParameters.from_json({"anatomy_review": True})
+
+    assert params.anatomy_review is True
+    assert params.as_json() == {"anatomy_review": True}
+
+
+def test_job_parameters_can_turn_the_anatomy_review_switch_off():
+    params = JobParameters.from_json({"anatomy_review": False})
+
+    assert params.anatomy_review is False
+    assert params.as_json() == {"anatomy_review": False}
+
+
+def test_job_parameters_apply_the_anatomy_review_switch_to_the_config():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs")
+
+    enabled = JobParameters(anatomy_review=True).apply(base, "p", "")
+    inherited = JobParameters().apply(base, "p", "")
+
+    assert enabled.anatomy_review is True
+    assert inherited.anatomy_review is base.anatomy_review
+
+
+def test_effective_job_parameters_report_the_anatomy_review_switch():
+    cfg = WorkflowConfig(anatomy_review=True)
+
+    assert JobParameters.effective_json(cfg)["anatomy_review"] is True
+
+
+def test_submitted_job_reports_an_anatomy_rejection_as_its_error(
+    tmp_path,
+    monkeypatch,
+):
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+    rejection = AnatomyReviewRejected(
+        (
+            AnatomyVerdict(
+                attempt=1,
+                seed=7,
+                flagged=True,
+                analysis="RESULT: FLAG\nThe figure has three attached arms.",
+            ),
+        )
+    )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit(
+            {"prompt": "rejected render", "params": {"anatomy_review": True}},
+            base,
+        )
+
+        def reject(_cfg, _runtime=None):
+            raise rejection
+
+        monkeypatch.setattr(cli, "_render", reject)
+
+        assert cli._render_next_submitted(base, queue)
+        job = queue.get(submitted.job_id)
+
+    assert job.state == "failed"
+    assert "three attached arms" in job.error
