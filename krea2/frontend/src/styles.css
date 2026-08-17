@@ -2890,6 +2890,21 @@ textarea {
   animation: notification-in 0.32s var(--ease) backwards;
 }
 
+/* An actionable message is its own button, so it reads as one. */
+.notification.is-actionable {
+  cursor: pointer;
+  transition:
+    border-color 0.18s var(--ease),
+    transform 0.18s var(--ease),
+    box-shadow 0.18s var(--ease);
+}
+
+.notification.is-actionable:hover {
+  border-color: var(--accent-line);
+  transform: translateY(-1px);
+  box-shadow: var(--glow), var(--shadow-pop);
+}
+
 .notification__icon {
   display: grid;
   place-items: center;
