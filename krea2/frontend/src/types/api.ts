@@ -1,4 +1,4 @@
-export type ViewId = "create" | "queue" | "gallery";
+export type ViewId = "studio" | "gallery";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed";
 

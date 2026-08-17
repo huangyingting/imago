@@ -856,18 +856,22 @@ local proxy if another trust boundary is needed. Source service mode requires
 `prompt-count`, generation becomes idle but the API continues running.
 
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
-provides responsive Create, Queue, and Gallery views over the same-origin API,
+provides a responsive Studio workspace and Gallery over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, and guarded image deletion. Create reads
+jobs, generation metadata, downloads, and guarded image deletion. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
 have applied, so the form shows real numbers instead of "Default" placeholders;
 the seed stays `random` because that is the configured value, and a reset link
-restores the published defaults after an edit. Queue shows
-the background source or theme lane next to a dense, filterable list of
-submitted jobs whose rows expand for settings, timings, and outputs. The
+restores the published defaults after an edit. Composing and watching share one
+page: a slim icon rail carries navigation, a status dock pinned to the foot of
+the workspace reports service state, the current stage, and background lane
+progress, and its Queue button opens a right-side drawer with the source or
+theme lane above a dense, filterable list of submitted jobs whose rows expand
+for settings, timings, and outputs. Legacy `#create` and `#queue` links still
+resolve, with `#queue` opening the drawer. The
 interface subscribes to `GET /v1/events`, so worker progress, queue
-transitions, and new images are pushed rather than polled; service health lives
-in the shell and job outcomes surface as keyed notifications. Polling resumes
+transitions, and new images are pushed rather than polled; job outcomes surface
+as keyed notifications. Polling resumes
 automatically only when the stream is unavailable. Gallery tiles stream 256/512
 px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
 preview, and the original file is fetched only when the full resolution or a
