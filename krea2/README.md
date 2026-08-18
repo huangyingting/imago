@@ -133,7 +133,9 @@ Tuning a detector against renders nobody has adjudicated cannot work: an
 unlabelled control set makes a false flag and a real catch look identical, so
 every measured "detection rate" is unfalsifiable. The **Label** view in Krea2
 Studio exists to produce the missing ground truth. It draws 64 images at a
-time, shows them as a grid of toggles, and stores what you flag.
+time and stores what you flag. Click a tile to inspect it in a large dialog;
+the dialog can load the full-resolution original. Use the separate warning
+button on the tile or the **Flag defect** button in the dialog to mark it.
 
 Two decisions are deliberate:
 
