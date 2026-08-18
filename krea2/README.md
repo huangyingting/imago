@@ -172,27 +172,25 @@ body has two legs rather than looking.
 What survives measurement is a bare count with the decision taken in code:
 crop the band where hips and legs live, ask for the number of thighs as a
 single digit, and reject the render when there are more than two. Against 36
-human-flagged and 150 human-cleared renders that detects **11 of 36 defects
-(31%) and costs 13 false flags in 150 clean renders (9%)**.
+human-flagged and all 796 human-cleared renders that detects **11 of 36 defects
+(31%) and costs 68 false flags in 796 clean renders (8.5%)**.
 
 That is the whole operating range, not a starting point. Raising the threshold
-to four thighs cuts false flags to 1 in 150 but detection to 3 of 36, and the
+to four thighs cuts false flags to 11 in 796 but detection to 3 of 36, and the
 model almost never reports five, so there is nothing above it. Raising the
 resolution does not help either — 1024 px, 1280 px and 2048 px each cost extra
 false flags for no extra detections — so the census runs at 768 px on one crop
 and costs a single call returning three tokens, which makes it the cheapest
 check in the gate.
 
-Set `--anatomy-review-limb-census` to enable it. It is **off by default**, and
-the numbers above are why: it finds under a third of the defects while
-discarding roughly one clean render in eleven, which is worth it only when
-another render is cheaper than shipping a bad one. The count is recorded in the
-manifest under `thigh_count`.
+The implementation is retained for future work, but deliberately has **no CLI,
+configuration, HTTP, or Studio switch**. Production cannot enable it. The
+numbers above do not justify rejecting renders automatically with this model.
 
 #### Measuring a detector
 
-`python -m krea2pipe.image_analysis --limb-census IMAGES --output report.jsonl`
-writes one JSON record per image, and
+`python -m krea2pipe.image_analysis IMAGES --output report.jsonl` writes one
+JSON record per image, and
 
 ```bash
 python -m krea2pipe.anatomy_score report.jsonl \

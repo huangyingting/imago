@@ -65,59 +65,34 @@ def test_census_crops_to_the_hip_band_and_uses_the_cheap_resolution():
     assert call["shape"][2] == 40
 
 
-def test_census_is_off_by_default():
-    assert AnatomyReviewSettings().limb_census is False
+def test_census_has_no_runtime_setting():
+    # The experiment is retained as callable code, but production settings
+    # intentionally expose no switch that can activate it.
+    assert "limb_census" not in AnatomyReviewSettings.__dataclass_fields__
 
 
-def test_review_flags_a_surplus_thigh_when_the_census_is_enabled():
+def test_standalone_census_returns_a_surplus_without_deciding_a_verdict():
+    encoder = FakeEncoder([str(LIMB_CENSUS_MAX + 1)])
+
+    count = review_limb_census(encoder, _image(), AnatomyReviewSettings())
+
+    assert count == LIMB_CENSUS_MAX + 1
+
+
+def test_standard_review_never_runs_the_retained_census():
     encoder = FakeEncoder(["RESULT: PASS", str(LIMB_CENSUS_MAX + 1)])
-    settings = AnatomyReviewSettings(head_match=False, limb_census=True)
-
-    verdict = review_image(encoder, _image(), settings, clock=lambda: 0.0)
-
-    assert verdict.flagged is True
-    assert verdict.thigh_count == LIMB_CENSUS_MAX + 1
-    assert verdict.limb_surplus is True
-    assert "thighs counted" in verdict.analysis
-
-
-def test_review_passes_a_body_with_two_thighs():
-    encoder = FakeEncoder(["RESULT: PASS", str(LIMB_CENSUS_MAX)])
-    settings = AnatomyReviewSettings(head_match=False, limb_census=True)
+    settings = AnatomyReviewSettings(head_match=False)
 
     verdict = review_image(encoder, _image(), settings, clock=lambda: 0.0)
 
     assert verdict.flagged is False
-    assert verdict.thigh_count == LIMB_CENSUS_MAX
-    assert verdict.limb_surplus is False
+    assert len(encoder.calls) == 1
 
 
-def test_unreadable_census_never_rejects_a_render():
-    encoder = FakeEncoder(["RESULT: PASS", "no idea"])
-    settings = AnatomyReviewSettings(head_match=False, limb_census=True)
-
-    verdict = review_image(encoder, _image(), settings, clock=lambda: 0.0)
-
-    assert verdict.flagged is False
-    assert verdict.thigh_count is None
-    assert verdict.limb_surplus is False
-
-
-def test_census_is_skipped_once_an_earlier_pass_has_flagged():
-    # The render is already rejected, so the extra call would buy nothing.
-    encoder = FakeEncoder(["RESULT: FLAG\nSEVERE ANATOMY: x", "VERIFICATION: CONFIRMED"])
-    settings = AnatomyReviewSettings(head_match=False, limb_census=True)
-
-    verdict = review_image(encoder, _image(), settings, clock=lambda: 0.0)
-
-    assert verdict.flagged is True
-    assert verdict.thigh_count is None
-    assert len(encoder.calls) == 2
-
-
-def test_verdict_json_omits_the_census_when_it_did_not_run():
+def test_verdict_json_has_no_census_fields():
     verdict = AnatomyVerdict(attempt=1, seed=0, flagged=False, analysis="RESULT: PASS")
     assert "thigh_count" not in verdict.as_json()
+    assert "limb_surplus" not in verdict.as_json()
 
 
 def _write_report(path: Path, rows: list[dict]) -> Path:
