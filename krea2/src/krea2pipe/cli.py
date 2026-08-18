@@ -462,12 +462,6 @@ def build_config_parser() -> argparse.ArgumentParser:
                    default=d.anatomy_review_head_match,
                    help="skip the multi-view vote that catches a head grossly "
                         "mismatched to its body")
-    g.add_argument("--anatomy-review-limb-census",
-                   dest="anatomy_review_limb_census", action="store_true",
-                   default=d.anatomy_review_limb_census,
-                   help="count thighs in the hip band and reject a render that "
-                        "has more than two; measured at 31%% detection for a "
-                        "9%% false-flag rate, so it is off by default")
 
     g = p.add_argument_group("stages / runtime")
     g.add_argument("--no-tiled-redraw", dest="run_tiled_redraw", action="store_false",
@@ -699,7 +693,6 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         anatomy_review_max_new_tokens=args.anatomy_review_max_new_tokens,
         anatomy_review_instruction=args.anatomy_review_instruction,
         anatomy_review_head_match=args.anatomy_review_head_match,
-        anatomy_review_limb_census=args.anatomy_review_limb_census,
         run_tiled_redraw=args.run_tiled_redraw,
         run_seedvr2=args.run_seedvr2,
         run_blend=args.run_blend,

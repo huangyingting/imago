@@ -216,7 +216,6 @@ class AnatomyVerdict:
     verification: str | None = None
     elapsed_seconds: float = 0.0
     head_match_views: tuple[tuple[str, bool], ...] = ()
-    thigh_count: int | None = None
 
     @property
     def head_mismatch(self) -> bool:
@@ -224,11 +223,6 @@ class AnatomyVerdict:
         return bool(self.head_match_views) and all(
             mismatch for _, mismatch in self.head_match_views
         )
-
-    @property
-    def limb_surplus(self) -> bool:
-        """True when the census counted more thighs than a body can own."""
-        return self.thigh_count is not None and self.thigh_count > LIMB_CENSUS_MAX
 
     def as_json(self) -> dict[str, object]:
         record: dict[str, object] = {
@@ -246,9 +240,6 @@ class AnatomyVerdict:
                 for name, mismatch in self.head_match_views
             }
             record["head_mismatch"] = self.head_mismatch
-        if self.thigh_count is not None:
-            record["thigh_count"] = self.thigh_count
-            record["limb_surplus"] = self.limb_surplus
         return record
 
 
@@ -262,7 +253,6 @@ class AnatomyReviewSettings:
     max_new_tokens: int = 128
     instruction: str = DEFAULT_INSTRUCTION
     head_match: bool = True
-    limb_census: bool = False
 
     def __post_init__(self) -> None:
         if self.attempts < 1:
@@ -419,16 +409,6 @@ def review_image(
                 "SEVERE ANATOMY: head is grossly mismatched to the body it is "
                 f"attached to (unanimous across views: {views})"
             )
-    thigh_count: int | None = None
-    if settings.limb_census and not flagged:
-        thigh_count = review_limb_census(encoder, image, settings, seed=seed)
-        if thigh_count is not None and thigh_count > LIMB_CENSUS_MAX:
-            flagged = True
-            analysis = (
-                "RESULT: FLAG\n"
-                f"SEVERE ANATOMY: {thigh_count} thighs counted in the hip band, "
-                "so at least one leg belongs to no body"
-            )
     return AnatomyVerdict(
         attempt=attempt,
         seed=seed,
@@ -437,5 +417,4 @@ def review_image(
         verification=verification,
         elapsed_seconds=clock() - started,
         head_match_views=head_match_views,
-        thigh_count=thigh_count,
     )
