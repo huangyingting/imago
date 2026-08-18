@@ -57,6 +57,12 @@ function tiles(harness: RenderHarness): HTMLButtonElement[] {
   );
 }
 
+function flagButtons(harness: RenderHarness): HTMLButtonElement[] {
+  return Array.from(
+    harness.container.querySelectorAll<HTMLButtonElement>(".labelling__flag"),
+  );
+}
+
 function saveButton(harness: RenderHarness): HTMLButtonElement | null {
   return harness.container.querySelector<HTMLButtonElement>(".button--primary");
 }
@@ -78,7 +84,7 @@ describe("LabelView", () => {
 
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
     await harness.act(async () => {
-      tiles(harness)[0]?.click();
+      flagButtons(harness)[0]?.click();
     });
     await harness.act(async () => {
       saveButton(harness)?.click();
@@ -101,12 +107,12 @@ describe("LabelView", () => {
 
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
     await harness.act(async () => {
-      tiles(harness)[0]?.click();
+      flagButtons(harness)[0]?.click();
     });
-    expect(tiles(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
 
     await harness.act(async () => {
-      tiles(harness)[0]?.click();
+      flagButtons(harness)[0]?.click();
     });
     await harness.act(async () => {
       saveButton(harness)?.click();
@@ -123,7 +129,76 @@ describe("LabelView", () => {
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
 
     // Pre-selected, so saving the batch cannot silently downgrade it to clean.
-    expect(tiles(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens a preview dialog without changing the flag", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    await harness.act(async () => {
+      tiles(harness)[0]?.click();
+    });
+
+    const dialog =
+      harness.container.querySelector<HTMLElement>('[role="dialog"]');
+    const image =
+      harness.container.querySelector<HTMLImageElement>(
+        ".labelling-preview__image",
+      );
+    expect(dialog?.getAttribute("aria-modal")).toBe("true");
+    expect(dialog?.textContent).toContain("VM01/0.jpg");
+    expect(image?.getAttribute("src")).toContain("max_side=1024");
+    expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("loads the original image from the preview dialog", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(
+      makeBatch([makeCandidate(0, { width: 4096, height: 4096 })]),
+    );
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    await harness.act(async () => {
+      tiles(harness)[0]?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Load full resolution"]',
+        )
+        ?.click();
+    });
+
+    expect(
+      harness.container
+        .querySelector<HTMLImageElement>(".labelling-preview__image")
+        ?.getAttribute("src"),
+    ).toBe("/v1/images/image-0");
+  });
+
+  it("can flag from the dialog and closes it with Escape", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
+
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    await harness.act(async () => {
+      tiles(harness)[0]?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".labelling-preview__tools .button")
+        ?.click();
+    });
+
+    expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+
+    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.classList.contains("modal-open")).toBe(false);
   });
 
   it("reports a load failure instead of showing an empty grid", async () => {
