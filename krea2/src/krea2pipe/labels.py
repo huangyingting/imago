@@ -15,11 +15,13 @@ from __future__ import annotations
 import json
 import os
 import random
+import shutil
+import tempfile
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Iterable, Sequence
+from pathlib import Path, PurePosixPath
+from typing import Any, Iterable, Mapping, Sequence
 
 #: Verdicts a labeller may record. ``skip`` keeps an image in the pool.
 VERDICTS = ("defect", "clean", "skip")
@@ -29,6 +31,9 @@ DEFAULT_BATCH_SIZE = 64
 
 #: Upper bound on one batch, so a stray query cannot ask for the whole corpus.
 MAX_BATCH_SIZE = 256
+
+#: Stable assets paired with ``anatomy-labels.json`` for future training.
+THUMBNAIL_DIRECTORY = "anatomy-label-thumbnails"
 
 
 class InvalidLabelRequest(ValueError):
@@ -43,6 +48,7 @@ class Label:
     verdict: str
     note: str = ""
     labelled_at: str = ""
+    thumbnail: str = ""
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -50,6 +56,7 @@ class Label:
             "verdict": self.verdict,
             "note": self.note,
             "labelled_at": self.labelled_at,
+            "thumbnail": self.thumbnail,
         }
 
 
@@ -90,12 +97,13 @@ class LabelStore:
                 verdict=verdict,
                 note=str(record.get("note", "")),
                 labelled_at=str(record.get("labelled_at", "")),
+                thumbnail=str(record.get("thumbnail", "")),
             )
 
     def _save_locked(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "version": 1,
+            "version": 2,
             "updated_at": _now(),
             "labels": [
                 label.as_json()
@@ -121,8 +129,50 @@ class LabelStore:
             self._load_locked()
             return self._labels.get(path)
 
-    def record(self, labels: Iterable[Label]) -> int:
-        """Persist verdicts, replacing any earlier verdict for the same path."""
+    @staticmethod
+    def _thumbnail_relative_path(label_path: str) -> PurePosixPath:
+        relative = PurePosixPath(label_path)
+        if (
+            not label_path
+            or "\\" in label_path
+            or relative.is_absolute()
+            or not relative.parts
+            or not relative.name
+            or any(part in {"", ".", ".."} for part in relative.parts)
+        ):
+            raise InvalidLabelRequest("label path must be a safe relative path")
+        return PurePosixPath(THUMBNAIL_DIRECTORY, *relative.parts[:-1]) / (
+            f"{relative.name}.webp"
+        )
+
+    def _capture_thumbnail_locked(self, label_path: str, source: Path) -> str:
+        """Atomically copy one cache thumbnail into the stable dataset."""
+        relative = self._thumbnail_relative_path(label_path)
+        if not source.is_file() or source.is_symlink():
+            raise OSError(f"thumbnail source is not a regular file: {source}")
+        target = self.path.parent.joinpath(*relative.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(
+            prefix=f".{target.name}-",
+            suffix=".tmp",
+            dir=target.parent,
+        )
+        os.close(fd)
+        try:
+            shutil.copyfile(source, temporary)
+            with open(temporary, "rb") as file:
+                os.fsync(file.fileno())
+            os.replace(temporary, target)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+        return relative.as_posix()
+
+    def validate(self, labels: Iterable[Label]) -> list[Label]:
+        """Validate and materialize a batch without mutating the store."""
         staged = list(labels)
         for label in staged:
             if label.verdict not in VERDICTS:
@@ -130,14 +180,52 @@ class LabelStore:
                 raise InvalidLabelRequest(f"verdict must be one of: {choices}")
             if not label.path:
                 raise InvalidLabelRequest("label path must not be empty")
+            self._thumbnail_relative_path(label.path)
+        return staged
+
+    def record(
+        self,
+        labels: Iterable[Label],
+        *,
+        thumbnails: Mapping[str, str | os.PathLike] | None = None,
+    ) -> int:
+        """Persist verdicts and optional stable training thumbnails.
+
+        Thumbnail files are published before the JSON manifest. A failed copy
+        therefore cannot create a label that points at a missing asset; a
+        copied file left by a later manifest failure is harmless and is
+        replaced atomically by the next save.
+        """
+        staged = self.validate(labels)
+        if thumbnails is not None:
+            missing = [
+                label.path for label in staged if label.path not in thumbnails
+            ]
+            if missing:
+                raise InvalidLabelRequest(
+                    f"thumbnail missing for label path: {missing[0]}"
+                )
         with self._lock:
             self._load_locked()
+            captured: dict[str, str] = {}
+            if thumbnails is not None:
+                for label in staged:
+                    captured[label.path] = self._capture_thumbnail_locked(
+                        label.path,
+                        Path(thumbnails[label.path]),
+                    )
             for label in staged:
+                previous = self._labels.get(label.path)
                 self._labels[label.path] = Label(
                     path=label.path,
                     verdict=label.verdict,
                     note=label.note,
                     labelled_at=label.labelled_at or _now(),
+                    thumbnail=(
+                        captured.get(label.path)
+                        or label.thumbnail
+                        or (previous.thumbnail if previous is not None else "")
+                    ),
                 )
             self._save_locked()
             return len(staged)

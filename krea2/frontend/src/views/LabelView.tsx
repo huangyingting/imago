@@ -116,7 +116,8 @@ export function LabelView({ onNotify }: LabelViewProps) {
         title: `Saved ${result.saved} labels`,
         description:
           `${result.summary.defect} defect / ${result.summary.clean} clean ` +
-          `across ${result.summary.total} images`,
+          `across ${result.summary.total} images · ` +
+          `${result.captured} training thumbnails captured`,
       });
       await load();
     } catch (cause) {

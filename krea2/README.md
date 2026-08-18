@@ -151,9 +151,22 @@ Two decisions are deliberate:
 
 Labels are keyed by the image's path relative to the output directory rather
 than by image id, since ids derive from device and inode and change whenever a
-file is rewritten. They are persisted as JSON in
-`<state-dir>/anatomy-labels.json`, which is the file an offline scorer should
-read.
+file is rewritten. Saving a page also reuses or generates each image's 1024px
+WebP thumbnail and copies it into the stable
+`<state-dir>/anatomy-label-thumbnails/` tree. The version 2 manifest at `<state-dir>/anatomy-labels.json` records that
+state-relative file in each label's `thumbnail` field:
+
+```json
+{
+  "path": "AIID/2026-08-17-021019.jpg",
+  "verdict": "defect",
+  "thumbnail": "anatomy-label-thumbnails/AIID/2026-08-17-021019.jpg.webp"
+}
+```
+
+The captured copy is independent of both the evictable thumbnail cache and the
+original render, so it remains usable for training if either is later deleted.
+Each WebP is replaced atomically before the JSON manifest publishes the label.
 
 #### Surplus-limb census
 
@@ -1128,7 +1141,7 @@ with the previous code and configuration before restarting the old service.
 | `DELETE /v1/images/{id}` | Permanently remove the image and cached thumbnails |
 | `GET /v1/labels/batch?size=64` | Random unlabelled images to review; `size` defaults to 64 and accepts 1–256. `include_labelled=true` draws from the whole catalog and returns each image's existing `verdict` |
 | `GET /v1/labels` | Every stored label plus per-verdict counts |
-| `POST /v1/labels` | Store a batch of `{"path":…,"verdict":…}` records; verdicts are `defect`, `clean`, or `skip` |
+| `POST /v1/labels` | Store a batch of `{"path":…,"verdict":…}` records and capture stable 1024px WebP training thumbnails; verdicts are `defect`, `clean`, or `skip` |
 
 ```bash
 curl http://127.0.0.1:8787/health

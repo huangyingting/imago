@@ -13,6 +13,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import blake2b
@@ -58,6 +59,7 @@ DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
+LABEL_THUMBNAIL_WORKERS = 4
 # WebP effort. 4 encodes a 512px tile in roughly half the time of 6 and costs
 # about three percent more bytes, which is the better trade for a gallery that
 # renders dozens of tiles at once.
@@ -577,6 +579,54 @@ class ImageCatalog:
                 thumbnail.unlink()
             except FileNotFoundError:
                 pass
+
+
+def _label_thumbnail_sources(
+    catalog: ImageCatalog,
+    staged: list[Label],
+) -> dict[str, Path]:
+    """Resolve and prepare one 1024px cache thumbnail for every label."""
+    wanted = {label.path for label in staged}
+    if not wanted:
+        return {}
+    records: dict[str, ImageRecord] = {}
+    for record in catalog.snapshot():
+        if record.relative_path not in wanted:
+            continue
+        if record.relative_path in records:
+            raise InvalidLabelRequest(
+                "label image path exists in more than one output root: "
+                f"{record.relative_path}"
+            )
+        records[record.relative_path] = record
+    missing = wanted - records.keys()
+    if missing:
+        raise InvalidLabelRequest(
+            f"label image does not exist: {sorted(missing)[0]}"
+        )
+
+    workers = min(LABEL_THUMBNAIL_WORKERS, len(records))
+    with ThreadPoolExecutor(
+        max_workers=workers,
+        thread_name_prefix="label-thumbnail",
+    ) as executor:
+        pending = {
+            path: executor.submit(
+                catalog.thumbnail,
+                record.image_id,
+                MAX_THUMBNAIL_SIDE,
+            )
+            for path, record in records.items()
+        }
+        sources: dict[str, Path] = {}
+        for path, future in pending.items():
+            try:
+                sources[path] = future.result()
+            except ImageNotFoundError as exc:
+                raise InvalidLabelRequest(
+                    f"label image no longer exists: {path}"
+                ) from exc
+    return sources
 
 
 class RuntimeStatus:
@@ -1599,7 +1649,9 @@ class HttpApiServer:
                                     note=str(note) if note is not None else "",
                                 )
                             )
-                        saved = labels.record(staged)
+                        staged = labels.validate(staged)
+                        thumbnails = _label_thumbnail_sources(catalog, staged)
+                        saved = labels.record(staged, thumbnails=thumbnails)
                     except InvalidLabelRequest as exc:
                         self._error(
                             HTTPStatus.BAD_REQUEST,
@@ -1616,7 +1668,11 @@ class HttpApiServer:
                         return
                     self._json(
                         HTTPStatus.OK,
-                        {"saved": saved, "summary": labels.summary()},
+                        {
+                            "saved": saved,
+                            "captured": len(thumbnails),
+                            "summary": labels.summary(),
+                        },
                     )
                     return
                 try:
