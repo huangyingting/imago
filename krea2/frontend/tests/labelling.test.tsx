@@ -79,6 +79,7 @@ describe("LabelView", () => {
     );
     const save = vi.spyOn(api, "saveLabels").mockResolvedValue({
       saved: 2,
+      captured: 2,
       summary: { defect: 1, clean: 1, skip: 0, total: 2 },
     });
 
@@ -102,6 +103,7 @@ describe("LabelView", () => {
     vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
     const save = vi.spyOn(api, "saveLabels").mockResolvedValue({
       saved: 1,
+      captured: 1,
       summary: { defect: 0, clean: 1, skip: 0, total: 1 },
     });
 
