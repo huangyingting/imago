@@ -170,6 +170,7 @@ export interface LabelRecord {
   verdict: LabelVerdict;
   note: string;
   labelled_at: string;
+  thumbnail: string;
 }
 
 export interface LabelSummary {
@@ -198,6 +199,7 @@ export interface LabelsResponse {
 
 export interface LabelSaveResponse {
   saved: number;
+  captured: number;
   summary: LabelSummary;
 }
 

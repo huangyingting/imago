@@ -28,6 +28,7 @@ from krea2pipe.http_api import (
     UI_ROOT,
 )
 from krea2pipe.jobs import SubmittedJobQueue
+from krea2pipe.labels import LabelStore, THUMBNAIL_DIRECTORY
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -236,6 +237,101 @@ def test_image_catalog_extracts_generation_data_and_deletes_image(tmp_path):
         pass
     else:
         raise AssertionError("deleted image remained in the catalog")
+
+
+def test_label_save_captures_the_cached_1024px_training_image(
+    tmp_path,
+    monkeypatch,
+):
+    output = tmp_path / "output"
+    state = tmp_path / "state"
+    _image(output / "VM01" / "sample.png", (1600, 800))
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(output, state)
+    record = catalog.list()[0][0]
+    cached = catalog.thumbnail(record.image_id, 1024)
+    labels = LabelStore(state)
+
+    def unexpected_encode(*_args, **_kwargs):
+        raise AssertionError("the existing 1024px thumbnail must be reused")
+
+    monkeypatch.setattr(catalog, "_encode_thumbnail", unexpected_encode)
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        labels=labels,
+    ) as server:
+        host, port = server.address
+        code, content_type, body = _request(
+            f"http://{host}:{port}",
+            "/v1/labels",
+            method="POST",
+            data=json.dumps(
+                {
+                    "labels": [
+                        {
+                            "path": "VM01/sample.png",
+                            "verdict": "defect",
+                        }
+                    ]
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert code == HTTPStatus.OK
+    assert content_type == "application/json"
+    assert json.loads(body)["captured"] == 1
+    label = labels.get("VM01/sample.png")
+    assert label is not None
+    assert label.thumbnail == (
+        f"{THUMBNAIL_DIRECTORY}/VM01/sample.png.webp"
+    )
+    captured = state / label.thumbnail
+    assert captured.read_bytes() == cached.read_bytes()
+    with Image.open(captured) as image:
+        assert image.format == "WEBP"
+        assert image.size == (1024, 512)
+
+
+def test_label_save_rejects_a_missing_image_without_writing_a_label(tmp_path):
+    output = tmp_path / "output"
+    state = tmp_path / "state"
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(output, state)
+    labels = LabelStore(state)
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        labels=labels,
+    ) as server:
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}",
+            "/v1/labels",
+            method="POST",
+            data=json.dumps(
+                {
+                    "labels": [
+                        {
+                            "path": "VM01/missing.png",
+                            "verdict": "clean",
+                        }
+                    ]
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert code == HTTPStatus.BAD_REQUEST
+    assert json.loads(body)["error"]["code"] == "invalid_request"
+    assert labels.summary()["total"] == 0
+    assert not (state / THUMBNAIL_DIRECTORY).exists()
 
 
 def test_cached_image_get_avoids_a_full_catalog_rescan(tmp_path, monkeypatch):
