@@ -1,9 +1,24 @@
-import { AlertTriangle, Check, Loader2, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  ExternalLink,
+  Loader2,
+  Maximize2,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useNotifications } from "../hooks/useNotifications";
+import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { api, errorMessage } from "../lib/api";
-import { GRID_THUMBNAIL_SIDES, thumbnailSrcSet, thumbnailUrl } from "../lib/images";
+import {
+  GRID_THUMBNAIL_SIDES,
+  hasFullResolution,
+  previewSource,
+  thumbnailSrcSet,
+  thumbnailUrl,
+} from "../lib/images";
 import type { LabelBatchResponse, LabelCandidate } from "../types/api";
 
 const BATCH_SIZE = 64;
@@ -27,11 +42,13 @@ export function LabelView({ onNotify }: LabelViewProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<LabelCandidate | null>(null);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
+      setSelected(null);
       try {
         const next = await api.labelBatch(BATCH_SIZE, false, signal);
         setBatch(next);
@@ -185,9 +202,19 @@ export function LabelView({ onNotify }: LabelViewProps) {
             index={index}
             flagged={flagged.has(image.path)}
             onToggle={toggle}
+            onPreview={setSelected}
           />
         ))}
       </ul>
+
+      {selected && (
+        <LabelPreview
+          image={selected}
+          flagged={flagged.has(selected.path)}
+          onToggle={toggle}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </section>
   );
 }
@@ -197,17 +224,23 @@ interface LabelTileProps {
   index: number;
   flagged: boolean;
   onToggle: (path: string) => void;
+  onPreview: (image: LabelCandidate) => void;
 }
 
-function LabelTile({ image, index, flagged, onToggle }: LabelTileProps) {
+function LabelTile({
+  image,
+  index,
+  flagged,
+  onToggle,
+  onPreview,
+}: LabelTileProps) {
   return (
     <li className="labelling__cell">
       <button
         type="button"
         className={`labelling__tile ${flagged ? "is-flagged" : ""}`}
-        aria-pressed={flagged}
-        aria-label={`${flagged ? "Unflag" : "Flag"} ${image.path}`}
-        onClick={() => onToggle(image.path)}
+        aria-label={`Preview ${image.path}`}
+        onClick={() => onPreview(image)}
       >
         <img
           src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[0])}
@@ -217,10 +250,121 @@ function LabelTile({ image, index, flagged, onToggle }: LabelTileProps) {
           loading={index < 16 ? "eager" : "lazy"}
           decoding="async"
         />
-        <span className="labelling__marker" aria-hidden="true">
-          <AlertTriangle size={14} />
-        </span>
+      </button>
+      <button
+        type="button"
+        className={`labelling__flag ${flagged ? "is-flagged" : ""}`}
+        aria-pressed={flagged}
+        aria-label={`${flagged ? "Unflag" : "Flag"} ${image.path}`}
+        onClick={() => onToggle(image.path)}
+      >
+        <AlertTriangle size={14} aria-hidden="true" />
       </button>
     </li>
+  );
+}
+
+interface LabelPreviewProps {
+  image: LabelCandidate;
+  flagged: boolean;
+  onToggle: (path: string) => void;
+  onClose: () => void;
+}
+
+function LabelPreview({
+  image,
+  flagged,
+  onToggle,
+  onClose,
+}: LabelPreviewProps) {
+  const [fullResolution, setFullResolution] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
+  const preview = previewSource(image);
+  useScrollLock(true);
+  useDialogFocus(true, onClose, dialogRef);
+
+  return (
+    <div
+      className="lightbox"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <section
+        className="labelling-preview"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="labelling-preview-title"
+        ref={dialogRef}
+      >
+        <header className="labelling-preview__bar">
+          <div className="labelling-preview__title">
+            <h2 id="labelling-preview-title">{image.path}</h2>
+            <p>
+              {fullResolution
+                ? `Full ${image.width} × ${image.height}`
+                : `Preview ${preview.width} × ${preview.height}`}
+            </p>
+          </div>
+          <div className="labelling-preview__tools">
+            <button
+              type="button"
+              className={`button ${
+                flagged ? "button--secondary" : "button--danger"
+              }`}
+              aria-pressed={flagged}
+              onClick={() => onToggle(image.path)}
+            >
+              {flagged ? (
+                <Check size={16} aria-hidden="true" />
+              ) : (
+                <AlertTriangle size={16} aria-hidden="true" />
+              )}
+              <span>{flagged ? "Flagged defect" : "Flag defect"}</span>
+            </button>
+            {hasFullResolution(image) && !fullResolution && (
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => setFullResolution(true)}
+                aria-label="Load full resolution"
+              >
+                <Maximize2 size={16} aria-hidden="true" />
+                <span>Load full resolution</span>
+              </button>
+            )}
+            <a
+              className="icon-button"
+              href={image.urls.image}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Open original in new tab"
+            >
+              <ExternalLink size={17} aria-hidden="true" />
+            </a>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onClose}
+              aria-label="Close image preview"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        <div className="labelling-preview__stage">
+          <img
+            className="labelling-preview__image"
+            src={fullResolution ? image.urls.image : preview.src}
+            width={fullResolution ? image.width : preview.width}
+            height={fullResolution ? image.height : preview.height}
+            alt={image.path}
+            decoding="async"
+          />
+        </div>
+      </section>
+    </div>
   );
 }
