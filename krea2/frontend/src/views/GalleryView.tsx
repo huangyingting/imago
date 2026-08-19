@@ -21,7 +21,6 @@ import {
 } from "../lib/format";
 import {
   GRID_THUMBNAIL_SIDES,
-  matchesOutputPath,
   previewSource,
   thumbnailSrcSet,
   thumbnailUrl,
@@ -40,22 +39,9 @@ interface GalleryViewProps {
   revision: number;
   /** Opens a specific image as soon as the catalog reports it. */
   focus?: GalleryFocus | null;
+  /** Clears a consumed one-shot focus request in the parent. */
+  onFocusHandled?: (token: number) => void;
   onNotify: (input: NotificationInput) => void;
-}
-
-export function findFocused(
-  images: ImageRecord[],
-  path: string,
-): ImageRecord | null {
-  // Job outputs live in their own root, so they win a suffix tie with a
-  // source image that happens to share a file name.
-  return (
-    images.find(
-      (image) => image.origin === "job" && matchesOutputPath(image, path),
-    ) ??
-    images.find((image) => matchesOutputPath(image, path)) ??
-    null
-  );
 }
 
 type Density = "compact" | "cozy" | "roomy";
@@ -95,10 +81,21 @@ function initialDensity(): Density {
   return "cozy";
 }
 
-function mergeImages(current: ImageRecord[], next: ImageRecord[]) {
+function compareImages(left: ImageRecord, right: ImageRecord): number {
+  const descending = (first: string, second: string) =>
+    first === second ? 0 : first > second ? -1 : 1;
+  const modified = descending(left.modified_at, right.modified_at);
+  if (modified !== 0) {
+    return modified;
+  }
+  const origin = descending(left.origin, right.origin);
+  return origin || descending(left.path, right.path);
+}
+
+export function mergeImages(current: ImageRecord[], next: ImageRecord[]) {
   const images = new Map(current.map((image) => [image.id, image]));
   next.forEach((image) => images.set(image.id, image));
-  return [...images.values()];
+  return [...images.values()].sort(compareImages);
 }
 
 export function adjacentImageAfterDelete(
@@ -110,6 +107,18 @@ export function adjacentImageAfterDelete(
     return null;
   }
   return images[index + 1] ?? images[index - 1] ?? null;
+}
+
+export function cursorAfterDelete(
+  images: ImageRecord[],
+  deletedId: string,
+  cursor: string | null,
+): string | null {
+  if (cursor !== deletedId) {
+    return cursor;
+  }
+  const index = images.findIndex((image) => image.id === deletedId);
+  return index > 0 ? images[index - 1].id : null;
 }
 
 /**
@@ -138,6 +147,7 @@ export function refreshHead(
 export function GalleryView({
   revision,
   focus = null,
+  onFocusHandled,
   onNotify,
 }: GalleryViewProps) {
   const [images, setImages] = useState<ImageRecord[]>([]);
@@ -148,6 +158,8 @@ export function GalleryView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const controllerRef = useRef<AbortController | null>(null);
+  // Focus is an action request, not persistent selection state.
+  const handledFocusRef = useRef<number | null>(null);
   const imagesRef = useRef<ImageRecord[]>(images);
   imagesRef.current = images;
   const inFlightRef = useRef(false);
@@ -258,12 +270,11 @@ export function GalleryView({
   }, [fetchPage, revision]);
 
   useEffect(() => {
-    if (!focus || loading) {
-      return;
-    }
-    const listed = findFocused(imagesRef.current, focus.path);
-    if (listed) {
-      setSelectedId(listed.id);
+    if (
+      !focus ||
+      loading ||
+      handledFocusRef.current === focus.token
+    ) {
       return;
     }
 
@@ -271,13 +282,19 @@ export function GalleryView({
     void api
       .resolveImage(focus.path, controller.signal)
       .then(({ image }) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        handledFocusRef.current = focus.token;
         setImages((current) => mergeImages(current, [image]));
         setSelectedId(image.id);
+        onFocusHandled?.(focus.token);
       })
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") {
           return;
         }
+        handledFocusRef.current = focus.token;
         const missing = cause instanceof ApiError && cause.status === 404;
         onNotify({
           key: `gallery:focus:${focus.token}`,
@@ -287,9 +304,10 @@ export function GalleryView({
             ? "The generated file is no longer in local storage."
             : errorMessage(cause),
         });
+        onFocusHandled?.(focus.token);
       });
     return () => controller.abort();
-  }, [focus, loading, onNotify]);
+  }, [focus, loading, onFocusHandled, onNotify]);
 
   const canLoadMore = Boolean(nextCursor) && !loading && !loadingMore && !error;
   const readyRef = useRef({ nextCursor, canLoadMore });
@@ -338,7 +356,17 @@ export function GalleryView({
   };
 
   const handleDeleted = (image: ImageRecord) => {
-    const adjacent = adjacentImageAfterDelete(imagesRef.current, image.id);
+    const listed = imagesRef.current;
+    const adjacent = adjacentImageAfterDelete(listed, image.id);
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    inFlightRef.current = false;
+    setLoading(false);
+    setLoadingMore(false);
+    setError(null);
+    setNextCursor((cursor) =>
+      cursorAfterDelete(listed, image.id, cursor),
+    );
     setImages((current) => current.filter((item) => item.id !== image.id));
     setSelectedId(adjacent?.id ?? null);
   };
