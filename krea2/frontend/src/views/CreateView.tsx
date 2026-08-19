@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  memo,
   type FormEvent,
   type ReactNode,
   useEffect,
@@ -162,7 +163,7 @@ function controlDescription(id: string, error?: string, hint?: string) {
   return hint ? `${id}-hint` : undefined;
 }
 
-export function CreateView({
+function CreateViewComponent({
   status,
   statusError,
   onAccepted,
@@ -823,3 +824,17 @@ export function CreateView({
     </div>
   );
 }
+
+function serviceWarningVisible(status: ServiceStatus | null): boolean {
+  return Boolean(status && !status.ready && status.state !== "running");
+}
+
+export const CreateView = memo(
+  CreateViewComponent,
+  (previous, next) =>
+    serviceWarningVisible(previous.status) ===
+      serviceWarningVisible(next.status) &&
+    Boolean(previous.statusError) === Boolean(next.statusError) &&
+    previous.onAccepted === next.onAccepted &&
+    previous.onNotify === next.onNotify,
+);

@@ -137,6 +137,9 @@ function preserveLargeSeedIntegers(text: string): string {
 }
 
 export function parseApiJson(text: string): unknown {
+  if (!text.includes('"seed"')) {
+    return JSON.parse(text);
+  }
   return JSON.parse(preserveLargeSeedIntegers(text));
 }
 

@@ -20,7 +20,7 @@ from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -218,6 +218,7 @@ class ImageCatalog:
         self._thumbnail_gates: dict[str, tuple[threading.Lock, list[int]]] = {}
         self._gate_lock = threading.Lock()
         self._reconciled_at = 0.0
+        self._direct_update_at = 0.0
 
     @staticmethod
     def _image_id(relative_path: str, origin: str = "source") -> str:
@@ -305,10 +306,19 @@ class ImageCatalog:
         zero always walks the filesystem.
         """
         with self._lock:
+            now = time.monotonic()
             if (
                 max_age > 0.0
-                and self._reconciled_at > 0.0
-                and time.monotonic() - self._reconciled_at < max_age
+                and (
+                    (
+                        self._reconciled_at > 0.0
+                        and now - self._reconciled_at < max_age
+                    )
+                    or (
+                        self._direct_update_at > 0.0
+                        and now - self._direct_update_at < max_age
+                    )
+                )
             ):
                 return
             discovered: dict[str, ImageRecord] = {}
@@ -368,6 +378,7 @@ class ImageCatalog:
             removed = set(self._records) - set(discovered)
             self._records = discovered
             self._reconciled_at = time.monotonic()
+            self._direct_update_at = 0.0
             for image_id in removed:
                 self._remove_thumbnails(image_id)
 
@@ -375,6 +386,62 @@ class ImageCatalog:
         """Force the next listing to walk the filesystem again."""
         with self._lock:
             self._reconciled_at = 0.0
+            self._direct_update_at = 0.0
+
+    def register_output_paths(self, output_paths: Iterable[str]) -> bool:
+        """Publish completed workflow outputs without a full catalog walk.
+
+        The catalog is already authoritative for service writes. Updating the
+        handful of completed paths directly keeps the image event's first-page
+        refresh fast while periodic reconciliation still catches external
+        filesystem changes.
+        """
+        with self._lock:
+            had_snapshot = self._reconciled_at > 0.0
+            complete = True
+            roots = tuple(self.output_roots.items())
+            for output_path in dict.fromkeys(output_paths):
+                try:
+                    target = Path(output_path).expanduser().resolve()
+                except (OSError, RuntimeError, ValueError):
+                    complete = False
+                    continue
+                location: tuple[str, Path] | None = None
+                for origin, root in roots:
+                    try:
+                        target.relative_to(root)
+                    except ValueError:
+                        continue
+                    location = (origin, root)
+                    break
+                if location is None:
+                    complete = False
+                    continue
+                origin, root = location
+                relative_hint = target.relative_to(root).as_posix()
+                image_id = self._image_id(relative_hint, origin)
+                previous = self._records.get(image_id)
+                record = self._record(
+                    origin,
+                    root,
+                    target,
+                    previous,
+                )
+                if record is None:
+                    complete = False
+                    continue
+                if (
+                    previous is not None
+                    and previous.revision != record.revision
+                ):
+                    self._remove_thumbnails(record.image_id)
+                self._records[record.image_id] = record
+            if complete and had_snapshot:
+                self._direct_update_at = time.monotonic()
+            elif not complete:
+                self._reconciled_at = 0.0
+                self._direct_update_at = 0.0
+            return complete
 
     def list(
         self,
@@ -903,9 +970,17 @@ class HttpApiServer:
         snapshot = dict(payload)
         outputs = snapshot.pop("outputs", None)
         if reason == "completed":
-            # Drop the debounce before the event goes out, so the refresh it
-            # triggers cannot be answered from a scan taken moments earlier.
-            self.catalog.invalidate()
+            registered = bool(outputs) and self.catalog.register_output_paths(
+                outputs
+            )
+            if not registered:
+                # Unexpected or externally moved output: force the regular
+                # safe scan instead of publishing a success-shaped cache hit.
+                self.catalog.invalidate()
+                if outputs:
+                    logger.warning(
+                        "completed outputs could not be registered directly"
+                    )
         self.events.publish("status", snapshot)
         if reason == "completed" and outputs:
             self.events.publish(
@@ -952,6 +1027,16 @@ class HttpApiServer:
             # Keep-alive matters here: a gallery page pulls dozens of
             # thumbnails, and HTTP/1.0 forced a fresh connection for each one.
             protocol_version = "HTTP/1.1"
+
+            def setup(self) -> None:
+                super().setup()
+                # Headers and small JSON bodies are separate writes. Disabling
+                # Nagle avoids a ~40 ms delayed-ACK stall on reused sockets.
+                self.connection.setsockopt(
+                    socket.IPPROTO_TCP,
+                    socket.TCP_NODELAY,
+                    1,
+                )
 
             def log_request(
                 self,

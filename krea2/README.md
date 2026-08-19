@@ -1042,11 +1042,16 @@ opaque `revision` token, and versioned thumbnails are served as immutable with
 a long `max-age`, so a repeat visit renders the grid from the browser cache
 without a single round trip; replacing a file changes the token and URL. Every
 image response also carries an `ETag`, the server speaks HTTP/1.1 with
-keep-alive so a cold grid reuses one connection, and thumbnail encoding runs
-outside the catalog lock behind a per-file gate, so concurrent tiles are
-encoded in parallel and a duplicate request waits for the in-flight encode
-instead of repeating it. Directory scans behind `GET /v1/images` are reused for
-a second and invalidated as soon as a render completes. The image dialog keeps every control — browsing, full
+keep-alive and disables Nagle delays so small responses do not stall on a
+reused connection. Thumbnail encoding runs outside the catalog lock behind a
+per-file gate, so concurrent tiles are encoded in parallel and a duplicate
+request waits for the in-flight encode
+instead of repeating it. Completed output paths are inserted into the catalog
+directly before the image event is published; periodic directory scans still
+recover external filesystem changes without putting a full walk on every
+render's critical path. Memoized workspaces and image cards also keep worker
+status updates and unchanged catalog records from rerendering the gallery.
+The image dialog keeps every control — browsing, full
 resolution, download, delete, and close — on one icon toolbar above the
 artwork, so nothing overlaps the image and the metadata column scrolls
 independently beside it. The interface ships a light and a dark

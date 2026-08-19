@@ -47,6 +47,13 @@ describe("mergeImages", () => {
       ),
     ).toEqual(["e", "d", "c", "b", "a"]);
   });
+
+  it("preserves object identity for an unchanged revision", () => {
+    const original = makeImage("a", "2026-01-01T00:00:00Z");
+    const repeated = { ...original };
+
+    expect(mergeImages([original], [repeated])[0]).toBe(original);
+  });
 });
 
 describe("refreshHead", () => {
@@ -75,13 +82,26 @@ describe("refreshHead", () => {
   });
 
   it("drops stale copies of images the fresh page still reports", () => {
-    const renamed = makeImage("c", "2026-01-06T00:00:00Z");
+    const renamed = {
+      ...makeImage("c", "2026-01-06T00:00:00Z"),
+      revision: "rev-c-new",
+    };
     const head = [renamed, makeImage("d", "2026-01-04T00:00:00Z")];
 
     const result = refreshHead(loaded, head, true).images;
 
     expect(result.filter((image) => image.id === "c")).toHaveLength(1);
     expect(result[0].modified_at).toBe("2026-01-06T00:00:00Z");
+  });
+
+  it("reuses unchanged head records so memoized cards stay idle", () => {
+    const repeated = loaded.map((image) => ({ ...image }));
+
+    const result = refreshHead(loaded, repeated, false).images;
+
+    result.forEach((image, index) => {
+      expect(image).toBe(loaded[index]);
+    });
   });
 
   it("never re-adds images older pages no longer reach", () => {

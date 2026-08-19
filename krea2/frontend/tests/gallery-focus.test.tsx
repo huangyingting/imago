@@ -174,7 +174,12 @@ describe("GalleryView focus", () => {
 
     const harness = render(
       <GalleryView
-        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        update={{
+          token: 0,
+          pending: false,
+          preserveTail: true,
+          deletedIds: [],
+        }}
         focus={{
           path: "/data/krea2/job-output/2026-08-17-104440.jpg",
           token: 1,
@@ -231,7 +236,12 @@ describe("GalleryView focus", () => {
 
     const harness = render(
       <GalleryView
-        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        update={{
+          token: 0,
+          pending: false,
+          preserveTail: true,
+          deletedIds: [],
+        }}
         onNotify={() => {}}
       />,
     );
@@ -297,7 +307,12 @@ describe("GalleryView focus", () => {
 
     const harness = render(
       <GalleryView
-        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        update={{
+          token: 0,
+          pending: false,
+          preserveTail: true,
+          deletedIds: [],
+        }}
         onNotify={() => {}}
       />,
     );
@@ -342,7 +357,12 @@ describe("GalleryView focus", () => {
 
     const harness = render(
       <GalleryView
-        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        update={{
+          token: 0,
+          pending: false,
+          preserveTail: true,
+          deletedIds: [],
+        }}
         onNotify={() => {}}
       />,
     );
