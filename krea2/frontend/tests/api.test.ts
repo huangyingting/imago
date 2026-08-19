@@ -51,4 +51,15 @@ describe("parseApiJson", () => {
     expect(parsed.message).toContain('"seed":18446744073709551615');
     expect(parsed.seed).toBe(12);
   });
+
+  it("parses image payloads that need no seed protection", () => {
+    expect(
+      parseApiJson(
+        '{"images":[{"id":"abc","revision":"def"}],"next_cursor":null}',
+      ),
+    ).toEqual({
+      images: [{ id: "abc", revision: "def" }],
+      next_cursor: null,
+    });
+  });
 });

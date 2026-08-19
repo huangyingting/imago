@@ -71,7 +71,12 @@ describe("GalleryView", () => {
   it("renders a density-aware responsive grid", () => {
     const html = renderToString(
       <GalleryView
-        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        update={{
+          token: 0,
+          pending: false,
+          preserveTail: true,
+          deletedIds: [],
+        }}
         onNotify={() => {}}
       />,
     );
@@ -84,7 +89,12 @@ describe("GalleryView", () => {
   it("streams pages on scroll instead of a load-more button", () => {
     const html = renderToString(
       <GalleryView
-        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        update={{
+          token: 0,
+          pending: false,
+          preserveTail: true,
+          deletedIds: [],
+        }}
         onNotify={() => {}}
       />,
     );

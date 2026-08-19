@@ -48,6 +48,7 @@ export default function App() {
   const [queueOpen, setQueueOpen] = useState(queueRequestedByHash);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
     token: 0,
+    pending: false,
     preserveTail: true,
     deletedIds: [],
   });
@@ -91,6 +92,7 @@ export default function App() {
         setGalleryUpdate((current) => ({
           ...current,
           token: current.token + 1,
+          pending: true,
           preserveTail: false,
         }));
       }
@@ -107,7 +109,12 @@ export default function App() {
   const handleGalleryUpdateHandled = useCallback((token: number) => {
     setGalleryUpdate((current) =>
       current.token === token
-        ? { ...current, preserveTail: true, deletedIds: [] }
+        ? {
+            ...current,
+            pending: false,
+            preserveTail: true,
+            deletedIds: [],
+          }
         : current,
     );
   }, []);
@@ -159,6 +166,7 @@ export default function App() {
   const handleImages = useCallback((event: ImagesEvent) => {
     setGalleryUpdate((current) => ({
       token: current.token + 1,
+      pending: true,
       preserveTail: current.preserveTail,
       deletedIds: [
         ...new Set([...current.deletedIds, ...(event.deleted ?? [])]),
@@ -202,13 +210,13 @@ export default function App() {
 
   // Submitting already raises a notification, so the drawer stays under the
   // reader's control instead of covering the composer they just used.
-  const handleAccepted = (job: Job) => {
+  const handleAccepted = useCallback((job: Job) => {
     setAcceptedJobs((current) => [
       job,
       ...current.filter((item) => item.id !== job.id),
     ]);
     setJobsVersion((version) => version + 1);
-  };
+  }, []);
 
   const statusError = streamLive ? null : fallback.error;
 

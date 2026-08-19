@@ -5,6 +5,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -37,6 +38,8 @@ export interface GalleryFocus {
 export interface GalleryUpdate {
   /** Distinguishes each live catalog mutation. */
   token: number;
+  /** True while this mutation still needs a catalog refresh. */
+  pending: boolean;
   /** False when reconnect recovery requires an authoritative first page. */
   preserveTail: boolean;
   /** Image IDs deleted in this or another browser tab. */
@@ -105,7 +108,13 @@ function compareImages(left: ImageRecord, right: ImageRecord): number {
 
 export function mergeImages(current: ImageRecord[], next: ImageRecord[]) {
   const images = new Map(current.map((image) => [image.id, image]));
-  next.forEach((image) => images.set(image.id, image));
+  next.forEach((image) => {
+    const existing = images.get(image.id);
+    images.set(
+      image.id,
+      existing?.revision === image.revision ? existing : image,
+    );
+  });
   return [...images.values()].sort(compareImages);
 }
 
@@ -137,6 +146,58 @@ export interface HeadRefresh {
   preserveCursor: boolean;
 }
 
+interface GalleryCardProps {
+  image: ImageRecord;
+  sizes: string;
+  eager: boolean;
+  highPriority: boolean;
+  onSelect: (id: string) => void;
+}
+
+const GalleryCard = memo(function GalleryCard({
+  image,
+  sizes,
+  eager,
+  highPriority,
+  onSelect,
+}: GalleryCardProps) {
+  return (
+    <article className="gallery-card">
+      <button
+        type="button"
+        className="gallery-card__button"
+        onClick={() => onSelect(image.id)}
+        aria-label={`View details for ${image.path}`}
+      >
+        <span className="gallery-card__image">
+          <img
+            src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[1])}
+            srcSet={thumbnailSrcSet(image)}
+            sizes={sizes}
+            alt={image.path}
+            loading={eager ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={highPriority ? "high" : "auto"}
+            draggable={false}
+          />
+          <span className={`origin-badge origin-badge--${image.origin}`}>
+            {image.origin === "job" ? "Studio" : "Source"}
+          </span>
+          <span className="gallery-card__meta">
+            <strong>{fileName(image.path)}</strong>
+            <span>
+              {image.width} × {image.height}
+              <time dateTime={image.modified_at}>
+                {formatRelativeTime(image.modified_at)}
+              </time>
+            </span>
+          </span>
+        </span>
+      </button>
+    </article>
+  );
+});
+
 /**
  * Splices a freshly fetched first page onto the front of the list. A new
  * render only invalidates the newest page, so the pages the reader already
@@ -151,14 +212,19 @@ export function refreshHead(
   pinnedId: string | null = null,
   continuity: ReadonlyMap<string, string> | null = null,
 ): HeadRefresh {
+  const currentById = new Map(current.map((image) => [image.id, image]));
+  const stableHead = head.map((image) => {
+    const existing = currentById.get(image.id);
+    return existing?.revision === image.revision ? existing : image;
+  });
   if (!hasMore) {
-    return { images: head, preserveCursor: false };
+    return { images: stableHead, preserveCursor: false };
   }
-  const fresh = new Set(head.map((image) => image.id));
+  const fresh = new Set(stableHead.map((image) => image.id));
   const knownHead =
     continuity ??
     new Map(current.map((image) => [image.id, image.revision]));
-  const overlaps = head.some(
+  const overlaps = stableHead.some(
     (image) => knownHead.get(image.id) === image.revision,
   );
   if (!overlaps) {
@@ -166,7 +232,7 @@ export function refreshHead(
       ? null
       : current.find((image) => image.id === pinnedId);
     return {
-      images: pinned ? mergeImages(head, [pinned]) : head,
+      images: pinned ? mergeImages(stableHead, [pinned]) : stableHead,
       preserveCursor: false,
     };
   }
@@ -177,12 +243,12 @@ export function refreshHead(
       (!oldest || image.modified_at <= oldest.modified_at),
   );
   return {
-    images: [...head, ...tail],
+    images: [...stableHead, ...tail],
     preserveCursor: tail.length > 0,
   };
 }
 
-export function GalleryView({
+function GalleryViewComponent({
   update,
   onUpdateHandled,
   focus = null,
@@ -200,6 +266,7 @@ export function GalleryView({
   // Focus is an action request, not persistent selection state.
   const handledFocusRef = useRef<number | null>(null);
   const handledUpdateRef = useRef(0);
+  const initialUpdateRef = useRef(update);
   const imagesRef = useRef<ImageRecord[]>(images);
   imagesRef.current = images;
   const selectedIdRef = useRef<string | null>(selectedId);
@@ -337,12 +404,17 @@ export function GalleryView({
   );
 
   useEffect(() => {
-    void fetchPage(null, true);
+    if (!initialUpdateRef.current.pending) {
+      void fetchPage(null, true);
+    }
     return () => controllerRef.current?.abort();
   }, [fetchPage]);
 
   useEffect(() => {
-    if (update.token <= handledUpdateRef.current) {
+    if (
+      !update.pending ||
+      update.token <= handledUpdateRef.current
+    ) {
       return;
     }
     const deleted = new Set(update.deletedIds);
@@ -388,6 +460,7 @@ export function GalleryView({
     fetchPage,
     onUpdateHandled,
     update.deletedIds,
+    update.pending,
     update.preserveTail,
     update.token,
   ]);
@@ -598,41 +671,14 @@ export function GalleryView({
             aria-label="Image gallery"
           >
             {images.map((image, index) => (
-              <article className="gallery-card" key={image.id}>
-                <button
-                  type="button"
-                  className="gallery-card__button"
-                  onClick={() => selectImage(image.id)}
-                  aria-label={`View details for ${image.path}`}
-                >
-                  <span className="gallery-card__image">
-                    <img
-                      src={thumbnailUrl(image, GRID_THUMBNAIL_SIDES[1])}
-                      srcSet={thumbnailSrcSet(image)}
-                      sizes={sizes}
-                      alt={image.path}
-                      loading={index < 8 ? "eager" : "lazy"}
-                      decoding="async"
-                      fetchPriority={index < 4 ? "high" : "auto"}
-                      draggable={false}
-                    />
-                    <span
-                      className={`origin-badge origin-badge--${image.origin}`}
-                    >
-                      {image.origin === "job" ? "Studio" : "Source"}
-                    </span>
-                    <span className="gallery-card__meta">
-                      <strong>{fileName(image.path)}</strong>
-                      <span>
-                        {image.width} × {image.height}
-                        <time dateTime={image.modified_at}>
-                          {formatRelativeTime(image.modified_at)}
-                        </time>
-                      </span>
-                    </span>
-                  </span>
-                </button>
-              </article>
+              <GalleryCard
+                key={image.id}
+                image={image}
+                sizes={sizes}
+                eager={index < 8}
+                highPriority={index < 4}
+                onSelect={selectImage}
+              />
             ))}
           </section>
 
@@ -693,3 +739,5 @@ export function GalleryView({
     </div>
   );
 }
+
+export const GalleryView = memo(GalleryViewComponent);

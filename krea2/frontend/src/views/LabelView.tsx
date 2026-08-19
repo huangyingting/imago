@@ -7,7 +7,14 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useNotifications } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
@@ -36,7 +43,7 @@ interface LabelViewProps {
  * detection rate is meaningless without the negatives that reveal false flags,
  * so the unflagged tiles are the more valuable half of the dataset.
  */
-export function LabelView({ onNotify }: LabelViewProps) {
+function LabelViewComponent({ onNotify }: LabelViewProps) {
   const [batch, setBatch] = useState<LabelBatchResponse | null>(null);
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -220,6 +227,8 @@ export function LabelView({ onNotify }: LabelViewProps) {
   );
 }
 
+export const LabelView = memo(LabelViewComponent);
+
 interface LabelTileProps {
   image: LabelCandidate;
   index: number;
@@ -228,7 +237,7 @@ interface LabelTileProps {
   onPreview: (image: LabelCandidate) => void;
 }
 
-function LabelTile({
+const LabelTile = memo(function LabelTile({
   image,
   index,
   flagged,
@@ -263,7 +272,7 @@ function LabelTile({
       </button>
     </li>
   );
-}
+});
 
 interface LabelPreviewProps {
   image: LabelCandidate;

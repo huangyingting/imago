@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
+import socket
 import threading
 from http.client import HTTPConnection, IncompleteRead
 from http import HTTPStatus
@@ -511,6 +512,68 @@ def test_listing_reuses_a_recent_scan_until_invalidated(tmp_path):
     assert len(catalog.list()[0]) == 2
 
 
+def test_completed_outputs_skip_the_immediate_full_catalog_walk(
+    tmp_path,
+    monkeypatch,
+):
+    output = tmp_path / "output"
+    _image(output / "first.png", (400, 400))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    assert len(catalog.list()[0]) == 1
+    # Make the last full walk old enough that only direct registration can
+    # keep the event-driven first-page request on the fast path.
+    catalog._reconciled_at = 1.0
+    second = output / "second.png"
+    _image(second, (400, 400))
+
+    assert catalog.register_output_paths([str(second)]) is True
+    monkeypatch.setattr(
+        catalog,
+        "_record",
+        lambda *_args: (_ for _ in ()).throw(
+            AssertionError("unexpected full catalog walk")
+        ),
+    )
+
+    records, _cursor = catalog.list()
+    assert {record.relative_path for record in records} == {
+        "first.png",
+        "second.png",
+    }
+
+    catalog._direct_update_at = 1.0
+    with pytest.raises(AssertionError, match="unexpected full catalog walk"):
+        catalog.list()
+
+
+def test_completed_status_registers_outputs_before_publishing(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    _image(output / "first.png", (400, 400))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    assert len(catalog.list()[0]) == 1
+    catalog._reconciled_at = 1.0
+    second = output / "second.png"
+    _image(second, (400, 400))
+    runtime = RuntimeStatus("source")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime):
+        runtime.complete([str(second)])
+
+    monkeypatch.setattr(
+        catalog,
+        "_record",
+        lambda *_args: (_ for _ in ()).throw(
+            AssertionError("unexpected full catalog walk")
+        ),
+    )
+    records, _cursor = catalog.list()
+
+    assert {record.relative_path for record in records} == {
+        "first.png",
+        "second.png",
+    }
+
+
 def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
     output = tmp_path / "output"
     expected = _image(output / "generated.png", (1600, 800))
@@ -656,6 +719,38 @@ def test_http_api_reuses_one_connection_and_revalidates_thumbnails(tmp_path):
         assert revalidated.read() == b""
 
         connection.close()
+
+
+def test_http_api_disables_nagle_for_reused_connections(
+    tmp_path,
+    monkeypatch,
+):
+    observed: list[tuple[int | None, int]] = []
+    original = socket.socket.setsockopt
+
+    def track_option(connection, level, option, value):
+        if level == socket.IPPROTO_TCP and option == socket.TCP_NODELAY:
+            try:
+                local_port = connection.getsockname()[1]
+            except OSError:
+                local_port = None
+            observed.append((local_port, value))
+        return original(connection, level, option, value)
+
+    monkeypatch.setattr(socket.socket, "setsockopt", track_option)
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        code, _content_type, _body = _request(
+            f"http://{host}:{port}",
+            "/health",
+        )
+
+    assert code == HTTPStatus.OK
+    assert (port, 1) in observed
 
 
 def test_http_api_rejects_stale_versioned_image_urls(tmp_path):
