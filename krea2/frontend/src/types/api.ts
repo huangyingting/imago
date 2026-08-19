@@ -163,6 +163,10 @@ export interface ImagesResponse {
   next_cursor: string | null;
 }
 
+export interface ImageResponse {
+  image: ImageRecord;
+}
+
 export type LabelVerdict = "defect" | "clean" | "skip";
 
 export interface LabelRecord {

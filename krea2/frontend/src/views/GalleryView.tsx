@@ -14,7 +14,7 @@ import {
 import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { api, errorMessage } from "../lib/api";
+import { ApiError, api, errorMessage } from "../lib/api";
 import {
   fileName,
   formatRelativeTime,
@@ -42,14 +42,6 @@ interface GalleryViewProps {
   focus?: GalleryFocus | null;
   onNotify: (input: NotificationInput) => void;
 }
-
-/**
- * A focus request can arrive a moment before the catalog lists the image, so
- * it waits for the next page of results rather than being dropped. The wait is
- * bounded so a request for an image that never appears cannot open a dialog
- * long after the reader forgot about it.
- */
-const FOCUS_TIMEOUT_MS = 20_000;
 
 export function findFocused(
   images: ImageRecord[],
@@ -109,6 +101,17 @@ function mergeImages(current: ImageRecord[], next: ImageRecord[]) {
   return [...images.values()];
 }
 
+export function adjacentImageAfterDelete(
+  images: ImageRecord[],
+  deletedId: string,
+): ImageRecord | null {
+  const index = images.findIndex((image) => image.id === deletedId);
+  if (index < 0) {
+    return null;
+  }
+  return images[index + 1] ?? images[index - 1] ?? null;
+}
+
 /**
  * Splices a freshly fetched first page onto the front of the list. A new
  * render only invalidates the newest page, so the pages the reader already
@@ -143,7 +146,6 @@ export function GalleryView({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [pendingFocus, setPendingFocus] = useState<GalleryFocus | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const controllerRef = useRef<AbortController | null>(null);
   const imagesRef = useRef<ImageRecord[]>(images);
@@ -256,32 +258,38 @@ export function GalleryView({
   }, [fetchPage, revision]);
 
   useEffect(() => {
-    if (!focus) {
+    if (!focus || loading) {
       return;
     }
-    setPendingFocus(focus);
-    if (!findFocused(imagesRef.current, focus.path)) {
-      // The catalog may not have listed the new render yet, so ask again
-      // instead of waiting for the next event to arrive on its own.
-      void fetchPage(null, true, true);
+    const listed = findFocused(imagesRef.current, focus.path);
+    if (listed) {
+      setSelectedId(listed.id);
+      return;
     }
-    const timer = window.setTimeout(
-      () => setPendingFocus((current) => (current === focus ? null : current)),
-      FOCUS_TIMEOUT_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [fetchPage, focus]);
 
-  useEffect(() => {
-    if (!pendingFocus) {
-      return;
-    }
-    const match = findFocused(images, pendingFocus.path);
-    if (match) {
-      setSelectedId(match.id);
-      setPendingFocus(null);
-    }
-  }, [images, pendingFocus]);
+    const controller = new AbortController();
+    void api
+      .resolveImage(focus.path, controller.signal)
+      .then(({ image }) => {
+        setImages((current) => mergeImages(current, [image]));
+        setSelectedId(image.id);
+      })
+      .catch((cause: unknown) => {
+        if (cause instanceof DOMException && cause.name === "AbortError") {
+          return;
+        }
+        const missing = cause instanceof ApiError && cause.status === 404;
+        onNotify({
+          key: `gallery:focus:${focus.token}`,
+          tone: "error",
+          title: missing ? "Image no longer available" : "Could not open image",
+          description: missing
+            ? "The generated file is no longer in local storage."
+            : errorMessage(cause),
+        });
+      });
+    return () => controller.abort();
+  }, [focus, loading, onNotify]);
 
   const canLoadMore = Boolean(nextCursor) && !loading && !loadingMore && !error;
   const readyRef = useRef({ nextCursor, canLoadMore });
@@ -330,8 +338,9 @@ export function GalleryView({
   };
 
   const handleDeleted = (image: ImageRecord) => {
+    const adjacent = adjacentImageAfterDelete(imagesRef.current, image.id);
     setImages((current) => current.filter((item) => item.id !== image.id));
-    setSelectedId(null);
+    setSelectedId(adjacent?.id ?? null);
   };
 
   return (

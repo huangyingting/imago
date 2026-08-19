@@ -1135,6 +1135,7 @@ with the previous code and configuration before restarting the old service.
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `GET /v1/images?limit=50&cursor=ID` | Newest-first catalog; `limit` defaults to 50 and accepts 1–200 |
+| `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
 | `GET /v1/images/{id}` | Download the original image |
 | `GET /v1/images/{id}/thumbnail?max_side=512` | Cached WebP thumbnail; defaults to 512 and accepts 1–1024 without upscaling |
 | `GET /v1/images/{id}/generation-data` | Extract the embedded krea2pipe reproducibility manifest as JSON |

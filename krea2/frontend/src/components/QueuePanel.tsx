@@ -39,7 +39,7 @@ interface QueuePanelProps {
   revision: number;
   live: boolean;
   status: ServiceStatus | null;
-  onOpenGallery: () => void;
+  onOpenGallery: (outputPath: string) => void;
 }
 
 type Filter = "all" | "active" | "succeeded" | "failed";
@@ -148,7 +148,7 @@ function JobRow({
   job: Job;
   expanded: boolean;
   onToggle: () => void;
-  onOpenGallery: () => void;
+  onOpenGallery: (outputPath: string) => void;
 }) {
   const effective = job.effective?.params;
   const requested = job.request.params;
@@ -316,9 +316,9 @@ function JobRow({
               <button
                 type="button"
                 className="text-button"
-                onClick={onOpenGallery}
+                onClick={() => onOpenGallery(outputs[0])}
               >
-                Open gallery
+                Open image
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>

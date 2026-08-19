@@ -10,6 +10,7 @@ import threading
 from http.client import HTTPConnection, IncompleteRead
 from http import HTTPStatus
 from pathlib import Path
+from urllib.parse import urlencode
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -137,6 +138,28 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
     assert len({item.image_id for item in same}) == 2
 
 
+def test_image_catalog_resolves_a_new_job_result_path(tmp_path):
+    source_output = tmp_path / "source-output"
+    job_output = tmp_path / "job-output"
+    catalog = ImageCatalog(
+        source_output,
+        tmp_path / "state",
+        job_output,
+    )
+    assert catalog.list()[0] == []
+    result = job_output / "client-a" / "result.png"
+    _image(result)
+
+    record = catalog.resolve_output_path(str(result))
+
+    assert record.origin == "job"
+    assert record.relative_path == "client-a/result.png"
+    with pytest.raises(InvalidImageRequest, match="absolute"):
+        catalog.resolve_output_path("client-a/result.png")
+    with pytest.raises(ImageNotFoundError, match="not found"):
+        catalog.resolve_output_path(str(tmp_path / "outside.png"))
+
+
 @pytest.mark.parametrize(
     ("source", "jobs"),
     [
@@ -237,6 +260,40 @@ def test_image_catalog_extracts_generation_data_and_deletes_image(tmp_path):
         pass
     else:
         raise AssertionError("deleted image remained in the catalog")
+
+
+def test_http_api_resolves_a_job_result_path_to_an_image(tmp_path):
+    source_output = tmp_path / "source-output"
+    job_output = tmp_path / "job-output"
+    result = job_output / "client-a" / "result.png"
+    _image(result)
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(
+        source_output,
+        tmp_path / "state",
+        job_output,
+    )
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        query = urlencode({"path": str(result)})
+        code, content_type, body = _request(
+            base,
+            f"/v1/images/resolve?{query}",
+        )
+        missing_code, _missing_type, missing_body = _request(
+            base,
+            "/v1/images/resolve?"
+            + urlencode({"path": str(tmp_path / "missing.png")}),
+        )
+
+    assert (code, content_type) == (HTTPStatus.OK, "application/json")
+    image = json.loads(body)["image"]
+    assert image["origin"] == "job"
+    assert image["path"] == "client-a/result.png"
+    assert missing_code == HTTPStatus.NOT_FOUND
+    assert json.loads(missing_body)["error"]["code"] == "image_not_found"
 
 
 def test_label_save_captures_the_cached_1024px_training_image(
