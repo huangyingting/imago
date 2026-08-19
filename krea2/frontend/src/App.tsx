@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AppShell } from "./components/AppShell";
 import { NotificationCenter } from "./components/NotificationCenter";
@@ -38,16 +38,20 @@ export default function App() {
   const [queueOpen, setQueueOpen] = useState(queueRequestedByHash);
   const [galleryVersion, setGalleryVersion] = useState(0);
   const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
+  const galleryFocusSequence = useRef(0);
 
   const handleOpenGallery = useCallback(
     (outputPath?: string) => {
       setQueueOpen(false);
       setView("gallery");
       if (outputPath) {
-        setGalleryFocus((current) => ({
+        galleryFocusSequence.current += 1;
+        setGalleryFocus({
           path: outputPath,
-          token: (current?.token ?? 0) + 1,
-        }));
+          token: galleryFocusSequence.current,
+        });
+      } else {
+        setGalleryFocus(null);
       }
     },
     [setView],
@@ -55,6 +59,12 @@ export default function App() {
 
   const handleStatus = useCallback((next: ServiceStatus) => {
     setStatus(next);
+  }, []);
+
+  const handleGalleryFocusHandled = useCallback((token: number) => {
+    setGalleryFocus((current) =>
+      current?.token === token ? null : current,
+    );
   }, []);
 
   const handleJobEvent = useCallback(
@@ -133,6 +143,12 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view]);
 
+  useEffect(() => {
+    if (view !== "gallery") {
+      setGalleryFocus(null);
+    }
+  }, [view]);
+
   // Submitting already raises a notification, so the drawer stays under the
   // reader's control instead of covering the composer they just used.
   const handleAccepted = (job: Job) => {
@@ -187,6 +203,7 @@ export default function App() {
         <GalleryView
           revision={galleryVersion}
           focus={galleryFocus}
+          onFocusHandled={handleGalleryFocusHandled}
           onNotify={notify}
         />
       )}

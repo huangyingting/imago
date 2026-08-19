@@ -466,7 +466,10 @@ class ImageCatalog:
             raise InvalidImageRequest(
                 "image output path must be a non-empty absolute path"
             )
-        candidate = Path(output_path).expanduser()
+        try:
+            candidate = Path(output_path).expanduser()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise InvalidImageRequest("image output path is invalid") from exc
         if not candidate.is_absolute():
             raise InvalidImageRequest("image output path must be absolute")
         try:
@@ -474,22 +477,17 @@ class ImageCatalog:
         except (OSError, RuntimeError, ValueError) as exc:
             raise InvalidImageRequest("image output path is invalid") from exc
 
-        # Job completion can be published immediately before the normal
-        # catalog invalidation event. Force a walk so its action link never
-        # resolves against the preceding one-second snapshot.
-        self.reconcile()
-        with self._lock:
-            record = next(
-                (
-                    item
-                    for item in self._records.values()
-                    if item.path == target
-                ),
-                None,
-            )
-        if record is None:
-            raise ImageNotFoundError(f"image output not found: {output_path}")
-        return record
+        for origin, root in self.output_roots.items():
+            try:
+                relative = target.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            # IDs are deterministic from root and relative path. `get` returns
+            # a valid cached record immediately and forces a fresh walk on a
+            # miss, covering the job-completion event race without scanning
+            # every request.
+            return self.get(self._image_id(relative, origin))
+        raise ImageNotFoundError(f"image output not found: {output_path}")
 
     def generation_data(self, image_id: str) -> dict[str, Any]:
         # Reading the manifest touches the disk, so it happens outside the

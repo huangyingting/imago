@@ -136,6 +136,10 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
     }
     same = [item for item in records if item.relative_path == "same.png"]
     assert len({item.image_id for item in same}) == 2
+    assert (
+        catalog.resolve_output_path(str(job_output / "same.png")).origin
+        == "job"
+    )
 
 
 def test_image_catalog_resolves_a_new_job_result_path(tmp_path):

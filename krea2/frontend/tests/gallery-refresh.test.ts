@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { refreshHead } from "../src/views/GalleryView";
+import { mergeImages, refreshHead } from "../src/views/GalleryView";
 import type { ImageRecord } from "../src/types/api";
 
 function makeImage(id: string, modifiedAt: string): ImageRecord {
@@ -27,6 +27,26 @@ const loaded = [
   makeImage("b", "2026-01-02T00:00:00Z"),
   makeImage("a", "2026-01-01T00:00:00Z"),
 ];
+
+describe("mergeImages", () => {
+  it("keeps a directly resolved old image in chronological order", () => {
+    const head = [
+      makeImage("e", "2026-01-05T00:00:00Z"),
+      makeImage("d", "2026-01-04T00:00:00Z"),
+    ];
+    const resolved = makeImage("a", "2026-01-01T00:00:00Z");
+    const nextPage = [
+      makeImage("c", "2026-01-03T00:00:00Z"),
+      makeImage("b", "2026-01-02T00:00:00Z"),
+    ];
+
+    expect(
+      mergeImages(mergeImages(head, [resolved]), nextPage).map(
+        (image) => image.id,
+      ),
+    ).toEqual(["e", "d", "c", "b", "a"]);
+  });
+});
 
 describe("refreshHead", () => {
   it("keeps the pages already scrolled through", () => {

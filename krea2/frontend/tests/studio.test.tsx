@@ -27,16 +27,37 @@ const COUNTS: JobCounts = {
 
 class SilentEventSource {
   static instances: SilentEventSource[] = [];
+  private listeners = new Map<
+    string,
+    Array<(event: MessageEvent<string>) => void>
+  >();
   onerror: (() => void) | null = null;
-  addEventListener() {}
+  addEventListener(
+    type: string,
+    listener: (event: MessageEvent<string>) => void,
+  ) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
   removeEventListener() {}
   close() {}
   constructor() {
     SilentEventSource.instances.push(this);
   }
+
+  emit(type: string, payload: unknown) {
+    const event = {
+      data: JSON.stringify(payload),
+      lastEventId: "1",
+    } as MessageEvent<string>;
+    this.listeners.get(type)?.forEach((listener) => listener(event));
+  }
 }
 
 beforeEach(() => {
+  SilentEventSource.instances = [];
+  Element.prototype.scrollTo ??= () => {};
   vi.stubGlobal("EventSource", SilentEventSource);
   vi.spyOn(api, "status").mockResolvedValue(STATUS);
   vi.spyOn(api, "defaults").mockRejectedValue(new Error("offline"));
@@ -92,6 +113,83 @@ describe("studio shell", () => {
     const html = renderToString(<App />);
 
     expect(html).toContain("Describe your image");
+  });
+
+  it("does not reopen a consumed queue image after normal navigation", async () => {
+    const output = "/data/krea2/job-output/result.jpg";
+    const image = {
+      id: "image-1",
+      origin: "job" as const,
+      path: "result.jpg",
+      width: 1024,
+      height: 1024,
+      format: "jpeg",
+      size: 1_000,
+      modified_at: "2026-01-01T00:00:31Z",
+      urls: {
+        image: "/v1/images/image-1",
+        thumbnail: "/v1/images/image-1/thumbnail",
+        generation_data: "/v1/images/image-1/generation-data",
+      },
+    };
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [],
+      next_cursor: null,
+    });
+    const resolve = vi.spyOn(api, "resolveImage").mockResolvedValue({ image });
+    vi.spyOn(api, "generationData").mockResolvedValue({});
+    const harness = await mount();
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "succeeded",
+        job: {
+          id: "0123456789abcdef0123456789abcdef",
+          state: "succeeded",
+          request: { prompt: "a quiet harbour" },
+          attempts: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          started_at: "2026-01-01T00:00:01Z",
+          finished_at: "2026-01-01T00:00:31Z",
+          result: { paths: [output] },
+          error: null,
+          url: "/v1/jobs/0123456789abcdef0123456789abcdef",
+        },
+        counts: COUNTS,
+      });
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".notification__action")
+        ?.click();
+      await Promise.resolve();
+    });
+    expect(harness.container.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Close image detail"]')
+        ?.click();
+      const navigation = [
+        ...harness.container.querySelectorAll<HTMLButtonElement>(
+          ".topnav__item",
+        ),
+      ];
+      navigation.find((item) => item.textContent?.includes("Studio"))?.click();
+    });
+    await harness.act(async () => {
+      const navigation = [
+        ...harness.container.querySelectorAll<HTMLButtonElement>(
+          ".topnav__item",
+        ),
+      ];
+      navigation.find((item) => item.textContent?.includes("Gallery"))?.click();
+      await Promise.resolve();
+    });
+
+    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(resolve).toHaveBeenCalledTimes(1);
+    harness.unmount();
   });
 });
 
