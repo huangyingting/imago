@@ -88,6 +88,9 @@ vms:
     credential: tenant-a
     subscription_id: "11111111-1111-1111-1111-111111111111"
     resource_group: "rg-krea2"
+    # Set false for power-only monitoring: start the VM when job_check is true,
+    # but do not inspect, restart, or stop its guest service.
+    monitor_service: true
     vm_name: "vm1"
     # Set true while commissioning: status checks and job-gated VM starts are
     # allowed, but service restart and VM stop/deallocate actions are suppressed.

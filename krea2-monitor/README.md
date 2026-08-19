@@ -105,6 +105,10 @@ box, but **you should customize these two hooks** to reflect how krea2
 actually reports job/work status (e.g. a CLI command, a log file, or a
 queue API) — see comments in `config.example.yaml`.
 
+Set `monitor_service: false` on a VM for power-only monitoring. The monitor
+will start that VM whenever `job_check` reports pending work, but will not
+inspect, restart, or stop its guest service.
+
 ## Setup
 
 From the monorepo root, create and activate the shared development environment:
