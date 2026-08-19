@@ -11,6 +11,9 @@ flowchart LR
     Queue[Job or queue signal] --> Hooks[job_check / work_check]
     Timer[Azure timer or daemon loop] --> Monitor[monitor.run_once]
     Config[Validated configuration] --> Monitor
+    Operator[Operator with Function key] --> API[HTTP management routes]
+    API --> Control[(control.json)]
+    Control --> Monitor
     State[(Local JSON or Azure Blob state)] <--> Monitor
     Monitor --> Cache[TenantCredentialCache]
     Cache --> ARM[Azure Compute control plane]
@@ -43,7 +46,13 @@ replaced JSON file. One process must own that file.
 1. parses `KREA2_MONITOR_CONFIG_JSON`;
 2. validates it with the same validator as the daemon;
 3. creates a managed-identity `BlobStateStore`;
-4. calls `run_once`.
+4. loads and validates the separate managed-identity `BlobControlStore`; and
+5. calls `run_once` with one immutable control snapshot.
+
+The same Function app exposes Function-key-protected HTTP routes for listing
+cached status, changing per-VM control, unlocking recovery, and enabling a
+permanently disabled VM. HTTP handlers do not perform Azure VM actions. A
+control update takes effect through the timer, preserving one action owner.
 
 The module-level `TenantCredentialCache` may be reused by warm Function worker
 processes. Durable decisions do not depend on process reuse.
@@ -61,7 +70,8 @@ cadence is independently controlled by elapsed wall-clock time.
 | `hooks/__init__.py` | Pending-work and useful-work decisions |
 | `state_store.py` | State schema, thread-safe base behavior, local JSON backend |
 | `blob_state_store.py` | Blob loading, ETag-protected saves, concurrency rejection |
-| `function_app.py` | Azure timer entry point and managed-identity state binding |
+| `control_store.py` | Control schema, validation, ETag-protected Blob updates |
+| `function_app.py` | Azure timer and key-protected HTTP entry points |
 | `admin_cli.py` | Local-state inspection and explicit operator resets |
 | `infra/main.bicep` | Flex Function, private Storage, networking, identity, and RBAC |
 | `infra/deploy.ps1`, `infra/deploy.sh` | Validation, infrastructure update, package build, publication |
@@ -76,6 +86,12 @@ A state-store lock serializes in-process reads and writes. For the Function
 backend, every update serializes and writes the complete state object with the
 last known ETag. This protects threads within one invocation and rejects an
 independent writer that changed the Blob.
+
+`control.json` is a separate document. Management requests are its only
+writers; timer invocations load it read-only before creating the VM worker
+pool. Competing control requests use its own ETag and return conflict rather
+than overwriting each other. State and control writes therefore do not contend
+under normal operation.
 
 A `StateStoreError` escapes `run_once` and fails the cycle. Other exceptions are
 logged per VM so one unrelated VM failure does not prevent processing the
@@ -124,10 +140,12 @@ flowchart TB
         VNet[Dedicated VNet]
         Storage[(Private Storage account)]
         Blob[(monitor-state/state.json)]
+        Control[(monitor-state/control.json)]
         Flex --- MI
         Flex --> VNet
         VNet --> Storage
         Storage --> Blob
+        Storage --> Control
     end
 
     subgraph Tenant[Same Microsoft Entra tenant]
@@ -171,6 +189,9 @@ following defaults when read:
 | `start_retry_last_attempt_at` | Unix timestamp of the latest attempt |
 | `start_retry_error_code` | Latest retryable Azure failure code |
 | `start_retry_error_message` | Truncated latest retryable failure message |
+| `control_generation_applied` | Last runtime-control generation completed |
+| `control_mode_applied` | Mode associated with that acknowledgement |
+| `control_applied_at` | Unix timestamp of acknowledgement |
 
 Service-recovery fields and VM-start-retry fields are separate. A successful
 service recovery does not imply anything about a future allocation failure,
@@ -191,6 +212,19 @@ replaces the configured state file.
 Blob with `overwrite=False`, or updates an existing Blob with
 `IfNotModified`. Resource-exists and resource-modified responses become
 `StateStoreError`, preventing two writers from silently overwriting decisions.
+
+### Operator control Blob
+
+`BlobControlStore` stores schema version 1 with explicit controls keyed by the
+same stable VM names used by configuration and runtime state. Each record
+contains mode, optional desired power, reason, monotonically increasing
+generation, request timestamp, and caller identity when supplied by platform
+authentication.
+
+No record implies `managed` generation 0. `suspended` requires a reason and is
+the only mode that accepts `desired_power: deallocated`. Repeating an identical
+request is idempotent and does not create a new generation. The first update
+creates the Blob with `overwrite=false`; later updates use `IfNotModified`.
 
 ## Hook boundary
 
@@ -222,6 +256,10 @@ Function configuration is stored in an app setting and should contain resource
 identifiers and non-secret hook definitions only. Client secrets belong in
 environment variables or a secret manager; the managed-identity Function path
 needs no application credential secret.
+
+Runtime controls do not modify configuration. The API accepts only the narrow
+mode, desired-power, and reason schema for VMs already present in configuration;
+it cannot add subscriptions, grant RBAC, change hooks, or alter credentials.
 
 ## Platform limits
 

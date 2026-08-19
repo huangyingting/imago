@@ -2,7 +2,8 @@
 
 This deployment runs one monitor cycle from a Python timer-triggered Azure
 Function. The Function uses its system-assigned managed identity for Azure VM
-operations and stores durable monitor state in Azure Blob Storage.
+operations, stores durable monitor state in Azure Blob Storage, and exposes a
+Function-key-protected HTTP API for narrow per-VM runtime controls.
 
 Deploy one Function App per Microsoft Entra tenant. The Function can monitor
 VMs across several subscriptions in that tenant, but managed identities cannot
@@ -23,7 +24,7 @@ post-deployment verification and incident-response runbook.
 - Dedicated VNet with separate Flex integration and private-endpoint subnets
 - Blob, Queue, and Table private endpoints and private DNS zones
 - Storage Blob Data Owner plus Queue and Table Data Contributor for the
-  Function host, deployment package, timer lock, and state blob
+  Function host, deployment package, timer lock, state Blob, and control Blob
 - Virtual Machine Contributor on only the configured VM resource groups
 
 The timer uses Azure Functions' storage-backed schedule monitor, and the Blob
@@ -46,6 +47,12 @@ Recovery is intentionally split between the guest and Azure:
   reset. If deallocation fails, later polls retry it while preserving lockout.
 5. An `unknown` service state is indeterminate and never causes restart,
   lockout, or deallocation.
+
+Runtime controls are stored separately in `monitor-state/control.json` and use
+ETags independently from `state.json`. HTTP requests write intent but never
+perform VM actions; the next timer invocation remains the single action owner.
+An unavailable or malformed control document fails the invocation before VM
+processing rather than silently reverting to managed behavior.
 
 The single recovery grant is written to Blob state before RunCommand. If the
 Function exits or Azure cannot confirm the command result, that grant remains
@@ -70,11 +77,11 @@ Storage public network access to be disabled. The Function routes outbound
 traffic through its delegated subnet and resolves Storage through private DNS.
 Every data operation also requires Microsoft Entra authorization through the
 Function's managed identity; shared keys and anonymous Blob access remain
-disabled. The timer function has no application HTTP trigger.
-
-The template intentionally does **not** create Log Analytics or Application
-Insights. Add Application Insights only when retained invocation logs, traces,
-and code-level diagnostics justify the extra resource and ingestion cost.
+disabled. Management HTTP triggers require an Azure Functions host or function
+key. The template intentionally does **not** create Log Analytics or
+Application Insights. Add Application Insights only when retained invocation
+logs, traces, and code-level diagnostics justify the extra resource and
+ingestion cost.
 
 ## Prerequisites
 
@@ -241,6 +248,83 @@ is pending or progressing.
 Do not add `client_id` to the managed-identity credential. The deployment uses
 the Function App's system-assigned identity.
 
+## Runtime management API
+
+The API cannot add VMs, change hooks, edit credentials, or grant Azure RBAC.
+It accepts controls only for VM names already present in
+`KREA2_MONITOR_CONFIG_JSON`:
+
+| Mode | Timer behavior |
+| --- | --- |
+| `managed` | Normal deployed policy |
+| `observe` | Read status; suppress starts, recovery mutations, and all service/VM side effects |
+| `suspended` | Clear pending start intent and skip monitoring; optionally deallocate once first |
+
+Routes:
+
+- `GET /api/v1/vms`
+- `PUT /api/v1/vms/{name}/control`
+- `POST /api/v1/vms/{name}/unlock-recovery`
+- `POST /api/v1/vms/{name}/enable`
+
+Retrieve a host key after deployment and send it in the
+`x-functions-key` header:
+
+```powershell
+$key = az functionapp keys list `
+  --resource-group rg-krea2-monitor `
+  --name krea2-monitor `
+  --query 'functionKeys.default' `
+  --output tsv
+$headers = @{ 'x-functions-key' = $key }
+$base = 'https://krea2-monitor.azurewebsites.net/api/v1'
+```
+
+Never put the key in a query string, where URLs, proxy logs, and shell history
+can capture it. List configured VMs, controls, and cached monitor state with:
+
+```powershell
+Invoke-RestMethod -Headers $headers -Uri "$base/vms"
+```
+
+Stop and suspend one VM:
+
+```powershell
+$body = @{
+  mode = 'suspended'
+  desired_power = 'deallocated'
+  reason = 'Planned maintenance'
+} | ConvertTo-Json
+Invoke-RestMethod -Method Put -Headers $headers `
+  -ContentType 'application/json' -Body $body `
+  -Uri "$base/vms/VM04/control"
+```
+
+A reason is required for `suspended` and optional for `observe` or `managed`.
+Omit `desired_power` to leave current power unchanged. Deallocation is applied
+once by the timer; a failure remains pending. Confirm the returned control
+generation later matches `state.control_generation_applied` from `GET /vms`.
+
+Resume normal policy without clearing containment:
+
+```powershell
+$body = @{ mode = 'managed'; reason = 'Maintenance complete' } |
+  ConvertTo-Json
+Invoke-RestMethod -Method Put -Headers $headers `
+  -ContentType 'application/json' -Body $body `
+  -Uri "$base/vms/VM04/control"
+```
+
+Use API `observe` for strict read-only operation. It differs from configured
+`observe_only: true`, which remains a commissioning mode and may start a
+stopped VM after a positive `job_check`.
+
+Identical PUT requests are idempotent. Competing writes return HTTP 409;
+invalid requests return 400; storage failures return 503. Function keys are
+shared secrets. Rotate them after suspected disclosure, and use Microsoft
+Entra App Service Authentication when individual operator identity and
+revocation are required.
+
 ## 2. Deploy infrastructure and code
 
 ### PowerShell on Windows
@@ -318,7 +402,9 @@ The script:
 5. refreshes the Flex deployment-storage binding to use that identity
 6. restarts the Function host so the binding is current
 7. builds a minimal Function package
-8. publishes it through One Deploy with Azure Functions Core Tools remote build
+8. publishes the timer and management routes through One Deploy with Azure
+  Functions Core Tools remote build
+9. fails unless the timer and all four management routes are registered
 
 Both `infra/deploy.ps1` and `infra/deploy.sh` perform the same deployment.
 
@@ -385,11 +471,14 @@ Confirm:
 - Blob, Queue, and Table private endpoints are approved
 - each Storage private DNS zone is linked to the VNet and has an A record
 - the resource group has no Application Insights or Log Analytics resource
+- `monitor_timer` and all four HTTP management functions are registered
+- every HTTP route rejects requests without a Function key
 - the timer starts one monitor cycle
 - the Function can read each VM power state
 - RunCommand can query the configured systemd service
 - each guest reports the bounded restart values above and no `OnFailure` helper
 - the `monitor-state/state.json` blob is created
+- the first API control update creates `monitor-state/control.json`
 - the state contains the new incident fields (`cloud_recovery_issued`,
   `recovery_started_at`, `recovery_lockout`, `recovery_lockout_reason`, and
   `recovery_reset_token_hash`) after each VM is first processed
@@ -397,6 +486,8 @@ Confirm:
   `start_retry_pending`, `start_retry_attempts`,
   `start_retry_last_attempt_at`, and the Azure error code; a successful start
   clears those fields
+- a suspended test VM records matching requested/applied control generations
+  and receives no later Azure calls for that generation
 - no VM is changed unexpectedly by the configured hooks
 
 For two VMs, the invocation logs should contain separate entries prefixed with
@@ -425,23 +516,30 @@ delete an old role assignment created by a previous deployment. Remove stale
 assignments explicitly from that resource group's **Access control (IAM)**
 page.
 
+Runtime controls survive code/configuration deployment because they are stored
+in `control.json`, not the Function App setting. Return an obsolete VM control
+to managed before deleting that VM from configuration; the API rejects updates
+for names absent from deployed inventory.
+
 ## Clear a production recovery lockout
 
 The local `admin_cli.py` edits a file-backed state store and therefore does not
-modify the Function's production Blob. To unlock one production VM:
+modify the Function's production Blob. Prefer the management API:
 
 1. Diagnose and repair the service or VM first.
-2. In `function.config.json`, add or change `recovery_reset_token` for only the
-  affected VM. Use a new value such as `generation-3`.
-3. Rerun the normal deployment command.
-4. Confirm the logs report that the changed token cleared the incident and
-  lockout, then inspect the VM and state Blob.
+2. Put the VM in API `observe` when the first verification cycle must not start,
+   restart, or stop anything.
+3. Call `POST /api/v1/vms/NAME/unlock-recovery`.
+4. Call `POST /api/v1/vms/NAME/enable` instead when permanent disable must also
+   be cleared.
+5. Inspect cached state and subsequent timer behavior.
+6. Return control to `managed` only after checks are trustworthy.
 
-The reset is evaluated before power-state decisions. If the VM is stopped and
-`job_check` reports pending work, it may be started in the same invocation. Set
-`observe_only: true` first when you want to inspect a repaired VM without
-allowing recovery lockout or deallocation actions; note that observation mode
-still permits a job-gated start by design.
+The deployment-driven `recovery_reset_token` remains a fallback. It is
+evaluated before power-state decisions when API control is managed. If the VM
+is stopped and `job_check` reports pending work, it may be started in the same
+invocation. API observe/suspended defers the configured token until managed
+mode resumes.
 
 Do not reuse an old token. `active` service recovery clears incident state but
 preserves the applied token hash specifically to prevent replay against a
@@ -456,13 +554,18 @@ future lockout.
   than one Function App if a cycle still approaches the timeout.
 - The monitor configuration is stored as a Function App setting. It contains
   resource identifiers and hooks, but should not contain secrets.
+- Runtime controls are stored separately and cannot change inventory or RBAC.
+- `GET /api/v1/vms` returns cached durable state, not live Azure status. A
+  control takes effect no later than the next timer invocation.
+- Host/function keys authorize the API but do not provide individual identity
+  attribution. Protect and rotate them as operational credentials.
 - Application-level logs are not retained unless you add a telemetry sink such
   as Application Insights.
 - The dedicated VNet defaults to `10.43.0.0/16`. Override the Bicep networking
   parameters if that range conflicts with connected networks or organizational
   IP address management.
-- Corrupt, unavailable, or concurrently changed Blob state fails the
-  invocation instead of allowing unsafe VM actions.
+- Corrupt, unavailable, or concurrently changed Blob state or control fails
+  the invocation instead of allowing unsafe VM actions.
 - A stopped recovery-locked VM never runs `job_check`, including when its hook
   is `always`, so containment cannot become an automatic start/deallocate loop.
 - With a five-minute timer and serial VM processing, detection and verification

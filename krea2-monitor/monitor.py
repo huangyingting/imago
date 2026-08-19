@@ -45,6 +45,7 @@ _SHOULD_STOP = False
 _SYSTEMD_UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]+$")
 _RESTART_ACCEPTED_MARKER = "KREA2_MONITOR_RESTART_ACCEPTED"
 _UNKNOWN_SERVICE_STATE = "unknown"
+_CONTROL_MODES = frozenset({"managed", "observe", "suspended"})
 
 
 class ConfigError(ValueError):
@@ -550,14 +551,188 @@ def _lock_recovery_and_deallocate(
     _deallocate_locked_vm(name, vm_ctrl, state)
 
 
+def _normalized_control(
+    name: str,
+    control: Dict[str, Any] | None,
+) -> Dict[str, Any]:
+    """Normalize already-validated durable control and fail closed if invalid."""
+    if control is None:
+        return {
+            "mode": "managed",
+            "desired_power": None,
+            "generation": 0,
+        }
+    if not isinstance(control, dict):
+        raise StateStoreError(f"VM {name!r} has invalid durable control")
+    mode = control.get("mode")
+    desired_power = control.get("desired_power")
+    generation = control.get("generation")
+    if mode not in _CONTROL_MODES:
+        raise StateStoreError(
+            f"VM {name!r} has invalid durable control mode {mode!r}"
+        )
+    if desired_power not in {None, "deallocated"}:
+        raise StateStoreError(
+            f"VM {name!r} has invalid desired power {desired_power!r}"
+        )
+    if desired_power is not None and mode != "suspended":
+        raise StateStoreError(
+            f"VM {name!r} has desired power outside suspended mode"
+        )
+    if (
+        isinstance(generation, bool)
+        or not isinstance(generation, int)
+        or generation < 0
+    ):
+        raise StateStoreError(
+            f"VM {name!r} has invalid control generation {generation!r}"
+        )
+    return {
+        **control,
+        "mode": mode,
+        "desired_power": desired_power,
+        "generation": generation,
+    }
+
+
+def _control_applied_updates(
+    control: Dict[str, Any],
+    now: float,
+) -> Dict[str, Any]:
+    return {
+        "control_generation_applied": control["generation"],
+        "control_mode_applied": control["mode"],
+        "control_applied_at": now,
+    }
+
+
 def process_vm(
     vm_cfg: Dict[str, Any],
     global_cfg: Dict[str, Any],
     cred_cache: TenantCredentialCache,
     credentials_cfg: Dict[str, Any],
     state: StateStore,
+    control: Dict[str, Any] | None = None,
 ) -> None:
     name = vm_cfg["name"]
+    vm_state = state.get_vm_state(name)
+    control = _normalized_control(name, control)
+    control_mode = control["mode"]
+    control_generation = control["generation"]
+    now = time.time()
+
+    if control_mode == "suspended":
+        if vm_state.get("start_retry_pending"):
+            updates = cleared_start_retry_state()
+            state.update_vm_state(name, **updates)
+            vm_state.update(updates)
+
+        already_applied = (
+            vm_state.get("control_generation_applied") == control_generation
+            and vm_state.get("control_mode_applied") == "suspended"
+        )
+        if already_applied:
+            log.info(
+                "[%s] Monitoring is suspended by operator control generation %d",
+                name,
+                control_generation,
+            )
+            return
+
+        if control.get("desired_power") is None:
+            updates = _control_applied_updates(control, now)
+            state.update_vm_state(name, **updates)
+            log.warning(
+                "[%s] Monitoring suspended without a VM power action "
+                "(reason=%s)",
+                name,
+                control.get("reason"),
+            )
+            return
+
+        cred_name = vm_cfg["credential"]
+        cred_cfg = credentials_cfg.get(cred_name)
+        if cred_cfg is None:
+            log.error(
+                "VM %s references unknown credential %r; suspension remains pending",
+                name,
+                cred_name,
+            )
+            return
+        client = cred_cache.compute_client(
+            cred_name,
+            cred_cfg,
+            vm_cfg["subscription_id"],
+        )
+        vm_ctrl = VmController(client, vm_cfg["resource_group"], vm_cfg["vm_name"])
+        power_state = vm_ctrl.get_power_state()
+        if power_state is None:
+            log.warning(
+                "[%s] Cannot confirm power state for suspended deallocation; "
+                "will retry",
+                name,
+            )
+            return
+        if power_state.is_transitioning:
+            log.info(
+                "[%s] Suspended deallocation waits for transition %s",
+                name,
+                power_state.code,
+            )
+            return
+
+        applied_updates = _control_applied_updates(control, now)
+        if power_state.is_stopped_or_deallocated:
+            state.update_vm_state(
+                name,
+                **applied_updates,
+                last_power_state=power_state.code,
+            )
+            log.warning(
+                "[%s] Monitoring suspended; VM is already stopped/deallocated "
+                "(reason=%s)",
+                name,
+                control.get("reason"),
+            )
+            return
+        if not power_state.is_running:
+            log.warning(
+                "[%s] Suspended deallocation cannot act on power state %s; "
+                "will retry",
+                name,
+                power_state.code,
+            )
+            return
+
+        log.warning(
+            "[%s] Persisted suspension requests VM deallocation (reason=%s)",
+            name,
+            control.get("reason"),
+        )
+        if vm_ctrl.stop(deallocate=True):
+            state.update_vm_state(
+                name,
+                **applied_updates,
+                stopped_by_monitor=True,
+                last_power_state="PowerState/deallocated",
+            )
+        else:
+            log.error(
+                "[%s] Suspended VM deallocation failed; it will be retried",
+                name,
+            )
+        return
+
+    if (
+        vm_state.get("control_generation_applied") != control_generation
+        or vm_state.get("control_mode_applied") != control_mode
+    ):
+        updates = _control_applied_updates(control, now)
+        if control_mode == "observe" and vm_state.get("start_retry_pending"):
+            updates.update(cleared_start_retry_state())
+        state.update_vm_state(name, **updates)
+        vm_state.update(updates)
+
     cred_name = vm_cfg["credential"]
     cred_cfg = credentials_cfg.get(cred_name)
     if cred_cfg is None:
@@ -567,16 +742,15 @@ def process_vm(
     client = cred_cache.compute_client(cred_name, cred_cfg, vm_cfg["subscription_id"])
     vm_ctrl = VmController(client, vm_cfg["resource_group"], vm_cfg["vm_name"])
 
-    vm_state = state.get_vm_state(name)
     service_name = vm_cfg.get("service_name", global_cfg.get("service_name", "krea2"))
     recovery_timeout = int(global_cfg.get("recovery_timeout_seconds", 900))
-    observe_only = vm_cfg.get("observe_only", False)
+    observe_only = vm_cfg.get("observe_only", False) or control_mode == "observe"
     monitor_service = vm_cfg.get("monitor_service", True)
-    now = time.time()
-    vm_state = _synchronize_recovery_state(
-        name, vm_cfg, vm_state, state, now
-    )
-    if not monitor_service and (
+    if control_mode == "managed":
+        vm_state = _synchronize_recovery_state(
+            name, vm_cfg, vm_state, state, now
+        )
+    if control_mode == "managed" and not monitor_service and (
         vm_state["recovery_lockout"]
         or vm_state["permanently_disabled"]
         or vm_state["cloud_recovery_issued"]
@@ -592,6 +766,13 @@ def process_vm(
 
     power_state = vm_ctrl.get_power_state()
     if power_state is None:
+        if control_mode == "observe":
+            log.warning(
+                "[%s] Could not determine power state in operator observe mode; "
+                "skipping",
+                name,
+            )
+            return
         if _retry_pending_vm_start(
             name, vm_cfg, global_cfg, vm_ctrl, state, vm_state, now
         ):
@@ -606,6 +787,18 @@ def process_vm(
         return
 
     if power_state.is_stopped_or_deallocated:
+        if control_mode == "observe":
+            log.info(
+                "[%s] VM is stopped in operator observe mode; auto-start is suppressed",
+                name,
+            )
+            state.update_vm_state(
+                name,
+                **cleared_start_retry_state(),
+                last_power_state=power_state.code,
+            )
+            return
+
         if vm_state["recovery_lockout"]:
             log.error(
                 "[%s] VM stopped with recovery lockout (reason=%s); "
@@ -660,6 +853,13 @@ def process_vm(
         return
 
     if not power_state.is_running:
+        if control_mode == "observe":
+            log.info(
+                "[%s] VM is %s in operator observe mode; power actions are suppressed",
+                name,
+                power_state.code,
+            )
+            return
         if _retry_pending_vm_start(
             name, vm_cfg, global_cfg, vm_ctrl, state, vm_state, now
         ):
@@ -754,8 +954,16 @@ def process_vm(
             or vm_state.get("recovery_started_at") is not None
             or vm_state.get("restart_attempts", 0)
         ):
-            state.update_vm_state(name, **cleared_recovery_state())
-            log.info("[%s] %s recovered; cloud incident cleared", name, service_name)
+            if control_mode == "observe":
+                log.info(
+                    "[%s] %s is active in operator observe mode; "
+                    "recovery incident is preserved",
+                    name,
+                    service_name,
+                )
+            else:
+                state.update_vm_state(name, **cleared_recovery_state())
+                log.info("[%s] %s recovered; cloud incident cleared", name, service_name)
 
         working = is_krea2_working(
             vm_ctrl, vm_cfg.get("work_check"), service_name, service_state
@@ -846,10 +1054,16 @@ def process_vm(
     log.info("[%s] %s in state %s; no action this cycle", name, service_name, service_state)
 
 
-def run_once(config: Dict[str, Any], cred_cache: TenantCredentialCache, state: StateStore) -> None:
+def run_once(
+    config: Dict[str, Any],
+    cred_cache: TenantCredentialCache,
+    state: StateStore,
+    controls: Dict[str, Dict[str, Any]] | None = None,
+) -> None:
     global_cfg = config.get("global", {})
     credentials_cfg = config.get("credentials", {})
     vms = config.get("vms", [])
+    controls = controls or {}
     max_workers = min(int(global_cfg.get("max_concurrent_vms", 4)), len(vms))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -863,6 +1077,7 @@ def run_once(config: Dict[str, Any], cred_cache: TenantCredentialCache, state: S
                     cred_cache,
                     credentials_cfg,
                     state,
+                    controls.get(vm_cfg["name"]),
                 ),
             )
             for vm_cfg in vms

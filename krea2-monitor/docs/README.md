@@ -58,11 +58,16 @@ The code and tests remain authoritative. In particular:
   local file backend.
 - [`blob_state_store.py`](../blob_state_store.py) provides optimistic
   concurrency for Azure Function state.
+- [`control_store.py`](../control_store.py) validates and persists runtime
+  operator controls independently from recovery state.
 - [`hooks/__init__.py`](../hooks/__init__.py) defines pending-work and
   useful-work checks.
-- [`function_app.py`](../function_app.py) is the timer-triggered entry point.
+- [`function_app.py`](../function_app.py) owns timer and key-protected HTTP
+  entry points.
 - [`tests/test_exception_handling.py`](../tests/test_exception_handling.py)
   exercises safety and exception paths.
+- [`tests/test_management_api.py`](../tests/test_management_api.py) exercises
+  control storage, mode precedence, routes, and deployment packaging.
 
 The documents describe the repository revision that contains them. When prose
 and executable behavior disagree, treat the code and passing tests as the

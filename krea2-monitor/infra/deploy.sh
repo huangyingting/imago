@@ -148,6 +148,7 @@ mkdir -p "$PACKAGE_DIR/hooks"
 cp \
   "$PROJECT_ROOT/azure_client.py" \
   "$PROJECT_ROOT/blob_state_store.py" \
+  "$PROJECT_ROOT/control_store.py" \
   "$PROJECT_ROOT/function_app.py" \
   "$PROJECT_ROOT/host.json" \
   "$PROJECT_ROOT/monitor.py" \
@@ -161,6 +162,35 @@ echo "Publishing Function App $FUNCTION_APP_NAME..."
   cd "$PACKAGE_DIR"
   func azure functionapp publish "$FUNCTION_APP_NAME" --python --build remote
 )
+
+EXPECTED_FUNCTIONS=(
+  management_enable_vm
+  management_list_vms
+  management_set_control
+  management_unlock_recovery
+  monitor_timer
+)
+REGISTERED_FUNCTIONS="$(
+  az functionapp function list \
+    --subscription "$SUBSCRIPTION_ID" \
+    --resource-group "$RESOURCE_GROUP" \
+    --name "$FUNCTION_APP_NAME" \
+    --query '[].name' \
+    --output tsv
+)"
+MISSING_FUNCTIONS=()
+for FUNCTION_NAME in "${EXPECTED_FUNCTIONS[@]}"; do
+  if ! printf '%s\n' "$REGISTERED_FUNCTIONS" |
+    grep -Fqx "$FUNCTION_APP_NAME/$FUNCTION_NAME"; then
+    MISSING_FUNCTIONS+=("$FUNCTION_NAME")
+  fi
+done
+if [[ ${#MISSING_FUNCTIONS[@]} -gt 0 ]]; then
+  echo "Function publication completed, but trigger discovery is incomplete." >&2
+  printf 'Missing: %s\n' "${MISSING_FUNCTIONS[*]}" >&2
+  exit 1
+fi
+echo "Verified ${#EXPECTED_FUNCTIONS[@]} registered functions."
 
 echo "Deployment completed: $FUNCTION_APP_NAME"
 echo "Managed identity RBAC can take several minutes to propagate."

@@ -2,16 +2,22 @@
 
 ## One monitor cycle
 
-The daemon and Azure Function both call `run_once(config, credential_cache,
-state)`. The cycle selects a bounded thread count and processes each VM
+The daemon calls `run_once(config, credential_cache, state)`. The Azure
+Function also supplies the validated `control.json` snapshot as the optional
+fourth argument. The cycle selects a bounded thread count and processes each VM
 independently through `process_vm`.
 
 ```mermaid
 flowchart TD
     Start[Begin cycle] --> Validate[Use validated configuration]
-    Validate --> Pool[Create bounded VM worker pool]
+    Validate --> Control[Load and validate control snapshot]
+    Control --> Pool[Create bounded VM worker pool]
     Pool --> Load[Load one VM's durable state]
-    Load --> Reset[Apply changed recovery reset token\nor migrate legacy state]
+    Load --> Gate{Operator control mode}
+    Gate -->|suspended| Suspend[Clear start intent; optionally deallocate once; acknowledge generation]
+    Gate -->|observe| Observe[Suppress starts and all recovery/power mutations]
+    Gate -->|managed/default| Reset[Apply changed recovery reset token\nor migrate legacy state]
+    Observe --> Power
     Reset --> Power[Read Azure instance-view power state]
     Power --> Decision{Power-state path}
     Decision -->|stopped/deallocated| Stopped[Evaluate containment and pending work]
@@ -22,6 +28,7 @@ flowchart TD
     Running --> Save
     Unknown --> Save
     Skip --> End[Finish VM]
+    Suspend --> End
     Save --> End
 ```
 
@@ -29,7 +36,33 @@ A `StateStoreError` stops the whole cycle because continuing without trustworthy
 state could repeat a side effect or bypass containment. Other per-VM exceptions
 are logged and do not prevent unrelated VMs from being processed.
 
-## Step 1: synchronize operator and legacy state
+## Step 1: apply durable operator control
+
+The Function loads `control.json` before it starts the VM worker pool. A missing
+Blob is the initial empty override set. Any other load, JSON, schema, or storage
+failure aborts the invocation before `run_once` and therefore before VM actions.
+
+For each VM:
+
+- no explicit record means `managed`, generation 0;
+- `managed` acknowledges the generation and continues normal policy;
+- `observe` acknowledges the generation, clears pending start intent, reads
+  status, and suppresses all start/restart/stop and recovery-state mutation;
+- `suspended` clears pending start intent and bypasses reset tokens, hooks,
+  service checks, and normal power policy.
+
+A suspended generation with no desired power is acknowledged without creating
+an Azure client. With `desired_power: deallocated`, the timer reads power state
+and applies deallocation once. A failed or indeterminate action is not
+acknowledged and is retried later. A successful action records
+`control_generation_applied`, `control_mode_applied`, and `control_applied_at`;
+subsequent cycles return before any Azure call for that generation.
+
+The HTTP handler writes control but never performs the VM action, so the timer
+remains the single action owner. Returning to `managed` does not clear recovery
+lockout or permanent disable.
+
+## Step 2: synchronize configured operator and legacy state
 
 Before reading power state, the monitor compares an optional configured
 `recovery_reset_token` with `recovery_reset_token_hash`.
@@ -42,11 +75,11 @@ Before reading power state, the monitor compares an optional configured
   recovery. This avoids granting an extra restart after an upgrade.
 
 A reset token does not clear permanent disable; local operators use
-`admin_cli.py enable` for that backend. For Blob-backed deployments, permanent
-disable currently requires an explicit state-management procedure rather than
-`admin_cli.py`, which edits only local JSON.
+`admin_cli.py enable` for that backend. Blob-backed deployments use the
+management API's explicit `enable` route. API `observe` and `suspended` defer a
+configured reset token until control returns to `managed`.
 
-## Step 2: read Azure power state
+## Step 3: read Azure power state
 
 `VmController.get_power_state` obtains instance view and extracts the first
 `PowerState/...` status. Resource-not-found, Azure API failure, or missing power
@@ -84,17 +117,19 @@ preserved. A later poll evaluates the completed state.
 
 The stopped path applies guards in this order:
 
-1. **Recovery lockout:** clear stale start intent, record the power state, and
+1. **Operator observe:** clear stale start intent, record the power state, and
+  suppress `job_check` and auto-start.
+2. **Recovery lockout:** clear stale start intent, record the power state, and
    leave the VM stopped without running `job_check`.
-2. **Permanent disable:** clear stale start intent, record the power state, and
+3. **Permanent disable:** clear stale start intent, record the power state, and
    leave the VM stopped without running `job_check`.
-3. **Stop bookkeeping:** report an unexpected shutdown only when the monitor
+4. **Stop bookkeeping:** report an unexpected shutdown only when the monitor
    did not stop it and the previous observation was not already stopped.
-4. **Pending work:** evaluate `job_check`.
-5. **Retry cadence:** if a retry intent exists but is not due, update power
+5. **Pending work:** evaluate `job_check`.
+6. **Retry cadence:** if a retry intent exists but is not due, update power
    bookkeeping and wait.
-6. **Start:** save intent, then call Azure start.
-7. **No work:** clear any stale start intent and leave the VM stopped.
+7. **Start:** save intent, then call Azure start.
+8. **No work:** clear any stale start intent and leave the VM stopped.
 
 ### Start attempt ordering
 
@@ -153,7 +188,8 @@ clears any pending VM-start intent.
 If recovery lockout is already durable:
 
 - normal mode retries deallocation immediately on each poll;
-- `observe_only` logs the lockout but suppresses deallocation.
+- configured `observe_only` logs the lockout but suppresses deallocation; and
+- API `observe` additionally preserves the incident and suppresses starts.
 
 Otherwise the monitor queries the configured systemd unit through RunCommand:
 
@@ -268,6 +304,10 @@ stateDiagram-v2
 | Recovery lockout/disable blocks start | unchanged | cleared | preserved | preserved |
 | Changed reset token | cleared | unchanged | unchanged | replaced |
 | Local `enable` command | cleared | unchanged | cleared | preserved |
+| API `unlock-recovery` | cleared | unchanged | unchanged | preserved |
+| API `enable` | cleared | unchanged | cleared | preserved |
+| API `observe` applied | preserved | cleared | preserved | preserved |
+| API `suspended` applied | preserved | cleared | preserved | preserved |
 
 ## Timing model
 
