@@ -277,6 +277,76 @@ describe("studio shell", () => {
     expect(dialog?.textContent).not.toContain("first.jpg");
     harness.unmount();
   });
+
+  it("fetches one page when remounting after a handled image event", async () => {
+    window.history.replaceState(null, "", "#gallery");
+    const image = galleryImage("stable", "stable.jpg");
+    const images = vi.spyOn(api, "images").mockResolvedValue({
+      images: [image],
+      next_cursor: null,
+    });
+    const harness = await mount();
+    expect(images).toHaveBeenCalledTimes(1);
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("images", {
+        outputs: ["/data/krea2/job-output/stable.jpg"],
+        count: 1,
+      });
+      await Promise.resolve();
+    });
+    expect(images).toHaveBeenCalledTimes(2);
+
+    await harness.act(async () => {
+      const navigation = [
+        ...harness.container.querySelectorAll<HTMLButtonElement>(
+          ".topnav__item",
+        ),
+      ];
+      navigation.find((item) => item.textContent?.includes("Studio"))?.click();
+    });
+    await harness.act(async () => {
+      const navigation = [
+        ...harness.container.querySelectorAll<HTMLButtonElement>(
+          ".topnav__item",
+        ),
+      ];
+      navigation.find((item) => item.textContent?.includes("Gallery"))?.click();
+      await Promise.resolve();
+    });
+
+    expect(images).toHaveBeenCalledTimes(3);
+    harness.unmount();
+  });
+
+  it("does not revisit gallery cards for unrelated status updates", async () => {
+    window.history.replaceState(null, "", "#gallery");
+    const image = galleryImage("stable", "stable.jpg");
+    let pathReads = 0;
+    Object.defineProperty(image, "path", {
+      configurable: true,
+      get() {
+        pathReads += 1;
+        return "stable.jpg";
+      },
+    });
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [image],
+      next_cursor: null,
+    });
+    const harness = await mount();
+    const initialReads = pathReads;
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("status", {
+        ...STATUS,
+        stage: "sampling 13/28",
+      });
+    });
+
+    expect(pathReads).toBe(initialReads);
+    harness.unmount();
+  });
 });
 
 describe("queue drawer", () => {

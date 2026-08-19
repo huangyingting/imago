@@ -5,6 +5,7 @@ import {
   LoaderCircle,
   X,
 } from "lucide-react";
+import { memo } from "react";
 
 import type {
   NotificationRecord,
@@ -25,7 +26,7 @@ const ICONS: Record<NotificationTone, typeof Info> = {
   progress: LoaderCircle,
 };
 
-export function NotificationCenter({
+function NotificationCenterComponent({
   notifications,
   onDismiss,
   onPause,
@@ -105,3 +106,5 @@ export function NotificationCenter({
     </div>
   );
 }
+
+export const NotificationCenter = memo(NotificationCenterComponent);
