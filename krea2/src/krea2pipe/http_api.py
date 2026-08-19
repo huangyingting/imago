@@ -460,6 +460,37 @@ class ImageCatalog:
             self.reconcile()
             reconciled = True
 
+    def resolve_output_path(self, output_path: str) -> ImageRecord:
+        """Resolve an absolute workflow result path to its catalog record."""
+        if not output_path or len(output_path) > 4096:
+            raise InvalidImageRequest(
+                "image output path must be a non-empty absolute path"
+            )
+        candidate = Path(output_path).expanduser()
+        if not candidate.is_absolute():
+            raise InvalidImageRequest("image output path must be absolute")
+        try:
+            target = candidate.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise InvalidImageRequest("image output path is invalid") from exc
+
+        # Job completion can be published immediately before the normal
+        # catalog invalidation event. Force a walk so its action link never
+        # resolves against the preceding one-second snapshot.
+        self.reconcile()
+        with self._lock:
+            record = next(
+                (
+                    item
+                    for item in self._records.values()
+                    if item.path == target
+                ),
+                None,
+            )
+        if record is None:
+            raise ImageNotFoundError(f"image output not found: {output_path}")
+        return record
+
     def generation_data(self, image_id: str) -> dict[str, Any]:
         # Reading the manifest touches the disk, so it happens outside the
         # catalog lock; `get` already validated that the file is unchanged.
@@ -1359,6 +1390,22 @@ class HttpApiServer:
                             {
                                 "images": [record.as_json() for record in records],
                                 "next_cursor": next_cursor,
+                            },
+                        )
+                        return
+                    if target.path == "/v1/images/resolve":
+                        query = self._query(target.query, {"path"})
+                        output_path = query.get("path")
+                        if not output_path:
+                            raise InvalidImageRequest(
+                                "path query parameter is required"
+                            )
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "image": catalog.resolve_output_path(
+                                    output_path
+                                ).as_json()
                             },
                         )
                         return

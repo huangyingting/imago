@@ -2,15 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationCenter } from "../src/components/NotificationCenter";
 import { api } from "../src/lib/api";
-import { GalleryView, findFocused } from "../src/views/GalleryView";
+import {
+  adjacentImageAfterDelete,
+  GalleryView,
+  findFocused,
+} from "../src/views/GalleryView";
 import { matchesOutputPath } from "../src/lib/images";
 import type { ImageRecord } from "../src/types/api";
 import type { NotificationRecord } from "../src/hooks/useNotifications";
 import { render } from "./harness";
 
 function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
+  const id = overrides.id ?? "abc123";
   return {
-    id: "abc123",
+    id,
     origin: "job",
     path: "2026-08-17-104440.jpg",
     width: 1024,
@@ -19,9 +24,9 @@ function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
     size: 1_000_000,
     modified_at: "2026-08-17T10:44:40Z",
     urls: {
-      image: "/v1/images/abc123/file",
-      thumbnail: "/v1/images/abc123/thumbnail",
-      generation_data: "/v1/images/abc123/generation-data",
+      image: `/v1/images/${id}`,
+      thumbnail: `/v1/images/${id}/thumbnail`,
+      generation_data: `/v1/images/${id}/generation-data`,
     },
     ...overrides,
   };
@@ -71,6 +76,22 @@ describe("findFocused", () => {
     expect(findFocused([makeImage()], "/data/krea2/job-output/other.jpg")).toBe(
       null,
     );
+  });
+});
+
+describe("adjacentImageAfterDelete", () => {
+  const first = makeImage({ id: "first", path: "first.jpg" });
+  const second = makeImage({ id: "second", path: "second.jpg" });
+  const third = makeImage({ id: "third", path: "third.jpg" });
+
+  it("prefers the next image and falls back to the previous image", () => {
+    expect(adjacentImageAfterDelete([first, second, third], "second")?.id).toBe(
+      "third",
+    );
+    expect(adjacentImageAfterDelete([first, second, third], "third")?.id).toBe(
+      "second",
+    );
+    expect(adjacentImageAfterDelete([first], "first")).toBeNull();
   });
 });
 
@@ -168,11 +189,14 @@ describe("GalleryView focus", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens the render a finished job points at", async () => {
+  it("resolves and opens a queued render outside the loaded gallery page", async () => {
     const job = makeImage({ id: "job-1" });
     vi.spyOn(api, "images").mockResolvedValue({
-      images: [makeImage({ id: "other", path: "2026-08-17-100000.jpg" }), job],
+      images: [makeImage({ id: "other", path: "2026-08-17-100000.jpg" })],
       next_cursor: null,
+    });
+    const resolve = vi.spyOn(api, "resolveImage").mockResolvedValue({
+      image: job,
     });
     vi.spyOn(api, "generationData").mockRejectedValue(new Error("offline"));
 
@@ -193,6 +217,68 @@ describe("GalleryView focus", () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain("2026-08-17-104440.jpg");
+    expect(resolve).toHaveBeenCalledWith(
+      "/data/krea2/job-output/2026-08-17-104440.jpg",
+      expect.any(AbortSignal),
+    );
+    harness.unmount();
+  });
+
+  it("moves to the next image after deleting the open image", async () => {
+    const first = makeImage({ id: "first", path: "first.jpg" });
+    const second = makeImage({ id: "second", path: "second.jpg" });
+    const third = makeImage({ id: "third", path: "third.jpg" });
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [first, second, third],
+      next_cursor: null,
+    });
+    vi.spyOn(api, "generationData").mockResolvedValue({});
+    const remove = vi.spyOn(api, "deleteImage").mockResolvedValue();
+
+    const harness = render(<GalleryView revision={0} onNotify={() => {}} />);
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelectorAll<HTMLButtonElement>(".gallery-card__button")[1]
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Delete image"]')
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          ".delete-confirmation .button--danger",
+        )
+        ?.click();
+      await Promise.resolve();
+    });
+
+    const dialog = harness.container.querySelector('[role="dialog"]');
+    expect(remove).toHaveBeenCalledWith("second");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("third.jpg");
+    expect(dialog?.textContent).not.toContain("second.jpg");
+    const preview = harness.container.querySelector<HTMLImageElement>(
+      ".viewer__layer--preview",
+    );
+    expect(preview?.src).toContain("/v1/images/third/thumbnail");
+    expect(
+      harness.container.querySelector(".viewer")?.classList,
+    ).not.toContain("is-preview-ready");
+    await harness.act(async () => {
+      preview?.dispatchEvent(new Event("load"));
+    });
+    expect(
+      harness.container.querySelector(".viewer")?.classList,
+    ).toContain("is-preview-ready");
+    expect(
+      harness.container.querySelectorAll(".gallery-card__button"),
+    ).toHaveLength(2);
     harness.unmount();
   });
 
