@@ -4,10 +4,9 @@ import { NotificationCenter } from "../src/components/NotificationCenter";
 import { api } from "../src/lib/api";
 import {
   adjacentImageAfterDelete,
+  cursorAfterDelete,
   GalleryView,
-  findFocused,
 } from "../src/views/GalleryView";
-import { matchesOutputPath } from "../src/lib/images";
 import type { ImageRecord } from "../src/types/api";
 import type { NotificationRecord } from "../src/hooks/useNotifications";
 import { render } from "./harness";
@@ -32,53 +31,6 @@ function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   };
 }
 
-describe("matchesOutputPath", () => {
-  it("matches a record against the absolute path a job reports", () => {
-    const image = makeImage();
-
-    expect(
-      matchesOutputPath(image, "/data/krea2/job-output/2026-08-17-104440.jpg"),
-    ).toBe(true);
-    expect(matchesOutputPath(image, "2026-08-17-104440.jpg")).toBe(true);
-  });
-
-  it("does not match on a partial file name", () => {
-    const image = makeImage({ path: "440.jpg" });
-
-    // Without the separator this would match the tail of the real output.
-    expect(
-      matchesOutputPath(image, "/data/krea2/job-output/2026-08-17-104440.jpg"),
-    ).toBe(false);
-  });
-
-  it("ignores records with no path", () => {
-    expect(matchesOutputPath(makeImage({ path: "" }), "/out/a.jpg")).toBe(false);
-    expect(matchesOutputPath(makeImage(), "")).toBe(false);
-  });
-});
-
-describe("findFocused", () => {
-  it("prefers the job output over a source image of the same name", () => {
-    const source = makeImage({
-      id: "source-1",
-      origin: "source",
-      path: "VM01/2026-08-17-104440.jpg",
-    });
-    const job = makeImage({ id: "job-1" });
-
-    expect(
-      findFocused([source, job], "/data/krea2/job-output/2026-08-17-104440.jpg")
-        ?.id,
-    ).toBe("job-1");
-  });
-
-  it("returns null while the catalog has not listed the render yet", () => {
-    expect(findFocused([makeImage()], "/data/krea2/job-output/other.jpg")).toBe(
-      null,
-    );
-  });
-});
-
 describe("adjacentImageAfterDelete", () => {
   const first = makeImage({ id: "first", path: "first.jpg" });
   const second = makeImage({ id: "second", path: "second.jpg" });
@@ -92,6 +44,15 @@ describe("adjacentImageAfterDelete", () => {
       "second",
     );
     expect(adjacentImageAfterDelete([first], "first")).toBeNull();
+  });
+
+  it("moves a deleted pagination cursor to the preceding image", () => {
+    expect(cursorAfterDelete([first, second, third], "third", "third")).toBe(
+      "second",
+    );
+    expect(cursorAfterDelete([first, second, third], "second", "third")).toBe(
+      "third",
+    );
   });
 });
 
@@ -190,14 +151,24 @@ describe("GalleryView focus", () => {
   });
 
   it("resolves and opens a queued render outside the loaded gallery page", async () => {
-    const job = makeImage({ id: "job-1" });
+    const job = makeImage({
+      id: "job-1",
+      path: "client-a/2026-08-17-104440.jpg",
+    });
     vi.spyOn(api, "images").mockResolvedValue({
-      images: [makeImage({ id: "other", path: "2026-08-17-100000.jpg" })],
+      images: [
+        makeImage({
+          id: "wrong-root",
+          origin: "source",
+          path: "2026-08-17-104440.jpg",
+        }),
+      ],
       next_cursor: null,
     });
     const resolve = vi.spyOn(api, "resolveImage").mockResolvedValue({
       image: job,
     });
+    const handled = vi.fn();
     vi.spyOn(api, "generationData").mockRejectedValue(new Error("offline"));
 
     const harness = render(
@@ -207,6 +178,7 @@ describe("GalleryView focus", () => {
           path: "/data/krea2/job-output/2026-08-17-104440.jpg",
           token: 1,
         }}
+        onFocusHandled={handled}
         onNotify={() => {}}
       />,
     );
@@ -217,10 +189,31 @@ describe("GalleryView focus", () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain("2026-08-17-104440.jpg");
+    expect(
+      dialog
+        ?.querySelector<HTMLImageElement>(".viewer__layer--preview")
+        ?.src,
+    ).toContain("/v1/images/job-1/thumbnail");
     expect(resolve).toHaveBeenCalledWith(
       "/data/krea2/job-output/2026-08-17-104440.jpg",
       expect.any(AbortSignal),
     );
+    expect(handled).toHaveBeenCalledWith(1);
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Close image detail"]')
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Refresh gallery"]')
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(resolve).toHaveBeenCalledTimes(1);
     harness.unmount();
   });
 
@@ -279,6 +272,56 @@ describe("GalleryView focus", () => {
     expect(
       harness.container.querySelectorAll(".gallery-card__button"),
     ).toHaveLength(2);
+    harness.unmount();
+  });
+
+  it("resets loaded layers when the same image id gets a new revision", async () => {
+    const original = makeImage({
+      id: "same-path",
+      modified_at: "2026-08-17T10:44:40Z",
+      size: 1_000,
+    });
+    const replacement = makeImage({
+      id: "same-path",
+      modified_at: "2026-08-17T10:45:40Z",
+      size: 2_000,
+    });
+    vi.spyOn(api, "images")
+      .mockResolvedValueOnce({ images: [original], next_cursor: null })
+      .mockResolvedValueOnce({ images: [replacement], next_cursor: null });
+    const metadata = vi.spyOn(api, "generationData").mockResolvedValue({});
+
+    const harness = render(<GalleryView revision={0} onNotify={() => {}} />);
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".gallery-card__button")
+        ?.click();
+    });
+    const firstPreview = harness.container.querySelector<HTMLImageElement>(
+      ".viewer__layer--preview",
+    );
+    await harness.act(async () => {
+      firstPreview?.dispatchEvent(new Event("load"));
+    });
+    expect(firstPreview?.classList).toContain("is-loaded");
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Refresh gallery"]')
+        ?.click();
+      await Promise.resolve();
+    });
+
+    const nextPreview = harness.container.querySelector<HTMLImageElement>(
+      ".viewer__layer--preview",
+    );
+    expect(nextPreview).not.toBe(firstPreview);
+    expect(nextPreview?.src).not.toBe(firstPreview?.src);
+    expect(nextPreview?.classList).not.toContain("is-loaded");
+    expect(metadata).toHaveBeenCalledTimes(2);
     harness.unmount();
   });
 
