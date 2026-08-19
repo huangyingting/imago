@@ -34,9 +34,20 @@ export interface GalleryFocus {
   token: number;
 }
 
+export interface GalleryUpdate {
+  /** Distinguishes each live catalog mutation. */
+  token: number;
+  /** False when reconnect recovery requires an authoritative first page. */
+  preserveTail: boolean;
+  /** Image IDs deleted in this or another browser tab. */
+  deletedIds: string[];
+}
+
 interface GalleryViewProps {
-  /** Bumped by the live event stream when the service writes new images. */
-  revision: number;
+  /** Live catalog mutations received from the event stream. */
+  update: GalleryUpdate;
+  /** Clears mutations after their refresh has completed. */
+  onUpdateHandled?: (token: number) => void;
   /** Opens a specific image as soon as the catalog reports it. */
   focus?: GalleryFocus | null;
   /** Clears a consumed one-shot focus request in the parent. */
@@ -121,31 +132,59 @@ export function cursorAfterDelete(
   return index > 0 ? images[index - 1].id : null;
 }
 
+export interface HeadRefresh {
+  images: ImageRecord[];
+  preserveCursor: boolean;
+}
+
 /**
  * Splices a freshly fetched first page onto the front of the list. A new
  * render only invalidates the newest page, so the pages the reader already
- * scrolled through are kept instead of being dropped and re-fetched.
+ * scrolled through are kept when the pages overlap. No overlap means at
+ * least one full page arrived, so retaining the old cursor would skip the
+ * intervening images.
  */
 export function refreshHead(
   current: ImageRecord[],
   head: ImageRecord[],
   hasMore: boolean,
-) {
+  pinnedId: string | null = null,
+  continuity: ReadonlyMap<string, string> | null = null,
+): HeadRefresh {
   if (!hasMore) {
-    return head;
+    return { images: head, preserveCursor: false };
   }
   const fresh = new Set(head.map((image) => image.id));
+  const knownHead =
+    continuity ??
+    new Map(current.map((image) => [image.id, image.revision]));
+  const overlaps = head.some(
+    (image) => knownHead.get(image.id) === image.revision,
+  );
+  if (!overlaps) {
+    const pinned = fresh.has(pinnedId ?? "")
+      ? null
+      : current.find((image) => image.id === pinnedId);
+    return {
+      images: pinned ? mergeImages(head, [pinned]) : head,
+      preserveCursor: false,
+    };
+  }
   const oldest = head[head.length - 1];
   const tail = current.filter(
     (image) =>
       !fresh.has(image.id) &&
       (!oldest || image.modified_at <= oldest.modified_at),
   );
-  return [...head, ...tail];
+  return {
+    images: [...head, ...tail],
+    preserveCursor: tail.length > 0,
+  };
 }
 
 export function GalleryView({
-  revision,
+  update,
+  onUpdateHandled,
   focus = null,
   onFocusHandled,
   onNotify,
@@ -160,8 +199,14 @@ export function GalleryView({
   const controllerRef = useRef<AbortController | null>(null);
   // Focus is an action request, not persistent selection state.
   const handledFocusRef = useRef<number | null>(null);
+  const handledUpdateRef = useRef(0);
   const imagesRef = useRef<ImageRecord[]>(images);
   imagesRef.current = images;
+  const selectedIdRef = useRef<string | null>(selectedId);
+  selectedIdRef.current = selectedId;
+  const nextCursorRef = useRef<string | null>(nextCursor);
+  nextCursorRef.current = nextCursor;
+  const headRef = useRef<ReadonlyMap<string, string>>(new Map());
   const inFlightRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -189,6 +234,11 @@ export function GalleryView({
       ? images[selectedIndex + 1]
       : null;
 
+  const selectImage = useCallback((id: string | null) => {
+    selectedIdRef.current = id;
+    setSelectedId(id);
+  }, []);
+
   useEffect(() => {
     if (!selected) {
       return;
@@ -205,7 +255,7 @@ export function GalleryView({
   const fetchPage = useCallback(
     async (cursor: string | null, replace: boolean, keepTail = false) => {
       if (inFlightRef.current && !replace) {
-        return;
+        return false;
       }
       controllerRef.current?.abort();
       const controller = new AbortController();
@@ -219,25 +269,52 @@ export function GalleryView({
       setError(null);
       try {
         const response = await api.images(50, cursor, controller.signal);
-        const merged =
+        const continuity = headRef.current;
+        const refreshed =
           replace && keepTail
             ? refreshHead(
                 imagesRef.current,
                 response.images,
                 Boolean(response.next_cursor),
+                selectedIdRef.current,
+                continuity,
               )
             : null;
+        const replacement = refreshed?.images ?? response.images;
+        if (
+          replace &&
+          selectedIdRef.current &&
+          !replacement.some((image) => image.id === selectedIdRef.current)
+        ) {
+          selectImage(null);
+        }
         setImages((current) => {
-          if (merged) {
-            return merged;
-          }
-          return replace ? response.images : mergeImages(current, response.images);
+          const next = refreshed
+            ? refreshHead(
+                current,
+                response.images,
+                Boolean(response.next_cursor),
+                selectedIdRef.current,
+                continuity,
+              ).images
+            : replace
+              ? response.images
+              : mergeImages(current, response.images);
+          imagesRef.current = next;
+          return next;
         });
+        if (replace) {
+          headRef.current = new Map(
+            response.images.map((image) => [image.id, image.revision]),
+          );
+        }
         // A preserved tail already reaches further than the refreshed page,
         // so its cursor is the one that still points at unseen images.
-        if (!merged || merged.length <= response.images.length) {
+        if (!refreshed?.preserveCursor) {
+          nextCursorRef.current = response.next_cursor;
           setNextCursor(response.next_cursor);
         }
+        return true;
       } catch (nextError) {
         if (
           !(nextError instanceof DOMException) ||
@@ -245,6 +322,7 @@ export function GalleryView({
         ) {
           setError(nextError);
         }
+        return false;
       } finally {
         if (controllerRef.current === controller) {
           inFlightRef.current = false;
@@ -255,7 +333,7 @@ export function GalleryView({
         }
       }
     },
-    [],
+    [selectImage],
   );
 
   useEffect(() => {
@@ -264,10 +342,55 @@ export function GalleryView({
   }, [fetchPage]);
 
   useEffect(() => {
-    if (revision > 0) {
-      void fetchPage(null, true, true);
+    if (update.token <= handledUpdateRef.current) {
+      return;
     }
-  }, [fetchPage, revision]);
+    const deleted = new Set(update.deletedIds);
+    if (deleted.size > 0) {
+      const listed = imagesRef.current;
+      let remaining = listed;
+      let selected = selectedIdRef.current;
+      let cursor = nextCursorRef.current;
+      for (const imageId of deleted) {
+        if (!remaining.some((image) => image.id === imageId)) {
+          continue;
+        }
+        if (selected === imageId) {
+          selected = adjacentImageAfterDelete(remaining, imageId)?.id ?? null;
+        }
+        cursor = cursorAfterDelete(remaining, imageId, cursor);
+        remaining = remaining.filter((image) => image.id !== imageId);
+      }
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+      inFlightRef.current = false;
+      imagesRef.current = remaining;
+      selectedIdRef.current = selected;
+      nextCursorRef.current = cursor;
+      headRef.current = new Map(
+        [...headRef.current].filter(([imageId]) => !deleted.has(imageId)),
+      );
+      setLoading(false);
+      setLoadingMore(false);
+      setError(null);
+      setImages(remaining);
+      setSelectedId(selected);
+      setNextCursor(cursor);
+    }
+    void fetchPage(null, true, update.preserveTail).then((completed) => {
+      if (!completed) {
+        return;
+      }
+      handledUpdateRef.current = update.token;
+      onUpdateHandled?.(update.token);
+    });
+  }, [
+    fetchPage,
+    onUpdateHandled,
+    update.deletedIds,
+    update.preserveTail,
+    update.token,
+  ]);
 
   useEffect(() => {
     if (
@@ -286,8 +409,12 @@ export function GalleryView({
           return;
         }
         handledFocusRef.current = focus.token;
-        setImages((current) => mergeImages(current, [image]));
-        setSelectedId(image.id);
+        setImages((current) => {
+          const next = mergeImages(current, [image]);
+          imagesRef.current = next;
+          return next;
+        });
+        selectImage(image.id);
         onFocusHandled?.(focus.token);
       })
       .catch((cause: unknown) => {
@@ -307,7 +434,7 @@ export function GalleryView({
         onFocusHandled?.(focus.token);
       });
     return () => controller.abort();
-  }, [focus, loading, onFocusHandled, onNotify]);
+  }, [focus, loading, onFocusHandled, onNotify, selectImage]);
 
   const canLoadMore = Boolean(nextCursor) && !loading && !loadingMore && !error;
   const readyRef = useRef({ nextCursor, canLoadMore });
@@ -357,6 +484,9 @@ export function GalleryView({
 
   const handleDeleted = (image: ImageRecord) => {
     const listed = imagesRef.current;
+    if (!listed.some((item) => item.id === image.id)) {
+      return;
+    }
     const adjacent = adjacentImageAfterDelete(listed, image.id);
     controllerRef.current?.abort();
     controllerRef.current = null;
@@ -364,11 +494,20 @@ export function GalleryView({
     setLoading(false);
     setLoadingMore(false);
     setError(null);
-    setNextCursor((cursor) =>
-      cursorAfterDelete(listed, image.id, cursor),
+    const cursor = cursorAfterDelete(
+      listed,
+      image.id,
+      nextCursorRef.current,
     );
-    setImages((current) => current.filter((item) => item.id !== image.id));
-    setSelectedId(adjacent?.id ?? null);
+    const remaining = listed.filter((item) => item.id !== image.id);
+    imagesRef.current = remaining;
+    nextCursorRef.current = cursor;
+    headRef.current = new Map(
+      [...headRef.current].filter(([imageId]) => imageId !== image.id),
+    );
+    setNextCursor(cursor);
+    setImages(remaining);
+    selectImage(adjacent?.id ?? null);
   };
 
   return (
@@ -463,7 +602,7 @@ export function GalleryView({
                 <button
                   type="button"
                   className="gallery-card__button"
-                  onClick={() => setSelectedId(image.id)}
+                  onClick={() => selectImage(image.id)}
                   aria-label={`View details for ${image.path}`}
                 >
                   <span className="gallery-card__image">
@@ -540,13 +679,13 @@ export function GalleryView({
       {selected && (
         <ImageDetailDrawer
           image={selected}
-          onClose={() => setSelectedId(null)}
+          onClose={() => selectImage(null)}
           onDeleted={handleDeleted}
           onNotify={onNotify}
           onPrevious={
-            previousImage ? () => setSelectedId(previousImage.id) : null
+            previousImage ? () => selectImage(previousImage.id) : null
           }
-          onNext={nextImage ? () => setSelectedId(nextImage.id) : null}
+          onNext={nextImage ? () => selectImage(nextImage.id) : null}
           position={selectedIndex + 1}
           total={images.length}
         />

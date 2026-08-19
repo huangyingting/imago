@@ -188,7 +188,7 @@ export function ImageDetailDrawer({
   const placeholder = useMemo(() => placeholderSource(image), [image]);
   const preview = useMemo(() => previewSource(image), [image]);
   const offersFullResolution = hasFullResolution(image);
-  const imageRevision = `${image.id}:${image.modified_at}:${image.size}`;
+  const imageRevision = `${image.id}:${image.revision}`;
   const previewLoaded = previewLoadedFor === imageRevision;
   const fullRequested = fullRequestedFor === imageRevision;
   const fullLoaded = fullLoadedFor === imageRevision;

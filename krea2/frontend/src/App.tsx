@@ -13,9 +13,19 @@ import {
   useViewNavigation,
 } from "./hooks/useViewNavigation";
 import { api } from "./lib/api";
-import type { Job, JobCounts, JobEvent, ServiceStatus } from "./types/api";
+import type {
+  ImagesEvent,
+  Job,
+  JobCounts,
+  JobEvent,
+  ServiceStatus,
+} from "./types/api";
 import { CreateView } from "./views/CreateView";
-import { GalleryView, type GalleryFocus } from "./views/GalleryView";
+import {
+  GalleryView,
+  type GalleryFocus,
+  type GalleryUpdate,
+} from "./views/GalleryView";
 import { LabelView } from "./views/LabelView";
 
 const FALLBACK_POLL_MS = 5_000;
@@ -36,7 +46,11 @@ export default function App() {
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(queueRequestedByHash);
-  const [galleryVersion, setGalleryVersion] = useState(0);
+  const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
+    token: 0,
+    preserveTail: true,
+    deletedIds: [],
+  });
   const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
   const galleryFocusSequence = useRef(0);
 
@@ -61,9 +75,40 @@ export default function App() {
     setStatus(next);
   }, []);
 
+  const handleHello = useCallback(
+    (
+      next: ServiceStatus,
+      resumed: boolean,
+      replayComplete: boolean,
+      nextCounts?: JobCounts,
+    ) => {
+      setStatus(next);
+      if (nextCounts) {
+        setCounts(nextCounts);
+      }
+      if (resumed && !replayComplete) {
+        setJobsVersion((version) => version + 1);
+        setGalleryUpdate((current) => ({
+          ...current,
+          token: current.token + 1,
+          preserveTail: false,
+        }));
+      }
+    },
+    [],
+  );
+
   const handleGalleryFocusHandled = useCallback((token: number) => {
     setGalleryFocus((current) =>
       current?.token === token ? null : current,
+    );
+  }, []);
+
+  const handleGalleryUpdateHandled = useCallback((token: number) => {
+    setGalleryUpdate((current) =>
+      current.token === token
+        ? { ...current, preserveTail: true, deletedIds: [] }
+        : current,
     );
   }, []);
 
@@ -111,12 +156,18 @@ export default function App() {
     [handleOpenGallery, notify],
   );
 
-  const handleImages = useCallback(() => {
-    setGalleryVersion((version) => version + 1);
+  const handleImages = useCallback((event: ImagesEvent) => {
+    setGalleryUpdate((current) => ({
+      token: current.token + 1,
+      preserveTail: current.preserveTail,
+      deletedIds: [
+        ...new Set([...current.deletedIds, ...(event.deleted ?? [])]),
+      ],
+    }));
   }, []);
 
   const stream = useEventStream({
-    onHello: handleStatus,
+    onHello: handleHello,
     onStatus: handleStatus,
     onJob: handleJobEvent,
     onImages: handleImages,
@@ -201,7 +252,8 @@ export default function App() {
       )}
       {view === "gallery" && (
         <GalleryView
-          revision={galleryVersion}
+          update={galleryUpdate}
+          onUpdateHandled={handleGalleryUpdateHandled}
           focus={galleryFocus}
           onFocusHandled={handleGalleryFocusHandled}
           onNotify={notify}

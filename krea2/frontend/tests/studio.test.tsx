@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
 import { api } from "../src/lib/api";
-import type { Job, JobCounts, ServiceStatus } from "../src/types/api";
+import type {
+  ImageRecord,
+  Job,
+  JobCounts,
+  ServiceStatus,
+} from "../src/types/api";
 import { render } from "./harness";
 
 const STATUS: ServiceStatus = {
@@ -24,6 +29,25 @@ const COUNTS: JobCounts = {
   succeeded: 9,
   failed: 0,
 };
+
+function galleryImage(id: string, path: string): ImageRecord {
+  return {
+    id,
+    revision: `rev-${id}`,
+    origin: "job",
+    path,
+    width: 1024,
+    height: 1024,
+    format: "jpeg",
+    size: 1_000,
+    modified_at: `2026-01-01T00:00:${id === "new" ? "02" : "01"}Z`,
+    urls: {
+      image: `/v1/images/${id}?rev=rev-${id}`,
+      thumbnail: `/v1/images/${id}/thumbnail`,
+      generation_data: `/v1/images/${id}/generation-data`,
+    },
+  };
+}
 
 class SilentEventSource {
   static instances: SilentEventSource[] = [];
@@ -119,6 +143,7 @@ describe("studio shell", () => {
     const output = "/data/krea2/job-output/result.jpg";
     const image = {
       id: "image-1",
+      revision: "rev-image-1",
       origin: "job" as const,
       path: "result.jpg",
       width: 1024,
@@ -189,6 +214,67 @@ describe("studio shell", () => {
 
     expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
     expect(resolve).toHaveBeenCalledTimes(1);
+    harness.unmount();
+  });
+
+  it("rebuilds the gallery after an incomplete reconnect replay", async () => {
+    window.history.replaceState(null, "", "#gallery");
+    const stale = galleryImage("stale", "stale.jpg");
+    const current = galleryImage("new", "new.jpg");
+    const images = vi.spyOn(api, "images")
+      .mockResolvedValueOnce({ images: [stale], next_cursor: null })
+      .mockResolvedValueOnce({ images: [current], next_cursor: null });
+    const harness = await mount();
+
+    expect(harness.container.textContent).toContain("stale.jpg");
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("hello", {
+        status: STATUS,
+        resumed: true,
+        replay_complete: false,
+        last_event_id: 0,
+        counts: COUNTS,
+      });
+      await Promise.resolve();
+    });
+
+    expect(images).toHaveBeenCalledTimes(2);
+    expect(harness.container.textContent).toContain("new.jpg");
+    expect(harness.container.textContent).not.toContain("stale.jpg");
+    expect(
+      harness.container.querySelector(".status__queue")?.textContent,
+    ).toContain("3");
+    harness.unmount();
+  });
+
+  it("moves an open dialog when another tab deletes its image", async () => {
+    window.history.replaceState(null, "", "#gallery");
+    const first = galleryImage("first", "first.jpg");
+    const second = galleryImage("second", "second.jpg");
+    vi.spyOn(api, "images")
+      .mockResolvedValueOnce({ images: [first, second], next_cursor: null })
+      .mockResolvedValueOnce({ images: [second], next_cursor: null });
+    vi.spyOn(api, "generationData").mockResolvedValue({});
+    const harness = await mount();
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".gallery-card__button")
+        ?.click();
+    });
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("images", {
+        outputs: [],
+        count: 0,
+        deleted: ["first"],
+      });
+      await Promise.resolve();
+    });
+
+    const dialog = harness.container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("second.jpg");
+    expect(dialog?.textContent).not.toContain("first.jpg");
     harness.unmount();
   });
 });

@@ -110,8 +110,17 @@ def test_image_catalog_lists_only_safe_supported_images(tmp_path):
         record for record in records if record.relative_path == "nested/first.png"
     )
     assert (first_record.width, first_record.height) == (1600, 800)
-    assert first_record.as_json()["urls"]["thumbnail"].endswith("/thumbnail")
-    assert first_record.as_json()["origin"] == "source"
+    payload = first_record.as_json()
+    assert payload["urls"]["thumbnail"].endswith("/thumbnail")
+    assert payload["urls"]["image"].endswith(
+        f"?rev={first_record.revision}"
+    )
+    assert payload["revision"] == first_record.revision
+    assert re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}\+00:00",
+        payload["modified_at"],
+    )
+    assert payload["origin"] == "source"
 
 
 def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
@@ -232,6 +241,31 @@ def test_image_catalog_builds_bounded_cached_thumbnails(tmp_path):
     assert not thumbnail.exists()
     with Image.open(replacement) as image:
         assert image.size == (512, 512)
+
+
+def test_image_revision_changes_after_same_timestamp_inode_replacement(
+    tmp_path,
+):
+    output = tmp_path / "output"
+    path = output / "generated.png"
+    _image(path, (400, 400))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    original = catalog.list()[0][0]
+    replacement = output / ".replacement.png"
+    replacement.write_bytes(path.read_bytes())
+    os.utime(
+        replacement,
+        ns=(path.stat().st_atime_ns, original.mtime_ns),
+    )
+    os.replace(replacement, path)
+
+    catalog.reconcile()
+    current = catalog.get(original.image_id)
+
+    assert current.size == original.size
+    assert current.mtime_ns == original.mtime_ns
+    assert current.inode != original.inode
+    assert current.revision != original.revision
 
 
 def test_thumbnail_cache_is_never_cataloged_inside_output(tmp_path):
@@ -522,6 +556,7 @@ def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
         image = listing["images"][0]
         image_id = image["id"]
         assert image["path"] == "generated.png"
+        assert image["revision"] in image["urls"]["image"]
 
         code, content_type, body = _request(base, f"/v1/images/{image_id}")
         assert (code, content_type) == (HTTPStatus.OK, "image/png")
@@ -544,12 +579,20 @@ def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
         assert code == HTTPStatus.OK
         assert json.loads(body) == expected
 
-        code, _content_type, body = _request(
-            base,
-            f"/v1/images/{image_id}",
-            method="DELETE",
-        )
+        with server.events.subscribe() as changes:
+            code, _content_type, body = _request(
+                base,
+                f"/v1/images/{image_id}",
+                method="DELETE",
+            )
+            event = changes.drain(1)[0]
         assert (code, body) == (HTTPStatus.NO_CONTENT, b"")
+        assert event.type == "images"
+        assert event.data == {
+            "outputs": [],
+            "count": 0,
+            "deleted": [image_id],
+        }
         assert not (output / "generated.png").exists()
 
         code, _content_type, body = _request(base, f"/v1/images/{image_id}")
@@ -572,11 +615,13 @@ def test_http_api_reuses_one_connection_and_revalidates_thumbnails(tmp_path):
         connection.request("GET", "/v1/images")
         listing = connection.getresponse()
         assert listing.status == HTTPStatus.OK
-        image_id = json.loads(listing.read())["images"][0]["id"]
+        listing_body = json.loads(listing.read())
+        image_id = listing_body["images"][0]["id"]
         assert listing.version == 11
         assert not listing.will_close
 
         path = f"/v1/images/{image_id}/thumbnail?max_side=256"
+        path += f"&rev={listing_body['images'][0]['revision']}"
         connection.request("GET", path)
         first = connection.getresponse()
         body = first.read()
@@ -611,6 +656,44 @@ def test_http_api_reuses_one_connection_and_revalidates_thumbnails(tmp_path):
         assert revalidated.read() == b""
 
         connection.close()
+
+
+def test_http_api_rejects_stale_versioned_image_urls(tmp_path):
+    output = tmp_path / "output"
+    path = output / "generated.png"
+    _image(path, (640, 320))
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(output, tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        image = json.loads(_request(base, "/v1/images")[2])["images"][0]
+        old_original = image["urls"]["image"]
+        old_thumbnail = (
+            f"{image['urls']['thumbnail']}?max_side=256"
+            f"&rev={image['revision']}"
+        )
+
+        replacement = output / ".replacement.png"
+        replacement.write_bytes(path.read_bytes())
+        os.utime(
+            replacement,
+            ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns),
+        )
+        os.replace(replacement, path)
+        catalog.reconcile()
+        current = json.loads(_request(base, "/v1/images")[2])["images"][0]
+
+        old_original_code = _request(base, old_original)[0]
+        old_thumbnail_code = _request(base, old_thumbnail)[0]
+        current_code = _request(base, current["urls"]["image"])[0]
+
+    assert current["revision"] != image["revision"]
+    assert old_original_code == HTTPStatus.NOT_FOUND
+    assert old_thumbnail_code == HTTPStatus.NOT_FOUND
+    assert current_code == HTTPStatus.OK
 
 
 def test_http_api_closes_the_connection_after_a_rejected_body(tmp_path):

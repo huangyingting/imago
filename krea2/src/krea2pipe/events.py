@@ -44,6 +44,8 @@ class Subscription:
         hub: EventHub,
         *,
         replay: Iterable[Event] = (),
+        replay_complete: bool = True,
+        cursor: int = 0,
         coalesce: frozenset[str] = COALESCED_TYPES,
         max_backlog: int = DEFAULT_MAX_BACKLOG,
     ):
@@ -52,6 +54,8 @@ class Subscription:
         self._max_backlog = max_backlog
         self._condition = threading.Condition()
         self._pending: deque[Event] = deque(replay)
+        self._replay_complete = replay_complete
+        self._cursor = cursor
         self._closed = False
         self._overflowed = False
 
@@ -114,6 +118,16 @@ class Subscription:
         with self._condition:
             return self._overflowed
 
+    @property
+    def replay_complete(self) -> bool:
+        """Whether every event after the requested cursor can be replayed."""
+        return self._replay_complete
+
+    @property
+    def cursor(self) -> int:
+        """Safe SSE baseline that does not skip this subscription's backlog."""
+        return self._cursor
+
     def __enter__(self) -> Subscription:
         return self
 
@@ -131,6 +145,7 @@ class EventHub:
         replay_size: int = DEFAULT_REPLAY_SIZE,
         max_backlog: int = DEFAULT_MAX_BACKLOG,
         coalesce: Iterable[str] = COALESCED_TYPES,
+        initial_sequence: int = 0,
     ):
         self._lock = threading.Lock()
         self._subscribers: list[Subscription] = []
@@ -138,7 +153,7 @@ class EventHub:
         self._max_subscribers = max_subscribers
         self._max_backlog = max_backlog
         self._coalesce = frozenset(coalesce)
-        self._sequence = 0
+        self._sequence = initial_sequence
         self._closed = False
 
     @property
@@ -178,13 +193,29 @@ class EventHub:
             if len(self._subscribers) >= self._max_subscribers:
                 raise SubscriberLimitError("too many event stream clients")
             replay: list[Event] = []
+            replay_complete = True
             if last_event_id is not None:
-                replay = [
-                    item for item in self._history if item.id > last_event_id
-                ]
+                if last_event_id > self._sequence:
+                    replay_complete = False
+                elif last_event_id < self._sequence:
+                    replay_complete = bool(self._history) and (
+                        last_event_id >= self._history[0].id - 1
+                    )
+                if replay_complete:
+                    replay = [
+                        item
+                        for item in self._history
+                        if item.id > last_event_id
+                    ]
             subscription = Subscription(
                 self,
                 replay=replay,
+                replay_complete=replay_complete,
+                cursor=(
+                    last_event_id
+                    if replay_complete and last_event_id is not None
+                    else self._sequence
+                ),
                 coalesce=self._coalesce,
                 max_backlog=self._max_backlog,
             )

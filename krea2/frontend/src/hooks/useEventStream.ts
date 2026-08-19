@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type {
   ImagesEvent,
+  JobCounts,
   JobEvent,
   ServiceStatus,
   StreamState,
@@ -12,7 +13,12 @@ const MIN_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 20_000;
 
 export interface EventStreamHandlers {
-  onHello?: (status: ServiceStatus, resumed: boolean) => void;
+  onHello?: (
+    status: ServiceStatus,
+    resumed: boolean,
+    replayComplete: boolean,
+    counts?: JobCounts,
+  ) => void;
   onStatus?: (status: ServiceStatus) => void;
   onJob?: (event: JobEvent) => void;
   onImages?: (event: ImagesEvent) => void;
@@ -121,15 +127,19 @@ export function useEventStream(
           status: ServiceStatus;
           resumed: boolean;
           last_event_id?: number;
+          replay_complete?: boolean;
+          counts?: JobCounts;
         }>(message.data);
         if (!payload) {
           return;
         }
-        if (typeof payload.last_event_id === "number") {
-          lastEventIdRef.current = payload.last_event_id;
-          setLastEventId(payload.last_event_id);
-        }
-        handlersRef.current.onHello?.(payload.status, payload.resumed);
+        const replayComplete = payload.replay_complete !== false;
+        handlersRef.current.onHello?.(
+          payload.status,
+          payload.resumed,
+          replayComplete,
+          payload.counts,
+        );
       });
 
       source.addEventListener("status", (event) => {

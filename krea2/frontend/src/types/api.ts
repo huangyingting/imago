@@ -148,6 +148,7 @@ export interface ImageUrls {
 
 export interface ImageRecord {
   id: string;
+  revision: string;
   origin: "source" | "job";
   path: string;
   width: number;
@@ -220,4 +221,5 @@ export interface JobEvent {
 export interface ImagesEvent {
   outputs: string[];
   count: number;
+  deleted?: string[];
 }
