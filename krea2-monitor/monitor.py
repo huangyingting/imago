@@ -262,6 +262,10 @@ def validate_config(config: Any) -> Dict[str, Any]:
         if not isinstance(observe_only, bool):
             raise ConfigError(f"{context}.observe_only must be true or false")
 
+        monitor_service = vm_cfg.get("monitor_service", True)
+        if not isinstance(monitor_service, bool):
+            raise ConfigError(f"{context}.monitor_service must be true or false")
+
         recovery_reset_token = vm_cfg.get("recovery_reset_token")
         if recovery_reset_token is not None and (
             not isinstance(recovery_reset_token, str)
@@ -567,10 +571,24 @@ def process_vm(
     service_name = vm_cfg.get("service_name", global_cfg.get("service_name", "krea2"))
     recovery_timeout = int(global_cfg.get("recovery_timeout_seconds", 900))
     observe_only = vm_cfg.get("observe_only", False)
+    monitor_service = vm_cfg.get("monitor_service", True)
     now = time.time()
     vm_state = _synchronize_recovery_state(
         name, vm_cfg, vm_state, state, now
     )
+    if not monitor_service and (
+        vm_state["recovery_lockout"]
+        or vm_state["permanently_disabled"]
+        or vm_state["cloud_recovery_issued"]
+        or vm_state["recovery_started_at"] is not None
+    ):
+        updates = {
+            **cleared_recovery_state(),
+            "permanently_disabled": False,
+            "disabled_reason": None,
+        }
+        state.update_vm_state(name, **updates)
+        vm_state.update(updates)
 
     power_state = vm_ctrl.get_power_state()
     if power_state is None:
@@ -662,6 +680,10 @@ def process_vm(
         running_updates.update(cleared_start_retry_state())
     state.update_vm_state(name, **running_updates)
     vm_state.update(running_updates)
+
+    if not monitor_service:
+        log.info("[%s] VM is running; service monitoring is disabled", name)
+        return
 
     if vm_state["recovery_lockout"]:
         if observe_only:
