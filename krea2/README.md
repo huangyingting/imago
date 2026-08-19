@@ -150,8 +150,8 @@ Two decisions are deliberate:
   downgrade it.
 
 Labels are keyed by the image's path relative to the output directory rather
-than by image id, since ids derive from device and inode and change whenever a
-file is rewritten. Saving a page also reuses or generates each image's 1024px
+than by image id so the exported dataset keeps a human-readable source key.
+Saving a page also reuses or generates each image's 1024px
 WebP thumbnail and copies it into the stable
 `<state-dir>/anatomy-label-thumbnails/` tree. The version 2 manifest at `<state-dir>/anatomy-labels.json` records that
 state-relative file in each label's `thumbnail` field:
@@ -1037,10 +1037,10 @@ as keyed notifications. Polling resumes
 automatically only when the stream is unavailable. Gallery tiles stream 256/512
 px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
 preview, and the original file is fetched only when the full resolution or a
-download is requested. Thumbnail URLs carry a revision token derived from the
-file's timestamp and size, and the API serves them as immutable with a long
-`max-age`, so a repeat visit renders the grid from the browser cache without a
-single round trip; a regenerated file changes the token and the URL. Every
+download is requested. Original and thumbnail URLs carry the image record's
+opaque `revision` token, and versioned thumbnails are served as immutable with
+a long `max-age`, so a repeat visit renders the grid from the browser cache
+without a single round trip; replacing a file changes the token and URL. Every
 image response also carries an `ETag`, the server speaks HTTP/1.1 with
 keep-alive so a cold grid reuses one connection, and thumbnail encoding runs
 outside the catalog lock behind a per-file gate, so concurrent tiles are
@@ -1129,15 +1129,15 @@ with the previous code and configuration before restarting the old service.
 | `GET /` | Serve the bundled local Krea2 Studio interface |
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
-| `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` |
+| `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
 | `GET /v1/defaults` | Effective generation parameters the service applies when a request omits them; HTTP 404 when no job config is loaded |
 | `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `GET /v1/images?limit=50&cursor=ID` | Newest-first catalog; `limit` defaults to 50 and accepts 1–200 |
 | `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
-| `GET /v1/images/{id}` | Download the original image |
-| `GET /v1/images/{id}/thumbnail?max_side=512` | Cached WebP thumbnail; defaults to 512 and accepts 1–1024 without upscaling |
+| `GET /v1/images/{id}?rev=REVISION` | Download the original image; catalog responses supply the current versioned URL |
+| `GET /v1/images/{id}/thumbnail?max_side=512&rev=REVISION` | Cached WebP thumbnail; defaults to 512 and accepts 1–1024 without upscaling |
 | `GET /v1/images/{id}/generation-data` | Extract the embedded krea2pipe reproducibility manifest as JSON |
 | `DELETE /v1/images/{id}` | Permanently remove the image and cached thumbnails |
 | `GET /v1/labels/batch?size=64` | Random unlabelled images to review; `size` defaults to 64 and accepts 1–256. `include_labelled=true` draws from the whole catalog and returns each image's existing `verdict` |
@@ -1188,12 +1188,14 @@ and also returns `counts` for `queued`, `running`, `succeeded`, and `failed`.
 Status states are `starting`, `idle`, `running`, `degraded`, and `stopping`.
 `GET /v1/events` pushes those transitions instead of requiring polling. It
 opens with a `hello` frame carrying the current status snapshot, job counts,
-the newest event id, and the heartbeat interval, then emits `status` frames on
+a safe resume cursor, replay status, and the heartbeat interval, then emits `status` frames on
 every worker transition, `jobs` frames on queue transitions with refreshed
-`counts`, and an `images` frame when new outputs land. Comment heartbeats
+`counts`, and an `images` frame when outputs land or images are deleted. Comment heartbeats
 arrive every 15 seconds. Clients may resume after a drop by sending
 `Last-Event-ID` (or `?last_event_id=`); missed events are replayed when they
-are still buffered and `hello.resumed` reports whether the replay succeeded.
+are still buffered. `hello.resumed` reports that a cursor was supplied, while
+`hello.replay_complete` reports whether its entire gap could be replayed; a
+false value requires fresh job and image snapshots.
 Consecutive `status` frames are coalesced so a slow reader receives the latest
 state rather than a backlog, and the server accepts at most 8 concurrent
 streams, answering further attempts with HTTP 503 `too_many_streams`.
@@ -1206,8 +1208,9 @@ progress.
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
 `output-dir` and `job-output-dir`, so manual additions and deletions are
 reflected without a second database. Each image record includes
-`origin: "source" | "job"`; IDs include that namespace so equal relative paths
-cannot collide. Hidden files, unsupported files, unsafe symlinks, and
+`origin: "source" | "job"` plus an opaque `revision`; IDs include the origin
+namespace so equal relative paths cannot collide, while revisions change when
+the file behind an ID is replaced. Hidden files, unsupported files, unsafe symlinks, and
 incomplete atomic-save temporary files are excluded. Generated thumbnails are
 cached under `state-dir/thumbnails`; deleting either output root while idle
 remains safe. Image IDs are opaque hashes of origin and relative output path

@@ -14,6 +14,7 @@ import type { ImageRecord } from "../src/types/api";
 function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   return {
     id: "abc123",
+    revision: "rev-1",
     origin: "job",
     path: "/data/out/sample.png",
     width: 1536,
@@ -30,7 +31,7 @@ function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   };
 }
 
-const REV = "mjuohs001ffuo";
+const REV = "rev-1";
 
 describe("thumbnailUrl", () => {
   it("requests an explicit max_side", () => {
@@ -58,14 +59,12 @@ describe("thumbnailUrl", () => {
   it("changes the revision when the file behind the record changes", () => {
     const before = thumbnailUrl(makeImage(), 512);
     const resaved = thumbnailUrl(
-      makeImage({ modified_at: "2026-02-02T00:00:00Z" }),
+      makeImage({ revision: "rev-2" }),
       512,
     );
-    const resized = thumbnailUrl(makeImage({ size: 2_400_001 }), 512);
 
     // Tiles are served as immutable, so a new file has to mean a new URL.
     expect(resaved).not.toBe(before);
-    expect(resized).not.toBe(before);
   });
 });
 
