@@ -29,9 +29,7 @@ function clampSide(maxSide: number): number {
  * otherwise a regenerated image would keep serving the cached tile.
  */
 function revision(image: ImageRecord): string {
-  const modified = Date.parse(image.modified_at);
-  const stamp = Number.isFinite(modified) ? modified : 0;
-  return `${stamp.toString(36)}${Math.max(0, Math.round(image.size)).toString(36)}`;
+  return image.revision;
 }
 
 export function thumbnailUrl(image: ImageRecord, maxSide: number): string {

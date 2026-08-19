@@ -12,6 +12,7 @@ function makeCandidate(
 ): LabelCandidate {
   return {
     id: `image-${index}`,
+    revision: `rev-${index}`,
     origin: "source",
     path: `VM01/${index}.jpg`,
     width: 1024,

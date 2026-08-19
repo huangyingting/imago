@@ -8,6 +8,7 @@ import type { ImageRecord } from "../src/types/api";
 
 const image: ImageRecord = {
   id: "abc123",
+  revision: "rev-1",
   origin: "job",
   path: "/data/out/sample.png",
   width: 2048,
@@ -68,7 +69,12 @@ describe("App", () => {
 
 describe("GalleryView", () => {
   it("renders a density-aware responsive grid", () => {
-    const html = renderToString(<GalleryView revision={0} onNotify={() => {}} />);
+    const html = renderToString(
+      <GalleryView
+        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        onNotify={() => {}}
+      />,
+    );
 
     expect(html).toContain('class="gallery-grid gallery-grid--loading"');
     expect(html).toContain('data-density="cozy"');
@@ -76,7 +82,12 @@ describe("GalleryView", () => {
   });
 
   it("streams pages on scroll instead of a load-more button", () => {
-    const html = renderToString(<GalleryView revision={0} onNotify={() => {}} />);
+    const html = renderToString(
+      <GalleryView
+        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        onNotify={() => {}}
+      />,
+    );
 
     expect(html).not.toContain("Load more");
   });

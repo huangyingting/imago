@@ -15,6 +15,7 @@ function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   const id = overrides.id ?? "abc123";
   return {
     id,
+    revision: `rev-${id}`,
     origin: "job",
     path: "2026-08-17-104440.jpg",
     width: 1024,
@@ -173,7 +174,7 @@ describe("GalleryView focus", () => {
 
     const harness = render(
       <GalleryView
-        revision={0}
+        update={{ token: 0, preserveTail: true, deletedIds: [] }}
         focus={{
           path: "/data/krea2/job-output/2026-08-17-104440.jpg",
           token: 1,
@@ -228,7 +229,12 @@ describe("GalleryView focus", () => {
     vi.spyOn(api, "generationData").mockResolvedValue({});
     const remove = vi.spyOn(api, "deleteImage").mockResolvedValue();
 
-    const harness = render(<GalleryView revision={0} onNotify={() => {}} />);
+    const harness = render(
+      <GalleryView
+        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        onNotify={() => {}}
+      />,
+    );
     await harness.act(async () => {
       await Promise.resolve();
     });
@@ -278,20 +284,23 @@ describe("GalleryView focus", () => {
   it("resets loaded layers when the same image id gets a new revision", async () => {
     const original = makeImage({
       id: "same-path",
-      modified_at: "2026-08-17T10:44:40Z",
-      size: 1_000,
+      revision: "rev-original",
     });
     const replacement = makeImage({
       id: "same-path",
-      modified_at: "2026-08-17T10:45:40Z",
-      size: 2_000,
+      revision: "rev-replacement",
     });
     vi.spyOn(api, "images")
       .mockResolvedValueOnce({ images: [original], next_cursor: null })
       .mockResolvedValueOnce({ images: [replacement], next_cursor: null });
     const metadata = vi.spyOn(api, "generationData").mockResolvedValue({});
 
-    const harness = render(<GalleryView revision={0} onNotify={() => {}} />);
+    const harness = render(
+      <GalleryView
+        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        onNotify={() => {}}
+      />,
+    );
     await harness.act(async () => {
       await Promise.resolve();
     });
@@ -331,7 +340,12 @@ describe("GalleryView focus", () => {
       next_cursor: null,
     });
 
-    const harness = render(<GalleryView revision={0} onNotify={() => {}} />);
+    const harness = render(
+      <GalleryView
+        update={{ token: 0, preserveTail: true, deletedIds: [] }}
+        onNotify={() => {}}
+      />,
+    );
     await harness.act(async () => {
       await Promise.resolve();
     });

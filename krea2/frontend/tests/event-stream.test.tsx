@@ -85,7 +85,17 @@ describe("useEventStream", () => {
     act(() => {
       source.emit(
         "hello",
-        { status: { mode: "service", ready: true }, resumed: false },
+        {
+          status: { mode: "service", ready: true },
+          resumed: false,
+          replay_complete: true,
+          counts: {
+            queued: 1,
+            running: 0,
+            succeeded: 2,
+            failed: 0,
+          },
+        },
         "4",
       );
       source.emit("status", { state: "running" }, "5");
@@ -93,7 +103,17 @@ describe("useEventStream", () => {
       source.emit("images", { outputs: ["/tmp/a.png"], count: 1 }, "7");
     });
 
-    expect(onHello).toHaveBeenCalledWith({ mode: "service", ready: true }, false);
+    expect(onHello).toHaveBeenCalledWith(
+      { mode: "service", ready: true },
+      false,
+      true,
+      {
+        queued: 1,
+        running: 0,
+        succeeded: 2,
+        failed: 0,
+      },
+    );
     expect(onStatus).toHaveBeenCalledWith({ state: "running" });
     expect(onJob).toHaveBeenCalledWith({
       event: "succeeded",
@@ -141,6 +161,68 @@ describe("useEventStream", () => {
     expect(FakeEventSource.instances).toHaveLength(2);
     expect(FakeEventSource.instances[1].url).toBe(
       "/v1/events?last_event_id=12",
+    );
+    harness.unmount();
+  });
+
+  it("does not skip queued replay events based on the hello snapshot", () => {
+    const harness = renderHook(() => useEventStream({}));
+    const source = FakeEventSource.instances[0];
+
+    act(() => {
+      source.open();
+      source.emit("status", { state: "idle" }, "12");
+      source.fail();
+      vi.advanceTimersByTime(2_000);
+    });
+    const resumed = FakeEventSource.instances[1];
+    act(() => {
+      resumed.emit(
+        "hello",
+        {
+          status: { mode: "service", ready: true },
+          resumed: true,
+          replay_complete: true,
+          last_event_id: 99,
+        },
+        "12",
+      );
+    });
+
+    expect(harness.current.lastEventId).toBe(12);
+    harness.unmount();
+  });
+
+  it("drops a foreign cursor and requests an authoritative resync", () => {
+    const onHello = vi.fn();
+    const harness = renderHook(() => useEventStream({ onHello }));
+    const source = FakeEventSource.instances[0];
+
+    act(() => {
+      source.open();
+      source.emit("status", { state: "idle" }, "12");
+      source.fail();
+      vi.advanceTimersByTime(2_000);
+    });
+    act(() => {
+      FakeEventSource.instances[1].emit(
+        "hello",
+        {
+          status: { mode: "service", ready: true },
+          resumed: true,
+          replay_complete: false,
+          last_event_id: 0,
+        },
+        "20",
+      );
+    });
+
+    expect(harness.current.lastEventId).toBe(20);
+    expect(onHello).toHaveBeenCalledWith(
+      { mode: "service", ready: true },
+      true,
+      false,
+      undefined,
     );
     harness.unmount();
   });

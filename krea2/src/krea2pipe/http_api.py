@@ -69,8 +69,7 @@ THUMBNAIL_WEBP_QUALITY = 85
 # window reuse the previous scan. Writes through the API bypass it, and a miss
 # always forces a fresh walk, so a newly rendered image is never hidden.
 RECONCILE_INTERVAL_SECONDS = 1.0
-# Rendered files never change in place, and the identity below folds in size
-# and both timestamps, so a stale entry can only survive a revalidation.
+# Versioned original URLs may be reused briefly without a round trip.
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MAX_JOB_REQUEST_BYTES = 64 * 1024
@@ -151,16 +150,24 @@ class ImageRecord:
     @property
     def revision(self) -> str:
         """Short token that changes whenever the file on disk changes."""
-        return f"{self.mtime_ns:x}-{self.ctime_ns:x}-{self.size:x}"
+        identity = (
+            f"{self.device:x}-{self.inode:x}-{self.mtime_ns:x}-"
+            f"{self.ctime_ns:x}-{self.size:x}"
+        )
+        return blake2b(identity.encode(), digest_size=12).hexdigest()
 
     def as_json(self) -> dict[str, Any]:
-        modified = datetime.fromtimestamp(
-            self.mtime_ns / 1_000_000_000,
-            tz=timezone.utc,
-        ).isoformat()
+        seconds, nanoseconds = divmod(self.mtime_ns, 1_000_000_000)
+        modified = (
+            datetime.fromtimestamp(seconds, tz=timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%S"
+            )
+            + f".{nanoseconds:09d}+00:00"
+        )
         base = f"/v1/images/{self.image_id}"
         return {
             "id": self.image_id,
+            "revision": self.revision,
             "origin": self.origin,
             "path": self.relative_path,
             "width": self.width,
@@ -169,7 +176,7 @@ class ImageRecord:
             "size": self.size,
             "modified_at": modified,
             "urls": {
-                "image": base,
+                "image": f"{base}?rev={quote(self.revision, safe='')}",
                 "thumbnail": f"{base}/thumbnail",
                 "generation_data": f"{base}/generation-data",
             },
@@ -257,6 +264,8 @@ class ImageCatalog:
             previous is not None
             and previous.origin == origin
             and previous.relative_path == relative_path
+            and previous.device == stat.st_dev
+            and previous.inode == stat.st_ino
             and previous.size == stat.st_size
             and previous.mtime_ns == stat.st_mtime_ns
             and previous.ctime_ns == stat.st_ctime_ns
@@ -333,7 +342,9 @@ class ImageCatalog:
                     if (
                         previous is not None
                         and (
-                            previous.mtime_ns != record.mtime_ns
+                            previous.device != record.device
+                            or previous.inode != record.inode
+                            or previous.mtime_ns != record.mtime_ns
                             or previous.ctime_ns != record.ctime_ns
                             or previous.size != record.size
                         )
@@ -501,12 +512,25 @@ class ImageCatalog:
             raise GenerationDataNotFoundError(image_id)
         return manifest
 
-    def thumbnail(self, image_id: str, max_side: int) -> Path:
+    def thumbnail(
+        self,
+        image_id: str,
+        max_side: int,
+        *,
+        expected_revision: str | None = None,
+    ) -> Path:
         if not 1 <= max_side <= MAX_THUMBNAIL_SIDE:
             raise InvalidImageRequest(
                 f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
             )
         record = self.get(image_id)
+        if (
+            expected_revision is not None
+            and record.revision != expected_revision
+        ):
+            raise ImageNotFoundError(
+                f"image revision no longer exists: {image_id}"
+            )
         target = self._thumbnail_path(record, max_side)
         if target.is_file() and not target.is_symlink():
             return target
@@ -519,14 +543,25 @@ class ImageCatalog:
                     return target
                 self.thumbnail_root.mkdir(parents=True, exist_ok=True)
                 self._encode_thumbnail(record.path, target, max_side)
+                try:
+                    current = self.get(image_id)
+                except ImageNotFoundError:
+                    target.unlink(missing_ok=True)
+                    raise
+                if current.revision != record.revision:
+                    target.unlink(missing_ok=True)
+                    if expected_revision is not None:
+                        raise ImageNotFoundError(
+                            f"image revision no longer exists: {image_id}"
+                        )
+                    return self.thumbnail(image_id, max_side)
         finally:
             self._release_thumbnail_gate(target.name)
         return target
 
     def _thumbnail_path(self, record: ImageRecord, max_side: int) -> Path:
         return self.thumbnail_root / (
-            f"{record.image_id}-{record.mtime_ns}-{record.ctime_ns}-"
-            f"{record.size}-{max_side}.webp"
+            f"{record.image_id}-{record.revision}-{max_side}.webp"
         )
 
     def _acquire_thumbnail_gate(self, name: str) -> threading.Lock:
@@ -589,7 +624,7 @@ class ImageCatalog:
                     pass
                 raise
 
-    def delete(self, image_id: str) -> None:
+    def delete(self, image_id: str) -> ImageRecord:
         with self._lock:
             record = self.get(image_id)
             self._reconciled_at = 0.0
@@ -599,6 +634,7 @@ class ImageCatalog:
                 raise ImageNotFoundError(image_id) from exc
             self._records.pop(image_id, None)
             self._remove_thumbnails(image_id)
+            return record
 
     def _remove_thumbnails(self, image_id: str) -> None:
         if not self.thumbnail_root.is_dir():
@@ -823,7 +859,12 @@ class HttpApiServer:
         )
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
-        self.events = EventHub(max_subscribers=max_event_streams)
+        # A process-specific microsecond epoch makes a cursor from an older
+        # service instance fall outside this replay window after a restart.
+        self.events = EventHub(
+            max_subscribers=max_event_streams,
+            initial_sequence=time.time_ns() // 1_000,
+        )
 
     @property
     def address(self) -> tuple[str, int]:
@@ -1044,9 +1085,10 @@ class HttpApiServer:
 
                 hello: dict[str, Any] = {
                     "status": runtime.snapshot(),
-                    "last_event_id": events.last_event_id,
+                    "last_event_id": subscription.cursor,
                     "heartbeat_seconds": EVENT_HEARTBEAT_SECONDS,
                     "resumed": last_event_id is not None,
+                    "replay_complete": subscription.replay_complete,
                 }
                 if submitted_jobs is not None:
                     try:
@@ -1056,7 +1098,7 @@ class HttpApiServer:
                 try:
                     self.wfile.write(f"retry: {EVENT_RETRY_MS}\n\n".encode())
                     self.wfile.write(
-                        encode_event(Event(0, "hello", hello))
+                        encode_event(Event(subscription.cursor, "hello", hello))
                     )
                     while True:
                         batch = subscription.drain(EVENT_HEARTBEAT_SECONDS)
@@ -1083,17 +1125,35 @@ class HttpApiServer:
                 disposition: str | None = None,
                 cache_control: str = "no-store",
                 etag: str | None = None,
+                expected_record: ImageRecord | None = None,
             ) -> None:
                 try:
-                    if etag is not None and self._matches_etag(etag):
+                    if (
+                        expected_record is None
+                        and etag is not None
+                        and self._matches_etag(etag)
+                    ):
                         self._not_modified(etag, cache_control)
                         return
-                    size = path.stat().st_size
                     with path.open("rb") as fh:
+                        stat = os.fstat(fh.fileno())
+                        if expected_record is not None and (
+                            stat.st_dev != expected_record.device
+                            or stat.st_ino != expected_record.inode
+                            or stat.st_size != expected_record.size
+                            or stat.st_mtime_ns != expected_record.mtime_ns
+                            or stat.st_ctime_ns != expected_record.ctime_ns
+                        ):
+                            raise FileNotFoundError(
+                                "image revision changed before it was opened"
+                            )
+                        if etag is not None and self._matches_etag(etag):
+                            self._not_modified(etag, cache_control)
+                            return
                         self._headers(
                             HTTPStatus.OK,
                             content_type,
-                            size,
+                            stat.st_size,
                             cache_control=cache_control,
                             disposition=disposition,
                             etag=etag,
@@ -1410,11 +1470,17 @@ class HttpApiServer:
                     if len(parts) >= 3 and parts[:2] == ["v1", "images"]:
                         image_id = parts[2]
                         if len(parts) == 3:
-                            if target.query:
-                                raise InvalidImageRequest(
-                                    "image downloads do not accept query parameters"
-                                )
+                            query = self._query(target.query, {"rev"})
                             record = catalog.get(image_id)
+                            requested_revision = query.get("rev")
+                            if (
+                                requested_revision is not None
+                                and requested_revision != record.revision
+                            ):
+                                raise ImageNotFoundError(
+                                    "image revision no longer exists: "
+                                    f"{image_id}"
+                                )
                             media_type = {
                                 "PNG": "image/png",
                                 "JPEG": "image/jpeg",
@@ -1428,14 +1494,18 @@ class HttpApiServer:
                                 record.path,
                                 media_type,
                                 disposition=disposition,
-                                cache_control=IMAGE_CACHE_CONTROL,
+                                cache_control=(
+                                    IMAGE_CACHE_CONTROL
+                                    if requested_revision is not None
+                                    else "private, no-cache"
+                                ),
                                 etag=f'"{record.image_id}-{record.revision}"',
+                                expected_record=record,
                             )
                             return
                         if len(parts) == 4 and parts[3] == "thumbnail":
-                            # `rev` only exists so the client can point at a
-                            # new URL when the file changes; the response is
-                            # keyed on the record identity either way.
+                            # Versioned URLs can be cached immutably; reject an
+                            # old token rather than serving new bytes under it.
                             query = self._query(
                                 target.query,
                                 {"max_side", "rev"},
@@ -1452,20 +1522,38 @@ class HttpApiServer:
                                     "max_side must be an integer"
                                 ) from exc
                             record = catalog.get(image_id)
+                            requested_revision = query.get("rev")
+                            if (
+                                requested_revision is not None
+                                and requested_revision != record.revision
+                            ):
+                                raise ImageNotFoundError(
+                                    "image revision no longer exists: "
+                                    f"{image_id}"
+                                )
                             etag = (
                                 f'"{record.image_id}-{record.revision}'
                                 f'-{max_side}"'
                             )
+                            cache_control = (
+                                THUMBNAIL_CACHE_CONTROL
+                                if requested_revision is not None
+                                else "private, no-cache"
+                            )
                             if self._matches_etag(etag):
                                 self._not_modified(
                                     etag,
-                                    THUMBNAIL_CACHE_CONTROL,
+                                    cache_control,
                                 )
                                 return
                             self._file(
-                                catalog.thumbnail(image_id, max_side),
+                                catalog.thumbnail(
+                                    image_id,
+                                    max_side,
+                                    expected_revision=record.revision,
+                                ),
                                 "image/webp",
-                                cache_control=THUMBNAIL_CACHE_CONTROL,
+                                cache_control=cache_control,
                                 etag=etag,
                             )
                             return
@@ -1556,7 +1644,15 @@ class HttpApiServer:
                     )
                     return
                 try:
-                    catalog.delete(parts[2])
+                    record = catalog.delete(parts[2])
+                    events.publish(
+                        "images",
+                        {
+                            "outputs": [],
+                            "count": 0,
+                            "deleted": [record.image_id],
+                        },
+                    )
                     self._headers(
                         HTTPStatus.NO_CONTENT,
                         "application/json",

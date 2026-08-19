@@ -90,8 +90,31 @@ def test_hub_replays_events_missed_while_disconnected():
 
     with hub.subscribe(last_event_id=marker.id) as resumed:
         replayed = resumed.drain(0)
+        assert resumed.replay_complete is True
 
     assert [event.data["event"] for event in replayed] == ["succeeded"]
+
+
+@pytest.mark.parametrize("cursor", [0, 99])
+def test_hub_rejects_incomplete_or_foreign_replay_cursors(cursor):
+    hub = EventHub(replay_size=2)
+    for index in range(4):
+        hub.publish("jobs", {"index": index})
+
+    with hub.subscribe(last_event_id=cursor) as resumed:
+        assert resumed.replay_complete is False
+        assert resumed.drain(0) == []
+
+
+def test_hub_rejects_a_cursor_from_an_older_process_epoch():
+    previous = EventHub(initial_sequence=1_000)
+    cursor = previous.publish("status", {}).id
+    restarted = EventHub(initial_sequence=2_000)
+    restarted.publish("status", {})
+
+    with restarted.subscribe(last_event_id=cursor) as resumed:
+        assert resumed.replay_complete is False
+        assert resumed.drain(0) == []
 
 
 def test_hub_enforces_a_subscriber_ceiling_and_releases_slots():
@@ -146,9 +169,11 @@ def test_events_endpoint_streams_runtime_and_job_transitions(tmp_path):
             hello = _read_event(response)
             assert hello["event"] == "hello"
             greeting = json.loads(hello["data"])
+            assert int(hello["id"]) == greeting["last_event_id"]
             assert greeting["status"]["mode"] == "service"
             assert greeting["counts"] == queue.counts()
             assert greeting["resumed"] is False
+            assert greeting["replay_complete"] is True
 
             runtime.ready()
             ready = _read_event(response)
@@ -182,6 +207,28 @@ def test_events_endpoint_streams_runtime_and_job_transitions(tmp_path):
             connection.close()
 
         assert server.events.subscriber_count == 0
+
+
+def test_events_endpoint_requires_resync_after_replay_history_is_lost(
+    tmp_path,
+):
+    runtime = RuntimeStatus("service")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        for index in range(130):
+            server.events.publish("jobs", {"index": index})
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=5)
+        connection.request("GET", "/v1/events?last_event_id=1")
+        response = connection.getresponse()
+        hello = _read_event(response)
+        greeting = json.loads(hello["data"])
+        connection.close()
+
+    assert greeting["resumed"] is True
+    assert greeting["replay_complete"] is False
+    assert int(hello["id"]) == greeting["last_event_id"]
 
 
 def test_events_endpoint_rejects_a_malformed_cursor(tmp_path):
