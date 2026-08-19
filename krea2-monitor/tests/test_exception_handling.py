@@ -129,6 +129,19 @@ class ConfigValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(monitor.ConfigError, "observe_only"):
             monitor.validate_config(config)
 
+    def test_accepts_disabled_service_monitoring(self):
+        config = valid_config()
+        config["vms"][0]["monitor_service"] = False
+
+        self.assertIs(monitor.validate_config(config), config)
+
+    def test_rejects_non_boolean_monitor_service_value(self):
+        config = valid_config()
+        config["vms"][0]["monitor_service"] = "false"
+
+        with self.assertRaisesRegex(monitor.ConfigError, "monitor_service"):
+            monitor.validate_config(config)
+
     def test_rejects_invalid_recovery_timeout(self):
         config = valid_config()
         config["global"]["recovery_timeout_seconds"] = 0
@@ -635,6 +648,61 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.start.assert_called_once_with()
         controller.stop.assert_not_called()
         self.assertEqual(state.data["last_power_state"], "PowerState/running")
+
+    def test_service_monitoring_disabled_skips_service_check(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
+        vm_config = dict(self.vm_config, monitor_service=False)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state") as check_service_state,
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        check_service_state.assert_not_called()
+        controller.run_command.assert_not_called()
+        controller.stop.assert_not_called()
+
+    def test_service_monitoring_disabled_clears_lockout_and_starts_vm(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        controller.start.return_value = True
+        state = FakeState()
+        state.data.update(
+            {
+                "recovery_lockout": True,
+                "recovery_lockout_reason": "service failed twice",
+                "permanently_disabled": True,
+                "disabled_reason": "service idle",
+            }
+        )
+        vm_config = dict(self.vm_config, monitor_service=False)
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=True),
+        ):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_called_once_with()
+        self.assertFalse(state.data["recovery_lockout"])
+        self.assertFalse(state.data["permanently_disabled"])
 
     def test_retryable_start_failure_is_persisted(self):
         controller = Mock()
