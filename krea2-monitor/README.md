@@ -59,7 +59,8 @@ multi-account interactive authentication.
      confirm the service is *really* doing useful work, not just sitting idle in
      an "active" state. If it is **not** actually working, the VM is
      stopped **and permanently disabled** — it will never be auto-started
-     again until an operator clears the flag (see `admin_cli.py`).
+     again until an operator clears the flag (with `admin_cli.py` for local
+     state or the management API for Function Blob state).
 
 The cloud recovery is deliberately **at most once per incident**. The grant is
 saved before RunCommand is issued. If the process exits or Azure cannot confirm
@@ -108,6 +109,49 @@ queue API) — see comments in `config.example.yaml`.
 Set `monitor_service: false` on a VM for power-only monitoring. The monitor
 will start that VM whenever `job_check` reports pending work, but will not
 inspect, restart, or stop its guest service.
+
+## Azure Function management API
+
+The Azure Function exposes Function-key-protected runtime controls without
+modifying `KREA2_MONITOR_CONFIG_JSON`. Configuration remains deployment-owned;
+operator controls are stored separately in `monitor-state/control.json` with
+ETag concurrency protection.
+
+| API control mode | Behavior |
+| --- | --- |
+| `managed` | Normal configured power and service policy |
+| `observe` | Read power/service/work state, but never start, restart, stop, clear recovery, or create containment |
+| `suspended` | Skip all monitoring and auto-start; optionally apply one deallocation before becoming quiet |
+
+The API routes are:
+
+- `GET /api/v1/vms` — configured VM identities, controls, and cached state;
+- `PUT /api/v1/vms/{name}/control` — set `managed`, `observe`, or `suspended`;
+- `POST /api/v1/vms/{name}/unlock-recovery` — clear service-recovery lockout;
+- `POST /api/v1/vms/{name}/enable` — also clear permanent disable.
+
+Use the host or function key in the `x-functions-key` header; do not put it in
+URLs or logs. A reason is required for `suspended` and optional for `observe`
+or `managed`. To stop a VM and then leave it unmonitored, set:
+
+```json
+{
+  "mode": "suspended",
+  "desired_power": "deallocated",
+  "reason": "Planned maintenance"
+}
+```
+
+The control is durable before the timer executes the power action. A failed
+deallocation remains pending; a successful action is acknowledged in runtime
+state and is not repeated for the same control generation. Resuming with
+`managed` deliberately does not clear recovery lockout or permanent disable.
+See [Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md) for commands and
+security guidance.
+
+API `observe` is stricter than configured `observe_only: true`. The latter is
+a backward-compatible commissioning mode that may still perform a job-gated
+start. API `observe` suppresses starts as well.
 
 ## Setup
 
@@ -279,7 +323,8 @@ sudo journalctl -u krea2-monitor -f
 ## Operator CLI
 
 `admin_cli.py` operates on the local JSON state backend. For an Azure Function
-using Blob state, use the configuration generation procedure below instead.
+using Blob state, use the Function-key-protected management API described
+above instead.
 
 ```bash
 # Show current per-VM recovery, lockout, and disable state
@@ -295,8 +340,13 @@ python admin_cli.py enable vm1
 python admin_cli.py reset-attempts vm1
 ```
 
-For Blob-backed production state, fix the underlying service first, then add or
-change `recovery_reset_token` on only the affected VM and redeploy:
+For Blob-backed production state, fix the underlying service first and call
+`POST /api/v1/vms/{name}/unlock-recovery`. Use the `enable` route when
+permanent disable must also be cleared. An API control set to `observe` or
+`suspended` remains in that mode after either reset.
+
+The deployment-driven `recovery_reset_token` remains available as a fallback.
+Add or change it on only the affected VM and redeploy:
 
 ```yaml
 vms:
@@ -326,6 +376,9 @@ per-VM fields:
   `start_retry_last_attempt_at` — durable job-gated start intent and cadence.
 - `start_retry_error_code` and `start_retry_error_message` — most recent
   retryable start failure, such as unavailable Spot capacity.
+- `control_generation_applied`, `control_mode_applied`, and
+  `control_applied_at` — acknowledgement of the latest runtime control applied
+  by the timer.
 - `restart_attempts` — retained only to conservatively migrate old state. A
   non-zero legacy value is treated as an already-consumed cloud recovery.
 
@@ -356,6 +409,10 @@ token cannot be replayed against a future lockout.
 - Corrupt or unwritable state stops the monitor rather than silently discarding
   safety flags or continuing without durable state.
 - Blob state updates use ETags and fail closed on concurrent modification.
+- The Function loads and validates `control.json` before beginning a timer
+  cycle. Unavailable or malformed control prevents VM actions rather than
+  silently falling back to managed mode. A missing Blob is the initial empty
+  control state and is created by the first API update.
 - Unknown and transitional VM power states do not trigger service or power
   operations unless an earlier job-gated start left a durable, retryable start
   intent. That narrow case may reissue the idempotent start after the capped

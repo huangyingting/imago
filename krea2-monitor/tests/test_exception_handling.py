@@ -1652,11 +1652,18 @@ class FunctionAppTests(unittest.TestCase):
     def test_timer_runs_one_monitor_cycle(self):
         timer = SimpleNamespace(past_due=False)
         state = Mock()
+        control_store = Mock()
+        controls = {"vm-one": {"mode": "managed", "generation": 1}}
+        control_store.all.return_value = controls
         config = valid_config()
 
         with (
             patch("function_app.load_function_config", return_value=config),
             patch("function_app.build_blob_state_store", return_value=state),
+            patch(
+                "function_app.build_blob_control_store",
+                return_value=control_store,
+            ),
             patch("function_app.run_once") as run_once,
         ):
             monitor_timer(timer)
@@ -1664,6 +1671,7 @@ class FunctionAppTests(unittest.TestCase):
         run_once.assert_called_once()
         self.assertIs(run_once.call_args.args[0], config)
         self.assertIs(run_once.call_args.args[2], state)
+        self.assertIs(run_once.call_args.args[3], controls)
 
 
 class DeploymentParameterTests(unittest.TestCase):

@@ -1,0 +1,643 @@
+from __future__ import annotations
+
+import inspect
+import json
+import os
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from azure.core.exceptions import ResourceModifiedError, ResourceNotFoundError
+
+import monitor
+from azure_client import PowerState
+from control_store import (
+    BlobControlStore,
+    ControlStoreConflictError,
+    ControlStoreError,
+    ControlValidationError,
+    default_vm_control,
+)
+from function_app import (
+    app,
+    management_enable_vm,
+    management_list_vms,
+    management_set_control,
+    management_unlock_recovery,
+    monitor_timer,
+)
+from state_store import DEFAULT_VM_STATE, StateStoreError
+
+
+def valid_config():
+    return {
+        "global": {
+            "poll_interval_seconds": 300,
+            "recovery_timeout_seconds": 900,
+            "service_name": "krea2pipe",
+        },
+        "credentials": {
+            "local": {
+                "auth_type": "managed_identity",
+            }
+        },
+        "vms": [
+            {
+                "name": "vm-one",
+                "credential": "local",
+                "subscription_id": "subscription-one",
+                "resource_group": "rg-one",
+                "vm_name": "azure-vm-one",
+                "job_check": {"type": "always"},
+                "work_check": {"type": "systemd_only"},
+            }
+        ],
+    }
+
+
+def control_record(
+    mode="managed",
+    desired_power=None,
+    reason=None,
+    generation=1,
+):
+    return {
+        "mode": mode,
+        "desired_power": desired_power,
+        "reason": reason,
+        "generation": generation,
+        "requested_at": "2026-08-19T10:00:00Z",
+        "requested_by": "operator-one",
+    }
+
+
+class FakeState:
+    def __init__(self, initial=None):
+        self.data = dict(DEFAULT_VM_STATE)
+        self.data.update(initial or {})
+        self.updates = []
+
+    def get_vm_state(self, _name):
+        return dict(self.data)
+
+    def update_vm_state(self, _name, **kwargs):
+        self.data.update(kwargs)
+        self.updates.append(kwargs)
+
+
+class BlobControlStoreTests(unittest.TestCase):
+    def test_missing_blob_defaults_to_managed_and_is_created_on_first_write(self):
+        blob_client = Mock()
+        blob_client.download_blob.side_effect = ResourceNotFoundError("missing")
+        blob_client.get_blob_properties.return_value = SimpleNamespace(
+            etag='"new-etag"'
+        )
+
+        with patch("control_store.BlobClient", return_value=blob_client):
+            store = BlobControlStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "control.json",
+                Mock(),
+            )
+            self.assertEqual(store.get_vm_control("vm-one"), default_vm_control())
+            record = store.set_vm_control(
+                "vm-one",
+                mode="managed",
+                desired_power=None,
+                reason=None,
+                requested_at="2026-08-19T10:00:00Z",
+                requested_by="operator-one",
+            )
+
+        self.assertEqual(record["generation"], 1)
+        upload_call = blob_client.upload_blob.call_args
+        self.assertFalse(upload_call.kwargs["overwrite"])
+        self.assertIn(b'"schema_version": 1', upload_call.args[0])
+        self.assertIn(b'"vm-one"', upload_call.args[0])
+
+    def test_existing_blob_is_updated_with_etag(self):
+        downloader = Mock()
+        downloader.readall.return_value = json.dumps(
+            {
+                "schema_version": 1,
+                "vms": {"vm-one": control_record()},
+            }
+        ).encode()
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+        blob_client.get_blob_properties.return_value = SimpleNamespace(
+            etag='"new-etag"'
+        )
+
+        with patch("control_store.BlobClient", return_value=blob_client):
+            store = BlobControlStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "control.json",
+                Mock(),
+            )
+            record = store.set_vm_control(
+                "vm-one",
+                mode="suspended",
+                desired_power="deallocated",
+                reason="maintenance",
+                requested_at="2026-08-19T11:00:00Z",
+                requested_by="operator-two",
+            )
+
+        self.assertEqual(record["generation"], 2)
+        upload_call = blob_client.upload_blob.call_args
+        self.assertTrue(upload_call.kwargs["overwrite"])
+        self.assertEqual(upload_call.kwargs["etag"], '"old-etag"')
+
+    def test_identical_control_is_idempotent(self):
+        downloader = Mock()
+        downloader.readall.return_value = json.dumps(
+            {
+                "schema_version": 1,
+                "vms": {"vm-one": control_record()},
+            }
+        ).encode()
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+
+        with patch("control_store.BlobClient", return_value=blob_client):
+            store = BlobControlStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "control.json",
+                Mock(),
+            )
+            record = store.set_vm_control(
+                "vm-one",
+                mode="managed",
+                desired_power=None,
+                reason=None,
+                requested_at="2026-08-19T12:00:00Z",
+                requested_by="operator-two",
+            )
+
+        self.assertEqual(record["generation"], 1)
+        blob_client.upload_blob.assert_not_called()
+
+    def test_concurrent_update_is_reported_as_conflict(self):
+        downloader = Mock()
+        downloader.readall.return_value = json.dumps(
+            {
+                "schema_version": 1,
+                "vms": {"vm-one": control_record()},
+            }
+        ).encode()
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+        blob_client.upload_blob.side_effect = ResourceModifiedError("changed")
+
+        with patch("control_store.BlobClient", return_value=blob_client):
+            store = BlobControlStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "control.json",
+                Mock(),
+            )
+            with self.assertRaises(ControlStoreConflictError):
+                store.set_vm_control(
+                    "vm-one",
+                    mode="observe",
+                    desired_power=None,
+                    reason="inspection",
+                    requested_at="2026-08-19T11:00:00Z",
+                    requested_by="operator-two",
+                )
+
+        self.assertEqual(store.get_vm_control("vm-one")["mode"], "managed")
+
+    def test_suspended_control_requires_reason(self):
+        blob_client = Mock()
+        blob_client.download_blob.side_effect = ResourceNotFoundError("missing")
+
+        with patch("control_store.BlobClient", return_value=blob_client):
+            store = BlobControlStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "control.json",
+                Mock(),
+            )
+            with self.assertRaisesRegex(ControlStoreError, "reason is required"):
+                store.set_vm_control(
+                    "vm-one",
+                    mode="suspended",
+                    desired_power=None,
+                    reason=None,
+                    requested_at="2026-08-19T11:00:00Z",
+                    requested_by="operator-two",
+                )
+
+
+class RuntimeControlTests(unittest.TestCase):
+    def setUp(self):
+        self.config = valid_config()
+        self.vm_config = self.config["vms"][0]
+        self.global_config = self.config["global"]
+        self.credentials = self.config["credentials"]
+        self.credential_cache = Mock()
+        self.credential_cache.compute_client.return_value = Mock()
+
+    def process(self, state, control):
+        monitor.process_vm(
+            self.vm_config,
+            self.global_config,
+            self.credential_cache,
+            self.credentials,
+            state,
+            control,
+        )
+
+    def test_suspended_without_power_request_makes_no_azure_call(self):
+        state = FakeState(
+            {
+                "start_retry_pending": True,
+                "start_retry_attempts": 2,
+            }
+        )
+
+        self.process(
+            state,
+            control_record(mode="suspended", reason="maintenance"),
+        )
+
+        self.credential_cache.compute_client.assert_not_called()
+        self.assertFalse(state.data["start_retry_pending"])
+        self.assertEqual(state.data["control_mode_applied"], "suspended")
+        self.assertEqual(state.data["control_generation_applied"], 1)
+
+    def test_suspended_deallocation_is_applied_once(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = True
+        state = FakeState()
+        control = control_record(
+            mode="suspended",
+            desired_power="deallocated",
+            reason="maintenance",
+        )
+
+        with patch("monitor.VmController", return_value=controller):
+            self.process(state, control)
+            self.process(state, control)
+
+        controller.stop.assert_called_once_with(deallocate=True)
+        self.assertEqual(state.data["last_power_state"], "PowerState/deallocated")
+        self.assertEqual(state.data["control_generation_applied"], 1)
+
+    def test_failed_suspended_deallocation_remains_pending(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = False
+        state = FakeState()
+
+        with patch("monitor.VmController", return_value=controller):
+            self.process(
+                state,
+                control_record(
+                    mode="suspended",
+                    desired_power="deallocated",
+                    reason="maintenance",
+                ),
+            )
+
+        controller.stop.assert_called_once_with(deallocate=True)
+        self.assertEqual(state.data["control_generation_applied"], 0)
+
+    def test_operator_observe_suppresses_job_gated_start(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        state = FakeState(
+            {
+                "start_retry_pending": True,
+                "start_retry_attempts": 2,
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job") as has_pending_job,
+        ):
+            self.process(
+                state,
+                control_record(mode="observe", reason="inspection"),
+            )
+
+        has_pending_job.assert_not_called()
+        controller.start.assert_not_called()
+        self.assertFalse(state.data["start_retry_pending"])
+        self.assertEqual(state.data["control_mode_applied"], "observe")
+
+    def test_operator_observe_preserves_recovery_incident(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState(
+            {
+                "cloud_recovery_issued": True,
+                "recovery_started_at": 1000,
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=True),
+        ):
+            self.process(
+                state,
+                control_record(mode="observe", reason="inspection"),
+            )
+
+        self.assertTrue(state.data["cloud_recovery_issued"])
+        self.assertEqual(state.data["recovery_started_at"], 1000)
+        controller.stop.assert_not_called()
+
+    def test_invalid_runtime_control_fails_before_azure_calls(self):
+        state = FakeState()
+
+        with self.assertRaisesRegex(StateStoreError, "invalid durable control mode"):
+            self.process(
+                state,
+                {
+                    **control_record(),
+                    "mode": "invalid",
+                },
+            )
+
+        self.credential_cache.compute_client.assert_not_called()
+
+    def test_run_once_routes_controls_by_vm_name(self):
+        controls = {"vm-one": control_record(mode="observe", reason="inspection")}
+
+        with patch("monitor.process_vm") as process_vm:
+            monitor.run_once(
+                self.config,
+                self.credential_cache,
+                Mock(),
+                controls,
+            )
+
+        self.assertIs(process_vm.call_args.args[5], controls["vm-one"])
+
+
+class ManagementApiTests(unittest.TestCase):
+    @staticmethod
+    def request(name="vm-one", body=None, headers=None):
+        request = Mock()
+        request.route_params = {"name": name}
+        request.headers = headers or {}
+        request.get_json.return_value = body
+        return request
+
+    @staticmethod
+    def response_json(response):
+        return json.loads(response.get_body().decode("utf-8"))
+
+    def test_put_control_persists_suspension(self):
+        store = Mock()
+        store.etag = '"new-etag"'
+        store.set_vm_control.return_value = control_record(
+            mode="suspended",
+            desired_power="deallocated",
+            reason="maintenance",
+        )
+        request = self.request(
+            body={
+                "mode": "suspended",
+                "desired_power": "deallocated",
+                "reason": "maintenance",
+            }
+        )
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_control_store", return_value=store),
+        ):
+            response = management_set_control(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.response_json(response)["control"]["mode"], "suspended")
+        self.assertEqual(
+            store.set_vm_control.call_args.kwargs["requested_by"],
+            "function-key",
+        )
+
+    def test_put_control_accepts_managed_without_reason(self):
+        store = Mock()
+        store.etag = '"new-etag"'
+        store.set_vm_control.return_value = control_record(
+            mode="managed",
+            reason=None,
+            generation=2,
+        )
+        request = self.request(body={"mode": "managed"})
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_control_store", return_value=store),
+        ):
+            response = management_set_control(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(store.set_vm_control.call_args.kwargs["reason"])
+
+    def test_put_control_rejects_unknown_vm(self):
+        request = self.request(name="missing", body={"mode": "managed"})
+
+        with patch("function_app.load_function_config", return_value=valid_config()):
+            response = management_set_control(request)
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_put_control_rejects_unknown_fields(self):
+        request = self.request(body={"mode": "managed", "config": {}})
+
+        with patch("function_app.load_function_config", return_value=valid_config()):
+            response = management_set_control(request)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Unknown control fields", self.response_json(response)["error"])
+
+    def test_put_control_returns_conflict_for_concurrent_write(self):
+        store = Mock()
+        store.set_vm_control.side_effect = ControlStoreConflictError("changed")
+        request = self.request(body={"mode": "managed"})
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_control_store", return_value=store),
+        ):
+            response = management_set_control(request)
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_put_control_returns_bad_request_for_invalid_control(self):
+        store = Mock()
+        store.set_vm_control.side_effect = ControlValidationError("invalid mode")
+        request = self.request(body={"mode": "invalid"})
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_control_store", return_value=store),
+        ):
+            response = management_set_control(request)
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_put_control_returns_service_unavailable_for_storage_error(self):
+        store = Mock()
+        store.set_vm_control.side_effect = ControlStoreError("storage unavailable")
+        request = self.request(body={"mode": "managed"})
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_control_store", return_value=store),
+        ):
+            response = management_set_control(request)
+
+        self.assertEqual(response.status_code, 503)
+
+    def test_list_vms_returns_control_and_cached_state(self):
+        state = Mock()
+        state.get_vm_state.return_value = dict(DEFAULT_VM_STATE)
+        controls = Mock()
+        controls.etag = '"etag"'
+        controls.get_vm_control.return_value = default_vm_control()
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_state_store", return_value=state),
+            patch("function_app.build_blob_control_store", return_value=controls),
+        ):
+            response = management_list_vms(Mock())
+
+        payload = self.response_json(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payload["vms"][0]["name"], "vm-one")
+        self.assertEqual(payload["vms"][0]["control"]["mode"], "managed")
+
+    def test_unlock_recovery_updates_blob_state(self):
+        state = Mock()
+        state.get_vm_state.return_value = dict(DEFAULT_VM_STATE)
+        request = self.request()
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_state_store", return_value=state),
+        ):
+            response = management_unlock_recovery(request)
+
+        self.assertEqual(response.status_code, 200)
+        state.update_vm_state.assert_called_once()
+        self.assertFalse(
+            state.update_vm_state.call_args.kwargs["recovery_lockout"]
+        )
+
+    def test_enable_clears_permanent_disable(self):
+        state = Mock()
+        state.get_vm_state.return_value = dict(DEFAULT_VM_STATE)
+        request = self.request()
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_state_store", return_value=state),
+        ):
+            response = management_enable_vm(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            state.update_vm_state.call_args.kwargs["permanently_disabled"]
+        )
+
+    def test_timer_fails_before_monitor_cycle_when_control_is_unavailable(self):
+        timer = SimpleNamespace(past_due=False)
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_state_store", return_value=Mock()),
+            patch(
+                "function_app.build_blob_control_store",
+                side_effect=ControlStoreError("storage unavailable"),
+            ),
+            patch("function_app.run_once") as run_once,
+        ):
+            with self.assertRaisesRegex(ControlStoreError, "storage unavailable"):
+                monitor_timer(timer)
+
+        run_once.assert_not_called()
+
+
+class ManagementDeploymentContractTests(unittest.TestCase):
+    @staticmethod
+    def read_project_file(*parts):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, *parts), encoding="utf-8") as source:
+            return source.read()
+
+    def test_function_routes_require_platform_function_key(self):
+        source = self.read_project_file("function_app.py")
+
+        self.assertEqual(source.count("auth_level=func.AuthLevel.FUNCTION"), 4)
+        self.assertIn('route="v1/vms"', source)
+        self.assertIn('route="v1/vms/{name}/control"', source)
+
+    def test_function_input_bindings_match_python_parameters(self):
+        for function in app.get_functions():
+            parameters = set(
+                inspect.signature(function.get_user_function()).parameters
+            )
+            input_bindings = set()
+            for binding in function.get_bindings():
+                definition = binding.get_dict_repr()
+                direction = definition.get("direction")
+                if getattr(direction, "name", None) == "IN":
+                    input_bindings.add(definition["name"])
+            self.assertEqual(
+                input_bindings,
+                parameters,
+                f"{function.get_function_name()} input bindings do not match "
+                "its Python signature",
+            )
+
+    def test_infrastructure_binds_control_blob(self):
+        template = self.read_project_file("infra", "main.bicep")
+
+        self.assertIn("KREA2_CONTROL_BLOB: 'control.json'", template)
+
+    def test_both_deployment_scripts_package_control_store(self):
+        powershell = self.read_project_file("infra", "deploy.ps1")
+        bash = self.read_project_file("infra", "deploy.sh")
+
+        self.assertIn("'control_store.py'", powershell)
+        self.assertIn('"$PROJECT_ROOT/control_store.py"', bash)
+
+    def test_both_deployment_scripts_verify_all_registered_functions(self):
+        powershell = self.read_project_file("infra", "deploy.ps1")
+        bash = self.read_project_file("infra", "deploy.sh")
+        expected_functions = (
+            "management_enable_vm",
+            "management_list_vms",
+            "management_set_control",
+            "management_unlock_recovery",
+            "monitor_timer",
+        )
+
+        self.assertIn("'functionapp', 'function', 'list'", powershell)
+        self.assertIn("az functionapp function list", bash)
+        for function_name in expected_functions:
+            self.assertIn(function_name, powershell)
+            self.assertIn(function_name, bash)
+
+
+if __name__ == "__main__":
+    unittest.main()
