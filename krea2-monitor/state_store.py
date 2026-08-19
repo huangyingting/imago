@@ -49,6 +49,9 @@ DEFAULT_VM_STATE: Dict[str, Any] = {
     "start_retry_last_attempt_at": None,
     "start_retry_error_code": None,
     "start_retry_error_message": None,
+    "control_generation_applied": 0,
+    "control_mode_applied": "managed",
+    "control_applied_at": None,
 }
 
 

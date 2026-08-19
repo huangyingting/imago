@@ -1,16 +1,28 @@
-"""Azure Functions timer entry point for one krea2-monitor poll cycle."""
+"""Azure Functions timer and management entry points for krea2-monitor."""
 from __future__ import annotations
 
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Any, Dict
 
 import azure.functions as func
 
 from azure_client import TenantCredentialCache, build_credential
 from blob_state_store import BlobStateStore
+from control_store import (
+    BlobControlStore,
+    ControlStoreConflictError,
+    ControlStoreError,
+    ControlValidationError,
+    default_vm_control,
+)
 from monitor import ConfigError, run_once, validate_config
+from state_store import (
+    StateStoreError,
+    cleared_recovery_state,
+)
 
 log = logging.getLogger("krea2monitor.function")
 
@@ -51,6 +63,80 @@ def build_blob_state_store() -> BlobStateStore:
     )
 
 
+def build_blob_control_store() -> BlobControlStore:
+    account_url = os.environ.get("KREA2_STATE_ACCOUNT_URL")
+    container_name = os.environ.get("KREA2_STATE_CONTAINER", "monitor-state")
+    blob_name = os.environ.get("KREA2_CONTROL_BLOB", "control.json")
+    if not account_url:
+        raise ConfigError("KREA2_STATE_ACCOUNT_URL is not set")
+
+    credential_config: Dict[str, str] = {"auth_type": "managed_identity"}
+    client_id = os.environ.get("KREA2_MANAGED_IDENTITY_CLIENT_ID")
+    if client_id:
+        credential_config["client_id"] = client_id
+
+    return BlobControlStore(
+        account_url=account_url,
+        container_name=container_name,
+        blob_name=blob_name,
+        credential=build_credential("function-control", credential_config),
+    )
+
+
+def _json_response(
+    payload: Dict[str, Any],
+    status_code: int = 200,
+    headers: Dict[str, str] | None = None,
+) -> func.HttpResponse:
+    return func.HttpResponse(
+        json.dumps(payload, sort_keys=True),
+        status_code=status_code,
+        headers={"Content-Type": "application/json", **(headers or {})},
+        mimetype="application/json",
+    )
+
+
+def _configured_vm(config: Dict[str, Any], name: str) -> Dict[str, Any] | None:
+    return next((vm for vm in config["vms"] if vm["name"] == name), None)
+
+
+def _request_actor(req: func.HttpRequest) -> str:
+    return req.headers.get("x-ms-client-principal-id") or "function-key"
+
+
+def _public_vm_state(state: Dict[str, Any]) -> Dict[str, Any]:
+    fields = (
+        "cloud_recovery_issued",
+        "recovery_started_at",
+        "recovery_lockout",
+        "recovery_lockout_reason",
+        "permanently_disabled",
+        "disabled_reason",
+        "last_power_state",
+        "stopped_by_monitor",
+        "start_retry_pending",
+        "start_retry_attempts",
+        "start_retry_last_attempt_at",
+        "start_retry_error_code",
+        "control_generation_applied",
+        "control_mode_applied",
+        "control_applied_at",
+    )
+    return {field: state.get(field) for field in fields}
+
+
+def _state_store_error_response(exc: StateStoreError) -> func.HttpResponse:
+    status_code = 409 if "concurrently" in str(exc).lower() else 503
+    log.warning("Management state operation failed: %s", exc)
+    return _json_response({"error": str(exc)}, status_code)
+
+
+def _control_store_error_response(exc: ControlStoreError) -> func.HttpResponse:
+    status_code = 409 if isinstance(exc, ControlStoreConflictError) else 503
+    log.warning("Management control operation failed: %s", exc)
+    return _json_response({"error": str(exc)}, status_code)
+
+
 @app.timer_trigger(
     schedule="%KREA2_MONITOR_SCHEDULE%",
     arg_name="timer",
@@ -63,6 +149,162 @@ def monitor_timer(timer: func.TimerRequest) -> None:
 
     config = load_function_config()
     state = build_blob_state_store()
+    controls = build_blob_control_store().all()
     log.info("Starting scheduled krea2-monitor cycle")
-    run_once(config, _CREDENTIAL_CACHE, state)
+    run_once(config, _CREDENTIAL_CACHE, state, controls)
     log.info("Scheduled krea2-monitor cycle completed")
+
+
+@app.route(
+    route="v1/vms",
+    methods=["GET"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_list_vms(req: func.HttpRequest) -> func.HttpResponse:
+    """Return configured VM identities, durable controls, and cached state."""
+    try:
+        config = load_function_config()
+        state = build_blob_state_store()
+        controls = build_blob_control_store()
+        result = []
+        for vm in config["vms"]:
+            name = vm["name"]
+            result.append(
+                {
+                    "name": name,
+                    "subscription_id": vm["subscription_id"],
+                    "resource_group": vm["resource_group"],
+                    "vm_name": vm["vm_name"],
+                    "monitor_service": vm.get("monitor_service", True),
+                    "config_observe_only": vm.get("observe_only", False),
+                    "control": controls.get_vm_control(name),
+                    "state": _public_vm_state(state.get_vm_state(name)),
+                }
+            )
+        headers = {"ETag": controls.etag} if controls.etag else None
+        return _json_response({"vms": result}, headers=headers)
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except ControlStoreError as exc:
+        return _control_store_error_response(exc)
+    except StateStoreError as exc:
+        return _state_store_error_response(exc)
+
+
+@app.route(
+    route="v1/vms/{name}/control",
+    methods=["PUT"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_set_control(req: func.HttpRequest) -> func.HttpResponse:
+    """Create or replace one VM's durable operator control."""
+    name = req.route_params.get("name", "")
+    try:
+        config = load_function_config()
+        if _configured_vm(config, name) is None:
+            return _json_response({"error": f"Unknown VM {name!r}"}, 404)
+        try:
+            body = req.get_json()
+        except ValueError:
+            return _json_response({"error": "Request body must be JSON"}, 400)
+        if not isinstance(body, dict):
+            return _json_response({"error": "Request body must be a JSON object"}, 400)
+        unknown_fields = set(body) - {"mode", "desired_power", "reason"}
+        if unknown_fields:
+            return _json_response(
+                {
+                    "error": "Unknown control fields: "
+                    + ", ".join(sorted(unknown_fields))
+                },
+                400,
+            )
+        if "mode" not in body:
+            return _json_response({"error": "mode is required"}, 400)
+
+        controls = build_blob_control_store()
+        record = controls.set_vm_control(
+            name,
+            mode=body.get("mode"),
+            desired_power=body.get("desired_power"),
+            reason=body.get("reason"),
+            requested_at=datetime.now(timezone.utc).isoformat().replace(
+                "+00:00", "Z"
+            ),
+            requested_by=_request_actor(req),
+        )
+        headers = {"ETag": controls.etag} if controls.etag else None
+        return _json_response(
+            {
+                "name": name,
+                "control": record,
+                "takes_effect": "no later than the next timer invocation",
+            },
+            headers=headers,
+        )
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except ControlValidationError as exc:
+        return _json_response({"error": str(exc)}, 400)
+    except ControlStoreError as exc:
+        return _control_store_error_response(exc)
+
+
+@app.route(
+    route="v1/vms/{name}/unlock-recovery",
+    methods=["POST"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_unlock_recovery(req: func.HttpRequest) -> func.HttpResponse:
+    """Clear one service-recovery incident without changing operator control."""
+    name = req.route_params.get("name", "")
+    try:
+        config = load_function_config()
+        if _configured_vm(config, name) is None:
+            return _json_response({"error": f"Unknown VM {name!r}"}, 404)
+        state = build_blob_state_store()
+        state.update_vm_state(name, **cleared_recovery_state())
+        return _json_response(
+            {
+                "name": name,
+                "state": _public_vm_state(state.get_vm_state(name)),
+            }
+        )
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except StateStoreError as exc:
+        return _state_store_error_response(exc)
+
+
+@app.route(
+    route="v1/vms/{name}/enable",
+    methods=["POST"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_enable_vm(req: func.HttpRequest) -> func.HttpResponse:
+    """Explicitly clear permanent-disable and recovery containment state."""
+    name = req.route_params.get("name", "")
+    try:
+        config = load_function_config()
+        if _configured_vm(config, name) is None:
+            return _json_response({"error": f"Unknown VM {name!r}"}, 404)
+        state = build_blob_state_store()
+        state.update_vm_state(
+            name,
+            permanently_disabled=False,
+            disabled_reason=None,
+            **cleared_recovery_state(),
+        )
+        return _json_response(
+            {
+                "name": name,
+                "state": _public_vm_state(state.get_vm_state(name)),
+            }
+        )
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except StateStoreError as exc:
+        return _state_store_error_response(exc)

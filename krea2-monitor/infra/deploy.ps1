@@ -250,6 +250,7 @@ try {
     foreach ($file in @(
         'azure_client.py',
         'blob_state_store.py',
+        'control_store.py',
         'function_app.py',
         'host.json',
         'monitor.py',
@@ -276,6 +277,42 @@ try {
     finally {
         Pop-Location
     }
+
+    $expectedFunctionNames = @(
+        'management_enable_vm',
+        'management_list_vms',
+        'management_set_control',
+        'management_unlock_recovery',
+        'monitor_timer'
+    )
+    $registeredFunctionOutput = (
+        Invoke-AzureCli -Arguments @(
+            'functionapp', 'function', 'list',
+            '--subscription', $SubscriptionId,
+            '--resource-group', $ResourceGroup,
+            '--name', $functionAppName,
+            '--query', '[].name',
+            '--output', 'tsv',
+            '--only-show-errors'
+        ) | Out-String
+    )
+    $registeredFunctionNames = @(
+        $registeredFunctionOutput -split '\r?\n' |
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ }
+    )
+    $missingFunctionNames = @(
+        $expectedFunctionNames | Where-Object {
+            $registeredFunctionNames -notcontains "$functionAppName/$_"
+        }
+    )
+    if ($missingFunctionNames.Count -gt 0) {
+        throw (
+            'Function publication completed, but trigger discovery is ' +
+            "incomplete. Missing: $($missingFunctionNames -join ', ')"
+        )
+    }
+    Write-Host "Verified $($expectedFunctionNames.Count) registered functions."
 
     Write-Host "Deployment completed: $functionAppName"
     Write-Host 'Managed identity RBAC can take several minutes to propagate.'

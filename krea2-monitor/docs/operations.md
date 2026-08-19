@@ -10,7 +10,7 @@ For behavior and action ordering, use [Core flow](core-flow.md).
 | Mode | Configuration | State | Authentication |
 | --- | --- | --- | --- |
 | Local/VM daemon | YAML file | Local atomic JSON | All supported credential types |
-| Azure Function | JSON app setting | Private Azure Blob | Managed identity |
+| Azure Function | JSON app setting | Private state/control Blobs | Managed identity plus Function key for HTTP API |
 
 Use one Azure Function per Microsoft Entra tenant. It can monitor several
 subscriptions and resource groups in that tenant when its identity has the
@@ -72,7 +72,8 @@ A production code update should also satisfy:
 
 The normal deployment scripts are the source of truth because they update
 infrastructure, settings, RBAC scopes, deployment-storage identity binding, and
-code together:
+code together. They fail the deployment if trigger discovery does not return
+the timer and all four management routes (five functions total):
 
 - PowerShell: [`infra/deploy.ps1`](../infra/deploy.ps1)
 - Bash: [`infra/deploy.sh`](../infra/deploy.sh)
@@ -82,6 +83,7 @@ still include:
 
 - `azure_client.py`;
 - `blob_state_store.py`;
+- `control_store.py`;
 - `function_app.py`;
 - `host.json`;
 - `monitor.py`;
@@ -99,14 +101,90 @@ Do not stop at a successful upload. Verify all of the following:
 
 1. Function App state is `Running`.
 2. Runtime is Python 3.12.
-3. `monitor_timer` is registered and not disabled.
+3. `monitor_timer` and the four HTTP management functions are registered (five
+  functions total) and not disabled.
 4. The app setting still contains the intended VM count and inventory.
 5. The timer schedule is the intended six-field NCRONTAB expression.
-6. The state Blob remains accessible through managed identity.
+6. The state and control Blobs remain accessible through managed identity.
 7. A later invocation updates or reads state without ETag conflict.
 8. Each VM power state can be read.
 9. Running VMs accept the systemd RunCommand check.
 10. No VM action occurred outside configured hooks and policy.
+
+## Runtime management API
+
+The API is protected by Azure Functions `FUNCTION` authorization. Retrieve a
+host key through Azure RBAC and keep it out of command history, URLs, tickets,
+and logs. Send it in the `x-functions-key` header.
+
+PowerShell example:
+
+```powershell
+$key = az functionapp keys list `
+  --resource-group rg-krea2-monitor `
+  --name krea2-monitor `
+  --query 'functionKeys.default' `
+  --output tsv
+$headers = @{ 'x-functions-key' = $key }
+$base = 'https://krea2-monitor.azurewebsites.net/api/v1'
+
+Invoke-RestMethod -Headers $headers -Uri "$base/vms"
+```
+
+Suspend without changing VM power:
+
+```powershell
+$body = @{
+  mode = 'suspended'
+  desired_power = $null
+  reason = 'Application maintenance'
+} | ConvertTo-Json
+Invoke-RestMethod -Method Put -Headers $headers `
+  -ContentType 'application/json' -Body $body `
+  -Uri "$base/vms/AISEA/control"
+```
+
+Suspend and request one deallocation:
+
+```powershell
+$body = @{
+  mode = 'suspended'
+  desired_power = 'deallocated'
+  reason = 'Planned maintenance'
+} | ConvertTo-Json
+Invoke-RestMethod -Method Put -Headers $headers `
+  -ContentType 'application/json' -Body $body `
+  -Uri "$base/vms/AISEA/control"
+```
+
+Resume normal policy:
+
+```powershell
+$body = @{ mode = 'managed'; reason = 'Maintenance complete' } |
+  ConvertTo-Json
+Invoke-RestMethod -Method Put -Headers $headers `
+  -ContentType 'application/json' -Body $body `
+  -Uri "$base/vms/AISEA/control"
+```
+
+Control changes are not VM actions inside the HTTP request. They take effect no
+later than the next timer invocation. `GET /vms` returns cached monitor state,
+not a fresh Azure query. Confirm `control_generation_applied` equals the
+requested generation before treating suspension/deallocation as complete.
+
+Use `POST /vms/NAME/unlock-recovery` to clear only recovery containment, or
+`POST /vms/NAME/enable` to also clear permanent disable. Neither route changes
+the control mode. A VM that remains suspended stays suspended after reset; a VM
+resumed to managed remains locked/disabled until the corresponding explicit
+reset.
+
+Concurrent control writes return HTTP 409 and should be retried after reading
+current state. A reason is required for `suspended` and optional for `observe`
+or `managed`. Invalid fields or combinations return 400. Storage/control
+unavailability returns 503 and also prevents the timer from performing VM
+actions. Function keys provide shared-secret authorization; for individual
+identity attribution and revocation, put the routes behind Microsoft Entra App
+Service Authentication in a separately reviewed hardening change.
 
 A Flex publication can occasionally finish before a changed runtime has fully
 propagated, resulting in an empty function list. Treat zero registered
@@ -132,6 +210,10 @@ Each configured VM should have a top-level object. Pay attention to:
 - `cloud_recovery_issued` and `recovery_started_at`;
 - `start_retry_pending`, attempts, timestamp, and error code; and
 - last observed power state.
+
+Inspect `monitor-state/control.json` for explicit runtime overrides. Do not
+hand-edit it; use the API so schema validation, generation increments,
+idempotency, and ETag conflict handling remain intact.
 
 Do not hand-edit production Blob state while a Function invocation may be
 running. ETag protection will reject a collision, but manual mutation can still
@@ -179,24 +261,22 @@ five-minute start-limit interval, burst 5, and no legacy `OnFailure` helper.
 
 ### Azure Function Blob backend
 
-`admin_cli.py` does not modify the production Blob. Instead:
+`admin_cli.py` does not modify the production Blob. Prefer the management API:
 
 1. diagnose and repair the service or VM;
-2. optionally set `observe_only: true` for a cautious first cycle;
-3. add or change `recovery_reset_token` for only the affected VM;
-4. use a new generation value, for example `generation-4`;
-5. redeploy configuration through the normal infrastructure script;
-6. confirm the changed-token log and inspect Blob state;
-7. remove observation mode only after checks are trustworthy.
+2. set API control to `observe` when a read-only first cycle is required;
+3. call `POST /api/v1/vms/NAME/unlock-recovery`;
+4. inspect cached state and subsequent timer behavior; and
+5. return control to `managed` only after checks are trustworthy.
 
-A changed token can clear lockout and allow a job-gated start in the same poll.
-It is an operator generation, not a secret. Never reuse an old generation.
+Use `POST /api/v1/vms/NAME/enable` when permanent disable must also be cleared.
+The deployment-driven `recovery_reset_token` remains supported as a fallback,
+but a changed token can clear lockout and allow a job-gated start in the same
+poll. It is an operator generation, not a secret. Never reuse an old
+generation.
 
-Permanent disable is not cleared by `recovery_reset_token`. If production Blob
-state requires that reset, use a controlled state-management procedure during
-a disabled timer window, preserve the Blob ETag and backup, and change only the
-intended VM fields. Prefer adding a purpose-built, tested Blob admin path before
-this becomes a common operation.
+Permanent disable is not cleared by `recovery_reset_token` or
+`unlock-recovery`; use the explicit `enable` route.
 
 ## Spot capacity incidents
 
@@ -219,8 +299,8 @@ If capacity is operationally urgent, choose an explicit infrastructure action:
 
 ## Observation-only commissioning
 
-Observation mode is a safety tool, not a read-only mode. It still permits a
-stopped VM to start when `job_check` is true. It suppresses:
+Configured `observe_only: true` is a safety tool, not a read-only mode. It still
+permits a stopped VM to start when `job_check` is true. It suppresses:
 
 - service restart;
 - recovery lockout creation;
@@ -235,6 +315,12 @@ Commission in this order:
 4. validate `work_check` output and failure semantics;
 5. inspect several timer cycles;
 6. remove observation mode only after all signals are reliable.
+
+For stricter runtime inspection, API `observe` suppresses job-gated starts as
+well as all recovery and power mutations. It also preserves an existing
+recovery incident instead of clearing it when service becomes active. This is
+the preferred temporary operator mode; configured `observe_only` remains the
+deployment-level, backward-compatible commissioning behavior.
 
 ## Authentication operations
 

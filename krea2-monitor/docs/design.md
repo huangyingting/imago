@@ -97,10 +97,36 @@ Neither state clears merely because a new timer invocation starts. Operators
 must first fix the underlying problem and then perform an explicit reset.
 
 For the local state backend, `admin_cli.py` provides `unlock-recovery` and
-`enable`. For Blob-backed Azure Function state, operators change a VM's
-`recovery_reset_token` generation and redeploy configuration. The state stores
-a SHA-256 hash of the applied generation; reusing the same token cannot unlock
-a later incident.
+`enable`. For Blob-backed Azure Function state, Function-key-protected
+management routes provide equivalent explicit actions. The older
+`recovery_reset_token` generation remains available as a deployment-driven
+reset. The state stores a SHA-256 hash of the applied generation; reusing the
+same token cannot unlock a later incident.
+
+### Separate deployment configuration from runtime control
+
+`KREA2_MONITOR_CONFIG_JSON` remains an infrastructure-owned inventory and
+policy document. The management API never rewrites Function App settings.
+Instead, explicit per-VM controls live in a separate ETag-protected
+`control.json` Blob:
+
+- `managed` applies normal configured policy;
+- `observe` reads status but suppresses every VM/service side effect and does
+   not clear recovery incidents; and
+- `suspended` bypasses monitoring and auto-start, with an optional one-shot
+   deallocation before the generation is acknowledged.
+
+The control document is persisted before the timer sees a requested action.
+The timer clears stale start intent before applying suspension. Successful
+deallocation is acknowledged in runtime state; failure leaves the generation
+pending for a later timer. Returning to `managed` does not silently clear
+recovery lockout or permanent disable.
+
+Control and runtime state use different Blobs because HTTP control writes and
+timer state writes have different owners. ETags reject competing API updates
+without creating routine conflicts with timer bookkeeping. A missing control
+Blob means no explicit overrides. An unavailable or malformed existing control
+document fails the timer before any VM action.
 
 ## Safety invariants
 
@@ -129,6 +155,12 @@ The implementation and tests preserve these invariants:
 10. **Observation mode suppresses recovery side effects.** It may inspect a VM
     and perform a job-gated start, but it does not restart services, create
     recovery lockout, permanently disable, or deallocate.
+11. **Operator suspension precedes normal policy.** It bypasses recovery-reset,
+   job, work, and service logic and clears outstanding start intent.
+12. **API observe suppresses starts too.** Unlike configured commissioning
+   observation, runtime operator observation performs no power side effects.
+13. **Control failure blocks the Function cycle.** An unreadable or malformed
+   control document cannot silently reactivate normal management.
 
 ## Retry policy
 
@@ -184,6 +216,8 @@ The monitor does not:
 - infer application progress without a configured hook;
 - manage Windows services;
 - coordinate several independent monitor instances against one state object;
+- edit deployment inventory, hooks, credentials, or RBAC through the runtime
+   management API;
 - provide retained application telemetry by default; or
 - cross Microsoft Entra tenant boundaries with one managed identity.
 

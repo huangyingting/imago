@@ -82,6 +82,8 @@ credentials:
 #   - work_check: "is krea2 actually doing useful work right now, or just
 #                 sitting `active` without making progress?"
 # Both default to permissive/systemd-only behavior until you customize them.
+# Azure Function runtime suspension/observation is not stored here. Use the
+# Function-key-protected management API, which writes a separate control Blob.
 # ---------------------------------------------------------------------------
 vms:
   - name: vm1
