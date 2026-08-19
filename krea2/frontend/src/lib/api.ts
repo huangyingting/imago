@@ -3,6 +3,7 @@ import type {
   GenerationDefaults,
   HealthResponse,
   ImagesResponse,
+  ImageResponse,
   JobResponse,
   LabelBatchResponse,
   LabelSaveResponse,
@@ -253,6 +254,14 @@ export const api = {
     return requestJson(paginatedPath("/v1/images", limit, cursor), {
       signal,
     });
+  },
+
+  resolveImage(
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<ImageResponse> {
+    const search = new URLSearchParams({ path });
+    return requestJson(`/v1/images/resolve?${search.toString()}`, { signal });
   },
 
   generationData(

@@ -39,6 +39,20 @@ export default function App() {
   const [galleryVersion, setGalleryVersion] = useState(0);
   const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
 
+  const handleOpenGallery = useCallback(
+    (outputPath?: string) => {
+      setQueueOpen(false);
+      setView("gallery");
+      if (outputPath) {
+        setGalleryFocus((current) => ({
+          path: outputPath,
+          token: (current?.token ?? 0) + 1,
+        }));
+      }
+    },
+    [setView],
+  );
+
   const handleStatus = useCallback((next: ServiceStatus) => {
     setStatus(next);
   }, []);
@@ -70,16 +84,7 @@ export default function App() {
             // The render itself is what the reader wants to see, so the
             // notification opens it rather than dropping them in the grid.
             label: output ? "View image" : "Open gallery",
-            onSelect: () => {
-              setQueueOpen(false);
-              setView("gallery");
-              if (output) {
-                setGalleryFocus((current) => ({
-                  path: output,
-                  token: (current?.token ?? 0) + 1,
-                }));
-              }
-            },
+            onSelect: () => handleOpenGallery(output ?? undefined),
           },
         });
         return;
@@ -93,7 +98,7 @@ export default function App() {
         });
       }
     },
-    [notify, setView],
+    [handleOpenGallery, notify],
   );
 
   const handleImages = useCallback(() => {
@@ -165,10 +170,7 @@ export default function App() {
             revision={jobsVersion}
             live={streamLive}
             status={status}
-            onOpenGallery={() => {
-              setQueueOpen(false);
-              setView("gallery");
-            }}
+            onOpenGallery={handleOpenGallery}
           />
         </SideDrawer>
       }

@@ -1,9 +1,11 @@
 import { renderToString } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { SourceLane } from "../src/components/SourceLane";
 import { QueuePanel } from "../src/components/QueuePanel";
+import { api } from "../src/lib/api";
 import type { Job, ServiceStatus } from "../src/types/api";
+import { render } from "./harness";
 
 function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
   return {
@@ -143,5 +145,39 @@ describe("QueuePanel", () => {
     );
 
     expect(html).toContain('aria-label="Source queue"');
+  });
+
+  it("opens the exact output recorded by a completed job", async () => {
+    const output = "/data/krea2/job-output/client-a/result.png";
+    const open = vi.fn();
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 0, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[job({ result: { paths: [output] } })]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={open}
+      />,
+    );
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__outputs .text-button")
+        ?.click();
+    });
+
+    expect(open).toHaveBeenCalledWith(output);
+    harness.unmount();
+    load.mockRestore();
   });
 });

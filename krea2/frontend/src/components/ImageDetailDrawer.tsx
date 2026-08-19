@@ -171,9 +171,9 @@ export function ImageDetailDrawer({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [previewLoaded, setPreviewLoaded] = useState(false);
-  const [fullRequested, setFullRequested] = useState(false);
-  const [fullLoaded, setFullLoaded] = useState(false);
+  const [previewLoadedFor, setPreviewLoadedFor] = useState<string | null>(null);
+  const [fullRequestedFor, setFullRequestedFor] = useState<string | null>(null);
+  const [fullLoadedFor, setFullLoadedFor] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -188,11 +188,11 @@ export function ImageDetailDrawer({
   const placeholder = useMemo(() => placeholderSource(image), [image]);
   const preview = useMemo(() => previewSource(image), [image]);
   const offersFullResolution = hasFullResolution(image);
+  const previewLoaded = previewLoadedFor === image.id;
+  const fullRequested = fullRequestedFor === image.id;
+  const fullLoaded = fullLoadedFor === image.id;
 
   useEffect(() => {
-    setPreviewLoaded(false);
-    setFullRequested(false);
-    setFullLoaded(false);
     setConfirmingDelete(false);
     setDeleteError(null);
     drawerRef.current?.scrollTo({ top: 0 });
@@ -375,7 +375,7 @@ export function ImageDetailDrawer({
                 <button
                   type="button"
                   className="icon-button icon-button--quiet"
-                  onClick={() => setFullRequested(true)}
+                  onClick={() => setFullRequestedFor(image.id)}
                   disabled={fullRequested}
                   aria-label={`Load full resolution, ${formatBytes(image.size)}`}
                 >
@@ -457,6 +457,7 @@ export function ImageDetailDrawer({
           >
             <div className="viewer__frame">
               <img
+                key={`placeholder-${image.id}`}
                 className="viewer__layer viewer__layer--placeholder"
                 src={placeholder.src}
                 alt=""
@@ -464,6 +465,7 @@ export function ImageDetailDrawer({
                 decoding="async"
               />
               <img
+                key={`preview-${image.id}`}
                 className={`viewer__layer viewer__layer--preview ${
                   previewLoaded ? "is-loaded" : ""
                 }`}
@@ -472,10 +474,11 @@ export function ImageDetailDrawer({
                 height={preview.height}
                 alt={summary.positivePrompt ?? image.path}
                 decoding="async"
-                onLoad={() => setPreviewLoaded(true)}
+                onLoad={() => setPreviewLoadedFor(image.id)}
               />
               {fullRequested && (
                 <img
+                  key={`full-${image.id}`}
                   className={`viewer__layer viewer__layer--full ${
                     fullLoaded ? "is-loaded" : ""
                   }`}
@@ -483,7 +486,7 @@ export function ImageDetailDrawer({
                   alt=""
                   aria-hidden="true"
                   decoding="async"
-                  onLoad={() => setFullLoaded(true)}
+                  onLoad={() => setFullLoadedFor(image.id)}
                 />
               )}
             </div>
