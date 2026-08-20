@@ -527,6 +527,7 @@ class ManagementApiTests(unittest.TestCase):
         payload = self.response_json(response)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(payload["vms"][0]["name"], "vm-one")
+        self.assertEqual(payload["vms"][0]["services"], ["krea2pipe"])
         self.assertEqual(payload["vms"][0]["control"]["mode"], "managed")
 
     def test_unlock_recovery_updates_blob_state(self):

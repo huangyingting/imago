@@ -36,6 +36,11 @@ _COMMAND_ID_LENGTH = 36
 _MAX_OUTPUT_LENGTH = 32768
 
 
+def _running_as_root() -> bool:
+    get_effective_user_id = getattr(os, "geteuid", None)
+    return get_effective_user_id is not None and get_effective_user_id() == 0
+
+
 class CommandStoreError(RuntimeError):
     """Raised when durable guest command state cannot be read or written."""
 
@@ -72,7 +77,7 @@ class CommandStore(Protocol):
         *,
         vm_name: str | None = None,
         statuses: Iterable[str] | None = None,
-        limit: int = 100,
+        limit: int | None = 100,
     ) -> list[Dict[str, Any]]: ...
 
     def mark_dispatching(
@@ -88,6 +93,8 @@ class CommandStore(Protocol):
         exit_code: int | None = None,
         stdout: str = "",
         stderr: str = "",
+        stdout_truncated: bool = False,
+        stderr_truncated: bool = False,
         error: str | None = None,
     ) -> Dict[str, Any]: ...
 
@@ -311,6 +318,8 @@ def _updated_record(
     exit_code: int | None = None,
     stdout: str = "",
     stderr: str = "",
+    stdout_truncated: bool = False,
+    stderr_truncated: bool = False,
     error: str | None = None,
 ) -> Dict[str, Any]:
     if record["status"] != expected_status:
@@ -325,8 +334,8 @@ def _updated_record(
         "exit_code": exit_code,
         "stdout": stdout,
         "stderr": stderr,
-        "stdout_truncated": len(stdout) > _MAX_OUTPUT_LENGTH,
-        "stderr_truncated": len(stderr) > _MAX_OUTPUT_LENGTH,
+        "stdout_truncated": stdout_truncated or len(stdout) > _MAX_OUTPUT_LENGTH,
+        "stderr_truncated": stderr_truncated or len(stderr) > _MAX_OUTPUT_LENGTH,
         "error": error,
     }
     return validate_command_record(candidate, f"command {record['id']}")
@@ -341,7 +350,7 @@ class FileCommandStore:
         existed = os.path.isdir(self.directory)
         try:
             os.makedirs(self.directory, exist_ok=True)
-            if not existed and os.geteuid() == 0:
+            if not existed and _running_as_root():
                 parent = os.stat(os.path.dirname(self.directory))
                 os.chown(self.directory, parent.st_uid, parent.st_gid)
         except OSError as exc:
@@ -350,7 +359,7 @@ class FileCommandStore:
             ) from exc
 
     def _match_directory_owner(self, fd: int) -> None:
-        if os.geteuid() == 0:
+        if _running_as_root():
             owner = os.stat(self.directory)
             os.fchown(fd, owner.st_uid, owner.st_gid)
 
@@ -463,9 +472,11 @@ class FileCommandStore:
         *,
         vm_name: str | None = None,
         statuses: Iterable[str] | None = None,
-        limit: int = 100,
+        limit: int | None = 100,
     ) -> list[Dict[str, Any]]:
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0
+        ):
             raise CommandValidationError("limit must be a positive integer")
         status_filter = set(statuses) if statuses is not None else None
         if status_filter is not None and not status_filter <= COMMAND_STATUSES:
@@ -491,7 +502,8 @@ class FileCommandStore:
                     continue
                 records.append(record)
         records.sort(key=lambda item: (item["requested_at"], item["id"]), reverse=True)
-        return copy.deepcopy(records[:limit])
+        selected = records if limit is None else records[:limit]
+        return copy.deepcopy(selected)
 
     def mark_dispatching(
         self, command_id: str, dispatched_at: str
@@ -516,6 +528,8 @@ class FileCommandStore:
         exit_code: int | None = None,
         stdout: str = "",
         stderr: str = "",
+        stdout_truncated: bool = False,
+        stderr_truncated: bool = False,
         error: str | None = None,
     ) -> Dict[str, Any]:
         if status not in {"succeeded", "failed", "indeterminate", "expired"}:
@@ -531,6 +545,8 @@ class FileCommandStore:
                 exit_code=exit_code,
                 stdout=stdout,
                 stderr=stderr,
+                stdout_truncated=stdout_truncated,
+                stderr_truncated=stderr_truncated,
                 error=error,
             )
             self._write(updated)

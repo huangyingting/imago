@@ -381,9 +381,20 @@ top-level `guest_actions`. Every action must be explicitly enabled per VM with
 Commands require a running VM, are durably marked `dispatching` before
 RunCommand, and are never automatically repeated after an indeterminate
 outcome. Only one pending command is processed per VM per cycle; its normal
-service probe is skipped for that cycle. Terminal command records are retained
-for `global.command_retention_seconds` (seven days by default). Standard output
-and error are each capped at 32 KiB and include an explicit truncation flag.
+service probe is skipped for that cycle. An overlapping monitor cycle leaves an
+in-flight command alone and skips that VM until the action timeout plus a
+two-minute completion grace has elapsed; only then can an abandoned dispatch
+become `indeterminate`. Terminal command records are retained
+for `global.command_retention_seconds` (seven days by default). To keep the
+structured result frame inside Azure RunCommand's response cap, standard output
+is captured up to 2 KiB and standard error up to 1 KiB; each stream includes an
+explicit truncation flag. Record validation retains a 32 KiB defense-in-depth
+limit.
+
+Operator `observe` mode rejects queued guest actions to preserve its strict
+read-only contract. `suspended` mode without a deallocation request still
+permits explicit guest actions for maintenance; a pending suspended
+deallocation rejects them.
 
 The Function deployment exposes equivalent Function-key-protected routes:
 

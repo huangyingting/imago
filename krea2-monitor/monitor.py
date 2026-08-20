@@ -63,6 +63,7 @@ _SERVICE_RECOVERY_DEFAULT = {
     "recovery_lockout": False,
     "recovery_lockout_reason": None,
 }
+_COMMAND_DISPATCH_GRACE_SECONDS = 120
 
 
 class ConfigError(ValueError):
@@ -1511,6 +1512,42 @@ def _command_expired(command: Dict[str, Any], now: datetime) -> bool:
     return expires_at <= now
 
 
+def _command_dispatch_stale(
+    command: Dict[str, Any],
+    config: Dict[str, Any],
+    now: datetime,
+) -> bool:
+    dispatched_at = datetime.fromisoformat(
+        command["dispatched_at"].replace("Z", "+00:00")
+    )
+    vm_cfg = next(
+        (
+            vm
+            for vm in config.get("vms", [])
+            if vm.get("name") == command.get("vm_name")
+        ),
+        None,
+    )
+    try:
+        action_cfg = (
+            resolve_guest_action(
+                command["action"],
+                vm_cfg,
+                config,
+                command.get("service_name"),
+            )
+            if vm_cfg is not None
+            else None
+        )
+    except ValueError:
+        action_cfg = None
+    timeout_seconds = int(action_cfg.get("timeout_seconds", 60)) if action_cfg else 600
+    stale_after = dispatched_at + timedelta(
+        seconds=timeout_seconds + _COMMAND_DISPATCH_GRACE_SECONDS
+    )
+    return stale_after <= now
+
+
 def process_guest_command(
     vm_cfg: Dict[str, Any],
     config: Dict[str, Any],
@@ -1535,6 +1572,20 @@ def process_guest_command(
         return
 
     control = _normalized_control(name, control)
+    if control["mode"] == "observe":
+        command_store.mark_dispatching(command_id, now_text)
+        command_store.complete(
+            command_id,
+            status="failed",
+            completed_at=utc_now(),
+            error="Guest commands are not allowed in operator observe mode",
+        )
+        log.warning(
+            "[%s] Guest command %s rejected because operator observe mode is active",
+            name,
+            command_id,
+        )
+        return
     if (
         control["mode"] == "suspended"
         and control.get("desired_power") == "deallocated"
@@ -1611,7 +1662,19 @@ def process_guest_command(
         )
         return
 
-    command_store.mark_dispatching(command_id, now_text)
+    dispatch_now = datetime.now(timezone.utc)
+    dispatch_at = dispatch_now.isoformat().replace("+00:00", "Z")
+    if _command_expired(command, dispatch_now):
+        command_store.complete(
+            command_id,
+            status="expired",
+            completed_at=dispatch_at,
+            error="Command expired before dispatch",
+        )
+        log.warning("[%s] Guest command %s expired before dispatch", name, command_id)
+        return
+
+    command_store.mark_dispatching(command_id, dispatch_at)
     if not power_state.is_running:
         command_store.complete(
             command_id,
@@ -1646,6 +1709,8 @@ def process_guest_command(
             completed_at=utc_now(),
             stdout=result.stdout,
             stderr=result.stderr,
+            stdout_truncated=result.stdout_truncated,
+            stderr_truncated=result.stderr_truncated,
             error=result.error or "Guest command outcome could not be confirmed",
         )
         log.error(
@@ -1664,6 +1729,8 @@ def process_guest_command(
         exit_code=result.exit_code,
         stdout=result.stdout,
         stderr=result.stderr,
+        stdout_truncated=result.stdout_truncated,
+        stderr_truncated=result.stderr_truncated,
         error=None if status == "succeeded" else "Guest command returned non-zero",
     )
     log.warning(
@@ -1687,8 +1754,10 @@ def run_once(
     vms = config.get("vms", [])
     controls = controls or {}
     pending_commands: Dict[str, Dict[str, Any]] = {}
+    busy_command_vms: set[str] = set()
     if command_store is not None:
-        retention_cutoff = datetime.now(timezone.utc) - timedelta(
+        command_now = datetime.now(timezone.utc)
+        retention_cutoff = command_now - timedelta(
             seconds=int(global_cfg.get("command_retention_seconds", 604800))
         )
         command_store.prune(
@@ -1696,27 +1765,45 @@ def run_once(
         )
         commands = command_store.list(
             statuses={"pending", "dispatching"},
-            limit=1000,
+            limit=None,
         )
         commands.sort(key=lambda item: (item["requested_at"], item["id"]))
         configured_names = {vm["name"] for vm in vms}
         for command in commands:
             if command["status"] == "dispatching":
-                command_store.complete(
-                    command["id"],
-                    status="indeterminate",
-                    completed_at=utc_now(),
-                    stdout=command.get("stdout", ""),
-                    stderr=command.get("stderr", ""),
-                    error=(
-                        "The previous monitor execution ended after dispatch; "
-                        "the guest outcome is unknown"
-                    ),
-                )
+                if _command_dispatch_stale(command, config, command_now):
+                    command_store.complete(
+                        command["id"],
+                        status="indeterminate",
+                        completed_at=utc_now(),
+                        stdout=command.get("stdout", ""),
+                        stderr=command.get("stderr", ""),
+                        error=(
+                            "The dispatch exceeded its configured timeout and "
+                            "grace period; the guest outcome is unknown"
+                        ),
+                    )
+                    if command["vm_name"] in configured_names:
+                        busy_command_vms.add(command["vm_name"])
+                        log.warning(
+                            "[%s] Guest command %s exceeded its dispatch "
+                            "window; skipping VM processing for this cycle",
+                            command["vm_name"],
+                            command["id"],
+                        )
+                elif command["vm_name"] in configured_names:
+                    busy_command_vms.add(command["vm_name"])
+                    log.info(
+                        "[%s] Guest command %s is still within its dispatch "
+                        "window; skipping overlapping VM processing",
+                        command["vm_name"],
+                        command["id"],
+                    )
         for command in commands:
             if (
                 command["status"] == "pending"
                 and command["vm_name"] in configured_names
+                and command["vm_name"] not in busy_command_vms
                 and command["vm_name"] not in pending_commands
             ):
                 pending_commands[command["vm_name"]] = command
@@ -1760,6 +1847,7 @@ def run_once(
                 ),
             )
             for vm_cfg in vms
+            if vm_cfg["name"] not in busy_command_vms
         ]
         for vm_cfg, future in futures:
             try:
