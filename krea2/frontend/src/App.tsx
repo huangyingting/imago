@@ -14,6 +14,10 @@ import {
 } from "./hooks/useViewNavigation";
 import { api } from "./lib/api";
 import type {
+  GenerationRemix,
+  PendingGenerationRemix,
+} from "./lib/generation";
+import type {
   ImagesEvent,
   Job,
   JobCounts,
@@ -54,6 +58,9 @@ export default function App() {
   });
   const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
   const galleryFocusSequence = useRef(0);
+  const [studioRemix, setStudioRemix] =
+    useState<PendingGenerationRemix | null>(null);
+  const studioRemixSequence = useRef(0);
 
   const handleOpenGallery = useCallback(
     (outputPath?: string) => {
@@ -119,16 +126,46 @@ export default function App() {
     );
   }, []);
 
+  const handleRemix = useCallback(
+    (remix: GenerationRemix) => {
+      studioRemixSequence.current += 1;
+      setStudioRemix({
+        ...remix,
+        token: studioRemixSequence.current,
+      });
+      setView("studio");
+    },
+    [setView],
+  );
+
+  const handleRemixHandled = useCallback((token: number) => {
+    setStudioRemix((current) =>
+      current?.token === token ? null : current,
+    );
+  }, []);
+
+  const handleQueueRemix = useCallback(
+    (remix: GenerationRemix) => {
+      setQueueOpen(false);
+      handleRemix(remix);
+    },
+    [handleRemix],
+  );
+
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
       setJobsVersion((version) => version + 1);
       if (event.counts) {
         setCounts(event.counts);
       }
-      const label = jobLabel(event.job);
+      const job = event.job;
+      if (!job) {
+        return;
+      }
+      const label = jobLabel(job);
       if (event.event === "running") {
         notify({
-          key: `job:${event.job.id}`,
+          key: `job:${job.id}`,
           tone: "progress",
           title: "Generating",
           description: label,
@@ -136,9 +173,9 @@ export default function App() {
         return;
       }
       if (event.event === "succeeded") {
-        const output = event.job.result?.paths?.[0] ?? null;
+        const output = job.result?.paths?.[0] ?? null;
         notify({
-          key: `job:${event.job.id}`,
+          key: `job:${job.id}`,
           tone: "success",
           title: "Image ready",
           description: label,
@@ -153,10 +190,10 @@ export default function App() {
       }
       if (event.event === "failed") {
         notify({
-          key: `job:${event.job.id}`,
+          key: `job:${job.id}`,
           tone: "error",
           title: "Generation failed",
-          description: event.job.error ?? label,
+          description: job.error ?? label,
         });
       }
     },
@@ -246,6 +283,9 @@ export default function App() {
             live={streamLive}
             status={status}
             onOpenGallery={handleOpenGallery}
+            onRemix={handleQueueRemix}
+            onNotify={notify}
+            onAccepted={handleAccepted}
           />
         </SideDrawer>
       }
@@ -254,6 +294,8 @@ export default function App() {
         <CreateView
           status={status}
           statusError={statusError}
+          remix={studioRemix}
+          onRemixHandled={handleRemixHandled}
           onAccepted={handleAccepted}
           onNotify={notify}
         />
@@ -264,6 +306,7 @@ export default function App() {
           onUpdateHandled={handleGalleryUpdateHandled}
           focus={galleryFocus}
           onFocusHandled={handleGalleryFocusHandled}
+          onRemix={handleRemix}
           onNotify={notify}
         />
       )}

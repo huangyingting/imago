@@ -7,6 +7,8 @@ import pytest
 from krea2pipe import batch, cli, jobs as jobs_module
 from krea2pipe.jobs import (
     InvalidJobRequest,
+    JobNotCancellableError,
+    JobNotFoundError,
     JobParameters,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
@@ -668,3 +670,188 @@ def test_submitted_job_reports_an_anatomy_rejection_as_its_error(
 
     assert job.state == "failed"
     assert "three attached arms" in job.error
+
+
+def test_cancelling_a_queued_job_removes_it_and_announces_it(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        events: list[tuple[str, str]] = []
+        queue.set_change_callback(
+            lambda event, job: events.append((event, job.state))
+        )
+        first = queue.submit("first prompt")
+        second = queue.submit("second prompt")
+
+        cancelled = queue.cancel(first.job_id)
+
+        assert cancelled.state == "cancelled"
+        assert cancelled.job_id == first.job_id
+        assert ("cancelled", "cancelled") in events
+        assert queue.counts() == {
+            "queued": 1,
+            "running": 0,
+            "succeeded": 0,
+            "failed": 0,
+        }
+        with pytest.raises(JobNotFoundError):
+            queue.get(first.job_id)
+
+        claimed = queue.claim_next()
+        assert claimed is not None
+        assert claimed.job_id == second.job_id
+
+
+def test_cancelling_refuses_running_and_finished_jobs(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        job = queue.submit("prompt")
+        claimed = queue.claim_next()
+        assert claimed is not None
+
+        with pytest.raises(JobNotCancellableError):
+            queue.cancel(job.job_id)
+
+        queue.complete(job.job_id, ["output/first.png"])
+        with pytest.raises(JobNotCancellableError):
+            queue.cancel(job.job_id)
+
+        assert queue.get(job.job_id).state == "succeeded"
+
+    with pytest.raises(JobNotFoundError):
+        SubmittedJobQueue(tmp_path / "other").get("0" * 32)
+
+
+def test_clearing_the_backlog_leaves_running_and_finished_work(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        running = queue.submit("running prompt")
+        queue.claim_next()
+        done = queue.submit("done prompt")
+        queue.claim_next()
+        queue.complete(done.job_id, ["output/done.png"])
+        queue.submit("waiting one")
+        queue.submit("waiting two")
+
+        assert queue.has_queued()
+        assert queue.cancel_queued() == 2
+        assert queue.cancel_queued() == 0
+        assert not queue.has_queued()
+        assert queue.counts() == {
+            "queued": 0,
+            "running": 1,
+            "succeeded": 1,
+            "failed": 0,
+        }
+        assert queue.get(running.job_id).state == "running"
+        assert queue.claim_next() is None
+
+
+def test_job_parameters_carry_a_lora_stack():
+    params = JobParameters.from_json(
+        {
+            "loras": [
+                {"name": "film grain.safetensors", "strength": 0.6},
+                {"name": "skin detail.safetensors", "strength": -0.25},
+            ]
+        }
+    )
+
+    assert params.loras == (
+        ("film grain.safetensors", 0.6),
+        ("skin detail.safetensors", -0.25),
+    )
+    assert params.as_json() == {
+        "loras": [
+            {"name": "film grain.safetensors", "strength": 0.6},
+            {"name": "skin detail.safetensors", "strength": -0.25},
+        ]
+    }
+
+
+def test_job_parameters_round_trip_a_lora_stack():
+    original = JobParameters.from_json(
+        {"loras": [{"name": "a.safetensors", "strength": 1.0}]}
+    )
+
+    assert JobParameters.from_json(original.as_json()) == original
+
+
+def test_job_parameters_apply_a_lora_stack_in_listed_order():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs")
+
+    cfg = JobParameters(
+        loras=(("a.safetensors", 0.4), ("b.safetensors", 0.9))
+    ).apply(base, "p", "")
+
+    assert cfg.resolve_loras() == [
+        ("a.safetensors", 0.4),
+        ("b.safetensors", 0.9),
+    ]
+
+
+def test_an_empty_lora_stack_disables_every_adapter():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs")
+    assert base.resolve_loras(), "the default config ships an adapter"
+
+    cfg = JobParameters(loras=()).apply(base, "p", "")
+
+    assert cfg.resolve_loras() == []
+
+
+def test_an_absent_lora_stack_inherits_the_service_adapters():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs")
+
+    cfg = JobParameters().apply(base, "p", "")
+
+    assert cfg.resolve_loras() == base.resolve_loras()
+
+
+@pytest.mark.parametrize(
+    ("stack", "message"),
+    [
+        ("film.safetensors", "must be an array"),
+        ([{"name": "a.safetensors"}], "requires a name and a strength"),
+        (["a.safetensors"], r"loras\[0\] must be a JSON object"),
+        (
+            [{"name": "a.safetensors", "strength": 1, "clip": 1}],
+            "unknown params.loras",
+        ),
+        (
+            [{"name": "../escape.safetensors", "strength": 1}],
+            "must be a model ID, not a path",
+        ),
+        (
+            [{"name": "sub/dir.safetensors", "strength": 1}],
+            "must be a model ID, not a path",
+        ),
+        (
+            [{"name": "a.safetensors", "strength": "strong"}],
+            "must be a finite number",
+        ),
+        (
+            [{"name": "a.safetensors", "strength": 9}],
+            "strength must be between",
+        ),
+        (
+            [
+                {"name": "a.safetensors", "strength": 1},
+                {"name": "a.safetensors", "strength": 0.5},
+            ],
+            "listed more than once",
+        ),
+        (
+            [{"name": f"{index}.safetensors", "strength": 1} for index in range(9)],
+            "at most 8 adapters",
+        ),
+    ],
+)
+def test_job_parameters_reject_an_invalid_lora_stack(stack, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobParameters.from_json({"loras": stack})
+
+
+def test_effective_job_parameters_report_the_resolved_lora_stack():
+    cfg = WorkflowConfig(
+        loras=[("kept.safetensors", 0.7), ("muted.safetensors", 0.0)]
+    )
+
+    assert JobParameters.effective_json(cfg)["loras"] == [
+        {"name": "kept.safetensors", "strength": 0.7}
+    ]

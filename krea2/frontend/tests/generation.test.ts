@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { serializeJobSubmission } from "../src/lib/api";
 import {
+  generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
   MAX_UINT64,
   validateGenerationForm,
@@ -16,9 +17,10 @@ describe("validateGenerationForm", () => {
     });
 
     expect(result.errors).toEqual({});
+    // The step slider always holds a value, so steps are always explicit.
     expect(result.payload).toEqual({
       prompt: "soft editorial portrait",
-      params: { anatomy_review: false },
+      params: { anatomy_review: false, steps: 8 },
     });
   });
 
@@ -46,7 +48,7 @@ describe("validateGenerationForm", () => {
       prompt: "A quiet mountain observatory at dusk",
       width: "1344",
       height: "768",
-      steps: "18",
+      steps: "12",
       seed: "18446744073709551615",
       model: "moodyKrea2Mix_v50BF16.safetensors",
       negativePrompt: "text, watermark",
@@ -57,6 +59,7 @@ describe("validateGenerationForm", () => {
       negativeGuidanceSteps: "5",
       anatomyReview: true,
       outputSubdir: "editorial/dusk",
+      loras: [{ name: "grain.safetensors", strength: 0.65 }],
     });
 
     expect(result.errors).toEqual({});
@@ -65,7 +68,7 @@ describe("validateGenerationForm", () => {
       params: {
         width: 1344,
         height: 768,
-        steps: 18,
+        steps: 12,
         seed: MAX_UINT64,
         model: "moodyKrea2Mix_v50BF16.safetensors",
         negative_prompt: "text, watermark",
@@ -75,6 +78,7 @@ describe("validateGenerationForm", () => {
         negative_guidance_strength: 0.35,
         negative_guidance_steps: 5,
         anatomy_review: true,
+        loras: [{ name: "grain.safetensors", strength: 0.65 }],
       },
       output: { subdir: "editorial/dusk" },
     });
@@ -105,7 +109,7 @@ describe("validateGenerationForm", () => {
       steps: "101",
     });
     expect(oversized.errors.dimensions).toMatch(/cannot exceed 4,096 px/i);
-    expect(oversized.errors.steps).toMatch(/between 1 and 100/i);
+    expect(oversized.errors.steps).toMatch(/between 6 and 12/i);
   });
 
   it("validates negative guidance and safe relative output paths", () => {
@@ -133,7 +137,11 @@ describe("validateGenerationForm", () => {
     expect(result.errors).toEqual({});
     expect(result.payload).toEqual({
       prompt: "test",
-      params: { negative_guidance_strength: 0.4, anatomy_review: false },
+      params: {
+        negative_guidance_strength: 0.4,
+        anatomy_review: false,
+        steps: 8,
+      },
     });
   });
 });
@@ -148,5 +156,94 @@ describe("serializeJobSubmission", () => {
     expect(serialized).toBe(
       '{"prompt":"exact seed","params":{"seed":18446744073709551615}}',
     );
+  });
+});
+
+describe("generationRemixFromMetadata", () => {
+  it("restores reproducible settings while keeping submission explicit", () => {
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: {
+          positive: "  a quiet observatory at dusk  ",
+          negative: "text, watermark",
+        },
+        models: {
+          diffusion: "moodyKrea2Mix_v50BF16.safetensors",
+        },
+        base: {
+          width: 1344,
+          height: 768,
+          steps: 18,
+          seed: "18446744073709551615",
+          cfg: 1,
+          sampler: "er_sde",
+          scheduler: "simple",
+          negative_guidance: {
+            strength: 0.35,
+            steps: 5,
+          },
+          anatomy_review: { enabled: true },
+        },
+      },
+      "editorial/result.jpg",
+    );
+
+    expect(remix).toEqual({
+      source: "editorial/result.jpg",
+      values: {
+        prompt: "a quiet observatory at dusk",
+        negativePrompt: "text, watermark",
+        width: "1344",
+        height: "768",
+        // 18 is outside the composer's slider band, so it is clamped rather
+        // than dropped or left unrepresentable.
+        steps: "12",
+        seed: "18446744073709551615",
+        cfg: "1",
+        sampler: "er_sde",
+        scheduler: "simple",
+        model: "moodyKrea2Mix_v50BF16.safetensors",
+        negativeGuidanceStrength: "0.35",
+        negativeGuidanceSteps: "5",
+        anatomyReview: false,
+      },
+    });
+    expect(
+      validateGenerationForm({
+        ...INITIAL_GENERATION_FORM,
+        ...remix?.values,
+      }).errors,
+    ).toEqual({});
+  });
+
+  it("omits incompatible legacy values instead of creating an invalid form", () => {
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: { positive: "safe prompt" },
+        models: { diffusion: "../private/model.safetensors" },
+        base: {
+          width: 1025,
+          height: 1024,
+          steps: 101,
+          seed: "18446744073709551616",
+          cfg: 0,
+          sampler: "removed_sampler",
+          scheduler: "removed_scheduler",
+          negative_guidance: { strength: 4, steps: 200 },
+        },
+      },
+      "legacy.jpg",
+    );
+
+    expect(remix?.values).toEqual({
+      prompt: "safe prompt",
+      anatomyReview: false,
+    });
+  });
+
+  it("does not offer remixing when no usable positive prompt exists", () => {
+    expect(
+      generationRemixFromMetadata({ prompt: { negative: "blur" } }, "x.jpg"),
+    ).toBeNull();
   });
 });

@@ -1,9 +1,38 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
-import type { GenerationDefaults } from "../src/types/api";
+import type { PendingGenerationRemix } from "../src/lib/generation";
+import type { ComposerOptions, GenerationDefaults } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
 import { render } from "./harness";
+
+const OPTIONS: ComposerOptions = {
+  sizes: [
+    {
+      ratio: "1:1",
+      label: "Square",
+      width: 2048,
+      height: 2048,
+      orientation: "square",
+    },
+    {
+      ratio: "2:3",
+      label: "Portrait Photo",
+      width: 1376,
+      height: 2048,
+      orientation: "portrait",
+    },
+    {
+      ratio: "16:9",
+      label: "Widescreen",
+      width: 2048,
+      height: 1152,
+      orientation: "landscape",
+    },
+  ],
+  models: ["krea2-flux.safetensors", "turbo.safetensors"],
+  loras: ["grain.safetensors", "skin.safetensors"],
+};
 
 const DEFAULTS: GenerationDefaults = {
   params: {
@@ -19,15 +48,22 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: false,
+    loras: [{ name: "grain.safetensors", strength: 0.5 }],
   },
   output: { subdir: "" },
+  options: OPTIONS,
 };
 
-function view() {
+function view(
+  remix: PendingGenerationRemix | null = null,
+  onRemixHandled: (token: number) => void = () => {},
+) {
   return (
     <CreateView
       status={null}
       statusError={null}
+      remix={remix}
+      onRemixHandled={onRemixHandled}
       onAccepted={() => {}}
       onNotify={() => {}}
     />
@@ -42,9 +78,13 @@ function field<T extends HTMLElement>(container: HTMLElement, id: string) {
   return node;
 }
 
-async function mount(resolve: () => Promise<GenerationDefaults>) {
+async function mount(
+  resolve: () => Promise<GenerationDefaults>,
+  remix: PendingGenerationRemix | null = null,
+  onRemixHandled: (token: number) => void = () => {},
+) {
   vi.spyOn(api, "defaults").mockImplementation(resolve);
-  const harness = render(view());
+  const harness = render(view(remix, onRemixHandled));
   await harness.act(async () => {
     await Promise.resolve();
   });
@@ -55,13 +95,13 @@ describe("CreateView defaults", () => {
   it("fills the form with the values the service would have used", async () => {
     const harness = await mount(async () => DEFAULTS);
 
-    expect(field<HTMLInputElement>(harness.container, "width").value).toBe(
-      "2048",
+    // 28 steps cannot be shown on a 6-12 slider, so the form clamps it.
+    expect(field<HTMLInputElement>(harness.container, "steps").value).toBe(
+      "12",
     );
-    expect(field<HTMLInputElement>(harness.container, "height").value).toBe(
-      "2048",
+    expect(field(harness.container, "size-preset").textContent).toContain(
+      "1:1",
     );
-    expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("28");
 
     await harness.act(async () => {
       harness.container
@@ -93,39 +133,83 @@ describe("CreateView defaults", () => {
     harness.unmount();
   });
 
-  it("keeps the seed on random so every job draws a fresh one", async () => {
+  it("offers no seed or manual size entry at all", async () => {
     const harness = await mount(async () => DEFAULTS);
 
-    expect(field<HTMLInputElement>(harness.container, "seed").value).toBe(
-      "random",
-    );
+    expect(harness.container.querySelector("#seed")).toBeNull();
+    expect(harness.container.querySelector("#width")).toBeNull();
+    expect(harness.container.querySelector("#height")).toBeNull();
+    expect(harness.container.querySelector(".dimension-fields")).toBeNull();
     harness.unmount();
   });
 
-  it("shows the service dimensions as the default size preset", async () => {
+  it("offers every framing the service publishes at one long side", async () => {
     const harness = await mount(async () => DEFAULTS);
 
-    const preset = field(harness.container, "size-preset");
-    expect(preset.textContent).toContain("Service default");
     await harness.act(async () => {
-      (preset as HTMLButtonElement).click();
+      field<HTMLButtonElement>(harness.container, "size-preset").click();
     });
-    // The menu is portalled to the body so no panel can clip it.
-    const options = [...document.querySelectorAll(".select__option")].map(
-      (node) => node.textContent,
-    );
-    expect(options[0]).toBe("Service default2048 × 2048");
+    const framings = [
+      ...document.querySelectorAll(".select__option"),
+    ].map((node) => node.textContent);
+
+    // The glyph carries the framing's shape, so the descriptive name is
+    // dropped entirely: an option is a ratio and its exact pixel size.
+    expect(framings).toEqual([
+      "1:12048 × 2048",
+      "2:31376 × 2048",
+      "16:92048 × 1152",
+    ]);
+    expect(
+      [...document.querySelectorAll(".select__menu .ratio-glyph")].map((node) =>
+        node.getAttribute("data-ratio"),
+      ),
+    ).toEqual(["1:1", "2:3", "16:9"]);
+    for (const preset of OPTIONS.sizes) {
+      expect(Math.max(preset.width, preset.height)).toBe(2_048);
+    }
     harness.unmount();
   });
 
-  it("leaves the form blank when the service predates the endpoint", async () => {
+  it("picks a framing without ever touching a pixel field", async () => {
+    const harness = await mount(async () => DEFAULTS);
+
+    await harness.act(async () => {
+      field<HTMLButtonElement>(harness.container, "size-preset").click();
+    });
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLElement>(".select__option")]
+        .find((option) => option.textContent?.includes("16:9"))
+        ?.click();
+    });
+
+    expect(field(harness.container, "size-preset").textContent).toContain(
+      "16:9",
+    );
+    expect(harness.container.textContent).toContain("2048 × 1152");
+    harness.unmount();
+  });
+
+  it("moves steps with a slider bounded to the tuned band", async () => {
+    const harness = await mount(async () => DEFAULTS);
+
+    const steps = field<HTMLInputElement>(harness.container, "steps");
+
+    expect(steps.type).toBe("range");
+    expect(steps.min).toBe("6");
+    expect(steps.max).toBe("12");
+    harness.unmount();
+  });
+
+  it("starts on the tuned step default without a service", async () => {
     const harness = await mount(async () => {
       throw new Error("404 not found");
     });
 
-    expect(field<HTMLInputElement>(harness.container, "width").value).toBe("");
-    expect(field(harness.container, "size-preset").textContent).toContain(
-      "Custom",
+    expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("8");
+    expect(harness.container.querySelector("#size-preset")).toBeNull();
+    expect(harness.container.textContent).toContain(
+      "does not publish framings",
     );
     harness.unmount();
   });
@@ -165,11 +249,59 @@ describe("CreateView defaults", () => {
 
   it("does not render a native select anywhere in the composer", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".advanced__toggle")
+        ?.click();
+    });
 
     expect(harness.container.querySelectorAll("select")).toHaveLength(0);
     expect(
       harness.container.querySelectorAll('[role="combobox"]').length,
     ).toBeGreaterThan(0);
+    harness.unmount();
+  });
+
+  it("layers a Gallery remix over defaults without submitting it", async () => {
+    const handled = vi.fn();
+    const submit = vi.spyOn(api, "submitJob");
+    const harness = await mount(
+      async () => DEFAULTS,
+      {
+        token: 7,
+        source: "editorial/remix-me.jpg",
+        values: {
+          prompt: "remixed editorial portrait",
+          width: "1344",
+          height: "768",
+          seed: "18446744073709551615",
+          negativePrompt: "",
+          sampler: "er_sde",
+        },
+      },
+      handled,
+    );
+
+    expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe(
+      "remixed editorial portrait",
+    );
+    // 1344 x 768 is not one of the offered framings, so it gets its own entry
+    // instead of leaving the control looking unset.
+    expect(field(harness.container, "size-preset").textContent).toContain(
+      "Custom",
+    );
+    expect(harness.container.textContent).toContain("1344 × 768");
+    // The seed survives for reproducibility even though it has no input.
+    expect(harness.container.textContent).toContain(
+      "Seed 18446744073709551615 restored",
+    );
+    expect(
+      field<HTMLTextAreaElement>(harness.container, "negative-prompt").value,
+    ).toBe("");
+    expect(harness.container.textContent).toContain("Remixing remix-me.jpg");
+    expect(harness.container.querySelector("#advanced-controls")).not.toBeNull();
+    expect(handled).toHaveBeenCalledWith(7);
+    expect(submit).not.toHaveBeenCalled();
     harness.unmount();
   });
 });
