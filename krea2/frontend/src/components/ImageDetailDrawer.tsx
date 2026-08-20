@@ -21,8 +21,11 @@ import {
   useState,
 } from "react";
 
+import { createPortal } from "react-dom";
+
 import type { NotificationInput } from "../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../hooks/useOverlay";
+import { useSwipe } from "../hooks/useSwipe";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
   generationRemixFromMetadata,
@@ -207,6 +210,12 @@ export function ImageDetailDrawer({
   const deletingRef = useRef(false);
   const handlersRef = useRef({ onClose, onPrevious, onNext });
   handlersRef.current = { onClose, onPrevious, onNext };
+  // Touch users get the same paging the arrow keys give the desktop.
+  const swipe = useSwipe({
+    onSwipeLeft: onNext,
+    onSwipeRight: onPrevious,
+    disabled: deleting,
+  });
   const summary = useMemo(
     () => summarizeMetadata(metadata, image),
     [image, metadata],
@@ -393,7 +402,11 @@ export function ImageDetailDrawer({
     }
   };
 
-  return (
+  /* Portalled to the body because the view wrapper animates a transform, and a
+     transformed ancestor makes `position: fixed` resolve against that ancestor
+     instead of the viewport — which parked this dialog below the fold and
+     stretched it to the height of the gallery. */
+  return createPortal(
     <div
       className="lightbox"
       onMouseDown={(event) => {
@@ -604,7 +617,7 @@ export function ImageDetailDrawer({
           </div>
         )}
 
-        <div className="image-detail__stage">
+        <div className="image-detail__stage" {...swipe}>
           {(onPrevious || onNext) && (
             <>
               <Tooltip label="Previous image (←)" placement="right">
@@ -875,6 +888,7 @@ export function ImageDetailDrawer({
           )}
         </aside>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

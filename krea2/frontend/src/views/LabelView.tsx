@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { useNotifications } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
@@ -293,7 +294,9 @@ function LabelPreview({
   useScrollLock(true);
   useDialogFocus(true, onClose, dialogRef);
 
-  return (
+  // Same containing-block trap as the detail dialog: the animated view wrapper
+  // would otherwise capture this fixed overlay.
+  return createPortal(
     <div
       className="lightbox"
       onMouseDown={(event) => {
@@ -375,6 +378,7 @@ function LabelPreview({
           />
         </div>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -87,3 +87,11 @@ export function render(element: ReactNode): RenderHarness {
     },
   };
 }
+
+/**
+ * Overlays portal to the body to escape the animated view wrapper, so dialog
+ * queries have to run against the document rather than the mount container.
+ */
+export function overlay(): HTMLElement {
+  return document.body;
+}

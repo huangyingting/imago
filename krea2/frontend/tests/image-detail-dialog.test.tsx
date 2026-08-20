@@ -4,7 +4,7 @@ import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { api } from "../src/lib/api";
 import type { NotificationInput } from "../src/hooks/useNotifications";
 import type { GenerationData, ImageRecord } from "../src/types/api";
-import { render, type RenderHarness } from "./harness";
+import { overlay, render, type RenderHarness } from "./harness";
 
 const record: ImageRecord = {
   id: "abc123",
@@ -40,14 +40,14 @@ function drawer(onNotify: (input: NotificationInput) => void = () => {}) {
   );
 }
 
-function panelText(harness: RenderHarness) {
-  return harness.container.querySelector(".prompt-panel")?.textContent ?? "";
+function panelText(_harness: RenderHarness) {
+  return overlay().querySelector(".prompt-panel")?.textContent ?? "";
 }
 
-function buttonWithText(harness: RenderHarness, text: string) {
-  return [
-    ...harness.container.querySelectorAll<HTMLButtonElement>("button"),
-  ].find((button) => button.textContent?.trim() === text);
+function buttonWithText(_harness: RenderHarness, text: string) {
+  return [...overlay().querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === text,
+  );
 }
 
 beforeEach(() => {
@@ -79,7 +79,7 @@ describe("Image detail dialog", () => {
     });
 
     await harness.act(async () => {
-      harness.container
+      overlay()
         .querySelector<HTMLButtonElement>(".image-detail__path")
         ?.click();
       await Promise.resolve();
@@ -99,14 +99,14 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
-    expect(harness.container.querySelectorAll(".prompt-panel")).toHaveLength(1);
+    expect(overlay().querySelectorAll(".prompt-panel")).toHaveLength(1);
     expect(panelText(harness)).toContain("A quiet harbour.");
     expect(
-      harness.container.querySelector('[aria-label="Prompt source"]'),
+      overlay().querySelector('[aria-label="Prompt source"]'),
     ).toBeNull();
 
     await harness.act(async () => {
-      harness.container
+      overlay()
         .querySelector<HTMLButtonElement>('[aria-label="Describe this image"]')
         ?.click();
       await Promise.resolve();
@@ -116,7 +116,7 @@ describe("Image detail dialog", () => {
     });
 
     expect(
-      harness.container.querySelector<HTMLTextAreaElement>(
+      overlay().querySelector<HTMLTextAreaElement>(
         '[aria-label="Described prompt"]',
       )?.value,
     ).toBe("A calm harbour at dawn.");
@@ -129,7 +129,7 @@ describe("Image detail dialog", () => {
 
     expect(panelText(harness)).toContain("A quiet harbour.");
     expect(
-      harness.container.querySelector('[aria-label="Described prompt"]'),
+      overlay().querySelector('[aria-label="Described prompt"]'),
     ).toBeNull();
     harness.unmount();
   });
@@ -141,18 +141,18 @@ describe("Image detail dialog", () => {
     });
 
     await harness.act(async () => {
-      harness.container
+      overlay()
         .querySelector<HTMLButtonElement>('[aria-label="Delete image"]')
         ?.click();
       await Promise.resolve();
     });
 
     const confirmation =
-      harness.container.querySelector(".delete-confirmation");
+      overlay().querySelector(".delete-confirmation");
     expect(confirmation).not.toBeNull();
     expect(confirmation?.closest(".image-detail__drawer")).toBeNull();
     expect(
-      harness.container.querySelector(".delete-confirmation .button--danger"),
+      overlay().querySelector(".delete-confirmation .button--danger"),
     ).not.toBeNull();
     harness.unmount();
   });
@@ -164,11 +164,11 @@ describe("Image detail dialog", () => {
     });
 
     const labels = [
-      ...harness.container.querySelectorAll(".metadata-grid dt"),
+      ...overlay().querySelectorAll(".metadata-grid dt"),
     ].map((node) => node.textContent);
     expect(labels).not.toContain("Dimensions");
     expect(labels).not.toContain("Rendered at");
-    expect(harness.container.querySelector(".file-facts")).toBeNull();
+    expect(overlay().querySelector(".file-facts")).toBeNull();
     harness.unmount();
   });
 });

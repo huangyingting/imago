@@ -1068,7 +1068,24 @@ control, so the settings that matter stay on screen together; the hint text is
 still attached with `aria-describedby`, so assistive technology reads it
 whether or not the bubble is open. Together these roughly halve the rail's
 scroll height. Dropdown menus are rendered in a
-portal, so no panel can clip them. Nothing floats over the canvas, so the
+portal, so no panel can clip them. Every overlay is portalled to the document
+body for a second reason as well: the view wrapper animates a transform, and a
+transformed ancestor becomes the containing block for `position: fixed`, which
+otherwise anchored a dialog to the scrolled page instead of the viewport and
+stretched it to the full height of the gallery.
+
+On a phone the image dialog stops trying to hold a title and nine controls on
+one line: the tools drop to a row of their own and spread across it, so nothing
+is pushed past the clipped edge of the dialog, and the group dividers give way
+to the spacing that now separates them. Images can be paged by swiping the
+picture sideways as well as by the arrows and arrow keys. A swipe has to travel
+at least 56 px and be clearly more sideways than vertical, so a tap on a control
+and a vertical scroll of the details below both still do what they say; mouse
+drags are ignored so text selection keeps working. Controls sized for a dense
+desktop rail — the segmented filters, the flag and favourite badges, the small
+buttons — grow to a 36 px minimum wherever the pointer is coarse, and the
+label info affordance keeps its glyph size while its pressable area extends
+past it, so the inspector rows keep their alignment. Nothing floats over the canvas, so the
 workspace below the bar is entirely content. Legacy `#create` and `#queue` links still
 resolve, with `#queue` opening the drawer. Every hint uses an in-app tooltip
 instead of the platform `title` bubble, so hints appear instantly and share the

@@ -4,7 +4,7 @@ import { api } from "../src/lib/api";
 import type { NotificationInput } from "../src/hooks/useNotifications";
 import type { ImageRecord } from "../src/types/api";
 import { GalleryView } from "../src/views/GalleryView";
-import { render, type RenderHarness } from "./harness";
+import { overlay, render, type RenderHarness } from "./harness";
 
 function image(id: string): ImageRecord {
   return {
@@ -57,8 +57,7 @@ function selectionButton(harness: RenderHarness, label: string) {
 
 async function enterSelection(harness: RenderHarness) {
   await harness.act(async () => {
-    harness.container
-      .querySelector<HTMLButtonElement>('[aria-label="Select images"]')
+    harness.container.querySelector<HTMLButtonElement>('[aria-label="Select images"]')
       ?.click();
     await Promise.resolve();
   });
@@ -117,7 +116,7 @@ describe("Gallery selection", () => {
     expect(cards(harness)[1]?.getAttribute("aria-pressed")).toBe("true");
     expect(cards(harness)[3]?.getAttribute("aria-pressed")).toBe("false");
     // Selecting must never open the detail drawer.
-    expect(harness.container.querySelector(".image-detail")).toBeNull();
+    expect(overlay().querySelector(".image-detail")).toBeNull();
 
     await harness.act(async () => {
       selectionButton(harness, "Delete")?.click();
@@ -204,7 +203,7 @@ describe("Gallery selection", () => {
       cards(harness)[0]?.click();
       await Promise.resolve();
     });
-    expect(harness.container.querySelector(".image-detail")).not.toBeNull();
+    expect(overlay().querySelector(".image-detail")).not.toBeNull();
     harness.unmount();
   });
 });
@@ -231,8 +230,7 @@ describe("Gallery favourites", () => {
     );
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".gallery-card__favorite")
+      harness.container.querySelector<HTMLButtonElement>(".gallery-card__favorite")
         ?.click();
       await Promise.resolve();
     });
@@ -240,8 +238,7 @@ describe("Gallery favourites", () => {
     expect(setFavorite).toHaveBeenCalledWith("one", true);
     // The tile flips before the service answers.
     expect(
-      harness.container
-        .querySelector(".gallery-card__favorite")
+      harness.container.querySelector(".gallery-card__favorite")
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
 
@@ -251,8 +248,7 @@ describe("Gallery favourites", () => {
     });
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[aria-label="Show saved images only"]')
+      harness.container.querySelector<HTMLButtonElement>('[aria-label="Show saved images only"]')
         ?.click();
       await Promise.resolve();
     });
@@ -279,8 +275,7 @@ describe("Gallery favourites", () => {
     });
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
+      harness.container.querySelector<HTMLButtonElement>(
           '[aria-label="Show saved images only"]',
         )
         ?.click();
@@ -296,8 +291,7 @@ describe("Gallery favourites", () => {
       favorites: 0,
     });
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".gallery-card__favorite")
+      harness.container.querySelector<HTMLButtonElement>(".gallery-card__favorite")
         ?.click();
       await Promise.resolve();
     });
@@ -325,15 +319,13 @@ describe("Gallery favourites", () => {
     vi.spyOn(api, "setFavorite").mockRejectedValue(new Error("disk is full"));
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".gallery-card__favorite")
+      harness.container.querySelector<HTMLButtonElement>(".gallery-card__favorite")
         ?.click();
       await Promise.resolve();
     });
 
     expect(
-      harness.container
-        .querySelector(".gallery-card__favorite")
+      harness.container.querySelector(".gallery-card__favorite")
         ?.getAttribute("aria-pressed"),
     ).toBe("false");
     expect(notes[0]?.title).toBe("Could not save the image");

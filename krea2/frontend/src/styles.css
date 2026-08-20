@@ -4282,6 +4282,54 @@ textarea {
   }
 }
 
+/* The bar packs a title and nine controls into a row that a phone cannot
+   hold: the tools were pinned at their natural width, which squeezed the
+   title to nothing and pushed the trailing buttons — Close included — past
+   the clipped edge of the dialog. Below this width the tools take a row of
+   their own and spread across it. */
+@media (max-width: 720px) {
+  .image-detail__bar {
+    flex-wrap: wrap;
+    gap: 10px;
+    row-gap: 9px;
+    padding: 10px 12px;
+  }
+
+  .image-detail__title {
+    flex: 1 1 0;
+  }
+
+  .image-detail__tools {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* Spacing separates the groups once the row is full width, so the rules
+     would only add clutter. */
+  .image-detail__tool-divider {
+    display: none;
+  }
+
+  .image-detail__stage {
+    /* Vertical drags still belong to the page; horizontal ones page images. */
+    touch-action: pan-y;
+  }
+}
+
+/* Coarse pointers need a target they can hit without aiming. */
+@media (hover: none) and (max-width: 720px) {
+  .image-detail__tools .icon-button {
+    width: 42px;
+    height: 42px;
+  }
+
+  .image-detail__remix {
+    min-height: 42px;
+  }
+}
+
 @media (max-width: 1080px) {
   .status__lane {
     display: none;
@@ -4708,5 +4756,38 @@ textarea {
 
   .labelling-preview__tools .button {
     flex: 1;
+  }
+}
+
+/* A finger is far less precise than a cursor, so the controls that were sized
+   for a dense desktop rail get a usable target on touch. The desktop density
+   is left alone: these only apply where there is no hover. */
+@media (hover: none) {
+  .segmented__option {
+    min-height: 36px;
+    padding-inline: 15px;
+  }
+
+  .labelling__flag,
+  .gallery-card__favorite {
+    width: 36px;
+    height: 36px;
+  }
+
+  .button--small,
+  .field__label-action {
+    min-height: 36px;
+  }
+
+  /* The glyph keeps its size — and so does the row it sits in — while the
+     pressable area grows past it. */
+  .field__info {
+    position: relative;
+  }
+
+  .field__info::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
   }
 }
