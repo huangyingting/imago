@@ -7,15 +7,21 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /** Keep in sync with the `.select__menu` max-height in the stylesheet. */
 const MENU_MAX_HEIGHT = 250;
 
+/** Breathing room kept between the menu and the viewport edge. */
+const EDGE = 8;
+
 export interface SelectOption {
   value: string;
   label: string;
   hint?: string;
+  /** Shown before the label in both the trigger and the menu. */
+  icon?: ReactNode;
 }
 
 interface SelectProps {
@@ -87,8 +93,26 @@ export function Select({
       menu.scrollHeight > 0 ? menu.scrollHeight + 12 : MENU_MAX_HEIGHT;
     const wanted = Math.min(MENU_MAX_HEIGHT, content);
     const up = below < wanted && above > below;
-    menu.style.setProperty("--menu-x", `${Math.round(rect.left)}px`);
-    menu.style.setProperty("--menu-w", `${Math.round(rect.width)}px`);
+    /* A trigger sitting in a narrow inspector column must not force its menu
+       to truncate, so the menu measures its own content and only grows. */
+    // Measuring from the left edge keeps the natural width independent of
+    // wherever the menu last sat, which would otherwise clamp it early.
+    menu.style.setProperty("--menu-x", "0px");
+    menu.style.setProperty("--menu-w", "auto");
+    const room = window.innerWidth - EDGE * 2;
+    const width = Math.min(
+      room,
+      Math.max(Math.round(rect.width), Math.ceil(menu.getBoundingClientRect().width)),
+    );
+    // Growing to the right would run off screen for a rail-mounted control, so
+    // a menu wider than its trigger hangs from the trigger's right edge.
+    let x = rect.left;
+    if (x + width > window.innerWidth - EDGE) {
+      x = rect.right - width;
+    }
+    x = Math.max(EDGE, Math.min(x, window.innerWidth - width - EDGE));
+    menu.style.setProperty("--menu-x", `${Math.round(x)}px`);
+    menu.style.setProperty("--menu-w", `${width}px`);
     menu.style.setProperty(
       "--menu-y",
       `${Math.round(up ? rect.top - 6 : rect.bottom + 6)}px`,
@@ -219,7 +243,10 @@ export function Select({
         onClick={() => (open ? close(false) : openAt(selectedIndex))}
         onKeyDown={handleKeyDown}
       >
-        <span className={selected ? "" : "select__placeholder"}>
+        {selected?.icon}
+        <span
+          className={`select__current ${selected ? "" : "select__placeholder"}`.trim()}
+        >
           {selected ? selected.label : placeholder}
         </span>
         <ChevronDown size={16} aria-hidden="true" />
@@ -246,8 +273,9 @@ export function Select({
                 onMouseEnter={() => setActive(index)}
                 onClick={() => commit(index)}
               >
+                {option.icon}
                 <span>
-                  {option.label}
+                  <span className="select__label">{option.label}</span>
                   {option.hint && <small>{option.hint}</small>}
                 </span>
                 {option.value === value && (

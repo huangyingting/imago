@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
+  api,
   parseApiError,
   parseApiJson,
 } from "../src/lib/api";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("parseApiError", () => {
   it("extracts the structured service error code and message", () => {
@@ -60,6 +65,143 @@ describe("parseApiJson", () => {
     ).toEqual({
       images: [{ id: "abc", revision: "def" }],
       next_cursor: null,
+    });
+  });
+
+  describe("image API", () => {
+    it("encodes search, origin, and pagination filters", async () => {
+      const request = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ images: [], next_cursor: null, total: 0 }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+      vi.stubGlobal("fetch", request);
+
+      await api.images(25, "abc123", undefined, {
+        query: "  silver aurora  ",
+        origin: "job",
+      });
+
+      expect(request).toHaveBeenCalledWith(
+        "/v1/images?limit=25&cursor=abc123&q=silver+aurora&origin=job",
+        expect.objectContaining({
+          credentials: "same-origin",
+        }),
+      );
+    });
+
+    it("uploads an image as raw bytes for Qwen description", async () => {
+      const request = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            description: "A reusable prompt.",
+            image: { width: 1, height: 1 },
+            model: "qwen",
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+      vi.stubGlobal("fetch", request);
+      const image = new File(["image"], "reference.webp", {
+        type: "image/webp",
+      });
+
+      await api.describeImage(image);
+
+      const [path, init] = request.mock.calls[0] as [string, RequestInit];
+      expect(path).toBe("/v1/images/describe");
+      expect(init.method).toBe("POST");
+      expect(init.body).toBe(image);
+      expect(new Headers(init.headers).get("Content-Type")).toBe(
+        "image/webp",
+      );
+    });
+
+    it("describes a catalog image without re-uploading its bytes", async () => {
+      const request = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            description: "A reusable prompt.",
+            image: { width: 1, height: 1 },
+            model: "qwen",
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+      vi.stubGlobal("fetch", request);
+
+      await api.describeCatalogImage("abc123");
+
+      const [path, init] = request.mock.calls[0] as [string, RequestInit];
+      expect(path).toBe("/v1/images/abc123/describe");
+      expect(init.method).toBe("POST");
+      expect(init.body).toBeUndefined();
+    });
+
+    it("posts the identifiers for a bulk delete", async () => {
+      const request = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ deleted: ["a"], missing: [], failed: [] }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+      vi.stubGlobal("fetch", request);
+
+      const response = await api.deleteImages(["a", "b"]);
+
+      const [path, init] = request.mock.calls[0] as [string, RequestInit];
+      expect(path).toBe("/v1/images/delete");
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(String(init.body))).toEqual({ ids: ["a", "b"] });
+      expect(response.deleted).toEqual(["a"]);
+    });
+
+    it("returns the archive as a blob and surfaces service errors", async () => {
+      const archive = vi.fn().mockResolvedValue(
+        new Response("zip-bytes", {
+          status: 200,
+          headers: { "Content-Type": "application/zip" },
+        }),
+      );
+      vi.stubGlobal("fetch", archive);
+
+      const blob = await api.archiveImages(["a"]);
+      expect(await blob.text()).toBe("zip-bytes");
+      const [path, init] = archive.mock.calls[0] as [string, RequestInit];
+      expect(path).toBe("/v1/images/archive");
+      expect(JSON.parse(String(init.body))).toEqual({ ids: ["a"] });
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              error: { code: "archive_too_large", message: "Too big." },
+            }),
+            {
+              status: 413,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
+        ),
+      );
+
+      await expect(api.archiveImages(["a"])).rejects.toMatchObject({
+        code: "archive_too_large",
+      });
     });
   });
 });

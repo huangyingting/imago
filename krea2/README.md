@@ -1010,9 +1010,12 @@ including advanced generation overrides, live worker progress, durable recent
 jobs, generation metadata, downloads, guarded image deletion, and a Label view
 for building the anatomy defect set described above. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
-have applied, so the form shows real numbers instead of "Default" placeholders;
-the seed stays `random` because that is the configured value, and a reset link
-restores the published defaults after an edit. Composing and watching share one
+have applied, so the form shows real numbers instead of "Default" placeholders,
+and a reset link restores the published defaults after an edit. The same
+response carries an `options` block describing what this deployment can
+actually offer, so the composer only presents choices the service can honour:
+the framing chips, the installed diffusion checkpoints, and the installed
+LoRAs are all read from the running service rather than hard-coded. Composing and watching share one
 page: a single sticky top bar carries navigation together with service state,
 the current stage, and background lane progress drawn as a hairline along its
 bottom edge, and its Queue button opens a right-side drawer with the source or
@@ -1022,15 +1025,63 @@ notification instead of sliding a panel over the composer. When a render
 finishes, its notification is itself the button: clicking anywhere on the
 message opens the gallery with that image already on screen in the viewer. Queue rows lead
 with what the job produced — size, steps, seed, runtime, and output filenames —
-and expand for the prompt, timings, and the rest of the settings. The composer
+and expand for the prompt, timings, and the rest of the settings. An expanded row
+can send its prompt and settings back to the composer, retry a failed render with
+its exact original request, or cancel a job that has not started yet, and a
+banner above the list clears the entire backlog behind one confirmation while
+leaving running work to finish. The composer
 fills exactly one screen: a prompt canvas that grows to the available height
 sits beside a settings rail that scrolls on its own, so the page itself never
-gains a scrollbar on the desktop layout. Dropdown menus are rendered in a
+gains a scrollbar on the desktop layout. Size is chosen as a framing rather
+than as pixels: a **Framing** dropdown lists every aspect ratio the service
+publishes with its exact pixel size. Each entry leads with a rectangle drawn to
+that ratio, so the shape of the render reads before the numbers do; the
+descriptive name ("Widescreen", "Portrait Photo") is dropped entirely because
+the glyph already says it, leaving an option that is a glyph, a ratio and a
+pixel size in three aligned columns. Because a dropdown mounted in the narrow
+settings rail would otherwise truncate its own options, every menu measures its
+content and grows past its trigger, hanging from the trigger's right edge when
+it would otherwise run off screen. Every framing keeps its longest side
+at exactly 2048 px with the short side snapped to a multiple of 32, so
+switching framing changes the composition without changing the render budget.
+There are no manual width and height fields; a remix carrying a size this
+deployment no longer offers gets its own **Custom** entry rather than leaving
+the control looking unset. **Steps** is a
+slider over the 6-12 band this pipeline is tuned for, defaulting to 8. There is
+no seed field at all, because a fresh random seed is what an interactive
+composer almost always wants; a remix that carries an exact seed says so in a
+small status strip with a **Randomize** action, so reproducibility stays
+available without occupying the rail. Under **Advanced**, the model is a
+dropdown of the checkpoints actually present under `diffusion_models`, the
+**LoRA stack** blends any number of installed adapters together with an
+independent strength slider each, and the negative prompt is grouped with the
+CFG and guidance settings that only matter alongside it. The identity-edit
+adapter is deliberately absent from that list: the pipeline attaches it itself
+whenever edit mode runs and discards any manual copy, so offering it would only
+invite a selection the renderer overrides. The rail earns its width rather than
+spending it: short controls are inspector rows with the label beside the
+control instead of stacked above it, so every control in a panel lands on the
+same edge and costs one row rather than two, and only the step slider, the
+prompt fields, and the LoRA stack take the full width. Per-field guidance lives
+in the label's info affordance instead of a standing line of prose under every
+control, so the settings that matter stay on screen together; the hint text is
+still attached with `aria-describedby`, so assistive technology reads it
+whether or not the bubble is open. Together these roughly halve the rail's
+scroll height. Dropdown menus are rendered in a
 portal, so no panel can clip them. Nothing floats over the canvas, so the
 workspace below the bar is entirely content. Legacy `#create` and `#queue` links still
 resolve, with `#queue` opening the drawer. Every hint uses an in-app tooltip
 instead of the platform `title` bubble, so hints appear instantly and share the
-interface typography. The
+interface typography. **Describe image** beside the main prompt accepts a PNG,
+JPEG, or WebP from the file picker, drag and drop, or an image pasted directly
+into the prompt field. The service passes it in memory to the resident
+Qwen3-VL-4B vision model and returns an editable, generation-ready description;
+the existing prompt is not replaced until the user explicitly chooses
+**Use as prompt** or **Replace prompt**. Uploads are limited to 20 MB and 40
+megapixels, are never written to disk, and are serialized with generation so
+the vision request cannot race the renderer for GPU memory. A request waits for
+the active render to finish, then runs before the next background source/theme
+item so a continuous queue cannot starve the interactive action. The
 interface subscribes to `GET /v1/events`, so worker progress, queue
 transitions, and new images are pushed rather than polled; job outcomes surface
 as keyed notifications. Polling resumes
@@ -1050,11 +1101,45 @@ instead of repeating it. Completed output paths are inserted into the catalog
 directly before the image event is published; periodic directory scans still
 recover external filesystem changes without putting a full walk on every
 render's critical path. Memoized workspaces and image cards also keep worker
-status updates and unchanged catalog records from rerendering the gallery.
-The image dialog keeps every control — browsing, full
+status updates and unchanged catalog records from rerendering the gallery. The
+Gallery search runs against the complete server catalog — including unloaded
+pages — and matches prompts, negative prompts, filenames, folders, and model
+names, with separate Studio and Source filters. Metadata search documents are
+indexed lazily by image revision so normal browsing has no indexing cost and
+repeat searches do not reopen image files. The checkbox button in the Gallery
+header turns the grid into a selection surface: clicking a tile marks it
+instead of opening it, shift-clicking extends the run from the last marked
+tile, and **Select loaded** takes everything fetched so far. The selection can
+then be downloaded as one ZIP grouped by origin or deleted in a single request
+behind a confirmation, which keeps clearing a bad batch to a couple of clicks
+rather than one dialog per image. Bulk delete answers what to throw away; the
+heart on a tile answers what to keep. Saved images are recorded in
+`state/favorites.json` by catalog id, so a mark survives a restart, and the
+heart in the Gallery header filters the grid down to them. Marks are written
+through optimistically and roll back with a notification if the service rejects
+one, and deleting an image — singly or in bulk — drops its mark so the count
+cannot drift.
+The image dialog keeps every control — browsing, favourite, describe, full
 resolution, download, delete, and close — on one icon toolbar above the
-artwork, so nothing overlaps the image and the metadata column scrolls
-independently beside it. The interface ships a light and a dark
+artwork, split by a hairline into creative actions and file utilities, so
+nothing overlaps the image and the metadata column scrolls independently
+beside it. Each fact is stated once: the header carries the filename, origin,
+true pixel size, format, byte size, and modified date, plus a badge saying
+whether the preview or the original is on screen, and clicking the filename
+copies the full path. The side column opens on a single **Prompt** panel with a
+**Recorded** / **Described** toggle rather than two lookalike prompt blocks, so
+the stored prompt and a fresh description share one surface and both can be
+copied. **Describe** reads the image with the same resident Qwen3-VL-4B model
+as the composer, but by catalog id, so an existing render is turned back into
+an editable prompt without uploading a single byte; it switches the panel to
+the **Described** tab so the result is never hidden below the fold, and can be
+sent straight to the composer as a remix. Delete confirmation is anchored
+directly under the header instead of inside the scrolling column, so pressing
+Delete always shows its prompt. When portable generation metadata is present,
+its Remix action sends the prompt, exact seed, dimensions, and compatible
+sampling settings back to Studio for review without submitting a job
+automatically.
+The interface ships a light and a dark
 theme in an "aurora studio" look — cool graphite neutrals lit by a fixed
 violet-to-cyan gradient field, soft squircle surfaces, pill controls, and a
 violet-to-fuchsia accent ramp — with locally vendored Inter and Space Mono
@@ -1086,6 +1171,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
 | `model` | Existing model ID under `diffusion_models`, not a path |
+| `loras` | Array of at most 8 `{"name", "strength"}` objects; each name an existing model ID under `loras` and not a path, no duplicates, strength finite with magnitude at most 4; an empty array disables every inherited adapter |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
@@ -1135,15 +1221,23 @@ with the previous code and configuration before restarting the old service.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Effective generation parameters the service applies when a request omits them; HTTP 404 when no job config is loaded |
+| `GET /v1/defaults` | Effective generation parameters the service applies when a request omits them, plus an `options` block listing the aspect-ratio framings, installed diffusion checkpoints, and installed LoRAs this deployment can offer; HTTP 404 when no job config is loaded |
 | `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
-| `GET /v1/images?limit=50&cursor=ID` | Newest-first catalog; `limit` defaults to 50 and accepts 1–200 |
+| `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |
+| `DELETE /v1/jobs?state=queued` | Drop the whole backlog and return `cleared` plus fresh counts; running work is left to finish |
+| `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=job&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `job` or `source`, and `favorite=true` narrows to saved images |
 | `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
+| `POST /v1/images/describe` | Describe one raw PNG, JPEG, or WebP upload with resident Qwen3-VL-4B; returns an editable generation prompt and image dimensions |
+| `POST /v1/images/delete` | Delete up to 500 catalog images by id; returns `deleted`, `missing`, and `failed` identifiers |
+| `POST /v1/images/archive` | Stream up to 500 catalog images back as one ZIP grouped by origin; HTTP 413 above 1 GiB |
 | `GET /v1/images/{id}?rev=REVISION` | Download the original image; catalog responses supply the current versioned URL |
 | `GET /v1/images/{id}/thumbnail?max_side=512&rev=REVISION` | Cached WebP thumbnail; defaults to 512 and accepts 1–1024 without upscaling |
 | `GET /v1/images/{id}/generation-data` | Extract the embedded krea2pipe reproducibility manifest as JSON |
+| `POST /v1/images/{id}/describe` | Describe an image already in the catalog without re-uploading its bytes |
+| `PUT /v1/images/{id}/favorite` | Mark an image as saved; idempotent, and returns the record plus the new total |
+| `DELETE /v1/images/{id}/favorite` | Remove the mark; idempotent |
 | `DELETE /v1/images/{id}` | Permanently remove the image and cached thumbnails |
 | `GET /v1/labels/batch?size=64` | Random unlabelled images to review; `size` defaults to 64 and accepts 1–256. `include_labelled=true` draws from the whole catalog and returns each image's existing `verdict` |
 | `GET /v1/labels` | Every stored label plus per-verdict counts |
@@ -1154,6 +1248,8 @@ curl http://127.0.0.1:8787/health
 curl http://127.0.0.1:8787/v1/status
 curl http://127.0.0.1:8787/v1/defaults
 curl -N http://127.0.0.1:8787/v1/events
+curl -H 'Content-Type: image/png' --data-binary @reference.png \
+  http://127.0.0.1:8787/v1/images/describe
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
@@ -1164,17 +1260,31 @@ curl -X POST http://127.0.0.1:8787/v1/jobs \
       "width":1536,
       "height":1024,
       "steps":12,
+      "loras":[{"name":"film-grain.safetensors","strength":0.6}],
       "negative_prompt":"blurry, distorted anatomy",
       "negative_guidance_strength":0.4
     },
     "output":{"subdir":"campaign-42"}
   }'
 curl http://127.0.0.1:8787/v1/jobs/JOB_ID
+curl -X DELETE http://127.0.0.1:8787/v1/jobs/JOB_ID
+curl -X DELETE 'http://127.0.0.1:8787/v1/jobs?state=queued'
 curl 'http://127.0.0.1:8787/v1/images?limit=20'
+curl 'http://127.0.0.1:8787/v1/images?q=night+market&origin=job'
 curl -o thumbnail.webp \
   'http://127.0.0.1:8787/v1/images/IMAGE_ID/thumbnail?max_side=1024'
 curl http://127.0.0.1:8787/v1/images/IMAGE_ID/generation-data
+curl -X POST http://127.0.0.1:8787/v1/images/IMAGE_ID/describe
+curl -X PUT http://127.0.0.1:8787/v1/images/IMAGE_ID/favorite
+curl -X DELETE http://127.0.0.1:8787/v1/images/IMAGE_ID/favorite
+curl 'http://127.0.0.1:8787/v1/images?favorite=true'
 curl -X DELETE http://127.0.0.1:8787/v1/images/IMAGE_ID
+curl -X POST http://127.0.0.1:8787/v1/images/delete \
+  -H 'Content-Type: application/json' \
+  --data '{"ids":["IMAGE_ID_A","IMAGE_ID_B"]}'
+curl -X POST http://127.0.0.1:8787/v1/images/archive \
+  -H 'Content-Type: application/json' -o selection.zip \
+  --data '{"ids":["IMAGE_ID_A","IMAGE_ID_B"]}'
 curl 'http://127.0.0.1:8787/v1/labels/batch?size=64'
 curl http://127.0.0.1:8787/v1/labels
 curl -X POST http://127.0.0.1:8787/v1/labels \
@@ -1187,8 +1297,9 @@ curl -X POST http://127.0.0.1:8787/v1/labels \
 
 JSON errors consistently use
 `{"error":{"code":"...","message":"..."}}`. The image-list response contains
-an `images` array and a nullable `next_cursor`; pass that cursor unchanged to
-fetch the next page. The job-list response follows the same cursor convention
+an `images` array, filtered `total`, and a nullable `next_cursor`; pass that
+cursor unchanged with the same filters to fetch the next page. The job-list
+response follows the same cursor convention
 and also returns `counts` for `queued`, `running`, `succeeded`, and `failed`.
 Status states are `starting`, `idle`, `running`, `degraded`, and `stopping`.
 `GET /v1/events` pushes those transitions instead of requiring polling. It
@@ -1282,8 +1393,8 @@ steps = 10
 sampler = "euler"
 ```
 
-Supported aspect ratios are `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `9:16`,
-`16:9`, and `21:9`. A random seed is chosen when the service starts; prompt
+Supported aspect ratios are `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`,
+`3:5`, `5:3`, `9:16`, `16:9`, `9:21`, and `21:9`. A random seed is chosen when the service starts; prompt
 lines still receive durable source/content identities during that process, and
 the resolved seed is written to image metadata. LoRAs are merged in listed
 order and may each use a different strength. `dtype` controls model compute precision and VRAM;

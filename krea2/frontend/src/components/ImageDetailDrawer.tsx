@@ -2,11 +2,15 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Copy,
   Download,
   FileJson2,
+  Heart,
   ImageIcon,
   LoaderCircle,
   Maximize2,
+  MessageSquareText,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -21,11 +25,14 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../hooks/useOverlay";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
+  generationRemixFromMetadata,
+  type GenerationRemix,
+} from "../lib/generation";
+import {
   fileName,
   formatBytes,
   formatDate,
   formatSeed,
-  sentenceCase,
 } from "../lib/format";
 import {
   hasFullResolution,
@@ -42,6 +49,8 @@ interface ImageDetailDrawerProps {
   image: ImageRecord;
   onClose: () => void;
   onDeleted: (image: ImageRecord) => void;
+  onToggleFavorite?: (image: ImageRecord) => void;
+  onRemix?: (remix: GenerationRemix) => void;
   onNotify: (input: NotificationInput) => void;
   onPrevious?: (() => void) | null;
   onNext?: (() => void) | null;
@@ -75,6 +84,13 @@ function displayValue(value: unknown): string {
   }
   return JSON.stringify(value);
 }
+
+type PromptTab = "recorded" | "described";
+
+const PROMPT_TABS: Array<{ id: PromptTab; label: string }> = [
+  { id: "recorded", label: "Recorded" },
+  { id: "described", label: "Described" },
+];
 
 interface MetadataSummary {
   positivePrompt: string | null;
@@ -136,7 +152,11 @@ function summarizeMetadata(
     negativeApplied: negative.applied,
     negativeDetail: negative.detail,
     rows: [
-      { label: "Dimensions", value: `${width} × ${height}` },
+      // The header already carries the file's own dimensions, so only surface
+      // the recorded render size when the two disagree (upscales, crops).
+      ...(width !== image.width || height !== image.height
+        ? [{ label: "Rendered at", value: `${width} × ${height}` }]
+        : []),
       {
         label: "Seed",
         value:
@@ -158,6 +178,8 @@ export function ImageDetailDrawer({
   image,
   onClose,
   onDeleted,
+  onToggleFavorite,
+  onRemix,
   onNotify,
   onPrevious = null,
   onNext = null,
@@ -174,6 +196,10 @@ export function ImageDetailDrawer({
   const [previewLoadedFor, setPreviewLoadedFor] = useState<string | null>(null);
   const [fullRequestedFor, setFullRequestedFor] = useState<string | null>(null);
   const [fullLoadedFor, setFullLoadedFor] = useState<string | null>(null);
+  const [describing, setDescribing] = useState(false);
+  const [description, setDescription] = useState<string | null>(null);
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
+  const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
   const closeRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -185,6 +211,13 @@ export function ImageDetailDrawer({
     () => summarizeMetadata(metadata, image),
     [image, metadata],
   );
+  const remix = useMemo(
+    () =>
+      metadata
+        ? generationRemixFromMetadata(metadata, image.path)
+        : null,
+    [image.path, metadata],
+  );
   const placeholder = useMemo(() => placeholderSource(image), [image]);
   const preview = useMemo(() => previewSource(image), [image]);
   const offersFullResolution = hasFullResolution(image);
@@ -192,12 +225,44 @@ export function ImageDetailDrawer({
   const previewLoaded = previewLoadedFor === imageRevision;
   const fullRequested = fullRequestedFor === imageRevision;
   const fullLoaded = fullLoadedFor === imageRevision;
+  const hasDescription =
+    describing || description !== null || descriptionError !== null;
+  const activePromptTab: PromptTab = hasDescription ? promptTab : "recorded";
 
   useEffect(() => {
     setConfirmingDelete(false);
     setDeleteError(null);
+    setDescription(null);
+    setDescriptionError(null);
+    setPromptTab("recorded");
     drawerRef.current?.scrollTo({ top: 0 });
   }, [imageRevision]);
+
+  const copyText = (value: string, label: string) => {
+    void navigator.clipboard
+      ?.writeText(value)
+      .then(() => onNotify({ tone: "success", title: `${label} copied` }))
+      .catch(() =>
+        onNotify({ tone: "error", title: `Could not copy the ${label.toLowerCase()}` }),
+      );
+  };
+
+  const handleDescribe = async () => {
+    setDescribing(true);
+    setDescriptionError(null);
+    // The prompt panel sits at the top of the side column; scroll it into view
+    // so the result is never hidden below the fold.
+    setPromptTab("described");
+    drawerRef.current?.scrollTo({ top: 0 });
+    try {
+      const response = await api.describeCatalogImage(image.id);
+      setDescription(response.description);
+    } catch (error) {
+      setDescriptionError(errorMessage(error));
+    } finally {
+      setDescribing(false);
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -352,22 +417,98 @@ export function ImageDetailDrawer({
           )}
 
           <div className="image-detail__title">
-            <Tooltip label={image.path} placement="bottom">
-              <h2 id="image-detail-title">{fileName(image.path)}</h2>
-            </Tooltip>
+            <h2 id="image-detail-title">
+              <Tooltip label={`${image.path} · click to copy`} placement="bottom">
+                <button
+                  type="button"
+                  className="image-detail__path"
+                  onClick={() => copyText(image.path, "Path")}
+                >
+                  {fileName(image.path)}
+                </button>
+              </Tooltip>
+            </h2>
+            {/* One identity line: the side panel no longer repeats any of it. */}
             <p>
               <span className={`origin-badge origin-badge--${image.origin}`}>
                 {image.origin === "job" ? "Studio" : "Source"}
               </span>
-              <span className="image-detail__quality">
-                {fullLoaded
-                  ? `Full ${image.width} × ${image.height}`
-                  : `Preview ${preview.width} × ${preview.height} WebP`}
+              <span className="image-detail__facts">
+                {image.width} × {image.height} · {image.format.toUpperCase()} ·{" "}
+                {formatBytes(image.size)} · {formatDate(image.modified_at)}
               </span>
+              <Tooltip
+                label={
+                  fullLoaded
+                    ? "Showing the original file"
+                    : `Showing a ${preview.width} × ${preview.height} WebP preview`
+                }
+                placement="bottom"
+              >
+                <span
+                  className={`image-detail__layer ${
+                    fullLoaded ? "is-full" : ""
+                  }`.trim()}
+                >
+                  {fullLoaded ? "Full" : "Preview"}
+                </span>
+              </Tooltip>
             </p>
           </div>
 
           <div className="image-detail__tools">
+            {remix && onRemix && (
+              <button
+                type="button"
+                className="button button--primary button--small image-detail__remix"
+                onClick={() => onRemix(remix)}
+                aria-label="Remix in Studio"
+              >
+                <Sparkles size={15} aria-hidden="true" />
+                <span>Remix</span>
+              </button>
+            )}
+            {onToggleFavorite && (
+              <Tooltip
+                label={
+                  image.favorite ? "Remove from saved" : "Save this image"
+                }
+                placement="bottom"
+              >
+                <button
+                  type="button"
+                  className={`icon-button icon-button--quiet ${
+                    image.favorite ? "is-favorite" : ""
+                  }`.trim()}
+                  onClick={() => onToggleFavorite(image)}
+                  aria-pressed={image.favorite === true}
+                  aria-label={
+                    image.favorite ? "Remove from saved" : "Save this image"
+                  }
+                >
+                  <Heart size={17} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip
+              label="Describe this image with Qwen"
+              placement="bottom"
+            >
+              <button
+                type="button"
+                className="icon-button icon-button--quiet"
+                onClick={handleDescribe}
+                disabled={describing}
+                aria-label="Describe this image"
+              >
+                {describing ? (
+                  <LoaderCircle size={17} className="spin" aria-hidden="true" />
+                ) : (
+                  <MessageSquareText size={17} aria-hidden="true" />
+                )}
+              </button>
+            </Tooltip>
+            <span className="image-detail__tool-divider" aria-hidden="true" />
             {offersFullResolution && !fullLoaded && (
               <Tooltip
                 label={`Load full resolution · ${formatBytes(image.size)}`}
@@ -409,6 +550,7 @@ export function ImageDetailDrawer({
                 <Trash2 size={17} aria-hidden="true" />
               </button>
             </Tooltip>
+            <span className="image-detail__tool-divider" aria-hidden="true" />
             <Tooltip label="Close (Esc)" placement="bottom">
               <button
                 type="button"
@@ -423,6 +565,44 @@ export function ImageDetailDrawer({
             </Tooltip>
           </div>
         </header>
+
+        {confirmingDelete && (
+          <div className="delete-confirmation" role="alert">
+            <CircleAlert size={18} aria-hidden="true" />
+            <div>
+              <strong>Delete this image permanently?</strong>
+              <p>This removes the local file and cannot be undone.</p>
+              {deleteError && <p className="field__error">{deleteError}</p>}
+            </div>
+            <div className="delete-confirmation__actions">
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={() => {
+                  setConfirmingDelete(false);
+                  setDeleteError(null);
+                }}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button--danger button--small"
+                onClick={() => void deleteImage()}
+                disabled={deleting}
+                ref={confirmRef}
+              >
+                {deleting ? (
+                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 size={15} aria-hidden="true" />
+                )}
+                {deleting ? "Deleting…" : "Delete permanently"}
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="image-detail__stage">
           {(onPrevious || onNext) && (
@@ -495,70 +675,159 @@ export function ImageDetailDrawer({
         </div>
 
         <aside className="image-detail__drawer" ref={drawerRef}>
-          {confirmingDelete && (
-            <div className="delete-confirmation" role="alert">
-              <CircleAlert size={18} aria-hidden="true" />
-              <div>
-                <strong>Delete this image permanently?</strong>
-                <p>This removes the local file and cannot be undone.</p>
-                <div>
+          {/* One prompt surface with two sources, rather than two lookalike
+              sections stacked on top of each other. */}
+          <section className="prompt-panel" aria-label="Prompt">
+            <div className="prompt-panel__head">
+              <p className="eyebrow">Prompt</p>
+              {hasDescription && (
+                <div
+                  className="segmented segmented--tight"
+                  role="group"
+                  aria-label="Prompt source"
+                >
+                  {PROMPT_TABS.map((tab) => (
+                    <button
+                      type="button"
+                      key={tab.id}
+                      className={`segmented__option ${
+                        activePromptTab === tab.id ? "is-active" : ""
+                      }`}
+                      onClick={() => setPromptTab(tab.id)}
+                      aria-pressed={activePromptTab === tab.id}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {activePromptTab === "described" ? (
+              describing ? (
+                <p className="prompt-panel__status">
+                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                  Qwen is reading this image. It takes about a minute.
+                </p>
+              ) : descriptionError ? (
+                <>
+                  <p className="field__error">{descriptionError}</p>
+                  <div className="prompt-panel__actions">
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={handleDescribe}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <textarea
+                    className="prompt-panel__text"
+                    value={description ?? ""}
+                    onChange={(event) => setDescription(event.target.value)}
+                    rows={7}
+                    aria-label="Described prompt"
+                  />
+                  <div className="prompt-panel__actions">
+                    {onRemix && (
+                      <button
+                        type="button"
+                        className="button button--primary button--small"
+                        onClick={() =>
+                          onRemix({
+                            source: image.path,
+                            values: {
+                              prompt: description ?? "",
+                              anatomyReview: false,
+                            },
+                          })
+                        }
+                        disabled={!description?.trim()}
+                      >
+                        <Sparkles size={15} aria-hidden="true" />
+                        Use as prompt
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={() => copyText(description ?? "", "Prompt")}
+                      disabled={!description?.trim()}
+                    >
+                      <Copy size={15} aria-hidden="true" />
+                      Copy
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={handleDescribe}
+                    >
+                      Describe again
+                    </button>
+                  </div>
+                </>
+              )
+            ) : metadataLoading ? (
+              <div className="skeleton skeleton--block" />
+            ) : (
+              <>
+                <p className="prompt-panel__body">
+                  {summary.positivePrompt ?? "No prompt recorded with this image."}
+                </p>
+                {summary.negativePrompt && (
+                  <div>
+                    <div className="prompt-panel__label">
+                      <small>Negative prompt</small>
+                      <span
+                        className={`prompt-tag ${
+                          summary.negativeApplied
+                            ? "prompt-tag--active"
+                            : "prompt-tag--idle"
+                        }`}
+                      >
+                        {summary.negativeApplied ? "Applied" : "Not applied"}
+                      </span>
+                    </div>
+                    <p className="prompt-panel__note">
+                      {summary.negativeDetail}
+                    </p>
+                    <p
+                      className={
+                        summary.negativeApplied ? undefined : "is-inactive"
+                      }
+                    >
+                      {summary.negativePrompt}
+                    </p>
+                  </div>
+                )}
+                <div className="prompt-panel__actions">
                   <button
                     type="button"
                     className="button button--secondary button--small"
-                    onClick={() => {
-                      setConfirmingDelete(false);
-                      setDeleteError(null);
-                    }}
-                    disabled={deleting}
+                    onClick={() =>
+                      copyText(summary.positivePrompt ?? "", "Prompt")
+                    }
+                    disabled={!summary.positivePrompt}
                   >
-                    Cancel
+                    <Copy size={15} aria-hidden="true" />
+                    Copy
                   </button>
                   <button
                     type="button"
-                    className="button button--danger button--small"
-                    onClick={() => void deleteImage()}
-                    disabled={deleting}
-                    ref={confirmRef}
+                    className="button button--secondary button--small"
+                    onClick={handleDescribe}
+                    disabled={describing}
                   >
-                    {deleting ? (
-                      <LoaderCircle
-                        size={15}
-                        className="spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Trash2 size={15} aria-hidden="true" />
-                    )}
-                    {deleting ? "Deleting…" : "Delete permanently"}
+                    <MessageSquareText size={15} aria-hidden="true" />
+                    Describe
                   </button>
                 </div>
-                {deleteError && <p className="field__error">{deleteError}</p>}
-              </div>
-            </div>
-          )}
-
-          <dl className="file-facts">
-            <div>
-              <dt>Modified</dt>
-              <dd>{formatDate(image.modified_at)}</dd>
-            </div>
-            <div>
-              <dt>File</dt>
-              <dd>
-                {image.format.toUpperCase()} · {formatBytes(image.size)}
-              </dd>
-            </div>
-            <div>
-              <dt>Origin</dt>
-              <dd>{sentenceCase(image.origin)}</dd>
-            </div>
-            <div>
-              <dt>Path</dt>
-              <dd>{image.path}</dd>
-            </div>
-          </dl>
-
-          <div className="detail-divider" />
+              </>
+            )}
+          </section>
 
           {metadataLoading ? (
             <div className="metadata-loading" aria-label="Loading metadata">
@@ -584,39 +853,6 @@ export function ImageDetailDrawer({
             </div>
           ) : (
             <>
-              <section className="prompt-detail">
-                <p className="eyebrow">Prompt</p>
-                <p>
-                  {summary.positivePrompt ?? "No positive prompt recorded."}
-                </p>
-                {summary.negativePrompt && (
-                  <div>
-                    <div className="prompt-detail__label">
-                      <small>Negative prompt</small>
-                      <span
-                        className={`prompt-tag ${
-                          summary.negativeApplied
-                            ? "prompt-tag--active"
-                            : "prompt-tag--idle"
-                        }`}
-                      >
-                        {summary.negativeApplied ? "Applied" : "Not applied"}
-                      </span>
-                    </div>
-                    <p className="prompt-detail__note">
-                      {summary.negativeDetail}
-                    </p>
-                    <p
-                      className={
-                        summary.negativeApplied ? undefined : "is-inactive"
-                      }
-                    >
-                      {summary.negativePrompt}
-                    </p>
-                  </div>
-                )}
-              </section>
-
               <dl className="metadata-grid">
                 {summary.rows.map((row) => (
                   <div key={row.label}>

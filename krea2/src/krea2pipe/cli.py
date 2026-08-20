@@ -49,6 +49,7 @@ from .workflow import (
     AnatomyReviewRejected,
     PipelineOutOfMemoryError,
     WorkflowConfig,
+    describe_image,
     expand_theme,
     run_workflow,
 )
@@ -1506,6 +1507,11 @@ def main(argv: list[str] | None = None) -> int:
                         submitted_jobs,
                         cfg,
                         labels=LabelStore(cfg.state_dir),
+                        image_describer=lambda data, content_type: describe_image(
+                            cfg,
+                            data,
+                            content_type,
+                        ),
                     )
                 )
             if runtime is not None:

@@ -116,7 +116,9 @@ describe("ImageDetailDrawer", () => {
 
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=512");
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=1024");
-    expect(html).toContain("Preview 1024 × 1024 WebP");
+    // The header states the file's own size; a badge says which layer loaded.
+    expect(html).toContain('class="image-detail__layer">Preview');
+    expect(html).toContain("2048");
     expect(html).not.toContain('class="viewer__layer viewer__layer--full');
     expect(html).toContain("/v1/images/abc123/file");
   });

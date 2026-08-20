@@ -1,5 +1,9 @@
 import type {
+  GenerationData,
+  Job,
   JobSubmission,
+  JobSubmitParams,
+  LoraSelection,
   Sampler,
   Scheduler,
 } from "../types/api";
@@ -9,6 +13,28 @@ export const MAX_DIMENSION = 4_096;
 export const MAX_PIXELS = 16_777_216;
 export const MAX_STEPS = 100;
 export const MAX_UINT64 = 18_446_744_073_709_551_615n;
+
+/**
+ * The composer offers a step slider rather than a number field, so it exposes
+ * the band this pipeline is actually tuned for instead of the service's own
+ * 1-100 safety limit.
+ */
+export const MIN_COMPOSER_STEPS = 6;
+export const MAX_COMPOSER_STEPS = 12;
+export const DEFAULT_COMPOSER_STEPS = 8;
+
+export const MAX_LORAS = 8;
+export const MAX_LORA_STRENGTH = 4;
+
+export function clampSteps(value: number): number {
+  if (!Number.isFinite(value)) {
+    return DEFAULT_COMPOSER_STEPS;
+  }
+  return Math.min(
+    MAX_COMPOSER_STEPS,
+    Math.max(MIN_COMPOSER_STEPS, Math.round(value)),
+  );
+}
 
 export const SAMPLERS: readonly Sampler[] = [
   "er_sde",
@@ -38,6 +64,8 @@ export interface GenerationFormValues {
   negativeGuidanceSteps: string;
   anatomyReview: boolean;
   outputSubdir: string;
+  /** ``null`` inherits the service stack; an array replaces it outright. */
+  loras: LoraSelection[] | null;
 }
 
 export type GenerationField = keyof GenerationFormValues | "dimensions";
@@ -48,11 +76,20 @@ export interface GenerationValidation {
   payload: JobSubmission | null;
 }
 
+export interface GenerationRemix {
+  source: string;
+  values: Partial<GenerationFormValues>;
+}
+
+export interface PendingGenerationRemix extends GenerationRemix {
+  token: number;
+}
+
 export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
   width: "",
   height: "",
-  steps: "",
+  steps: String(DEFAULT_COMPOSER_STEPS),
   seed: "random",
   model: "",
   negativePrompt: "",
@@ -63,7 +100,246 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   negativeGuidanceSteps: "",
   anatomyReview: false,
   outputSubdir: "",
+  loras: null,
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function compatibleInteger(
+  value: unknown,
+  minimum: number,
+  maximum: number,
+): number | null {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= minimum &&
+    value <= maximum
+    ? value
+    : null;
+}
+
+function compatibleSeed(value: unknown): string | null {
+  if (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  ) {
+    return String(value);
+  }
+  if (typeof value !== "string" || !/^\d+$/.test(value)) {
+    return null;
+  }
+  try {
+    return BigInt(value) <= MAX_UINT64 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function compatibleModel(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const model = value.trim();
+  return model &&
+    model.length <= 255 &&
+    model !== "." &&
+    model !== ".." &&
+    !model.includes("/") &&
+    !model.includes("\\")
+    ? model
+    : null;
+}
+
+/**
+ * Converts portable image metadata into safe composer overrides.
+ *
+ * Unknown or unsupported settings are deliberately omitted so an older image
+ * can never leave the current composer in an invalid state.
+ */
+export function generationRemixFromMetadata(
+  data: GenerationData,
+  source: string,
+): GenerationRemix | null {
+  const prompt = isRecord(data.prompt) ? data.prompt : null;
+  const base = isRecord(data.base) ? data.base : null;
+  const models = isRecord(data.models) ? data.models : null;
+  const positive =
+    typeof prompt?.positive === "string" ? prompt.positive.trim() : "";
+  if (!positive || positive.length > MAX_PROMPT_LENGTH) {
+    return null;
+  }
+
+  const values: Partial<GenerationFormValues> = {
+    prompt: positive,
+    // Experimental anatomy screening must never be re-enabled implicitly by
+    // historical metadata.
+    anatomyReview: false,
+  };
+  if (
+    typeof prompt?.negative === "string" &&
+    prompt.negative.length <= MAX_PROMPT_LENGTH
+  ) {
+    values.negativePrompt = prompt.negative;
+  }
+
+  const width = compatibleInteger(base?.width, 1, MAX_DIMENSION);
+  const height = compatibleInteger(base?.height, 1, MAX_DIMENSION);
+  if (
+    width !== null &&
+    height !== null &&
+    width % 8 === 0 &&
+    height % 8 === 0 &&
+    width * height <= MAX_PIXELS
+  ) {
+    values.width = String(width);
+    values.height = String(height);
+  }
+
+  const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
+  if (steps !== null) {
+    values.steps = String(clampSteps(steps));
+  }
+  const seed = compatibleSeed(base?.seed);
+  if (seed !== null) {
+    values.seed = seed;
+  }
+  if (
+    typeof base?.cfg === "number" &&
+    Number.isFinite(base.cfg) &&
+    base.cfg > 0
+  ) {
+    values.cfg = String(base.cfg);
+  }
+  if ((SAMPLERS as readonly unknown[]).includes(base?.sampler)) {
+    values.sampler = base?.sampler as Sampler;
+  }
+  if ((SCHEDULERS as readonly unknown[]).includes(base?.scheduler)) {
+    values.scheduler = base?.scheduler as Scheduler;
+  }
+
+  const model = compatibleModel(models?.diffusion);
+  if (model !== null) {
+    values.model = model;
+  }
+
+  const guidance = isRecord(base?.negative_guidance)
+    ? base.negative_guidance
+    : null;
+  if (
+    typeof guidance?.strength === "number" &&
+    Number.isFinite(guidance.strength) &&
+    guidance.strength >= 0 &&
+    guidance.strength <= 1
+  ) {
+    values.negativeGuidanceStrength = String(guidance.strength);
+  }
+  const guidanceSteps = compatibleInteger(guidance?.steps, 1, MAX_STEPS);
+  if (guidanceSteps !== null) {
+    values.negativeGuidanceSteps = String(guidanceSteps);
+  }
+
+  return { source, values };
+}
+
+/**
+ * Rebuilds a job's original submission so a failed render can be retried
+ * byte-for-byte instead of being retyped.
+ */
+export function jobResubmission(job: Job): JobSubmission | null {
+  const prompt = job.request.prompt.trim();
+  if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
+    return null;
+  }
+  const submission: JobSubmission = { prompt };
+  const requested = job.request.params;
+  if (requested) {
+    const { seed, ...rest } = requested;
+    const params: JobSubmitParams = { ...rest };
+    if (seed === "random") {
+      params.seed = "random";
+    } else if (typeof seed === "number" && Number.isSafeInteger(seed)) {
+      params.seed = seed;
+    } else if (typeof seed === "string" && /^\d+$/.test(seed)) {
+      const exact = BigInt(seed);
+      if (exact <= MAX_UINT64) {
+        params.seed = exact;
+      }
+    }
+    if (Object.keys(params).length > 0) {
+      submission.params = params;
+    }
+  }
+  const subdir = job.request.output?.subdir;
+  if (subdir) {
+    submission.output = { subdir };
+  }
+  return submission;
+}
+
+/**
+ * Loads a job back into the composer.
+ *
+ * The request is the reader's own input, so unlike image metadata it needs
+ * no compatibility filtering beyond the seed, which may arrive as a string
+ * when it exceeds the safe integer range.
+ */
+export function generationRemixFromJob(job: Job): GenerationRemix | null {
+  const prompt = job.request.prompt.trim();
+  if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
+    return null;
+  }
+  const requested = job.request.params;
+  const values: Partial<GenerationFormValues> = {
+    prompt,
+    // Experimental anatomy screening must never be re-enabled implicitly.
+    anatomyReview: false,
+  };
+  const width = compatibleInteger(requested?.width, 1, MAX_DIMENSION);
+  const height = compatibleInteger(requested?.height, 1, MAX_DIMENSION);
+  if (
+    width !== null &&
+    height !== null &&
+    width % 8 === 0 &&
+    height % 8 === 0 &&
+    width * height <= MAX_PIXELS
+  ) {
+    values.width = String(width);
+    values.height = String(height);
+  }
+  const steps = compatibleInteger(requested?.steps, 1, MAX_STEPS);
+  if (steps !== null) {
+    values.steps = String(clampSteps(steps));
+  }
+  const seed = compatibleSeed(requested?.seed);
+  if (seed !== null) {
+    values.seed = seed;
+  }
+  if (
+    typeof requested?.cfg === "number" &&
+    Number.isFinite(requested.cfg) &&
+    requested.cfg > 0
+  ) {
+    values.cfg = String(requested.cfg);
+  }
+  if ((SAMPLERS as readonly unknown[]).includes(requested?.sampler)) {
+    values.sampler = requested?.sampler as Sampler;
+  }
+  if ((SCHEDULERS as readonly unknown[]).includes(requested?.scheduler)) {
+    values.scheduler = requested?.scheduler as Scheduler;
+  }
+  const model = compatibleModel(requested?.model);
+  if (model !== null) {
+    values.model = model;
+  }
+  const subdir = job.request.output?.subdir;
+  if (typeof subdir === "string" && subdir) {
+    values.outputSubdir = subdir;
+  }
+  return { source: `job ${job.id.slice(0, 8)}`, values };
+}
 
 function parseInteger(
   value: string,
@@ -127,6 +403,58 @@ function validateOutputSubdir(
   return errors.outputSubdir ? null : value;
 }
 
+/**
+ * Validates an explicit adapter stack.
+ *
+ * ``null`` means the composer never learned what the service loads, so the
+ * key is omitted and the service keeps its own stack.
+ */
+function validateLoras(
+  stack: LoraSelection[] | null,
+  errors: GenerationErrors,
+): LoraSelection[] | null {
+  if (stack === null) {
+    return null;
+  }
+  if (stack.length > MAX_LORAS) {
+    errors.loras = `Use at most ${MAX_LORAS} LoRAs.`;
+    return null;
+  }
+  const seen = new Set<string>();
+  for (const entry of stack) {
+    const name = entry.name.trim();
+    if (
+      !name ||
+      name.length > 255 ||
+      name === "." ||
+      name === ".." ||
+      name.includes("/") ||
+      name.includes("\\")
+    ) {
+      errors.loras = "Use a LoRA filename, not a path.";
+      return null;
+    }
+    if (seen.has(name)) {
+      errors.loras = `${name} is listed twice.`;
+      return null;
+    }
+    seen.add(name);
+    if (
+      !Number.isFinite(entry.strength) ||
+      Math.abs(entry.strength) > MAX_LORA_STRENGTH
+    ) {
+      errors.loras =
+        `LoRA strength must be between -${MAX_LORA_STRENGTH} and ` +
+        `${MAX_LORA_STRENGTH}.`;
+      return null;
+    }
+  }
+  return stack.map((entry) => ({
+    name: entry.name.trim(),
+    strength: entry.strength,
+  }));
+}
+
 export function validateGenerationForm(
   values: GenerationFormValues,
 ): GenerationValidation {
@@ -182,8 +510,10 @@ export function validateGenerationForm(
       errors,
     );
     if (steps !== null) {
-      if (steps < 1 || steps > MAX_STEPS) {
-        errors.steps = `Steps must be between 1 and ${MAX_STEPS}.`;
+      if (steps < MIN_COMPOSER_STEPS || steps > MAX_COMPOSER_STEPS) {
+        errors.steps =
+          `Steps must be between ${MIN_COMPOSER_STEPS} and ` +
+          `${MAX_COMPOSER_STEPS}.`;
       } else {
         params.steps = steps;
       }
@@ -300,6 +630,11 @@ export function validateGenerationForm(
     if (cfg !== null && cfg !== 1) {
       errors.cfg = "CFG must be 1 when negative guidance is enabled.";
     }
+  }
+
+  const loras = validateLoras(values.loras, errors);
+  if (loras !== null) {
+    params.loras = loras;
   }
 
   const subdir = validateOutputSubdir(values.outputSubdir, errors);

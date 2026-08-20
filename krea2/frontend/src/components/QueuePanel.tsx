@@ -10,6 +10,9 @@ import {
   LoaderCircle,
   RefreshCw,
   RotateCcw,
+  Trash2,
+  Wand2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -17,7 +20,13 @@ import { SourceLane } from "./SourceLane";
 import { StateBadge } from "./StateBadge";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
+import type { NotificationInput } from "../hooks/useNotifications";
 import { ApiError, api, errorMessage } from "../lib/api";
+import {
+  generationRemixFromJob,
+  jobResubmission,
+  type GenerationRemix,
+} from "../lib/generation";
 import {
   fileName,
   formatDate,
@@ -40,6 +49,9 @@ interface QueuePanelProps {
   live: boolean;
   status: ServiceStatus | null;
   onOpenGallery: (outputPath: string) => void;
+  onRemix?: (remix: GenerationRemix) => void;
+  onNotify?: (input: NotificationInput) => void;
+  onAccepted?: (job: Job) => void;
 }
 
 type Filter = "all" | "active" | "succeeded" | "failed";
@@ -128,6 +140,14 @@ const STATE_ICONS = {
   failed: CircleAlert,
 } as const;
 
+function jobSummary(job: Job): string {
+  const prompt = job.request.prompt.trim();
+  if (!prompt) {
+    return job.id.slice(0, 8);
+  }
+  return prompt.length > 72 ? `${prompt.slice(0, 71)}…` : prompt;
+}
+
 function runtime(job: Job): string | null {
   if (!job.started_at || !job.finished_at) {
     return null;
@@ -144,11 +164,19 @@ function JobRow({
   expanded,
   onToggle,
   onOpenGallery,
+  onCancel,
+  onRetry,
+  onReuse,
+  busy,
 }: {
   job: Job;
   expanded: boolean;
   onToggle: () => void;
   onOpenGallery: (outputPath: string) => void;
+  onCancel: ((job: Job) => void) | null;
+  onRetry: ((job: Job) => void) | null;
+  onReuse: ((job: Job) => void) | null;
+  busy: boolean;
 }) {
   const effective = job.effective?.params;
   const requested = job.request.params;
@@ -323,6 +351,43 @@ function JobRow({
               </button>
             </div>
           )}
+
+          {(onReuse || onRetry || onCancel) && (
+            <div className="job-row__actions">
+              {onReuse && (
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  onClick={() => onReuse(job)}
+                >
+                  <Wand2 size={14} aria-hidden="true" />
+                  Reuse prompt
+                </button>
+              )}
+              {onRetry && (
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  onClick={() => onRetry(job)}
+                  disabled={busy}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  Retry
+                </button>
+              )}
+              {onCancel && (
+                <button
+                  type="button"
+                  className="button button--danger-quiet button--small"
+                  onClick={() => onCancel(job)}
+                  disabled={busy}
+                >
+                  <X size={14} aria-hidden="true" />
+                  Cancel
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </li>
@@ -339,9 +404,16 @@ export function QueuePanel({
   live,
   status,
   onOpenGallery,
+  onRemix,
+  onNotify,
+  onAccepted,
 }: QueuePanelProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [busyJob, setBusyJob] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [cancelled, setCancelled] = useState<string[]>([]);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -372,10 +444,12 @@ export function QueuePanel({
     }
   }, [refresh, revision]);
 
-  const jobs = useMemo(
-    () => mergeJobs(polling.data?.jobs ?? [], acceptedJobs),
-    [acceptedJobs, polling.data],
-  );
+  const jobs = useMemo(() => {
+    const dropped = new Set(cancelled);
+    return mergeJobs(polling.data?.jobs ?? [], acceptedJobs).filter(
+      (job) => !dropped.has(job.id),
+    );
+  }, [acceptedJobs, cancelled, polling.data]);
   const counts = useMemo(
     () => polling.data?.counts ?? countsFor(jobs),
     [jobs, polling.data],
@@ -384,6 +458,117 @@ export function QueuePanel({
     () => jobs.filter((job) => matches(job, filter)),
     [filter, jobs],
   );
+
+  useEffect(() => {
+    if (counts.queued === 0) {
+      setConfirmClear(false);
+    }
+  }, [counts.queued]);
+
+  const handleCancel = useCallback(
+    async (job: Job) => {
+      setBusyJob(job.id);
+      try {
+        await api.cancelJob(job.id);
+        setCancelled((current) =>
+          current.includes(job.id) ? current : [...current, job.id],
+        );
+        onNotify?.({
+          key: `job:${job.id}`,
+          tone: "info",
+          title: "Job cancelled",
+          description: jobSummary(job),
+        });
+      } catch (error) {
+        onNotify?.({
+          tone: "error",
+          title: "Could not cancel the job",
+          description: errorMessage(error),
+        });
+      } finally {
+        setBusyJob(null);
+        refresh();
+      }
+    },
+    [onNotify, refresh],
+  );
+
+  const handleRetry = useCallback(
+    async (job: Job) => {
+      const submission = jobResubmission(job);
+      if (!submission) {
+        onNotify?.({
+          tone: "error",
+          title: "Could not retry the job",
+          description: "This job's request can no longer be resubmitted.",
+        });
+        return;
+      }
+      setBusyJob(job.id);
+      try {
+        const response = await api.submitJob(submission);
+        onAccepted?.(response.job);
+        onNotify?.({
+          tone: "success",
+          title: "Job resubmitted",
+          description: jobSummary(job),
+        });
+      } catch (error) {
+        onNotify?.({
+          tone: "error",
+          title: "Could not retry the job",
+          description: errorMessage(error),
+        });
+      } finally {
+        setBusyJob(null);
+        refresh();
+      }
+    },
+    [onAccepted, onNotify, refresh],
+  );
+
+  const handleReuse = useCallback(
+    (job: Job) => {
+      const remix = generationRemixFromJob(job);
+      if (!remix) {
+        onNotify?.({
+          tone: "error",
+          title: "Could not reuse the prompt",
+          description: "This job has no prompt the composer can load.",
+        });
+        return;
+      }
+      onRemix?.(remix);
+    },
+    [onNotify, onRemix],
+  );
+
+  const handleClearQueued = useCallback(async () => {
+    setClearing(true);
+    try {
+      const response = await api.clearQueuedJobs();
+      setConfirmClear(false);
+      onNotify?.({
+        tone: response.cleared > 0 ? "success" : "info",
+        title:
+          response.cleared > 0
+            ? `Cleared ${response.cleared.toLocaleString()} queued ${
+                response.cleared === 1 ? "job" : "jobs"
+              }`
+            : "The queue was already empty",
+        description: "Work already running was left to finish.",
+      });
+    } catch (error) {
+      onNotify?.({
+        tone: "error",
+        title: "Could not clear the queue",
+        description: errorMessage(error),
+      });
+    } finally {
+      setClearing(false);
+      refresh();
+    }
+  }, [onNotify, refresh]);
 
   return (
     <div className="queue-panel">
@@ -421,6 +606,55 @@ export function QueuePanel({
         </Tooltip>
       </div>
 
+      {counts.queued > 0 && (
+        <div className="queue-panel__backlog">
+          {confirmClear ? (
+            <>
+              <span className="queue-panel__backlog-text">
+                Drop {counts.queued.toLocaleString()} queued{" "}
+                {counts.queued === 1 ? "job" : "jobs"}? Running work finishes.
+              </span>
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={() => setConfirmClear(false)}
+                disabled={clearing}
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                className="button button--danger button--small"
+                onClick={handleClearQueued}
+                disabled={clearing}
+              >
+                {clearing ? (
+                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 size={14} aria-hidden="true" />
+                )}
+                Clear queue
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="queue-panel__backlog-text">
+                {counts.queued.toLocaleString()}{" "}
+                {counts.queued === 1 ? "job is" : "jobs are"} waiting to render.
+              </span>
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={() => setConfirmClear(true)}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Clear queue
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       <SourceLane status={status} />
 
       {Boolean(polling.error) && jobs.length > 0 && (
@@ -454,6 +688,10 @@ export function QueuePanel({
                 setExpanded((current) => (current === job.id ? null : job.id))
               }
               onOpenGallery={onOpenGallery}
+              onCancel={job.state === "queued" ? handleCancel : null}
+              onRetry={job.state === "failed" ? handleRetry : null}
+              onReuse={onRemix ? handleReuse : null}
+              busy={busyJob === job.id}
             />
           ))}
         </ul>

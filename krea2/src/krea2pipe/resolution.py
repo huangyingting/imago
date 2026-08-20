@@ -11,10 +11,22 @@ ASPECT_RATIOS = {
     "3:2 (Photo)": (3, 2),
     "3:4 (Portrait Standard)": (3, 4),
     "4:3 (Standard)": (4, 3),
+    "4:5 (Portrait Social)": (4, 5),
+    "5:4 (Social)": (5, 4),
+    "3:5 (Tall Portrait)": (3, 5),
+    "5:3 (Wide Photo)": (5, 3),
     "9:16 (Portrait Widescreen)": (9, 16),
     "16:9 (Widescreen)": (16, 9),
+    "9:21 (Portrait Ultrawide)": (9, 21),
     "21:9 (Ultrawide)": (21, 9),
 }
+
+#: The composer offers a fixed long side rather than a pixel budget, so every
+#: preset renders at the same detail level and only the framing changes.
+PRESET_LONG_SIDE = 2048
+#: Matches the workflow's own ``multiple_of`` default, so a preset resolves to
+#: exactly what the service would have picked for the same framing.
+PRESET_MULTIPLE = 32
 _SHORT_ASPECT_RATIOS = {
     label.split(" ", 1)[0]: dimensions
     for label, dimensions in ASPECT_RATIOS.items()
@@ -42,3 +54,67 @@ def resolve_dimensions(
     width = round(width_ratio * scale / multiple) * multiple
     height = round(height_ratio * scale / multiple) * multiple
     return width, height
+
+
+def preset_dimensions(
+    aspect_ratio: str,
+    long_side: int = PRESET_LONG_SIDE,
+    multiple: int = PRESET_MULTIPLE,
+) -> tuple[int, int]:
+    """Resolve an aspect ratio to dimensions whose longest side is ``long_side``.
+
+    The long side is exact so every preset shares one detail level; only the
+    short side is snapped, which keeps the ratio error under one percent.
+    """
+    dimensions = ASPECT_RATIOS.get(aspect_ratio) or _SHORT_ASPECT_RATIOS.get(
+        aspect_ratio.strip()
+    )
+    if dimensions is None:
+        choices = ", ".join(_SHORT_ASPECT_RATIOS)
+        raise ValueError(
+            f"unsupported aspect ratio {aspect_ratio!r}; "
+            f"choose one of: {choices}"
+        )
+    if long_side <= 0 or long_side % multiple:
+        raise ValueError(
+            f"long side must be a positive multiple of {multiple}"
+        )
+    width_ratio, height_ratio = dimensions
+    if width_ratio >= height_ratio:
+        width = long_side
+        height = _snap(long_side * height_ratio / width_ratio, multiple)
+    else:
+        height = long_side
+        width = _snap(long_side * width_ratio / height_ratio, multiple)
+    return width, height
+
+
+def _snap(value: float, multiple: int) -> int:
+    return max(multiple, round(value / multiple) * multiple)
+
+
+def aspect_ratio_presets(
+    long_side: int = PRESET_LONG_SIDE,
+    multiple: int = PRESET_MULTIPLE,
+) -> list[dict[str, object]]:
+    """Describe every offered framing in catalogue order."""
+    presets: list[dict[str, object]] = []
+    for label, (width_ratio, height_ratio) in ASPECT_RATIOS.items():
+        ratio, _, name = label.partition(" ")
+        width, height = preset_dimensions(ratio, long_side, multiple)
+        presets.append(
+            {
+                "ratio": ratio,
+                "label": name.strip("()") or ratio,
+                "width": width,
+                "height": height,
+                "orientation": (
+                    "square"
+                    if width_ratio == height_ratio
+                    else "landscape"
+                    if width_ratio > height_ratio
+                    else "portrait"
+                ),
+            }
+        )
+    return presets

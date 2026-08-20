@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 import json
+import zipfile
 import os
 import re
 import socket
@@ -19,7 +21,8 @@ import pytest
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from krea2pipe import metadata
+from krea2pipe import favorites as favorites_module
+from krea2pipe import http_api, metadata
 from krea2pipe.http_api import (
     HttpApiServer,
     ImageCatalog,
@@ -28,6 +31,10 @@ from krea2pipe.http_api import (
     MAX_JOB_REQUEST_BYTES,
     RuntimeStatus,
     UI_ROOT,
+)
+from krea2pipe.image_description import (
+    ImageDescription,
+    InvalidImageDescription,
 )
 from krea2pipe.jobs import SubmittedJobQueue
 from krea2pipe.labels import LabelStore, THUMBNAIL_DIRECTORY
@@ -39,12 +46,13 @@ def _image(
     size: tuple[int, int] = (1600, 800),
     *,
     manifest: bool = True,
+    manifest_data: dict | None = None,
 ) -> dict | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     info = PngInfo()
     generation_data = None
     if manifest:
-        generation_data = {
+        generation_data = manifest_data or {
             "schema": metadata.SCHEMA,
             "schema_version": metadata.SCHEMA_VERSION,
             "prompt": {"positive": "test prompt", "negative": ""},
@@ -213,6 +221,126 @@ def test_image_catalog_paginates_with_stable_opaque_cursors(tmp_path):
         assert "cursor is invalid" in str(exc)
     else:
         raise AssertionError("invalid cursor was accepted")
+
+
+def test_image_catalog_searches_unloaded_metadata_and_filters_origin(tmp_path):
+    source_output = tmp_path / "source-output"
+    job_output = tmp_path / "job-output"
+
+    def manifest(prompt: str, model: str) -> dict:
+        return {
+            "schema": metadata.SCHEMA,
+            "schema_version": metadata.SCHEMA_VERSION,
+            "prompt": {"positive": prompt, "negative": "watermark"},
+            "models": {"diffusion": model},
+            "image": {"width": 1024, "height": 1024},
+        }
+
+    amber = source_output / "collections" / "amber-city.png"
+    _image(
+        amber,
+        manifest_data=manifest(
+            "Amber city at a quiet dawn",
+            "dream-v2.safetensors",
+        ),
+    )
+    _image(
+        source_output / "filename-special.png",
+        manifest=False,
+    )
+    _image(
+        job_output / "clients" / "portrait.png",
+        manifest_data=manifest(
+            "Amber editorial portrait",
+            "portrait-v4.safetensors",
+        ),
+    )
+    catalog = ImageCatalog(
+        source_output,
+        tmp_path / "state",
+        job_output,
+    )
+
+    prompt_results, cursor, total = catalog.search(query="quiet dawn")
+    assert cursor is None
+    assert total == 1
+    assert [record.relative_path for record in prompt_results] == [
+        "collections/amber-city.png"
+    ]
+
+    model_results, _cursor, total = catalog.search(query="DREAM-V2")
+    assert total == 1
+    assert [record.path for record in model_results] == [amber]
+
+    path_results, _cursor, total = catalog.search(
+        query="filename special",
+        origin="source",
+    )
+    assert total == 1
+    assert [record.relative_path for record in path_results] == [
+        "filename-special.png"
+    ]
+
+    first, cursor, total = catalog.search(query="amber", limit=1)
+    second, final_cursor, second_total = catalog.search(
+        query="amber",
+        limit=1,
+        cursor=cursor,
+    )
+    assert len(first) == len(second) == 1
+    assert cursor == first[0].image_id
+    assert final_cursor is None
+    assert total == second_total == 2
+    assert {first[0].origin, second[0].origin} == {"source", "job"}
+
+
+def test_image_search_cache_tracks_replaced_revisions(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    path = output / "generated.png"
+
+    def write(prompt: str) -> None:
+        _image(
+            path,
+            manifest_data={
+                "schema": metadata.SCHEMA,
+                "schema_version": metadata.SCHEMA_VERSION,
+                "prompt": {"positive": prompt, "negative": ""},
+                "image": {"width": 1600, "height": 800},
+            },
+        )
+
+    write("old lighthouse")
+    catalog = ImageCatalog(output, tmp_path / "state")
+    reads: list[Path] = []
+    original_read = metadata.read_generation_manifest
+
+    def track_read(file):
+        reads.append(Path(file))
+        return original_read(file)
+
+    monkeypatch.setattr(
+        "krea2pipe.http_api.read_generation_manifest",
+        track_read,
+    )
+    assert catalog.search(query="old lighthouse")[2] == 1
+    assert catalog.search(query="missing observatory")[2] == 0
+    assert reads == [path]
+
+    write("new observatory")
+    catalog.reconcile()
+
+    assert catalog.search(query="old lighthouse")[2] == 0
+    assert catalog.search(query="new observatory")[2] == 1
+    assert reads == [path, path]
+
+
+def test_image_catalog_rejects_invalid_search_filters(tmp_path):
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    with pytest.raises(InvalidImageRequest, match="at most 256"):
+        catalog.search(query="x" * 257)
+    with pytest.raises(InvalidImageRequest, match="source or job"):
+        catalog.search(origin="external")
 
 
 def test_image_catalog_builds_bounded_cached_thumbnails(tmp_path):
@@ -572,6 +700,55 @@ def test_completed_status_registers_outputs_before_publishing(tmp_path, monkeypa
         "first.png",
         "second.png",
     }
+
+
+def test_http_api_searches_images_across_unloaded_pages(tmp_path):
+    source_output = tmp_path / "source-output"
+    job_output = tmp_path / "job-output"
+    manifest = {
+        "schema": metadata.SCHEMA,
+        "schema_version": metadata.SCHEMA_VERSION,
+        "prompt": {
+            "positive": "A silver observatory beneath the aurora",
+            "negative": "",
+        },
+        "models": {"diffusion": "night-v3.safetensors"},
+        "image": {"width": 1024, "height": 1024},
+    }
+    _image(source_output / "unrelated.png")
+    _image(job_output / "client" / "result.png", manifest_data=manifest)
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(
+        source_output,
+        tmp_path / "state",
+        job_output,
+    )
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        query = urlencode(
+            {
+                "limit": 1,
+                "q": "SILVER aurora",
+                "origin": "job",
+            }
+        )
+        code, content_type, body = _request(base, f"/v1/images?{query}")
+        invalid_code, _content_type, invalid_body = _request(
+            base,
+            "/v1/images?origin=external",
+        )
+
+    payload = json.loads(body)
+    assert (code, content_type) == (HTTPStatus.OK, "application/json")
+    assert payload["total"] == 1
+    assert payload["next_cursor"] is None
+    assert payload["images"][0]["path"] == "client/result.png"
+    assert payload["images"][0]["origin"] == "job"
+    assert invalid_code == HTTPStatus.BAD_REQUEST
+    assert json.loads(invalid_body)["error"]["code"] == "invalid_request"
 
 
 def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
@@ -1091,6 +1268,108 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert json.loads(body)["error"]["code"] == "invalid_request"
 
 
+def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    model_root = tmp_path / "models"
+    (model_root / "diffusion_models").mkdir(parents=True)
+    (model_root / "loras").mkdir(parents=True)
+    for name in ("beta.safetensors", "alpha.safetensors", "notes.txt"):
+        (model_root / "diffusion_models" / name).write_bytes(b"")
+    for name in ("grain.safetensors", "put_loras_here"):
+        (model_root / "loras" / name).write_bytes(b"")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        model_root=str(model_root),
+    )
+    (model_root / "loras" / config.edit_lora_name).write_bytes(b"")
+
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1", 0, catalog, runtime, jobs, config
+        ) as server,
+    ):
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}", "/v1/defaults"
+        )
+
+    assert code == HTTPStatus.OK
+    options = json.loads(body)["options"]
+    # Only real weight files are offered, in a stable order.
+    assert options["models"] == ["alpha.safetensors", "beta.safetensors"]
+    # The identity-edit adapter is attached by the pipeline itself whenever
+    # edit mode runs, so offering it as a style adapter would only invite a
+    # selection ``resolve_loras`` immediately discards.
+    assert options["loras"] == ["grain.safetensors"]
+    assert config.edit_lora_name not in options["loras"]
+    sizes = {preset["ratio"]: preset for preset in options["sizes"]}
+    assert {"1:1", "2:3", "3:2", "16:9", "9:16", "3:5", "5:3"} <= set(sizes)
+    for preset in options["sizes"]:
+        assert max(preset["width"], preset["height"]) == 2_048, preset
+
+
+def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1", 0, catalog, runtime, jobs, config
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "a quiet street",
+                    "params": {
+                        "loras": [
+                            {"name": "grain.safetensors", "strength": 0.65}
+                        ]
+                    },
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert code == HTTPStatus.ACCEPTED
+        job = json.loads(body)["job"]
+        assert job["request"]["params"]["loras"] == [
+            {"name": "grain.safetensors", "strength": 0.65}
+        ]
+        assert job["effective"]["params"]["loras"] == [
+            {"name": "grain.safetensors", "strength": 0.65}
+        ]
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "a quiet street",
+                    "params": {"loras": [{"name": "../escape", "strength": 1}]},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert code == HTTPStatus.BAD_REQUEST
+    assert json.loads(body)["error"]["code"] == "invalid_job"
+
+
 def test_http_api_hides_defaults_without_a_job_config(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
@@ -1316,6 +1595,150 @@ def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
         assert jobs.counts()["queued"] == 20
 
 
+def test_http_api_describes_raw_image_uploads(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    received = []
+
+    def describe(data: bytes, content_type: str) -> ImageDescription:
+        received.append((data, content_type))
+        return ImageDescription(
+            description="A quiet blue room in soft morning light.",
+            width=32,
+            height=24,
+            model="qwen3vl_4b_bf16.safetensors",
+        )
+
+    image = BytesIO()
+    Image.new("RGB", (32, 24), "navy").save(image, format="PNG")
+    data = image.getvalue()
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        image_describer=describe,
+    ) as server:
+        host, port = server.address
+        code, content_type, body = _request(
+            f"http://{host}:{port}",
+            "/v1/images/describe",
+            method="POST",
+            data=data,
+            headers={"Content-Type": "image/png"},
+        )
+
+    assert code == HTTPStatus.OK
+    assert content_type == "application/json"
+    assert received == [(data, "image/png")]
+    assert json.loads(body) == {
+        "description": "A quiet blue room in soft morning light.",
+        "image": {"width": 32, "height": 24},
+        "model": "qwen3vl_4b_bf16.safetensors",
+    }
+
+
+def test_http_api_validates_image_description_requests(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    calls = 0
+
+    def reject(_data: bytes, _content_type: str) -> ImageDescription:
+        nonlocal calls
+        calls += 1
+        raise InvalidImageDescription("image is corrupt")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        image_describer=reject,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, _content_type, body = _request(
+            base,
+            "/v1/images/describe",
+            method="POST",
+            data=b"plain text",
+            headers={"Content-Type": "text/plain"},
+        )
+        assert code == HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+        assert json.loads(body)["error"]["code"] == "unsupported_media_type"
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/images/describe?detail=true",
+            method="POST",
+            data=b"image",
+            headers={"Content-Type": "image/png"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["code"] == "invalid_request"
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/images/describe",
+            method="POST",
+            data=b"invalid",
+            headers={"Content-Type": "image/png"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"] == {
+            "code": "invalid_image",
+            "message": "image is corrupt",
+        }
+
+    assert calls == 1
+
+
+def test_http_api_allows_only_one_image_description_at_a_time(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    entered = threading.Event()
+    release = threading.Event()
+
+    def describe(_data: bytes, _content_type: str) -> ImageDescription:
+        entered.set()
+        assert release.wait(5)
+        return ImageDescription("A prompt.", 1, 1, "qwen")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        image_describer=describe,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(
+                _request,
+                base,
+                "/v1/images/describe",
+                method="POST",
+                data=b"first",
+                headers={"Content-Type": "image/png"},
+            )
+            assert entered.wait(5)
+            code, _content_type, body = _request(
+                base,
+                "/v1/images/describe",
+                method="POST",
+                data=b"second",
+                headers={"Content-Type": "image/png"},
+            )
+            release.set()
+            first_result = first.result()
+
+    assert code == HTTPStatus.CONFLICT
+    assert json.loads(body)["error"]["code"] == "description_busy"
+    assert first_result[0] == HTTPStatus.OK
+
+
 def test_http_api_rejects_mutation_and_non_loopback_binding(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
@@ -1336,3 +1759,336 @@ def test_http_api_rejects_mutation_and_non_loopback_binding(tmp_path):
         assert "loopback" in str(exc)
     else:
         raise AssertionError("non-loopback API binding was accepted")
+
+
+def test_http_api_cancels_a_queued_job(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        running = jobs.submit("a running prompt")
+        queued = jobs.submit("a queued prompt")
+        jobs.claim_next()
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/jobs/{queued.job_id}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.NO_CONTENT
+        assert body == b""
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/jobs/{queued.job_id}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.NOT_FOUND
+        assert json.loads(body)["error"]["code"] == "job_not_found"
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/jobs/{running.job_id}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"]["code"] == "job_not_cancellable"
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/jobs/{running.job_id}?force=true",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["code"] == "invalid_request"
+
+        assert jobs.counts()["queued"] == 0
+        assert jobs.counts()["running"] == 1
+
+
+def test_http_api_clears_the_queued_backlog(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        jobs.submit("running prompt")
+        jobs.claim_next()
+        jobs.submit("waiting one")
+        jobs.submit("waiting two")
+
+        for query in ("", "?state=failed", "?unknown=true"):
+            code, _content_type, body = _request(
+                base,
+                f"/v1/jobs{query}",
+                method="DELETE",
+            )
+            assert code == HTTPStatus.BAD_REQUEST
+            assert json.loads(body)["error"]["code"] == "invalid_request"
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs?state=queued",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.OK
+        payload = json.loads(body)
+        assert payload["cleared"] == 2
+        assert payload["counts"] == {
+            "queued": 0,
+            "running": 1,
+            "succeeded": 0,
+            "failed": 0,
+        }
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs?state=queued",
+            method="DELETE",
+        )
+        assert json.loads(body)["cleared"] == 0
+
+
+def test_http_api_deletes_a_selection_in_one_request(tmp_path):
+    output = tmp_path / "output"
+    for name in ("a.png", "b.png", "c.png"):
+        _image(output / name)
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(output, tmp_path / "state")
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        records, _cursor = catalog.list()
+        ids = [record.image_id for record in records]
+        assert len(ids) == 3
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/images/delete",
+            method="POST",
+            data=json.dumps({"ids": ids[:2] + ["0" * 32]}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        payload = json.loads(body)
+        assert sorted(payload["deleted"]) == sorted(ids[:2])
+        assert payload["missing"] == ["0" * 32]
+        assert payload["failed"] == []
+
+        remaining, _cursor = catalog.list()
+        assert [record.image_id for record in remaining] == ids[2:]
+
+        for invalid in ({}, {"ids": []}, {"ids": ["nope"]}, {"other": 1}):
+            code, _content_type, body = _request(
+                base,
+                "/v1/images/delete",
+                method="POST",
+                data=json.dumps(invalid).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            assert code == HTTPStatus.BAD_REQUEST
+            assert json.loads(body)["error"]["code"] == "invalid_request"
+
+
+def test_http_api_archives_a_selection_as_a_zip(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "nested" / "a.png")
+    _image(output / "b.png")
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(output, tmp_path / "state")
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        records, _cursor = catalog.list()
+        ids = [record.image_id for record in records]
+
+        request = Request(
+            base + "/v1/images/archive",
+            data=json.dumps({"ids": ids}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=10) as response:
+            assert response.status == HTTPStatus.OK
+            assert response.headers.get_content_type() == "application/zip"
+            assert "krea2-images-2.zip" in response.headers["Content-Disposition"]
+            archive = response.read()
+
+        with zipfile.ZipFile(BytesIO(archive)) as bundle:
+            assert sorted(bundle.namelist()) == [
+                "source/b.png",
+                "source/nested/a.png",
+            ]
+            assert bundle.read("source/b.png")[:8] == b"\x89PNG\r\n\x1a\n"
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/images/archive",
+            method="POST",
+            data=json.dumps({"ids": ["0" * 32]}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.NOT_FOUND
+        assert json.loads(body)["error"]["code"] == "image_not_found"
+
+
+def test_http_api_refuses_an_archive_over_the_size_ceiling(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    _image(output / "a.png")
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(output, tmp_path / "state")
+    monkeypatch.setattr(http_api, "MAX_ARCHIVE_BYTES", 1)
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        records, _cursor = catalog.list()
+        code, _content_type, body = _request(
+            base,
+            "/v1/images/archive",
+            method="POST",
+            data=json.dumps(
+                {"ids": [record.image_id for record in records]}
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+        assert json.loads(body)["error"]["code"] == "archive_too_large"
+
+
+def test_http_api_marks_filters_and_prunes_favorites(tmp_path):
+    output = tmp_path / "output"
+    for name in ("a.png", "b.png", "c.png"):
+        _image(output / name)
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(output, tmp_path / "state")
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        records, _cursor = catalog.list()
+        ids = [record.image_id for record in records]
+
+        code, _content_type, body = _request(base, "/v1/images")
+        assert code == HTTPStatus.OK
+        listing = json.loads(body)
+        assert listing["favorites"] == 0
+        assert all(image["favorite"] is False for image in listing["images"])
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/images/{ids[0]}/favorite",
+            method="PUT",
+        )
+        assert code == HTTPStatus.OK
+        marked = json.loads(body)
+        assert marked["image"]["favorite"] is True
+        assert marked["favorites"] == 1
+
+        # Marking twice is idempotent rather than an error.
+        code, _content_type, body = _request(
+            base,
+            f"/v1/images/{ids[0]}/favorite",
+            method="PUT",
+        )
+        assert json.loads(body)["favorites"] == 1
+
+        code, _content_type, body = _request(base, "/v1/images?favorite=true")
+        filtered = json.loads(body)
+        assert [image["id"] for image in filtered["images"]] == [ids[0]]
+        assert filtered["total"] == 1
+
+        code, _content_type, body = _request(base, "/v1/images?favorite=maybe")
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["code"] == "invalid_request"
+
+        code, _content_type, _body = _request(
+            base,
+            f"/v1/images/{'0' * 32}/favorite",
+            method="PUT",
+        )
+        assert code == HTTPStatus.NOT_FOUND
+
+        # Deleting a favourited image must not leave a dangling mark behind.
+        code, _content_type, body = _request(
+            base,
+            "/v1/images/delete",
+            method="POST",
+            data=json.dumps({"ids": [ids[0]]}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        code, _content_type, body = _request(base, "/v1/images")
+        assert json.loads(body)["favorites"] == 0
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/images/{ids[1]}/favorite",
+            method="PUT",
+        )
+        assert json.loads(body)["favorites"] == 1
+        code, _content_type, body = _request(
+            base,
+            f"/v1/images/{ids[1]}/favorite",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["image"]["favorite"] is False
+        assert json.loads(body)["favorites"] == 0
+
+
+def test_favorite_store_survives_a_restart_and_a_corrupt_file(tmp_path):
+    store = favorites_module.FavoriteStore(tmp_path)
+    assert store.add("a" * 32, "one.png") is True
+    assert store.add("a" * 32, "one.png") is False
+    assert store.count() == 1
+
+    reopened = favorites_module.FavoriteStore(tmp_path)
+    assert reopened.ids() == frozenset({"a" * 32})
+    assert reopened.remove("a" * 32) is True
+    assert reopened.remove("a" * 32) is False
+
+    store.path.write_text("{ not json", encoding="utf-8")
+    recovered = favorites_module.FavoriteStore(tmp_path)
+    assert recovered.ids() == frozenset()
+    assert recovered.add("b" * 32) is True
+    assert favorites_module.FavoriteStore(tmp_path).count() == 1
