@@ -21,17 +21,17 @@ global:
   # "Virtual Machine Contributor" (or equivalent) role.
   remote_exec_method: run-command
 
-# Operators can submit only these reviewed, deployment-controlled scripts.
+# Built-in actions are service-status, service-restart,
+# system-summary, gpu-summary, and process-summary. They are implemented by
+# the monitor and safely derive the VM's validated service_name.
+#
+# Optional custom actions remain reviewed, deployment-controlled scripts.
 # API/CLI requests name an action; they never provide arbitrary shell text.
 guest_actions:
-  inspect-krea2:
+  application-health:
     timeout_seconds: 60
     script:
-      - systemctl status krea2 --no-pager
-  restart-krea2:
-    timeout_seconds: 120
-    script:
-      - systemctl restart krea2
+      - /opt/krea2/bin/health-check
 
 # ---------------------------------------------------------------------------
 # Credentials — one entry per Azure AD tenant. Each VM below references one
@@ -109,8 +109,12 @@ vms:
     # but do not inspect, restart, or stop its guest service.
     monitor_service: true
     allowed_guest_actions:
-      - inspect-krea2
-      - restart-krea2
+      - service-status
+      - service-restart
+      - system-summary
+      - gpu-summary
+      - process-summary
+      - application-health
     vm_name: "vm1"
     # Set true while commissioning: status checks and job-gated VM starts are
     # allowed, but service restart and VM stop/deallocate actions are suppressed.
@@ -145,8 +149,15 @@ vms:
     job_check:
       type: file
       file: /var/lib/krea2/vm2.pending
-    work_check:
-      type: log_activity
-      log_activity:
-        path: /var/log/krea2/worker.log
-        max_idle_seconds: 900
+    # Use services instead of service_name/work_check when one VM hosts
+    # multiple critical systemd units.
+    services:
+      - name: krea2
+        work_check:
+          type: log_activity
+          log_activity:
+            path: /var/log/krea2/worker.log
+            max_idle_seconds: 900
+      - name: krea2-api
+        work_check:
+          type: systemd_only

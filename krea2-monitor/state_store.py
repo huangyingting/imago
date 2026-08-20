@@ -20,6 +20,7 @@ process itself:
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import tempfile
@@ -39,6 +40,7 @@ DEFAULT_VM_STATE: Dict[str, Any] = {
     "recovery_started_at": None,
     "recovery_lockout": False,
     "recovery_lockout_reason": None,
+    "recovery_service_name": None,
     "recovery_reset_token_hash": None,
     "permanently_disabled": False,
     "disabled_reason": None,
@@ -52,6 +54,7 @@ DEFAULT_VM_STATE: Dict[str, Any] = {
     "control_generation_applied": 0,
     "control_mode_applied": "managed",
     "control_applied_at": None,
+    "service_states": {},
 }
 
 
@@ -63,6 +66,14 @@ def cleared_recovery_state() -> Dict[str, Any]:
         "recovery_started_at": None,
         "recovery_lockout": False,
         "recovery_lockout_reason": None,
+        "recovery_service_name": None,
+    }
+
+
+def cleared_all_recovery_state() -> Dict[str, Any]:
+    return {
+        **cleared_recovery_state(),
+        "service_states": {},
     }
 
 
@@ -85,6 +96,17 @@ def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
         for vm_key, vm_state in data.items()
     ):
         raise StateStoreError(f"{source} contains an invalid VM state entry")
+    for vm_key, vm_state in data.items():
+        service_states = vm_state.get("service_states", {})
+        if not isinstance(service_states, dict) or any(
+            not isinstance(service_name, str)
+            or not service_name
+            or not isinstance(service_state, dict)
+            for service_name, service_state in service_states.items()
+        ):
+            raise StateStoreError(
+                f"{source} contains invalid service state for VM {vm_key!r}"
+            )
     return data
 
 
@@ -100,20 +122,20 @@ class BaseStateStore:
 
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock:
-            state = self._data.setdefault(vm_key, dict(DEFAULT_VM_STATE))
+            state = self._data.setdefault(vm_key, copy.deepcopy(DEFAULT_VM_STATE))
             for key, value in DEFAULT_VM_STATE.items():
-                state.setdefault(key, value)
-            return dict(state)
+                state.setdefault(key, copy.deepcopy(value))
+            return copy.deepcopy(state)
 
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock:
-            state = self._data.setdefault(vm_key, dict(DEFAULT_VM_STATE))
+            state = self._data.setdefault(vm_key, copy.deepcopy(DEFAULT_VM_STATE))
             state.update(kwargs)
             self._save()
 
     def all(self) -> Dict[str, Any]:
         with self._lock:
-            return {vm_key: dict(vm_state) for vm_key, vm_state in self._data.items()}
+            return copy.deepcopy(self._data)
 
 
 class StateStore(BaseStateStore):

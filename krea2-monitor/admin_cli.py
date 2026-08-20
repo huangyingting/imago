@@ -13,8 +13,9 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from command_store import CommandStoreError, FileCommandStore, utc_now
+from guest_actions import command_service_name
 from monitor import ConfigError, load_config
-from state_store import StateStore, cleared_recovery_state
+from state_store import StateStore, cleared_all_recovery_state
 
 
 def main() -> int:
@@ -56,6 +57,7 @@ def main() -> int:
     p_submit = command_sub.add_parser("submit", help="Queue a configured guest action")
     p_submit.add_argument("vm_name")
     p_submit.add_argument("action")
+    p_submit.add_argument("--service")
     p_submit.add_argument("--reason", required=True)
 
     p_status = command_sub.add_parser("status", help="Show one guest command")
@@ -115,6 +117,12 @@ def main() -> int:
                 raise ConfigError(
                     f"Action {args.action!r} is not allowed for VM {args.vm_name!r}"
                 )
+            selected_service = command_service_name(
+                args.action,
+                args.service,
+                vm_cfg,
+                config,
+            )
             requested_at = datetime.now(timezone.utc)
             expires_at = requested_at + timedelta(
                 seconds=int(
@@ -124,6 +132,7 @@ def main() -> int:
             record = command_store.submit(
                 args.vm_name,
                 args.action,
+                service_name=selected_service,
                 reason=args.reason,
                 requested_at=requested_at.isoformat().replace("+00:00", "Z"),
                 requested_by=getpass.getuser(),
@@ -131,7 +140,7 @@ def main() -> int:
             )
             print(json.dumps(record, indent=2, sort_keys=True))
             return 0
-        except (CommandStoreError, ConfigError) as exc:
+        except (CommandStoreError, ConfigError, ValueError) as exc:
             print(f"Command error: {exc}")
             return 2
 
@@ -146,13 +155,13 @@ def main() -> int:
             args.vm_name,
             permanently_disabled=False,
             disabled_reason=None,
-            **cleared_recovery_state(),
+            **cleared_all_recovery_state(),
         )
         print(f"Re-enabled auto-start and cleared recovery lockout for {args.vm_name}")
         return 0
 
     if args.cmd in {"unlock-recovery", "reset-attempts"}:
-        store.update_vm_state(args.vm_name, **cleared_recovery_state())
+        store.update_vm_state(args.vm_name, **cleared_all_recovery_state())
         if args.cmd == "reset-attempts":
             print("Warning: reset-attempts is deprecated; use unlock-recovery")
         print(f"Cleared service recovery lockout for {args.vm_name}")

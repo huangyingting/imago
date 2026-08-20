@@ -254,6 +254,7 @@ try {
         'command_store.py',
         'control_store.py',
         'function_app.py',
+        'guest_actions.py',
         'host.json',
         'monitor.py',
         'requirements.txt',

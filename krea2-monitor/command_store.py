@@ -58,6 +58,7 @@ class CommandStore(Protocol):
         vm_name: str,
         action: str,
         *,
+        service_name: str | None = None,
         reason: str,
         requested_at: str,
         requested_by: str,
@@ -236,6 +237,11 @@ def validate_command_record(record: Any, source: str) -> Dict[str, Any]:
         "action": _required_text(
             record.get("action"), f"{source}.action", maximum_length=100
         ),
+        "service_name": _optional_text(
+            record.get("service_name"),
+            f"{source}.service_name",
+            maximum_length=200,
+        ),
         "reason": _required_text(
             record.get("reason"), f"{source}.reason", maximum_length=500
         ),
@@ -264,6 +270,7 @@ def new_command_record(
     vm_name: str,
     action: str,
     *,
+    service_name: str | None = None,
     reason: str,
     requested_at: str,
     requested_by: str,
@@ -275,6 +282,7 @@ def new_command_record(
             "id": str(uuid.uuid4()),
             "vm_name": vm_name,
             "action": action,
+            "service_name": service_name,
             "reason": reason,
             "requested_at": requested_at,
             "requested_by": requested_by,
@@ -330,19 +338,30 @@ class FileCommandStore:
     def __init__(self, directory: str):
         self.directory = os.path.abspath(directory)
         self._lock = threading.Lock()
+        existed = os.path.isdir(self.directory)
         try:
             os.makedirs(self.directory, exist_ok=True)
+            if not existed and os.geteuid() == 0:
+                parent = os.stat(os.path.dirname(self.directory))
+                os.chown(self.directory, parent.st_uid, parent.st_gid)
         except OSError as exc:
             raise CommandStoreError(
                 f"Cannot create command directory {self.directory!r}: {exc}"
             ) from exc
+
+    def _match_directory_owner(self, fd: int) -> None:
+        if os.geteuid() == 0:
+            owner = os.stat(self.directory)
+            os.fchown(fd, owner.st_uid, owner.st_gid)
 
     @contextmanager
     def _locked(self):
         with self._lock:
             lock_path = os.path.join(self.directory, ".command-store.lock")
             try:
-                with open(lock_path, "a+b") as lock_file:
+                fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o660)
+                self._match_directory_owner(fd)
+                with os.fdopen(fd, "a+b") as lock_file:
                     if fcntl is not None:
                         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
                     try:
@@ -379,6 +398,7 @@ class FileCommandStore:
         if create:
             try:
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                self._match_directory_owner(fd)
                 with os.fdopen(fd, "wb") as output:
                     output.write(payload)
                     output.flush()
@@ -395,6 +415,7 @@ class FileCommandStore:
             fd, temporary = tempfile.mkstemp(
                 dir=self.directory, prefix=".command-", suffix=".tmp"
             )
+            self._match_directory_owner(fd)
             with os.fdopen(fd, "wb") as output:
                 output.write(payload)
                 output.flush()
@@ -414,6 +435,7 @@ class FileCommandStore:
         vm_name: str,
         action: str,
         *,
+        service_name: str | None = None,
         reason: str,
         requested_at: str,
         requested_by: str,
@@ -422,6 +444,7 @@ class FileCommandStore:
         record = new_command_record(
             vm_name,
             action,
+            service_name=service_name,
             reason=reason,
             requested_at=requested_at,
             requested_by=requested_by,

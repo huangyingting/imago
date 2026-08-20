@@ -152,6 +152,7 @@ cp \
   "$PROJECT_ROOT/command_store.py" \
   "$PROJECT_ROOT/control_store.py" \
   "$PROJECT_ROOT/function_app.py" \
+  "$PROJECT_ROOT/guest_actions.py" \
   "$PROJECT_ROOT/host.json" \
   "$PROJECT_ROOT/monitor.py" \
   "$PROJECT_ROOT/requirements.txt" \
