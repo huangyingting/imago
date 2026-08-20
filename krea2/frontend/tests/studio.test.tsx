@@ -347,6 +347,65 @@ describe("studio shell", () => {
     expect(pathReads).toBe(initialReads);
     harness.unmount();
   });
+
+  it("sends embedded image settings back to Studio for remixing", async () => {
+    window.history.replaceState(null, "", "#gallery");
+    const image = galleryImage("remix", "editorial/remix-me.jpg");
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [image],
+      next_cursor: null,
+    });
+    vi.spyOn(api, "generationData").mockResolvedValue({
+      prompt: {
+        positive: "cinematic portrait in a quiet library",
+        negative: "text, watermark",
+      },
+      models: { diffusion: "krea2-flux.safetensors" },
+      base: {
+        width: 1344,
+        height: 768,
+        steps: 24,
+        seed: "18446744073709551615",
+        cfg: 1,
+        sampler: "er_sde",
+        scheduler: "simple",
+        negative_guidance: { strength: 0.25, steps: 5 },
+      },
+    });
+    const submit = vi.spyOn(api, "submitJob");
+    const harness = await mount();
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".gallery-card__button")
+        ?.click();
+      await Promise.resolve();
+    });
+    const remix = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-label="Remix in Studio"]',
+    );
+    expect(remix).not.toBeNull();
+
+    await harness.act(async () => {
+      remix?.click();
+      await Promise.resolve();
+    });
+
+    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe("cinematic portrait in a quiet library");
+    // The composer has no seed input; a remixed seed is reported instead.
+    expect(harness.container.textContent).toContain(
+      "Seed 18446744073709551615 restored",
+    );
+    expect(harness.container.textContent).toContain("Remixing remix-me.jpg");
+    expect(
+      harness.container.querySelector('[aria-current="page"]')?.textContent,
+    ).toContain("Studio");
+    expect(submit).not.toHaveBeenCalled();
+    harness.unmount();
+  });
 });
 
 describe("queue drawer", () => {

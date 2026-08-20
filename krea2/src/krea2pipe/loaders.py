@@ -104,6 +104,40 @@ def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) ->
     return os.path.join(normalize_model_root(model_root), kind, name)
 
 
+#: Weight containers the composer can offer for selection.
+MODEL_SUFFIXES = (".safetensors", ".sft", ".ckpt", ".pth")
+
+
+def available_models(
+    kind: str,
+    model_root: str = DEFAULT_MODEL_ROOT,
+    suffixes: tuple[str, ...] = MODEL_SUFFIXES,
+) -> list[str]:
+    """List selectable weight files directly under ``model_root/kind``.
+
+    Returns an empty list when the directory is missing or unreadable so a
+    partially provisioned library still serves the rest of the interface.
+    """
+    directory = os.path.join(normalize_model_root(model_root), kind)
+    try:
+        entries = os.scandir(directory)
+    except OSError:
+        return []
+    names: list[str] = []
+    with entries:
+        for entry in entries:
+            try:
+                if not entry.is_file():
+                    continue
+            except OSError:
+                continue
+            if entry.name.startswith("."):
+                continue
+            if os.path.splitext(entry.name)[1].lower() in suffixes:
+                names.append(entry.name)
+    return sorted(names, key=str.casefold)
+
+
 def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,
                   label: str = "model") -> str:
     """Resolve a model and fail with configuration context when it is unavailable."""

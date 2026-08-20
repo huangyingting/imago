@@ -1,7 +1,12 @@
 import type {
+  BulkDeleteResponse,
+  ClearedJobsResponse,
+  FavoriteResponse,
   GenerationData,
   GenerationDefaults,
   HealthResponse,
+  ImageFilters,
+  ImageDescriptionResponse,
   ImagesResponse,
   ImageResponse,
   JobResponse,
@@ -202,11 +207,17 @@ function paginatedPath(
   path: string,
   limit: number,
   cursor?: string | null,
+  extra: Record<string, string | undefined> = {},
 ): string {
   const search = new URLSearchParams({ limit: String(limit) });
   if (cursor) {
     search.set("cursor", cursor);
   }
+  Object.entries(extra).forEach(([key, value]) => {
+    if (value) {
+      search.set(key, value);
+    }
+  });
   return `${path}?${search.toString()}`;
 }
 
@@ -249,12 +260,43 @@ export const api = {
     return requestJson(`/v1/jobs/${encodeURIComponent(id)}`, { signal });
   },
 
+  async cancelJob(id: string, signal?: AbortSignal): Promise<void> {
+    await requestJson<undefined>(`/v1/jobs/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      signal,
+    });
+  },
+
+  clearQueuedJobs(signal?: AbortSignal): Promise<ClearedJobsResponse> {
+    return requestJson("/v1/jobs?state=queued", {
+      method: "DELETE",
+      signal,
+    });
+  },
+
   images(
     limit = 50,
     cursor?: string | null,
     signal?: AbortSignal,
+    filters: ImageFilters = {},
   ): Promise<ImagesResponse> {
-    return requestJson(paginatedPath("/v1/images", limit, cursor), {
+    return requestJson(
+      paginatedPath("/v1/images", limit, cursor, {
+        q: filters.query?.trim() || undefined,
+        origin: filters.origin,
+        favorite: filters.favorite ? "true" : undefined,
+      }),
+      { signal },
+    );
+  },
+
+  setFavorite(
+    imageId: string,
+    favorite: boolean,
+    signal?: AbortSignal,
+  ): Promise<FavoriteResponse> {
+    return requestJson(`/v1/images/${encodeURIComponent(imageId)}/favorite`, {
+      method: favorite ? "PUT" : "DELETE",
       signal,
     });
   },
@@ -265,6 +307,28 @@ export const api = {
   ): Promise<ImageResponse> {
     const search = new URLSearchParams({ path });
     return requestJson(`/v1/images/resolve?${search.toString()}`, { signal });
+  },
+
+  describeImage(
+    image: Blob,
+    signal?: AbortSignal,
+  ): Promise<ImageDescriptionResponse> {
+    return requestJson("/v1/images/describe", {
+      method: "POST",
+      headers: { "Content-Type": image.type },
+      body: image,
+      signal,
+    });
+  },
+
+  describeCatalogImage(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ImageDescriptionResponse> {
+    return requestJson(
+      `/v1/images/${encodeURIComponent(id)}/describe`,
+      { method: "POST", signal },
+    );
   },
 
   generationData(
@@ -310,5 +374,40 @@ export const api = {
         signal,
       },
     );
+  },
+
+  deleteImages(
+    ids: string[],
+    signal?: AbortSignal,
+  ): Promise<BulkDeleteResponse> {
+    return requestJson("/v1/images/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+      signal,
+    });
+  },
+
+  async archiveImages(ids: string[], signal?: AbortSignal): Promise<Blob> {
+    const response = await fetch("/v1/images/archive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+      credentials: "same-origin",
+      signal,
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      let payload: unknown;
+      if (text) {
+        try {
+          payload = parseApiJson(text);
+        } catch {
+          /* A non-JSON failure still reports through its status. */
+        }
+      }
+      throw parseApiError(response.status, response.statusText, payload);
+    }
+    return response.blob();
   },
 };

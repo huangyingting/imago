@@ -180,4 +180,188 @@ describe("QueuePanel", () => {
     harness.unmount();
     load.mockRestore();
   });
+
+  it("cancels a queued job and drops it from the list", async () => {
+    const notify = vi.fn();
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 1, running: 0, succeeded: 0, failed: 0 },
+      next_cursor: null,
+    });
+    const cancel = vi.spyOn(api, "cancelJob").mockResolvedValue(undefined);
+    const queued = job({ id: "queued-job", state: "queued", result: null });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[queued]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+        onNotify={notify}
+      />,
+    );
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__actions .button--danger-quiet")
+        ?.click();
+    });
+
+    expect(cancel).toHaveBeenCalledWith("queued-job");
+    expect(harness.container.querySelector(".job-row")).toBeNull();
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Job cancelled" }),
+    );
+    harness.unmount();
+    load.mockRestore();
+    cancel.mockRestore();
+  });
+
+  it("clears the backlog only after the reader confirms", async () => {
+    const notify = vi.fn();
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 9085, running: 1, succeeded: 0, failed: 0 },
+      next_cursor: null,
+    });
+    const clear = vi.spyOn(api, "clearQueuedJobs").mockResolvedValue({
+      cleared: 9085,
+      counts: { queued: 0, running: 1, succeeded: 0, failed: 0 },
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+        onNotify={notify}
+      />,
+    );
+
+    await harness.act(async () => {});
+    expect(harness.container.textContent).toContain("9,085 jobs are waiting");
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".queue-panel__backlog .button")
+        ?.click();
+    });
+    expect(clear).not.toHaveBeenCalled();
+    expect(harness.container.textContent).toContain("Drop 9,085 queued jobs?");
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".queue-panel__backlog .button--danger")
+        ?.click();
+    });
+
+    expect(clear).toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Cleared 9,085 queued jobs" }),
+    );
+    harness.unmount();
+    load.mockRestore();
+    clear.mockRestore();
+  });
+
+  it("retries a failed job with its original request", async () => {
+    const accepted = vi.fn();
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 0, failed: 1 },
+      next_cursor: null,
+    });
+    const failed = job({
+      id: "failed-job",
+      state: "failed",
+      error: "boom",
+      result: null,
+      request: {
+        prompt: "a quiet street at dawn",
+        params: { steps: 12, seed: "18446744073709551615" },
+        output: { subdir: "client-a" },
+      },
+    });
+    const submit = vi
+      .spyOn(api, "submitJob")
+      .mockResolvedValue({ job: job({ id: "retry-job", state: "queued" }) });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[failed]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+        onAccepted={accepted}
+      />,
+    );
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelectorAll<HTMLButtonElement>(".job-row__actions .button")[0]
+        ?.click();
+    });
+
+    expect(submit).toHaveBeenCalledWith({
+      prompt: "a quiet street at dawn",
+      params: { steps: 12, seed: 18446744073709551615n },
+      output: { subdir: "client-a" },
+    });
+    expect(accepted).toHaveBeenCalled();
+    harness.unmount();
+    load.mockRestore();
+    submit.mockRestore();
+  });
+
+  it("loads a job back into the composer", async () => {
+    const remix = vi.fn();
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[job()]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+        onRemix={remix}
+      />,
+    );
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelectorAll<HTMLButtonElement>(".job-row__actions .button")[0]
+        ?.click();
+    });
+
+    expect(remix).toHaveBeenCalledWith({
+      source: "job 01234567",
+      values: expect.objectContaining({
+        prompt: "a quiet street at dawn",
+        steps: "12",
+        anatomyReview: false,
+      }),
+    });
+    harness.unmount();
+    load.mockRestore();
+  });
 });

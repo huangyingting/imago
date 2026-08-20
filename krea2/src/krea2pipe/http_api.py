@@ -13,6 +13,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -31,8 +32,17 @@ from .events import (
     SubscriberLimitError,
     encode as encode_event,
 )
+from .favorites import FavoriteStore
+from .image_description import (
+    CONTENT_TYPES_BY_FORMAT as IMAGE_DESCRIPTION_FORMATS,
+    MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES,
+    SUPPORTED_CONTENT_TYPES as IMAGE_DESCRIPTION_CONTENT_TYPES,
+    ImageDescription,
+    InvalidImageDescription,
+)
 from .jobs import (
     InvalidJobRequest,
+    JobNotCancellableError,
     JobNotFoundError,
     JobParameters,
     SubmittedJobQueue,
@@ -46,7 +56,9 @@ from .labels import (
     MAX_BATCH_SIZE,
     select_batch,
 )
+from .loaders import available_models
 from .metadata import read_generation_manifest
+from .resolution import aspect_ratio_presets
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -69,14 +81,41 @@ THUMBNAIL_WEBP_QUALITY = 85
 # window reuse the previous scan. Writes through the API bypass it, and a miss
 # always forces a fresh walk, so a newly rendered image is never hidden.
 RECONCILE_INTERVAL_SECONDS = 1.0
+MAX_IMAGE_SEARCH_LENGTH = 256
 # Versioned original URLs may be reused briefly without a round trip.
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MAX_JOB_REQUEST_BYTES = 64 * 1024
+# Bulk gallery actions are interactive, so they are bounded to what a reader
+# can plausibly curate in one pass rather than to the whole catalog.
+MAX_BULK_IMAGE_IDS = 500
+MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 MAX_EVENT_STREAMS = 8
 EVENT_HEARTBEAT_SECONDS = 15.0
 EVENT_RETRY_MS = 3_000
 DEPLOYMENT_MARKER_ENV = "KREA2PIPE_DEPLOY_MARKER"
+
+
+def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
+    """Describe what this deployment can actually offer a composer.
+
+    Framings, checkpoints, and adapters are all deployment-specific, so the
+    interface reads them from the service rather than hard-coding a list that
+    silently drifts from the installed model library. The identity-edit
+    adapter is withheld: ``resolve_loras`` attaches it on its own whenever edit
+    mode is active and drops any manual copy, so offering it as a style
+    adapter would only invite a selection the pipeline overrides.
+    """
+    return {
+        "sizes": aspect_ratio_presets(),
+        "models": available_models("diffusion_models", cfg.model_root),
+        "loras": [
+            name
+            for name in available_models("loras", cfg.model_root)
+            if name != cfg.edit_lora_name
+        ],
+    }
+
 UI_ROOT = Path(__file__).with_name("web").resolve()
 UI_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -156,7 +195,7 @@ class ImageRecord:
         )
         return blake2b(identity.encode(), digest_size=12).hexdigest()
 
-    def as_json(self) -> dict[str, Any]:
+    def as_json(self, *, favorite: bool | None = None) -> dict[str, Any]:
         seconds, nanoseconds = divmod(self.mtime_ns, 1_000_000_000)
         modified = (
             datetime.fromtimestamp(seconds, tz=timezone.utc).strftime(
@@ -165,7 +204,7 @@ class ImageRecord:
             + f".{nanoseconds:09d}+00:00"
         )
         base = f"/v1/images/{self.image_id}"
-        return {
+        payload: dict[str, Any] = {
             "id": self.image_id,
             "revision": self.revision,
             "origin": self.origin,
@@ -181,6 +220,11 @@ class ImageRecord:
                 "generation_data": f"{base}/generation-data",
             },
         }
+        # Callers without a favourites store omit the key entirely rather than
+        # asserting a default the record cannot know.
+        if favorite is not None:
+            payload["favorite"] = favorite
+        return payload
 
 
 class ImageCatalog:
@@ -217,6 +261,11 @@ class ImageCatalog:
         # the work.
         self._thumbnail_gates: dict[str, tuple[threading.Lock, list[int]]] = {}
         self._gate_lock = threading.Lock()
+        # Search metadata is indexed lazily by image revision. A normal
+        # Gallery load stays filesystem-only; the first search pays the small
+        # metadata-read cost and subsequent searches reuse normalized text.
+        self._search_documents: dict[str, tuple[str, str]] = {}
+        self._search_index_lock = threading.Lock()
         self._reconciled_at = 0.0
         self._direct_update_at = 0.0
 
@@ -380,6 +429,7 @@ class ImageCatalog:
             self._reconciled_at = time.monotonic()
             self._direct_update_at = 0.0
             for image_id in removed:
+                self._search_documents.pop(image_id, None)
                 self._remove_thumbnails(image_id)
 
     def invalidate(self) -> None:
@@ -434,6 +484,7 @@ class ImageCatalog:
                     previous is not None
                     and previous.revision != record.revision
                 ):
+                    self._search_documents.pop(record.image_id, None)
                     self._remove_thumbnails(record.image_id)
                 self._records[record.image_id] = record
             if complete and had_snapshot:
@@ -449,10 +500,118 @@ class ImageCatalog:
         limit: int = DEFAULT_PAGE_SIZE,
         cursor: str | None = None,
     ) -> tuple[list[ImageRecord], str | None]:
+        page, next_cursor, _total = self.search(
+            limit=limit,
+            cursor=cursor,
+        )
+        return page, next_cursor
+
+    @staticmethod
+    def _metadata_search_fields(manifest: dict[str, Any]) -> list[str]:
+        fields: list[str] = []
+        prompt = manifest.get("prompt")
+        if isinstance(prompt, dict):
+            for key in ("positive", "rendered_positive", "negative"):
+                value = prompt.get(key)
+                if isinstance(value, str):
+                    fields.append(value)
+        models = manifest.get("models")
+        if isinstance(models, dict):
+            for key in (
+                "diffusion",
+                "text_encoder",
+                "vae",
+                "tiled_redraw_upscaler",
+                "blend_upscaler",
+                "blend_refiner",
+                "seedvr2_dit",
+                "seedvr2_vae",
+            ):
+                value = models.get(key)
+                if isinstance(value, str):
+                    fields.append(value)
+            loras = models.get("loras")
+            if isinstance(loras, list):
+                for lora in loras:
+                    if not isinstance(lora, dict):
+                        continue
+                    name = lora.get("name")
+                    if isinstance(name, str):
+                        fields.append(name)
+        return fields
+
+    def _search_document(self, record: ImageRecord) -> str:
+        with self._lock:
+            cached = self._search_documents.get(record.image_id)
+            if cached is not None and cached[0] == record.revision:
+                return cached[1]
+
+        fields = [
+            record.relative_path,
+            record.image_format,
+            record.origin,
+            "studio" if record.origin == "job" else "source",
+            f"{record.width}x{record.height}",
+        ]
+        cacheable = True
+        try:
+            manifest = read_generation_manifest(record.path)
+        except OSError:
+            manifest = None
+            cacheable = False
+            logger.warning(
+                "could not read image metadata while searching: %s",
+                record.path,
+                exc_info=True,
+            )
+        except ValueError:
+            manifest = None
+            logger.warning(
+                "invalid image metadata ignored while searching: %s",
+                record.path,
+                exc_info=True,
+            )
+        if manifest is not None:
+            fields.extend(self._metadata_search_fields(manifest))
+        document = "\n".join(fields).casefold()
+
+        if cacheable:
+            with self._lock:
+                current = self._records.get(record.image_id)
+                if (
+                    current is not None
+                    and current.revision == record.revision
+                ):
+                    self._search_documents[record.image_id] = (
+                        record.revision,
+                        document,
+                    )
+        return document
+
+    def search(
+        self,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        cursor: str | None = None,
+        query: str | None = None,
+        origin: str | None = None,
+        favorites: frozenset[str] | None = None,
+    ) -> tuple[list[ImageRecord], str | None, int]:
         if not 1 <= limit <= MAX_PAGE_SIZE:
             raise InvalidImageRequest(
                 f"limit must be between 1 and {MAX_PAGE_SIZE}"
             )
+        normalized_query = (query or "").strip()
+        if len(normalized_query) > MAX_IMAGE_SEARCH_LENGTH:
+            raise InvalidImageRequest(
+                "image search must be at most "
+                f"{MAX_IMAGE_SEARCH_LENGTH} characters"
+            )
+        if origin not in {None, "", "source", "job"}:
+            raise InvalidImageRequest("origin must be source or job")
+        normalized_origin = origin or None
+        terms = tuple(normalized_query.casefold().split())
+
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
         with self._lock:
             records = sorted(
@@ -464,25 +623,49 @@ class ImageCatalog:
                 ),
                 reverse=True,
             )
-            start = 0
-            if cursor is not None:
-                if not IMAGE_ID_PATTERN.fullmatch(cursor):
-                    raise InvalidImageRequest("cursor is invalid")
-                try:
-                    start = next(
-                        index + 1
-                        for index, item in enumerate(records)
-                        if item.image_id == cursor
-                    )
-                except StopIteration as exc:
-                    raise InvalidImageRequest("cursor no longer exists") from exc
-            page = records[start : start + limit]
-            next_cursor = (
-                page[-1].image_id
-                if page and start + len(page) < len(records)
-                else None
-            )
-            return page, next_cursor
+        if normalized_origin is not None:
+            records = [
+                record
+                for record in records
+                if record.origin == normalized_origin
+            ]
+        if favorites is not None:
+            # Narrowing before the metadata search keeps a favourites query
+            # from indexing the whole library to answer it.
+            records = [
+                record for record in records if record.image_id in favorites
+            ]
+        if terms:
+            # Aborted/replaced browser searches may overlap. Only one request
+            # populates missing documents; followers then reuse the cache
+            # instead of reopening the whole image library.
+            with self._search_index_lock:
+                matches: list[ImageRecord] = []
+                for record in records:
+                    document = self._search_document(record)
+                    if all(term in document for term in terms):
+                        matches.append(record)
+                records = matches
+
+        start = 0
+        if cursor is not None:
+            if not IMAGE_ID_PATTERN.fullmatch(cursor):
+                raise InvalidImageRequest("cursor is invalid")
+            try:
+                start = next(
+                    index + 1
+                    for index, item in enumerate(records)
+                    if item.image_id == cursor
+                )
+            except StopIteration as exc:
+                raise InvalidImageRequest("cursor no longer exists") from exc
+        page = records[start : start + limit]
+        next_cursor = (
+            page[-1].image_id
+            if page and start + len(page) < len(records)
+            else None
+        )
+        return page, next_cursor, len(records)
 
     def snapshot(self) -> list[ImageRecord]:
         """Every known record, newest first.
@@ -700,8 +883,33 @@ class ImageCatalog:
             except FileNotFoundError as exc:
                 raise ImageNotFoundError(image_id) from exc
             self._records.pop(image_id, None)
+            self._search_documents.pop(image_id, None)
             self._remove_thumbnails(image_id)
             return record
+
+    def delete_many(
+        self,
+        image_ids: Iterable[str],
+    ) -> tuple[list[str], list[str], list[str]]:
+        """Delete several images at once.
+
+        One unreadable file must not abandon the rest of the selection, so
+        every ID is reported back as deleted, already missing, or failed.
+        """
+        deleted: list[str] = []
+        missing: list[str] = []
+        failed: list[str] = []
+        for image_id in image_ids:
+            try:
+                record = self.delete(image_id)
+            except ImageNotFoundError:
+                missing.append(image_id)
+            except OSError:
+                logger.exception("bulk image deletion failed for %s", image_id)
+                failed.append(image_id)
+            else:
+                deleted.append(record.image_id)
+        return deleted, missing, failed
 
     def _remove_thumbnails(self, image_id: str) -> None:
         if not self.thumbnail_root.is_dir():
@@ -713,10 +921,66 @@ class ImageCatalog:
                 pass
 
 
+class ArchiveTooLargeError(ValueError):
+    """Raised when a requested image archive would exceed the size ceiling."""
+
+
+def _build_image_archive(
+    catalog: ImageCatalog,
+    image_ids: Iterable[str],
+) -> tuple[Path, int, list[str]]:
+    """Pack the requested catalog images into a temporary ZIP file.
+
+    The archive is written to disk rather than memory because a curated
+    selection can easily reach hundreds of megabytes. Images are already
+    compressed, so members are stored rather than deflated. Returns the
+    archive path, the number of packed images, and the IDs that were skipped.
+    """
+    records: list[ImageRecord] = []
+    skipped: list[str] = []
+    total = 0
+    for image_id in image_ids:
+        try:
+            record = catalog.get(image_id)
+        except ImageNotFoundError:
+            skipped.append(image_id)
+            continue
+        total += record.size
+        if total > MAX_ARCHIVE_BYTES:
+            raise ArchiveTooLargeError(
+                f"the selected images exceed {MAX_ARCHIVE_BYTES} bytes"
+            )
+        records.append(record)
+    if not records:
+        raise ImageNotFoundError("none of the requested images are available")
+
+    handle, raw_path = tempfile.mkstemp(prefix="krea2-archive-", suffix=".zip")
+    os.close(handle)
+    archive = Path(raw_path)
+    try:
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as bundle:
+            used: set[str] = set()
+            for record in records:
+                # Origins share a namespace only inside the archive, so the
+                # root keeps two identically named files apart.
+                name = f"{record.origin}/{record.relative_path}"
+                if name in used:
+                    stem = Path(name)
+                    name = (
+                        f"{stem.with_suffix('')}-{record.image_id[:8]}"
+                        f"{stem.suffix}"
+                    )
+                used.add(name)
+                bundle.write(record.path, arcname=name)
+    except BaseException:
+        archive.unlink(missing_ok=True)
+        raise
+    return archive, len(records), skipped
+
+
 def _label_thumbnail_sources(
     catalog: ImageCatalog,
-    staged: list[Label],
-) -> dict[str, Path]:
+    staged: list[Label],) -> dict[str, Path]:
     """Resolve and prepare one 1024px cache thumbnail for every label."""
     wanted = {label.path for label in staged}
     if not wanted:
@@ -906,12 +1170,21 @@ class HttpApiServer:
         deployment_marker: str | os.PathLike | None = None,
         max_event_streams: int = MAX_EVENT_STREAMS,
         labels: LabelStore | None = None,
+        favorites: FavoriteStore | None = None,
+        image_describer: Callable[[bytes, str], ImageDescription] | None = None,
     ):
         self.host = host
         self.port = port
         self.catalog = catalog
         self.status = status
         self.labels = labels
+        # Favourites are cheap and always available: the store is a small JSON
+        # document beside the thumbnail cache, so the gallery filter never has
+        # to degrade because a dependency was not injected.
+        self.favorites = favorites or FavoriteStore(
+            catalog.thumbnail_root.parent
+        )
+        self.image_describer = image_describer
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
         configured_marker = (
@@ -926,6 +1199,7 @@ class HttpApiServer:
         )
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        self._description_gate = threading.Lock()
         # A process-specific microsecond epoch makes a cursor from an older
         # service instance fall outside this replay window after a restart.
         self.events = EventHub(
@@ -1014,11 +1288,14 @@ class HttpApiServer:
     def _handler_type(self) -> type[BaseHTTPRequestHandler]:
         catalog = self.catalog
         labels = self.labels
+        favorites = self.favorites
         runtime = self.status
         events = self.events
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
         deployment_marker = self.deployment_marker
+        image_describer = self.image_describer
+        description_gate = self._description_gate
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "krea2pipe"
@@ -1315,6 +1592,22 @@ class HttpApiServer:
                     )
                 return {key: values[0] for key, values in parsed.items()}
 
+            @staticmethod
+            def _flag(value: str | None, name: str) -> bool:
+                """Read a boolean query parameter strictly.
+
+                A typo such as ``?favorite=yes`` silently returning the whole
+                library is worse than a 400, so only the two spellings the
+                interface emits are accepted.
+                """
+                if value is None:
+                    return False
+                if value in {"true", "1"}:
+                    return True
+                if value in {"false", "0", ""}:
+                    return False
+                raise InvalidImageRequest(f"{name} must be true or false")
+
             def do_GET(self) -> None:
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
@@ -1370,6 +1663,7 @@ class HttpApiServer:
                                     job_config
                                 ),
                                 "output": {"subdir": ""},
+                                "options": _composer_options(job_config),
                             },
                         )
                         return
@@ -1517,22 +1811,42 @@ class HttpApiServer:
                         )
                         return
                     if target.path == "/v1/images":
-                        query = self._query(target.query, {"limit", "cursor"})
+                        query = self._query(
+                            target.query,
+                            {"limit", "cursor", "q", "origin", "favorite"},
+                        )
                         try:
                             limit = int(query.get("limit", DEFAULT_PAGE_SIZE))
                         except ValueError as exc:
                             raise InvalidImageRequest(
                                 "limit must be an integer"
                             ) from exc
-                        records, next_cursor = catalog.list(
+                        favorite_ids = favorites.ids()
+                        records, next_cursor, total = catalog.search(
                             limit=limit,
                             cursor=query.get("cursor"),
+                            query=query.get("q"),
+                            origin=query.get("origin"),
+                            favorites=(
+                                favorite_ids
+                                if self._flag(query.get("favorite"), "favorite")
+                                else None
+                            ),
                         )
                         self._json(
                             HTTPStatus.OK,
                             {
-                                "images": [record.as_json() for record in records],
+                                "images": [
+                                    record.as_json(
+                                        favorite=(
+                                            record.image_id in favorite_ids
+                                        )
+                                    )
+                                    for record in records
+                                ],
                                 "next_cursor": next_cursor,
+                                "total": total,
+                                "favorites": len(favorite_ids),
                             },
                         )
                         return
@@ -1543,12 +1857,15 @@ class HttpApiServer:
                             raise InvalidImageRequest(
                                 "path query parameter is required"
                             )
+                        resolved = catalog.resolve_output_path(output_path)
                         self._json(
                             HTTPStatus.OK,
                             {
-                                "image": catalog.resolve_output_path(
-                                    output_path
-                                ).as_json()
+                                "image": resolved.as_json(
+                                    favorite=favorites.contains(
+                                        resolved.image_id
+                                    )
+                                )
                             },
                         )
                         return
@@ -1714,9 +2031,99 @@ class HttpApiServer:
                         "submitted-job state is unavailable",
                     )
 
+            def _cancel_job(self, job_id: str, raw_query: str) -> None:
+                if submitted_jobs is None:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "not_found",
+                        "endpoint not found",
+                    )
+                    return
+                if raw_query:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "job cancellation does not accept query parameters",
+                    )
+                    return
+                try:
+                    submitted_jobs.cancel(job_id)
+                except JobNotFoundError as exc:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "job_not_found",
+                        str(exc),
+                    )
+                    return
+                except JobNotCancellableError as exc:
+                    self._error(
+                        HTTPStatus.CONFLICT,
+                        "job_not_cancellable",
+                        str(exc),
+                    )
+                    return
+                self._headers(HTTPStatus.NO_CONTENT, "application/json", 0)
+
+            def _clear_queued_jobs(self, raw_query: str) -> None:
+                if submitted_jobs is None:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "not_found",
+                        "endpoint not found",
+                    )
+                    return
+                try:
+                    query = self._query(raw_query, {"state"})
+                except InvalidImageRequest as exc:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        str(exc),
+                    )
+                    return
+                # Clearing the backlog is destructive, so the caller has to
+                # name the state it means to drop instead of relying on a
+                # bare DELETE on the collection.
+                if query.get("state") != "queued":
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "clearing jobs requires state=queued",
+                    )
+                    return
+                cleared = submitted_jobs.cancel_queued()
+                counts = submitted_jobs.counts()
+                if cleared:
+                    events.publish(
+                        "jobs",
+                        {
+                            "event": "cleared",
+                            "cleared": cleared,
+                            "counts": counts,
+                        },
+                    )
+                self._json(
+                    HTTPStatus.OK,
+                    {"cleared": cleared, "counts": counts},
+                )
+
             def do_DELETE(self) -> None:
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
+                if target.path == "/v1/jobs":
+                    self._clear_queued_jobs(target.query)
+                    return
+                if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
+                    self._cancel_job(parts[2], target.query)
+                    return
+                if (
+                    len(parts) == 4
+                    and parts[:2] == ["v1", "images"]
+                    and parts[3] == "favorite"
+                    and not target.query
+                ):
+                    self._set_favorite(parts[2], False)
+                    return
                 if (
                     len(parts) != 3
                     or parts[:2] != ["v1", "images"]
@@ -1730,6 +2137,7 @@ class HttpApiServer:
                     return
                 try:
                     record = catalog.delete(parts[2])
+                    favorites.remove(record.image_id)
                     events.publish(
                         "images",
                         {
@@ -1759,16 +2167,42 @@ class HttpApiServer:
 
             def do_POST(self) -> None:
                 target = urlsplit(self.path)
+                parts = [part for part in target.path.split("/") if part]
+                if (
+                    len(parts) == 4
+                    and parts[:2] == ["v1", "images"]
+                    and parts[3] == "describe"
+                    and image_describer is not None
+                ):
+                    # A stored image carries no request body, so this route
+                    # skips the upload machinery below entirely.
+                    self._describe_catalog_image(parts[2], target.query)
+                    return
                 is_jobs = target.path == "/v1/jobs" and submitted_jobs is not None
                 is_labels = target.path == "/v1/labels" and labels is not None
-                if not (is_jobs or is_labels):
+                is_bulk_delete = target.path == "/v1/images/delete"
+                is_archive = target.path == "/v1/images/archive"
+                is_description = (
+                    target.path == "/v1/images/describe"
+                    and image_describer is not None
+                )
+                if not (
+                    is_jobs
+                    or is_labels
+                    or is_description
+                    or is_bulk_delete
+                    or is_archive
+                ):
                     self._method_not_allowed()
                     return
-                if is_jobs and _deployment_active(deployment_marker):
+                if (
+                    (is_jobs or is_description)
+                    and _deployment_active(deployment_marker)
+                ):
                     self._error(
                         HTTPStatus.SERVICE_UNAVAILABLE,
                         "service_unavailable",
-                        "job submissions are paused during deployment",
+                        "GPU requests are paused during deployment",
                     )
                     return
                 if target.query:
@@ -1785,11 +2219,22 @@ class HttpApiServer:
                         "transfer encoding is not supported",
                     )
                     return
-                if self.headers.get_content_type() != "application/json":
+                content_type = self.headers.get_content_type()
+                supported_content_types = (
+                    IMAGE_DESCRIPTION_CONTENT_TYPES
+                    if is_description
+                    else {"application/json"}
+                )
+                if content_type not in supported_content_types:
                     self._error(
                         HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
                         "unsupported_media_type",
-                        "Content-Type must be application/json",
+                        (
+                            "Content-Type must be image/png, image/jpeg, or "
+                            "image/webp"
+                            if is_description
+                            else "Content-Type must be application/json"
+                        ),
                     )
                     return
                 raw_length = self.headers.get("Content-Length")
@@ -1816,18 +2261,64 @@ class HttpApiServer:
                         "Content-Length must not be negative",
                     )
                     return
-                if length > MAX_JOB_REQUEST_BYTES:
+                max_length = (
+                    MAX_IMAGE_DESCRIPTION_BYTES
+                    if is_description
+                    else MAX_JOB_REQUEST_BYTES
+                )
+                if length > max_length:
                     self._error(
                         HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                         "request_too_large",
                         (
-                            "job request must be at most "
-                            f"{MAX_JOB_REQUEST_BYTES} bytes"
+                            (
+                                "image upload"
+                                if is_description
+                                else "job request"
+                            )
+                            + f" must be at most {max_length} bytes"
                         ),
                     )
                     return
+                raw = self.rfile.read(length)
+                if len(raw) != length:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "request body ended before Content-Length bytes arrived",
+                    )
+                    return
+                if is_description:
+                    if not description_gate.acquire(blocking=False):
+                        self._error(
+                            HTTPStatus.CONFLICT,
+                            "description_busy",
+                            "another image description is already running",
+                        )
+                        return
+                    try:
+                        result = image_describer(raw, content_type)
+                    except InvalidImageDescription as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_image",
+                            str(exc),
+                        )
+                        return
+                    except Exception:
+                        logger.exception("image description failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "description_failed",
+                            "Qwen could not describe the image",
+                        )
+                        return
+                    finally:
+                        description_gate.release()
+                    self._json(HTTPStatus.OK, result.as_json())
+                    return
                 try:
-                    payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                    payload = json.loads(raw.decode("utf-8"))
                 except (
                     UnicodeDecodeError,
                     json.JSONDecodeError,
@@ -1839,6 +2330,12 @@ class HttpApiServer:
                         "invalid_json",
                         "request body must be valid UTF-8 JSON",
                     )
+                    return
+                if is_bulk_delete:
+                    self._delete_images(payload)
+                    return
+                if is_archive:
+                    self._archive_images(payload)
                     return
                 if is_labels:
                     try:
@@ -1931,6 +2428,243 @@ class HttpApiServer:
                     {"job": job.as_json()},
                 )
 
+            def _describe_catalog_image(
+                self,
+                image_id: str,
+                raw_query: str,
+            ) -> None:
+                """Describe an image the service already stores.
+
+                The bytes are on local disk, so re-uploading them from the
+                browser would only cost bandwidth and a second decode.
+                """
+                if raw_query:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "this endpoint does not accept query parameters",
+                    )
+                    return
+                if _deployment_active(deployment_marker):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "GPU requests are paused during deployment",
+                    )
+                    return
+                try:
+                    record = catalog.get(image_id)
+                except ImageNotFoundError as exc:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "image_not_found",
+                        str(exc),
+                    )
+                    return
+                content_type = IMAGE_DESCRIPTION_FORMATS.get(
+                    record.image_format
+                )
+                if content_type is None:
+                    self._error(
+                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                        "unsupported_media_type",
+                        f"{record.image_format} images cannot be described",
+                    )
+                    return
+                if record.size > MAX_IMAGE_DESCRIPTION_BYTES:
+                    self._error(
+                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                        "request_too_large",
+                        "image must be at most "
+                        f"{MAX_IMAGE_DESCRIPTION_BYTES} bytes",
+                    )
+                    return
+                if not description_gate.acquire(blocking=False):
+                    self._error(
+                        HTTPStatus.CONFLICT,
+                        "description_busy",
+                        "another image description is already running",
+                    )
+                    return
+                try:
+                    raw = record.path.read_bytes()
+                    result = image_describer(raw, content_type)
+                except OSError as exc:
+                    logger.exception("catalog image could not be read")
+                    self._error(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        "io_error",
+                        str(exc),
+                    )
+                    return
+                except InvalidImageDescription as exc:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_image",
+                        str(exc),
+                    )
+                    return
+                except Exception:
+                    logger.exception("image description failed")
+                    self._error(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        "description_failed",
+                        "Qwen could not describe the image",
+                    )
+                    return
+                finally:
+                    description_gate.release()
+                self._json(HTTPStatus.OK, result.as_json())
+
+            def _requested_image_ids(self, payload: object) -> list[str]:
+                if not isinstance(payload, dict):
+                    raise InvalidImageRequest(
+                        "request body must be a JSON object"
+                    )
+                unknown = set(payload) - {"ids"}
+                if unknown:
+                    raise InvalidImageRequest(
+                        f"unknown request field: {sorted(unknown)[0]}"
+                    )
+                ids = payload.get("ids")
+                if not isinstance(ids, list) or not ids:
+                    raise InvalidImageRequest(
+                        "ids must be a non-empty list of image IDs"
+                    )
+                if len(ids) > MAX_BULK_IMAGE_IDS:
+                    raise InvalidImageRequest(
+                        f"ids must hold at most {MAX_BULK_IMAGE_IDS} images"
+                    )
+                seen: list[str] = []
+                known: set[str] = set()
+                for value in ids:
+                    if not isinstance(value, str) or not IMAGE_ID_PATTERN.fullmatch(
+                        value
+                    ):
+                        raise InvalidImageRequest("ids must be image IDs")
+                    if value not in known:
+                        known.add(value)
+                        seen.append(value)
+                return seen
+
+            def _delete_images(self, payload: object) -> None:
+                try:
+                    image_ids = self._requested_image_ids(payload)
+                except InvalidImageRequest as exc:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        str(exc),
+                    )
+                    return
+                deleted, missing, failed = catalog.delete_many(image_ids)
+                if deleted or missing:
+                    # A mark for a file that is gone would otherwise keep
+                    # inflating the favourites count forever.
+                    favorites.discard_many([*deleted, *missing])
+                if deleted:
+                    # One event for the whole selection keeps every open tab
+                    # from refreshing the grid once per removed image.
+                    events.publish(
+                        "images",
+                        {"outputs": [], "count": 0, "deleted": deleted},
+                    )
+                self._json(
+                    HTTPStatus.OK,
+                    {
+                        "deleted": deleted,
+                        "missing": missing,
+                        "failed": failed,
+                    },
+                )
+
+            def _archive_images(self, payload: object) -> None:
+                try:
+                    image_ids = self._requested_image_ids(payload)
+                except InvalidImageRequest as exc:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        str(exc),
+                    )
+                    return
+                try:
+                    archive, packed, _skipped = _build_image_archive(
+                        catalog,
+                        image_ids,
+                    )
+                except ArchiveTooLargeError as exc:
+                    self._error(
+                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                        "archive_too_large",
+                        str(exc),
+                    )
+                    return
+                except ImageNotFoundError as exc:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "image_not_found",
+                        str(exc),
+                    )
+                    return
+                except OSError as exc:
+                    logger.exception("image archive could not be written")
+                    self._error(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        "io_error",
+                        str(exc),
+                    )
+                    return
+                try:
+                    size = archive.stat().st_size
+                    filename = f"krea2-images-{packed}.zip"
+                    self._headers(
+                        HTTPStatus.OK,
+                        "application/zip",
+                        size,
+                        disposition=(
+                            "attachment; filename*=UTF-8''"
+                            + quote(filename, safe="")
+                        ),
+                    )
+                    with archive.open("rb") as fh:
+                        shutil.copyfileobj(fh, self.wfile)
+                except ConnectionError:
+                    self.close_connection = True
+                finally:
+                    archive.unlink(missing_ok=True)
+
+            def _set_favorite(self, image_id: str, favorite: bool) -> None:
+                try:
+                    record = catalog.get(image_id)
+                except ImageNotFoundError as exc:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "image_not_found",
+                        str(exc),
+                    )
+                    return
+                try:
+                    if favorite:
+                        favorites.add(record.image_id, record.relative_path)
+                    else:
+                        favorites.remove(record.image_id)
+                except OSError as exc:
+                    logger.exception("favorite update failed")
+                    self._error(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        "io_error",
+                        str(exc),
+                    )
+                    return
+                self._json(
+                    HTTPStatus.OK,
+                    {
+                        "image": record.as_json(favorite=favorite),
+                        "favorites": favorites.count(),
+                    },
+                )
+
             def _method_not_allowed(self) -> None:
                 self._error(
                     HTTPStatus.METHOD_NOT_ALLOWED,
@@ -1939,6 +2673,16 @@ class HttpApiServer:
                 )
 
             def do_PUT(self) -> None:
+                target = urlsplit(self.path)
+                parts = [part for part in target.path.split("/") if part]
+                if (
+                    len(parts) == 4
+                    and parts[:2] == ["v1", "images"]
+                    and parts[3] == "favorite"
+                    and not target.query
+                ):
+                    self._set_favorite(parts[2], True)
+                    return
                 self._method_not_allowed()
 
             def do_PATCH(self) -> None:

@@ -23,6 +23,7 @@ from . import (
     blend,
     color_match,
     enhancers,
+    image_description,
     image_ops,
     image_output,
     loaders,
@@ -378,6 +379,39 @@ _PIPELINES: dict[Krea2Models, Krea2Pipeline] = {}
 _UPSCALERS: dict[tuple, object] = {}
 
 
+class _InferenceCoordinator:
+    """Serialize GPU work while prioritizing waiting interactive requests."""
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._active = False
+        self._interactive_waiters = 0
+
+    @contextmanager
+    def acquire(self, *, interactive: bool = False):
+        with self._condition:
+            if interactive:
+                self._interactive_waiters += 1
+            try:
+                while self._active or (
+                    not interactive and self._interactive_waiters > 0
+                ):
+                    self._condition.wait()
+                self._active = True
+            finally:
+                if interactive:
+                    self._interactive_waiters -= 1
+        try:
+            yield
+        finally:
+            with self._condition:
+                self._active = False
+                self._condition.notify_all()
+
+
+_INFERENCE_COORDINATOR = _InferenceCoordinator()
+
+
 def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
     models = Krea2Models(
         model_root=cfg.model_root,
@@ -408,22 +442,98 @@ def _cached_upscale_model(model_name: str, device: str, model_root: str):
 
 def release_models() -> None:
     """Drop every cached model and free the VRAM they hold."""
-    _PIPELINES.clear()
-    _UPSCALERS.clear()
-    from .seedvr2 import release_upscaler
+    with _INFERENCE_COORDINATOR.acquire():
+        _PIPELINES.clear()
+        _UPSCALERS.clear()
+        from .seedvr2 import release_upscaler
 
-    release_upscaler()
-    gc.collect()
-    torch.cuda.empty_cache()
+        release_upscaler()
+        gc.collect()
+        torch.cuda.empty_cache()
 
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
     """Expand one theme using the cached Qwen model."""
-    preflight(config)
-    return _cached_pipeline(config).expand_theme(
-        theme,
-        seed,
-        config.theme_system_prompt,
+    with _INFERENCE_COORDINATOR.acquire():
+        preflight(config)
+        return _cached_pipeline(config).expand_theme(
+            theme,
+            seed,
+            config.theme_system_prompt,
+        )
+
+
+def _load_description_image(
+    data: bytes,
+    content_type: str,
+) -> tuple[Tensor, int, int]:
+    if content_type not in image_description.SUPPORTED_CONTENT_TYPES:
+        raise image_description.InvalidImageDescription(
+            "image must be PNG, JPEG, or WebP"
+        )
+    if not data:
+        raise image_description.InvalidImageDescription(
+            "image upload must not be empty"
+        )
+    if len(data) > image_description.MAX_UPLOAD_BYTES:
+        raise image_description.InvalidImageDescription(
+            f"image upload must be at most "
+            f"{image_description.MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+        )
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            expected_format = image_description.SUPPORTED_CONTENT_TYPES[content_type]
+            if opened.format != expected_format:
+                raise image_description.InvalidImageDescription(
+                    f"image bytes do not match {content_type}"
+                )
+            if getattr(opened, "n_frames", 1) != 1:
+                raise image_description.InvalidImageDescription(
+                    "animated images are not supported"
+                )
+            width, height = opened.size
+            if width < 1 or height < 1:
+                raise image_description.InvalidImageDescription(
+                    "image dimensions must be positive"
+                )
+            if width * height > image_description.MAX_IMAGE_PIXELS:
+                raise image_description.InvalidImageDescription(
+                    "image must contain at most "
+                    f"{image_description.MAX_IMAGE_PIXELS:,} pixels"
+                )
+            opened.load()
+            converted = ImageOps.exif_transpose(opened).convert("RGB")
+    except image_description.InvalidImageDescription:
+        raise
+    except (Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise image_description.InvalidImageDescription(
+            "image is corrupt or unsupported"
+        ) from exc
+    width, height = converted.size
+    return image_ops.pil_to_tensor(converted), width, height
+
+
+def describe_image(
+    config: WorkflowConfig,
+    data: bytes,
+    content_type: str,
+) -> image_description.ImageDescription:
+    """Describe an uploaded image as a reusable generation prompt."""
+    image, width, height = _load_description_image(data, content_type)
+    with _INFERENCE_COORDINATOR.acquire(interactive=True):
+        description = _cached_pipeline(config).analyze_images(
+            [image],
+            image_description.INSTRUCTION,
+            grounding_px=image_description.GROUNDING_PX,
+            max_new_tokens=image_description.MAX_NEW_TOKENS,
+            temperature=0.0,
+            system_prompt=image_description.SYSTEM_PROMPT,
+        )
+    return image_description.ImageDescription(
+        description=description,
+        width=width,
+        height=height,
+        model=config.text_encoder_model_name,
     )
 
 
@@ -447,6 +557,13 @@ def _load_input_mask(path: str) -> LoadedInput:
 
 def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
+    """Execute one GPU workflow without racing other resident-model tasks."""
+    with _INFERENCE_COORDINATOR.acquire():
+        return _run_workflow(config, progress)
+
+
+def _run_workflow(config: WorkflowConfig | None = None,
+                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
     """Execute the pipeline and return the final image plus intermediates."""
     cfg = config or WorkflowConfig()
     preflight(cfg)

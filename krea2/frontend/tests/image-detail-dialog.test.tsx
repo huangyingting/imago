@@ -1,0 +1,174 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
+import { api } from "../src/lib/api";
+import type { NotificationInput } from "../src/hooks/useNotifications";
+import type { GenerationData, ImageRecord } from "../src/types/api";
+import { render, type RenderHarness } from "./harness";
+
+const record: ImageRecord = {
+  id: "abc123",
+  revision: "rev-1",
+  origin: "job",
+  path: "/data/out/job/abc123.png",
+  width: 2048,
+  height: 2048,
+  format: "png",
+  size: 4_000_000,
+  modified_at: "2026-08-19T12:00:00Z",
+  urls: {
+    image: "/v1/images/abc123",
+    thumbnail: "/v1/images/abc123/thumbnail",
+    generation_data: "/v1/images/abc123/generation-data",
+  },
+};
+
+const metadata: GenerationData = {
+  prompt: { positive: "A quiet harbour.", negative: "blurry" },
+  base: { seed: 42, steps: 30, cfg: 1 },
+  image: { width: 2048, height: 2048 },
+};
+
+function drawer(onNotify: (input: NotificationInput) => void = () => {}) {
+  return (
+    <ImageDetailDrawer
+      image={record}
+      onClose={() => {}}
+      onDeleted={() => {}}
+      onNotify={onNotify}
+    />
+  );
+}
+
+function panelText(harness: RenderHarness) {
+  return harness.container.querySelector(".prompt-panel")?.textContent ?? "";
+}
+
+function buttonWithText(harness: RenderHarness, text: string) {
+  return [
+    ...harness.container.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((button) => button.textContent?.trim() === text);
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", () => {});
+  Element.prototype.scrollTo ??= () => {};
+  vi.spyOn(api, "generationData").mockResolvedValue(metadata);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("Image detail dialog", () => {
+  it("copies the full path from the filename in the header", async () => {
+    const written: string[] = [];
+    const notices: NotificationInput[] = [];
+    vi.stubGlobal("navigator", {
+      clipboard: {
+        writeText: (value: string) => {
+          written.push(value);
+          return Promise.resolve();
+        },
+      },
+    });
+    const harness = render(drawer((input) => notices.push(input)));
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".image-detail__path")
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect(written).toEqual([record.path]);
+    expect(notices[0]?.title).toBe("Path copied");
+    harness.unmount();
+  });
+
+  it("keeps one prompt surface and switches between the two sources", async () => {
+    vi.spyOn(api, "describeCatalogImage").mockResolvedValue({
+      description: "A calm harbour at dawn.",
+    } as Awaited<ReturnType<typeof api.describeCatalogImage>>);
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(harness.container.querySelectorAll(".prompt-panel")).toHaveLength(1);
+    expect(panelText(harness)).toContain("A quiet harbour.");
+    expect(
+      harness.container.querySelector('[aria-label="Prompt source"]'),
+    ).toBeNull();
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Describe this image"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>(
+        '[aria-label="Described prompt"]',
+      )?.value,
+    ).toBe("A calm harbour at dawn.");
+    expect(panelText(harness)).not.toContain("A quiet harbour.");
+
+    await harness.act(async () => {
+      buttonWithText(harness, "Recorded")?.click();
+      await Promise.resolve();
+    });
+
+    expect(panelText(harness)).toContain("A quiet harbour.");
+    expect(
+      harness.container.querySelector('[aria-label="Described prompt"]'),
+    ).toBeNull();
+    harness.unmount();
+  });
+
+  it("anchors the delete prompt outside the scrolling side panel", async () => {
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Delete image"]')
+        ?.click();
+      await Promise.resolve();
+    });
+
+    const confirmation =
+      harness.container.querySelector(".delete-confirmation");
+    expect(confirmation).not.toBeNull();
+    expect(confirmation?.closest(".image-detail__drawer")).toBeNull();
+    expect(
+      harness.container.querySelector(".delete-confirmation .button--danger"),
+    ).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("does not repeat the file dimensions in the metadata grid", async () => {
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const labels = [
+      ...harness.container.querySelectorAll(".metadata-grid dt"),
+    ].map((node) => node.textContent);
+    expect(labels).not.toContain("Dimensions");
+    expect(labels).not.toContain("Rendered at");
+    expect(harness.container.querySelector(".file-facts")).toBeNull();
+    harness.unmount();
+  });
+});

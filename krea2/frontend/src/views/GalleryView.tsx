@@ -1,8 +1,15 @@
 import {
+  Check,
+  CheckSquare,
   CircleAlert,
+  Download,
+  Heart,
   Images,
   LoaderCircle,
   RefreshCw,
+  Search,
+  Trash2,
+  X,
 } from "lucide-react";
 import {
   memo,
@@ -16,6 +23,7 @@ import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { ApiError, api, errorMessage } from "../lib/api";
+import type { GenerationRemix } from "../lib/generation";
 import {
   fileName,
   formatRelativeTime,
@@ -26,7 +34,7 @@ import {
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../lib/images";
-import type { ImageRecord } from "../types/api";
+import type { ImageOrigin, ImageRecord } from "../types/api";
 
 export interface GalleryFocus {
   /** Absolute path reported by the job that produced the image. */
@@ -55,10 +63,13 @@ interface GalleryViewProps {
   focus?: GalleryFocus | null;
   /** Clears a consumed one-shot focus request in the parent. */
   onFocusHandled?: (token: number) => void;
+  /** Sends embedded generation settings back to the Studio composer. */
+  onRemix?: (remix: GenerationRemix) => void;
   onNotify: (input: NotificationInput) => void;
 }
 
 type Density = "compact" | "cozy" | "roomy";
+type GalleryOrigin = "all" | ImageOrigin;
 
 const DENSITIES: Array<{ id: Density; label: string; sizes: string }> = [
   {
@@ -79,6 +90,12 @@ const DENSITIES: Array<{ id: Density; label: string; sizes: string }> = [
 ];
 
 const DENSITY_KEY = "krea2-studio-density";
+const SEARCH_DEBOUNCE_MS = 250;
+const ORIGINS: Array<{ id: GalleryOrigin; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "job", label: "Studio" },
+  { id: "source", label: "Source" },
+];
 
 function initialDensity(): Density {
   if (typeof window === "undefined") {
@@ -151,7 +168,10 @@ interface GalleryCardProps {
   sizes: string;
   eager: boolean;
   highPriority: boolean;
-  onSelect: (id: string) => void;
+  selectable: boolean;
+  selected: boolean;
+  onSelect: (id: string, extend: boolean) => void;
+  onToggleFavorite: (image: ImageRecord) => void;
 }
 
 const GalleryCard = memo(function GalleryCard({
@@ -159,15 +179,26 @@ const GalleryCard = memo(function GalleryCard({
   sizes,
   eager,
   highPriority,
+  selectable,
+  selected,
   onSelect,
+  onToggleFavorite,
 }: GalleryCardProps) {
+  const favorite = image.favorite === true;
   return (
-    <article className="gallery-card">
+    <article
+      className={`gallery-card ${selected ? "is-selected" : ""}`.trim()}
+    >
       <button
         type="button"
         className="gallery-card__button"
-        onClick={() => onSelect(image.id)}
-        aria-label={`View details for ${image.path}`}
+        onClick={(event) => onSelect(image.id, event.shiftKey)}
+        aria-label={
+          selectable
+            ? `${selected ? "Deselect" : "Select"} ${image.path}`
+            : `View details for ${image.path}`
+        }
+        aria-pressed={selectable ? selected : undefined}
       >
         <span className="gallery-card__image">
           <img
@@ -180,6 +211,16 @@ const GalleryCard = memo(function GalleryCard({
             fetchPriority={highPriority ? "high" : "auto"}
             draggable={false}
           />
+          {selectable && (
+            <span
+              className={`gallery-card__check ${
+                selected ? "is-on" : ""
+              }`.trim()}
+              aria-hidden="true"
+            >
+              {selected && <Check size={14} />}
+            </span>
+          )}
           <span className={`origin-badge origin-badge--${image.origin}`}>
             {image.origin === "job" ? "Studio" : "Source"}
           </span>
@@ -193,6 +234,15 @@ const GalleryCard = memo(function GalleryCard({
             </span>
           </span>
         </span>
+      </button>
+      <button
+        type="button"
+        className={`gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
+        onClick={() => onToggleFavorite(image)}
+        aria-pressed={favorite}
+        aria-label={favorite ? `Unsave ${image.path}` : `Save ${image.path}`}
+      >
+        <Heart size={15} aria-hidden="true" />
       </button>
     </article>
   );
@@ -253,6 +303,7 @@ function GalleryViewComponent({
   onUpdateHandled,
   focus = null,
   onFocusHandled,
+  onRemix,
   onNotify,
 }: GalleryViewProps) {
   const [images, setImages] = useState<ImageRecord[]>([]);
@@ -262,6 +313,23 @@ function GalleryViewComponent({
   const [error, setError] = useState<unknown>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [origin, setOrigin] = useState<GalleryOrigin>("all");
+  const [total, setTotal] = useState<number | null>(null);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [favoriteCount, setFavoriteCount] = useState<number | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [bulkBusy, setBulkBusy] = useState<"delete" | "download" | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const selectionModeRef = useRef(selectionMode);
+  selectionModeRef.current = selectionMode;
+  const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const anchorRef = useRef<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   // Focus is an action request, not persistent selection state.
   const handledFocusRef = useRef<number | null>(null);
@@ -271,12 +339,21 @@ function GalleryViewComponent({
   imagesRef.current = images;
   const selectedIdRef = useRef<string | null>(selectedId);
   selectedIdRef.current = selectedId;
+  const favoritesOnlyRef = useRef(favoritesOnly);
+  favoritesOnlyRef.current = favoritesOnly;
   const nextCursorRef = useRef<string | null>(nextCursor);
   nextCursorRef.current = nextCursor;
   const headRef = useRef<ReadonlyMap<string, string>>(new Map());
   const inFlightRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
+  const activeOrigin = origin === "all" ? undefined : origin;
+  const filterKey =
+    `${activeOrigin ?? ""}\0${debouncedQuery}\0${favoritesOnly ? "1" : ""}`;
+  const appliedFilterRef = useRef(filterKey);
+  const filtersActive = Boolean(
+    debouncedQuery || activeOrigin || favoritesOnly,
+  );
   const attachSentinel = useCallback((node: HTMLDivElement | null) => {
     sentinelRef.current = node;
     const observer = observerRef.current;
@@ -305,6 +382,154 @@ function GalleryViewComponent({
     selectedIdRef.current = id;
     setSelectedId(id);
   }, []);
+
+  /**
+   * One click handler for both gallery modes.
+   *
+   * The mutable pieces live in refs so the memoized cards keep a stable
+   * callback and only re-render when their own selected state changes.
+   */
+  const handleCardActivate = useCallback(
+    (id: string, extend: boolean) => {
+      if (!selectionModeRef.current) {
+        selectImage(id);
+        return;
+      }
+      const listed = imagesRef.current;
+      const anchor = anchorRef.current;
+      const next = new Set(selectedIdsRef.current);
+      if (extend && anchor && anchor !== id) {
+        const from = listed.findIndex((image) => image.id === anchor);
+        const to = listed.findIndex((image) => image.id === id);
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from < to ? [from, to] : [to, from];
+          // A shift-click extends the run rather than replacing it, so
+          // several ranges can be gathered before acting on them.
+          for (const image of listed.slice(start, end + 1)) {
+            next.add(image.id);
+          }
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          return;
+        }
+      }
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      anchorRef.current = id;
+      selectedIdsRef.current = next;
+      setSelectedIds(next);
+    },
+    [selectImage],
+  );
+
+  /**
+   * Drops rows the server no longer lists. Every mutable read goes through a
+   * ref so the callback stays stable for the memoized tiles.
+   */
+  const removeImages = useCallback(
+    (ids: ReadonlySet<string>) => {
+      if (ids.size === 0) {
+        return;
+      }
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+      inFlightRef.current = false;
+      setLoading(false);
+      setLoadingMore(false);
+      setError(null);
+      let cursor = nextCursorRef.current;
+      let remaining = imagesRef.current;
+      for (const imageId of ids) {
+        cursor = cursorAfterDelete(remaining, imageId, cursor);
+        remaining = remaining.filter((item) => item.id !== imageId);
+      }
+      imagesRef.current = remaining;
+      nextCursorRef.current = cursor;
+      headRef.current = new Map(
+        [...headRef.current].filter(([imageId]) => !ids.has(imageId)),
+      );
+      setNextCursor(cursor);
+      setImages(remaining);
+      setTotal((current) =>
+        current === null ? null : Math.max(0, current - ids.size),
+      );
+      if (selectedIdRef.current && ids.has(selectedIdRef.current)) {
+        selectImage(null);
+      }
+    },
+    [selectImage],
+  );
+
+  /**
+   * Marks are written through: the tile flips immediately and rolls back if
+   * the service rejects it, so a slow disk never leaves the grid lying.
+   */
+  const handleToggleFavorite = useCallback(
+    (image: ImageRecord) => {
+      const next = image.favorite !== true;
+      const apply = (favorite: boolean) => {
+        const updated = imagesRef.current.map((item) =>
+          item.id === image.id ? { ...item, favorite } : item,
+        );
+        imagesRef.current = updated;
+        setImages(updated);
+      };
+      apply(next);
+      setFavoriteCount((current) =>
+        current === null ? null : Math.max(0, current + (next ? 1 : -1)),
+      );
+      void api
+        .setFavorite(image.id, next)
+        .then((response) => {
+          setFavoriteCount(response.favorites);
+          // Unsaving inside the saved-only view must retire the tile, or the
+          // grid keeps showing a row the filter no longer matches.
+          if (!next && favoritesOnlyRef.current) {
+            removeImages(new Set([image.id]));
+          }
+        })
+        .catch((cause: unknown) => {
+          apply(!next);
+          setFavoriteCount((current) =>
+            current === null ? null : Math.max(0, current + (next ? -1 : 1)),
+          );
+          onNotify({
+            tone: "error",
+            title: next ? "Could not save the image" : "Could not unsave it",
+            description: errorMessage(cause),
+          });
+        });
+    },
+    [onNotify, removeImages],
+  );
+
+  const replaceSelection = useCallback((ids: Iterable<string>) => {
+    const next = new Set(ids);
+    selectedIdsRef.current = next;
+    setSelectedIds(next);
+  }, []);
+
+  const exitSelection = useCallback(() => {
+    anchorRef.current = null;
+    setConfirmBulkDelete(false);
+    setSelectionMode(false);
+    replaceSelection([]);
+  }, [replaceSelection]);
+
+  useEffect(() => {
+    const normalized = query.trim();
+    if (normalized === debouncedQuery) {
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setDebouncedQuery(normalized),
+      SEARCH_DEBOUNCE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [debouncedQuery, query]);
 
   useEffect(() => {
     if (!selected) {
@@ -335,7 +560,16 @@ function GalleryViewComponent({
       }
       setError(null);
       try {
-        const response = await api.images(50, cursor, controller.signal);
+        const response = await api.images(
+          50,
+          cursor,
+          controller.signal,
+          {
+            query: debouncedQuery || undefined,
+            origin: activeOrigin,
+            favorite: favoritesOnly || undefined,
+          },
+        );
         const continuity = headRef.current;
         const refreshed =
           replace && keepTail
@@ -381,6 +615,14 @@ function GalleryViewComponent({
           nextCursorRef.current = response.next_cursor;
           setNextCursor(response.next_cursor);
         }
+        if (response.total !== undefined) {
+          setTotal(response.total);
+        } else if (replace) {
+          setTotal(null);
+        }
+        if (response.favorites !== undefined) {
+          setFavoriteCount(response.favorites);
+        }
         return true;
       } catch (nextError) {
         if (
@@ -400,15 +642,17 @@ function GalleryViewComponent({
         }
       }
     },
-    [selectImage],
+    [activeOrigin, debouncedQuery, favoritesOnly, selectImage],
   );
 
   useEffect(() => {
-    if (!initialUpdateRef.current.pending) {
+    const filterChanged = appliedFilterRef.current !== filterKey;
+    appliedFilterRef.current = filterKey;
+    if (filterChanged || !initialUpdateRef.current.pending) {
       void fetchPage(null, true);
     }
     return () => controllerRef.current?.abort();
-  }, [fetchPage]);
+  }, [fetchPage, filterKey]);
 
   useEffect(() => {
     if (
@@ -423,10 +667,12 @@ function GalleryViewComponent({
       let remaining = listed;
       let selected = selectedIdRef.current;
       let cursor = nextCursorRef.current;
+      let removed = 0;
       for (const imageId of deleted) {
         if (!remaining.some((image) => image.id === imageId)) {
           continue;
         }
+        removed += 1;
         if (selected === imageId) {
           selected = adjacentImageAfterDelete(remaining, imageId)?.id ?? null;
         }
@@ -442,12 +688,22 @@ function GalleryViewComponent({
       headRef.current = new Map(
         [...headRef.current].filter(([imageId]) => !deleted.has(imageId)),
       );
+      if (selectedIdsRef.current.size > 0) {
+        replaceSelection(
+          [...selectedIdsRef.current].filter((imageId) => !deleted.has(imageId)),
+        );
+      }
       setLoading(false);
       setLoadingMore(false);
       setError(null);
       setImages(remaining);
       setSelectedId(selected);
       setNextCursor(cursor);
+      if (removed > 0) {
+        setTotal((current) =>
+          current === null ? null : Math.max(0, current - removed),
+        );
+      }
     }
     void fetchPage(null, true, update.preserveTail).then((completed) => {
       if (!completed) {
@@ -459,6 +715,7 @@ function GalleryViewComponent({
   }, [
     fetchPage,
     onUpdateHandled,
+    replaceSelection,
     update.deletedIds,
     update.pending,
     update.preserveTail,
@@ -555,6 +812,13 @@ function GalleryViewComponent({
     }
   };
 
+  const clearFilters = () => {
+    setQuery("");
+    setDebouncedQuery("");
+    setOrigin("all");
+    setFavoritesOnly(false);
+  };
+
   const handleDeleted = (image: ImageRecord) => {
     const listed = imagesRef.current;
     if (!listed.some((item) => item.id === image.id)) {
@@ -580,59 +844,295 @@ function GalleryViewComponent({
     );
     setNextCursor(cursor);
     setImages(remaining);
+    setTotal((current) =>
+      current === null ? null : Math.max(0, current - 1),
+    );
     selectImage(adjacent?.id ?? null);
   };
 
+  const handleBulkDelete = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) {
+      return;
+    }
+    setBulkBusy("delete");
+    try {
+      const response = await api.deleteImages(ids);
+      removeImages(new Set([...response.deleted, ...response.missing]));
+      exitSelection();
+      onNotify({
+        tone: response.failed.length > 0 ? "error" : "success",
+        title: `Deleted ${response.deleted.length.toLocaleString()} ${
+          response.deleted.length === 1 ? "image" : "images"
+        }`,
+        description:
+          response.failed.length > 0
+            ? `${response.failed.length} could not be removed.`
+            : undefined,
+      });
+    } catch (cause) {
+      onNotify({
+        tone: "error",
+        title: "Could not delete the selection",
+        description: errorMessage(cause),
+      });
+    } finally {
+      setBulkBusy(null);
+      setConfirmBulkDelete(false);
+    }
+  };
+
+  const handleBulkDownload = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) {
+      return;
+    }
+    setBulkBusy("download");
+    try {
+      const archive = await api.archiveImages(ids);
+      const url = URL.createObjectURL(archive);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `krea2-images-${ids.length}.zip`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      // Revoking straight away can cancel the download in some browsers.
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      onNotify({
+        tone: "success",
+        title: `Downloading ${ids.length.toLocaleString()} ${
+          ids.length === 1 ? "image" : "images"
+        }`,
+      });
+    } catch (cause) {
+      onNotify({
+        tone: "error",
+        title: "Could not download the selection",
+        description: errorMessage(cause),
+      });
+    } finally {
+      setBulkBusy(null);
+    }
+  };
+
   return (
-    <div className="view gallery-view">
+    <div className="view gallery-view" aria-busy={loading}>
       <header className="view-header gallery-header">
         <div>
           <p className="eyebrow">Local gallery</p>
           <h1>Gallery</h1>
         </div>
-        <div className="gallery-header__actions">
-          {images.length > 0 && (
-            <span className="count-chip">
-              {images.length.toLocaleString()}
-              {nextCursor ? "+" : ""}
-            </span>
-          )}
-          <div
-            className="segmented"
-            role="group"
-            aria-label="Gallery tile size"
-          >
-            {DENSITIES.map((option) => (
+        <div className="gallery-discovery">
+          <div className="gallery-search" role="search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search prompts, filenames, and models"
+              aria-label="Search gallery"
+              maxLength={256}
+            />
+            {query && (
               <button
                 type="button"
-                key={option.id}
-                className={`segmented__option ${
-                  density === option.id ? "is-active" : ""
-                }`}
-                onClick={() => changeDensity(option.id)}
-                aria-pressed={density === option.id}
+                className="gallery-search__clear"
+                onClick={() => {
+                  setQuery("");
+                  setDebouncedQuery("");
+                }}
+                aria-label="Clear gallery search"
               >
-                {option.label}
+                <X size={14} aria-hidden="true" />
               </button>
-            ))}
+            )}
           </div>
-          <Tooltip label="Refresh gallery" placement="bottom">
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => void fetchPage(null, true)}
-              disabled={loading}
-              aria-label="Refresh gallery"
+          <div className="gallery-discovery__actions">
+            <div
+              className="segmented"
+              role="group"
+              aria-label="Filter gallery by origin"
             >
-              <RefreshCw
-                size={17}
-                className={loading ? "spin" : undefined}
-                aria-hidden="true"
-              />
-            </button>
-          </Tooltip>
+              {ORIGINS.map((option) => (
+                <button
+                  type="button"
+                  key={option.id}
+                  className={`segmented__option ${
+                    origin === option.id ? "is-active" : ""
+                  }`}
+                  onClick={() => setOrigin(option.id)}
+                  aria-pressed={origin === option.id}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {(total !== null || images.length > 0) && (
+              <span className="count-chip">
+                {total !== null
+                  ? total.toLocaleString()
+                  : images.length.toLocaleString()}
+                {total === null && nextCursor ? "+" : ""}
+              </span>
+            )}
+            <div
+              className="segmented"
+              role="group"
+              aria-label="Gallery tile size"
+            >
+              {DENSITIES.map((option) => (
+                <button
+                  type="button"
+                  key={option.id}
+                  className={`segmented__option ${
+                    density === option.id ? "is-active" : ""
+                  }`}
+                  onClick={() => changeDensity(option.id)}
+                  aria-pressed={density === option.id}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <Tooltip
+              label={
+                favoritesOnly
+                  ? "Show the whole library"
+                  : `Show saved images${
+                      favoriteCount === null
+                        ? ""
+                        : ` (${favoriteCount.toLocaleString()})`
+                    }`
+              }
+              placement="bottom"
+            >
+              <button
+                type="button"
+                className={`icon-button ${
+                  favoritesOnly ? "is-active" : ""
+                }`.trim()}
+                onClick={() => setFavoritesOnly((current) => !current)}
+                aria-pressed={favoritesOnly}
+                aria-label="Show saved images only"
+              >
+                <Heart size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip
+              label={selectionMode ? "Leave selection mode" : "Select images"}
+              placement="bottom"
+            >
+              <button
+                type="button"
+                className={`icon-button ${selectionMode ? "is-active" : ""}`.trim()}
+                onClick={() =>
+                  selectionMode ? exitSelection() : setSelectionMode(true)
+                }
+                aria-pressed={selectionMode}
+                aria-label={
+                  selectionMode ? "Leave selection mode" : "Select images"
+                }
+              >
+                <CheckSquare size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Refresh gallery" placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => void fetchPage(null, true)}
+                disabled={loading}
+                aria-label="Refresh gallery"
+              >
+                <RefreshCw
+                  size={17}
+                  className={loading ? "spin" : undefined}
+                  aria-hidden="true"
+                />
+              </button>
+            </Tooltip>
+          </div>
         </div>
       </header>
+
+      {selectionMode && (
+        <div className="gallery-selection" role="group" aria-label="Selection">
+          <span className="gallery-selection__count">
+            {selectedIds.size.toLocaleString()} selected
+          </span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => replaceSelection(images.map((image) => image.id))}
+            disabled={images.length === 0}
+          >
+            Select loaded
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => replaceSelection([])}
+            disabled={selectedIds.size === 0}
+          >
+            Clear
+          </button>
+          <span className="gallery-selection__spacer" />
+          {confirmBulkDelete ? (
+            <>
+              <span className="gallery-selection__confirm">
+                Delete {selectedIds.size.toLocaleString()} permanently?
+              </span>
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={() => setConfirmBulkDelete(false)}
+                disabled={bulkBusy !== null}
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                className="button button--danger button--small"
+                onClick={() => void handleBulkDelete()}
+                disabled={bulkBusy !== null}
+              >
+                {bulkBusy === "delete" ? (
+                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 size={14} aria-hidden="true" />
+                )}
+                Delete
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={() => void handleBulkDownload()}
+                disabled={selectedIds.size === 0 || bulkBusy !== null}
+              >
+                {bulkBusy === "download" ? (
+                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                ) : (
+                  <Download size={14} aria-hidden="true" />
+                )}
+                Download
+              </button>
+              <button
+                type="button"
+                className="button button--danger-quiet button--small"
+                onClick={() => setConfirmBulkDelete(true)}
+                disabled={selectedIds.size === 0 || bulkBusy !== null}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {Boolean(error) && images.length > 0 && (
         <div className="notice notice--warning">
@@ -677,7 +1177,10 @@ function GalleryViewComponent({
                 sizes={sizes}
                 eager={index < 8}
                 highPriority={index < 4}
-                onSelect={selectImage}
+                selectable={selectionMode}
+                selected={selectedIds.has(image.id)}
+                onSelect={handleCardActivate}
+                onToggleFavorite={handleToggleFavorite}
               />
             ))}
           </section>
@@ -717,8 +1220,30 @@ function GalleryViewComponent({
           <span className="empty-state__icon">
             <Images size={24} aria-hidden="true" />
           </span>
-          <h2>Your visual library starts here</h2>
-          <p>Generated and imported images will appear in this local gallery.</p>
+          <h2>
+            {favoritesOnly
+              ? "Nothing saved yet"
+              : filtersActive
+                ? "No images match"
+                : "Your visual library starts here"}
+          </h2>
+          <p>
+            {favoritesOnly
+              ? "Use the heart on a tile to keep the frames worth returning to."
+              : filtersActive
+                ? "Try a different prompt, filename, model, or image source."
+                : "Generated and imported images will appear in this local gallery."}
+          </p>
+          {filtersActive && (
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={clearFilters}
+            >
+              <X size={16} aria-hidden="true" />
+              Clear filters
+            </button>
+          )}
         </section>
       )}
 
@@ -727,6 +1252,8 @@ function GalleryViewComponent({
           image={selected}
           onClose={() => selectImage(null)}
           onDeleted={handleDeleted}
+          onToggleFavorite={handleToggleFavorite}
+          onRemix={onRemix}
           onNotify={onNotify}
           onPrevious={
             previousImage ? () => selectImage(previousImage.id) : null

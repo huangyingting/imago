@@ -39,6 +39,8 @@ MAX_JOB_DIMENSION = 4_096
 MAX_JOB_PIXELS = 16_777_216
 MAX_JOB_STEPS = 100
 MAX_JOB_SUBDIR_CHARS = 1_024
+MAX_JOB_LORAS = 8
+MAX_JOB_LORA_STRENGTH = 4.0
 JOB_REQUEST_SCHEMA_VERSION = 2
 JOB_PARAMETER_NAMES = frozenset(
     {
@@ -54,6 +56,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "sampler",
         "scheduler",
         "anatomy_review",
+        "loras",
     }
 )
 _DTYPES = {
@@ -69,6 +72,10 @@ class InvalidJobRequest(ValueError):
 
 class JobNotFoundError(LookupError):
     """Raised when a submitted job ID does not exist."""
+
+
+class JobNotCancellableError(RuntimeError):
+    """Raised when a submitted job has left the queue and cannot be cancelled."""
 
 
 class SubmittedJobSchemaError(RuntimeError):
@@ -109,8 +116,8 @@ def _text(
     return normalized
 
 
-def _model_id(value: object) -> str:
-    model = _text(value, "params.model")
+def _model_id(value: object, name: str = "params.model") -> str:
+    model = _text(value, name)
     if (
         len(model) > 255
         or model in {".", ".."}
@@ -118,10 +125,49 @@ def _model_id(value: object) -> str:
         or "\\" in model
         or Path(model).is_absolute()
     ):
-        raise InvalidJobRequest(
-            "params.model must be a model ID, not a path"
-        )
+        raise InvalidJobRequest(f"{name} must be a model ID, not a path")
     return model
+
+
+def _loras(value: object) -> tuple[tuple[str, float], ...]:
+    if not isinstance(value, list):
+        raise InvalidJobRequest("params.loras must be an array")
+    if len(value) > MAX_JOB_LORAS:
+        raise InvalidJobRequest(
+            f"params.loras must hold at most {MAX_JOB_LORAS} adapters"
+        )
+    stack: list[tuple[str, float]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise InvalidJobRequest(
+                f"params.loras[{index}] must be a JSON object"
+            )
+        unknown = set(item) - {"name", "strength"}
+        if unknown:
+            raise InvalidJobRequest(
+                f"unknown params.loras[{index}] field: {sorted(unknown)[0]}"
+            )
+        if "name" not in item or "strength" not in item:
+            raise InvalidJobRequest(
+                f"params.loras[{index}] requires a name and a strength"
+            )
+        name = _model_id(item["name"], f"params.loras[{index}].name")
+        if name in seen:
+            raise InvalidJobRequest(
+                f"params.loras[{index}].name is listed more than once"
+            )
+        seen.add(name)
+        strength = _number(
+            item["strength"], f"loras[{index}].strength"
+        )
+        if abs(strength) > MAX_JOB_LORA_STRENGTH:
+            raise InvalidJobRequest(
+                f"params.loras[{index}].strength must be between "
+                f"-{MAX_JOB_LORA_STRENGTH} and {MAX_JOB_LORA_STRENGTH}"
+            )
+        stack.append((name, strength))
+    return tuple(stack)
 
 
 def _output_subdir(value: object) -> str:
@@ -168,6 +214,7 @@ class JobParameters:
     sampler: str | None = None
     scheduler: str | None = None
     anatomy_review: bool | None = None
+    loras: tuple[tuple[str, float], ...] | None = None
 
     @classmethod
     def from_json(cls, value: object) -> JobParameters:
@@ -273,14 +320,22 @@ class JobParameters:
             if not isinstance(flag, bool):
                 raise InvalidJobRequest("params.anatomy_review must be a boolean")
             normalized["anatomy_review"] = flag
+        if "loras" in value:
+            normalized["loras"] = _loras(value["loras"])
         return cls(**normalized)
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload = {
             field.name: value
             for field in fields(self)
             if (value := getattr(self, field.name)) is not None
         }
+        if self.loras is not None:
+            payload["loras"] = [
+                {"name": name, "strength": strength}
+                for name, strength in self.loras
+            ]
+        return payload
 
     def apply(
         self,
@@ -316,6 +371,9 @@ class JobParameters:
             updates["dit_model_name"] = self.model
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
+        if self.loras is not None:
+            # validate_settings already proves every listed adapter exists.
+            updates["loras"] = [list(entry) for entry in self.loras]
         cfg = replace(base, **updates)
         try:
             validate_settings(cfg)
@@ -352,6 +410,10 @@ class JobParameters:
             "sampler": cfg.sampler_name,
             "scheduler": cfg.scheduler,
             "anatomy_review": cfg.anatomy_review,
+            "loras": [
+                {"name": name, "strength": strength}
+                for name, strength in cfg.resolve_loras()
+            ],
         }
 
 
@@ -801,6 +863,50 @@ class SubmittedJobQueue:
         page = [self._record(row) for row in rows[:limit]]
         next_cursor = page[-1].job_id if has_more and page else None
         return page, next_cursor
+
+    def cancel(self, job_id: str) -> SubmittedJob:
+        """Drop a still-queued job from the backlog and return its snapshot.
+
+        Only queued work can be cancelled. A running job already owns the
+        GPU, and a finished job is history worth keeping, so both are
+        refused rather than silently ignored.
+        """
+        with self._lock:
+            job = self.get(job_id)
+            if job.state != "queued":
+                raise JobNotCancellableError(
+                    f"submitted job {job_id} is {job.state}"
+                )
+            with self._db:
+                cursor = self._db.execute(
+                    """
+                    DELETE FROM submitted_jobs
+                    WHERE job_id = ? AND state = 'queued'
+                    """,
+                    (job_id,),
+                )
+            if cursor.rowcount != 1:
+                raise JobNotCancellableError(
+                    f"submitted job {job_id} is no longer queued"
+                )
+            self._sync_available_locked()
+        cancelled = replace(job, state="cancelled")
+        self._notify_change("cancelled", cancelled)
+        return cancelled
+
+    def cancel_queued(self) -> int:
+        """Clear the entire backlog, returning how many jobs were dropped.
+
+        Running work is left alone: the queue only owns what has not yet
+        been claimed.
+        """
+        with self._lock, self._db:
+            cursor = self._db.execute(
+                "DELETE FROM submitted_jobs WHERE state = 'queued'"
+            )
+            removed = max(cursor.rowcount, 0)
+            self._sync_available_locked()
+        return removed
 
     def claim_next(self) -> SubmittedJob | None:
         with self._lock:

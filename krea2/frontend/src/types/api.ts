@@ -31,6 +31,11 @@ export interface HealthResponse {
 export type Sampler = "er_sde" | "euler" | "euler_ancestral";
 export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple";
 
+export interface LoraSelection {
+  name: string;
+  strength: number;
+}
+
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
   width?: number;
@@ -44,6 +49,7 @@ export interface JobSubmitParams {
   sampler?: Sampler;
   scheduler?: Scheduler;
   anatomy_review?: boolean;
+  loras?: LoraSelection[];
 }
 
 export interface JobSubmission {
@@ -81,6 +87,7 @@ export interface EffectiveJob {
     sampler: string;
     scheduler: string;
     anatomy_review: boolean;
+    loras?: LoraSelection[];
   };
   output: {
     subdir: string;
@@ -110,6 +117,21 @@ export interface JobCounts {
   failed: number;
 }
 
+export interface SizePresetOption {
+  ratio: string;
+  label: string;
+  width: number;
+  height: number;
+  orientation: "square" | "portrait" | "landscape";
+}
+
+/** What this deployment can actually offer, read from its model library. */
+export interface ComposerOptions {
+  sizes: SizePresetOption[];
+  models: string[];
+  loras: string[];
+}
+
 export interface GenerationDefaults {
   params: {
     seed: number;
@@ -124,10 +146,12 @@ export interface GenerationDefaults {
     sampler: string;
     scheduler: string;
     anatomy_review: boolean;
+    loras?: LoraSelection[];
   };
   output: {
     subdir: string;
   };
+  options?: ComposerOptions;
 }
 
 export interface JobResponse {
@@ -140,16 +164,29 @@ export interface JobsResponse {
   next_cursor: string | null;
 }
 
+export interface BulkDeleteResponse {
+  deleted: string[];
+  missing: string[];
+  failed: string[];
+}
+
+export interface ClearedJobsResponse {
+  cleared: number;
+  counts: JobCounts;
+}
+
 export interface ImageUrls {
   image: string;
   thumbnail: string;
   generation_data: string;
 }
 
+export type ImageOrigin = "source" | "job";
+
 export interface ImageRecord {
   id: string;
   revision: string;
-  origin: "source" | "job";
+  origin: ImageOrigin;
   path: string;
   width: number;
   height: number;
@@ -157,15 +194,41 @@ export interface ImageRecord {
   size: number;
   modified_at: string;
   urls: ImageUrls;
+  /** Omitted by servers without a favourites store. */
+  favorite?: boolean;
 }
 
 export interface ImagesResponse {
   images: ImageRecord[];
   next_cursor: string | null;
+  /** Omitted by older servers. */
+  total?: number;
+  /** Marked images across the whole catalog; omitted by older servers. */
+  favorites?: number;
+}
+
+export interface ImageFilters {
+  query?: string;
+  origin?: ImageOrigin;
+  favorite?: boolean;
+}
+
+export interface FavoriteResponse {
+  image: ImageRecord;
+  favorites: number;
 }
 
 export interface ImageResponse {
   image: ImageRecord;
+}
+
+export interface ImageDescriptionResponse {
+  description: string;
+  image: {
+    width: number;
+    height: number;
+  };
+  model: string;
 }
 
 export type LabelVerdict = "defect" | "clean" | "skip";
@@ -213,8 +276,9 @@ export type GenerationData = Record<string, unknown>;
 export type StreamState = "connecting" | "live" | "reconnecting" | "offline";
 
 export interface JobEvent {
-  event: JobState;
-  job: Job;
+  event: JobState | "cancelled" | "cleared";
+  job?: Job;
+  cleared?: number;
   counts?: JobCounts;
 }
 
