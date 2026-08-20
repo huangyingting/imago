@@ -266,6 +266,16 @@ Routes:
 - `PUT /api/v1/vms/{name}/control`
 - `POST /api/v1/vms/{name}/unlock-recovery`
 - `POST /api/v1/vms/{name}/enable`
+- `POST /api/v1/vms/{name}/commands`
+- `GET /api/v1/commands?vm={name}`
+- `GET /api/v1/commands/{command_id}`
+- `DELETE /api/v1/commands/{command_id}`
+
+Guest command requests select only deployment-reviewed actions that are
+explicitly allowed for the target VM; requests cannot supply shell text.
+Operator `observe` mode rejects queued actions. A suspended VM may receive an
+explicit maintenance action only when its control does not request
+deallocation.
 
 Retrieve a host key after deployment and send it in the
 `x-functions-key` header:
@@ -404,7 +414,7 @@ The script:
 7. builds a minimal Function package
 8. publishes the timer and management routes through One Deploy with Azure
   Functions Core Tools remote build
-9. fails unless the timer and all four management routes are registered
+9. fails unless the timer and all seven management functions are registered
 
 Both `infra/deploy.ps1` and `infra/deploy.sh` perform the same deployment.
 
