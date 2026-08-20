@@ -147,7 +147,9 @@ az functionapp restart \
 mkdir -p "$PACKAGE_DIR/hooks"
 cp \
   "$PROJECT_ROOT/azure_client.py" \
+  "$PROJECT_ROOT/blob_command_store.py" \
   "$PROJECT_ROOT/blob_state_store.py" \
+  "$PROJECT_ROOT/command_store.py" \
   "$PROJECT_ROOT/control_store.py" \
   "$PROJECT_ROOT/function_app.py" \
   "$PROJECT_ROOT/host.json" \
@@ -164,9 +166,12 @@ echo "Publishing Function App $FUNCTION_APP_NAME..."
 )
 
 EXPECTED_FUNCTIONS=(
+  management_command
   management_enable_vm
+  management_list_commands
   management_list_vms
   management_set_control
+  management_submit_command
   management_unlock_recovery
   monitor_timer
 )

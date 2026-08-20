@@ -291,6 +291,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       KREA2_STATE_CONTAINER: stateContainerName
       KREA2_STATE_BLOB: 'state.json'
       KREA2_CONTROL_BLOB: 'control.json'
+      KREA2_COMMAND_PREFIX: 'commands'
     }
   }
 }

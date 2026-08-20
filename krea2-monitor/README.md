@@ -338,7 +338,38 @@ python admin_cli.py enable vm1
 
 # Deprecated compatibility alias for unlock-recovery
 python admin_cli.py reset-attempts vm1
+
+# Queue a reviewed guest action; it runs instead of the VM's next service probe
+python admin_cli.py command submit vm1 inspect-krea2 \
+  --reason "diagnose unhealthy service"
+
+# Inspect, list, or cancel a still-pending command
+python admin_cli.py command status COMMAND_ID
+python admin_cli.py command list --vm vm1
+python admin_cli.py command cancel COMMAND_ID
 ```
+
+Guest actions are static scripts defined under top-level `guest_actions` and
+explicitly enabled per VM with `allowed_guest_actions`. Requests cannot provide
+shell text. Commands require a running VM, are durably marked `dispatching`
+before RunCommand, and are never automatically repeated after an indeterminate
+outcome. Only one pending command is processed per VM per cycle; its normal
+service probe is skipped for that cycle. Terminal command records are retained
+for `global.command_retention_seconds` (seven days by default). Standard output
+and error are each capped at 32 KiB and include an explicit truncation flag.
+
+The Function deployment exposes equivalent Function-key-protected routes:
+
+```text
+POST   /api/v1/vms/{name}/commands
+GET    /api/v1/commands?vm={name}
+GET    /api/v1/commands/{command_id}
+DELETE /api/v1/commands/{command_id}
+```
+
+Submit JSON such as
+`{"action":"inspect-krea2","reason":"diagnose unhealthy service"}`. Submission
+returns `202`; execution occurs no later than the next timer invocation.
 
 For Blob-backed production state, fix the underlying service first and call
 `POST /api/v1/vms/{name}/unlock-recovery`. Use the `enable` route when

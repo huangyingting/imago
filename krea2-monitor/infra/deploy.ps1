@@ -249,7 +249,9 @@ try {
     New-Item -ItemType Directory -Path $hooksDirectory -Force | Out-Null
     foreach ($file in @(
         'azure_client.py',
+        'blob_command_store.py',
         'blob_state_store.py',
+        'command_store.py',
         'control_store.py',
         'function_app.py',
         'host.json',
@@ -279,9 +281,12 @@ try {
     }
 
     $expectedFunctionNames = @(
+        'management_command',
         'management_enable_vm',
+        'management_list_commands',
         'management_list_vms',
         'management_set_control',
+        'management_submit_command',
         'management_unlock_recovery',
         'monitor_timer'
     )
