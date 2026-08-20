@@ -1,10 +1,12 @@
 import { renderToString } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import type { ComponentProps } from "react";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import App from "../src/App";
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { GalleryView } from "../src/views/GalleryView";
 import type { ImageRecord } from "../src/types/api";
+import { overlay, render } from "./harness";
 
 const image: ImageRecord = {
   id: "abc123",
@@ -103,16 +105,34 @@ describe("GalleryView", () => {
   });
 });
 
+/**
+ * The drawer portals to the body to escape the animated view wrapper, and the
+ * server renderer cannot follow a portal, so its markup is read from the DOM.
+ */
+function drawerHtml(
+  props: Partial<ComponentProps<typeof ImageDetailDrawer>> = {},
+) {
+  const harness = render(
+    <ImageDetailDrawer
+      image={image}
+      onClose={() => {}}
+      onDeleted={() => {}}
+      onNotify={() => {}}
+      {...props}
+    />,
+  );
+  const html = overlay().innerHTML;
+  harness.unmount();
+  return html;
+}
+
 describe("ImageDetailDrawer", () => {
+  beforeAll(() => {
+    Element.prototype.scrollTo ??= () => {};
+  });
+
   it("shows a WebP preview and defers the original", () => {
-    const html = renderToString(
-      <ImageDetailDrawer
-        image={image}
-        onClose={() => {}}
-        onDeleted={() => {}}
-        onNotify={() => {}}
-      />,
-    );
+    const html = drawerHtml();
 
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=512");
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=1024");
@@ -124,28 +144,14 @@ describe("ImageDetailDrawer", () => {
   });
 
   it("omits browsing controls when no neighbours exist", () => {
-    const html = renderToString(
-      <ImageDetailDrawer
-        image={image}
-        onClose={() => {}}
-        onDeleted={() => {}}
-        onNotify={() => {}}
-      />,
-    );
+    const html = drawerHtml();
 
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("viewer__count");
   });
 
   it("keeps every control on a bar instead of over the image", () => {
-    const html = renderToString(
-      <ImageDetailDrawer
-        image={image}
-        onClose={() => {}}
-        onDeleted={() => {}}
-        onNotify={() => {}}
-      />,
-    );
+    const html = drawerHtml();
 
     expect(html).toContain('class="image-detail__bar"');
     expect(html).toContain('aria-label="Download original"');
@@ -158,18 +164,12 @@ describe("ImageDetailDrawer", () => {
   });
 
   it("offers previous and next browsing with a position readout", () => {
-    const html = renderToString(
-      <ImageDetailDrawer
-        image={image}
-        onClose={() => {}}
-        onDeleted={() => {}}
-        onNotify={() => {}}
-        onPrevious={() => {}}
-        onNext={null}
-        position={7}
-        total={42}
-      />,
-    );
+    const html = drawerHtml({
+      onPrevious: () => {},
+      onNext: null,
+      position: 7,
+      total: 42,
+    });
 
     expect(html).toContain('class="image-detail__count"');
     expect(html).toContain("42");

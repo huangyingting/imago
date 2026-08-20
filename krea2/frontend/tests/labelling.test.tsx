@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/lib/api";
 import { LabelView } from "../src/views/LabelView";
 import type { LabelBatchResponse, LabelCandidate } from "../src/types/api";
-import { render, type RenderHarness } from "./harness";
+import { overlay, render, type RenderHarness } from "./harness";
 
 function makeCandidate(
   index: number,
@@ -43,9 +43,12 @@ function makeBatch(
   };
 }
 
+let mounted: RenderHarness | null = null;
+
 /** Settles the batch request the view issues while mounting. */
 async function mount(element: ReactElement): Promise<RenderHarness> {
   const harness = render(element);
+  mounted = harness;
   await harness.act(async () => {
     await Promise.resolve();
   });
@@ -69,6 +72,11 @@ function saveButton(harness: RenderHarness): HTMLButtonElement | null {
 }
 
 afterEach(() => {
+  // The preview dialog portals to the body, so the tree has to be unmounted
+  // rather than wiped: clearing innerHTML leaves React holding a node it can
+  // no longer remove.
+  mounted?.unmount();
+  mounted = null;
   vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
@@ -144,9 +152,9 @@ describe("LabelView", () => {
     });
 
     const dialog =
-      harness.container.querySelector<HTMLElement>('[role="dialog"]');
+      overlay().querySelector<HTMLElement>('[role="dialog"]');
     const image =
-      harness.container.querySelector<HTMLImageElement>(
+      overlay().querySelector<HTMLImageElement>(
         ".labelling-preview__image",
       );
     expect(dialog?.getAttribute("aria-modal")).toBe("true");
@@ -165,7 +173,7 @@ describe("LabelView", () => {
       tiles(harness)[0]?.click();
     });
     await harness.act(async () => {
-      harness.container
+      overlay()
         .querySelector<HTMLButtonElement>(
           'button[aria-label="Load full resolution"]',
         )
@@ -173,8 +181,7 @@ describe("LabelView", () => {
     });
 
     expect(
-      harness.container
-        .querySelector<HTMLImageElement>(".labelling-preview__image")
+      overlay().querySelector<HTMLImageElement>(".labelling-preview__image")
         ?.getAttribute("src"),
     ).toBe("/v1/images/image-0");
   });
@@ -187,8 +194,7 @@ describe("LabelView", () => {
       tiles(harness)[0]?.click();
     });
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".labelling-preview__tools .button")
+      overlay().querySelector<HTMLButtonElement>(".labelling-preview__tools .button")
         ?.click();
     });
 
@@ -200,7 +206,7 @@ describe("LabelView", () => {
       );
     });
 
-    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(overlay().querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.classList.contains("modal-open")).toBe(false);
   });
 
@@ -210,7 +216,7 @@ describe("LabelView", () => {
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
 
     expect(
-      harness.container.querySelector('[role="alert"]')?.textContent,
+      overlay().querySelector('[role="alert"]')?.textContent,
     ).toContain("service down");
   });
 
