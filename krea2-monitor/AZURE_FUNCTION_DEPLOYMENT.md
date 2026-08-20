@@ -485,6 +485,8 @@ Confirm:
 - the state contains the new incident fields (`cloud_recovery_issued`,
   `recovery_started_at`, `recovery_lockout`, `recovery_lockout_reason`, and
   `recovery_reset_token_hash`) after each VM is first processed
+- multi-service VMs persist independent incidents under `service_states`, and
+  `GET /api/v1/vms` reports the configured service names
 - after a retryable Spot allocation failure, the VM state records
   `start_retry_pending`, `start_retry_attempts`,
   `start_retry_last_attempt_at`, and the Azure error code; a successful start

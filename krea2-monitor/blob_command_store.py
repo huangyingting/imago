@@ -101,6 +101,7 @@ class BlobCommandStore:
         vm_name: str,
         action: str,
         *,
+        service_name: str | None = None,
         reason: str,
         requested_at: str,
         requested_by: str,
@@ -109,6 +110,7 @@ class BlobCommandStore:
         record = new_command_record(
             vm_name,
             action,
+            service_name=service_name,
             reason=reason,
             requested_at=requested_at,
             requested_by=requested_by,

@@ -14,7 +14,9 @@ from command_store import (
     FileCommandStore,
     new_command_record,
 )
+from guest_actions import resolve_guest_action
 import monitor
+from state_store import DEFAULT_VM_STATE
 
 
 def command_config():
@@ -61,6 +63,20 @@ def pending_command():
     )
 
 
+class FakeState:
+    def __init__(self, initial=None):
+        self.data = dict(DEFAULT_VM_STATE)
+        self.data.update(initial or {})
+        self.updates = []
+
+    def get_vm_state(self, _name):
+        return dict(self.data)
+
+    def update_vm_state(self, _name, **kwargs):
+        self.data.update(kwargs)
+        self.updates.append(kwargs)
+
+
 class FileCommandStoreTests(unittest.TestCase):
     def test_command_lifecycle_is_persisted(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -68,6 +84,7 @@ class FileCommandStoreTests(unittest.TestCase):
             record = store.submit(
                 "vm-one",
                 "inspect-service",
+                service_name="service-one",
                 reason="diagnose",
                 requested_at="2026-08-20T00:00:00Z",
                 requested_by="operator",
@@ -83,6 +100,7 @@ class FileCommandStoreTests(unittest.TestCase):
             )
 
             self.assertEqual(completed["status"], "succeeded")
+            self.assertEqual(completed["service_name"], "service-one")
             self.assertEqual(completed["stdout"], "active")
             self.assertEqual(store.get(record["id"]), completed)
 
@@ -206,6 +224,81 @@ class GuestCommandConfigurationTests(unittest.TestCase):
         config["guest_actions"]["inspect-service"]["script"] = "whoami"
 
         with self.assertRaisesRegex(monitor.ConfigError, "non-empty list"):
+            monitor.validate_config(config)
+
+    def test_accepts_builtin_action_without_custom_definition(self):
+        config = command_config()
+        config["guest_actions"] = {}
+        config["vms"][0]["allowed_guest_actions"] = ["service-status"]
+
+        monitor.validate_config(config)
+        action = resolve_guest_action("service-status", config["vms"][0], config)
+
+        self.assertIn("systemctl show krea2", action["script"][0])
+        self.assertIn("ActiveState", action["script"][0])
+
+    def test_builtin_action_uses_vm_service_override(self):
+        config = command_config()
+        config["vms"][0]["service_name"] = "t2i-frame-generator"
+
+        action = resolve_guest_action("service-status", config["vms"][0], config)
+
+        self.assertIn("t2i-frame-generator", action["script"][0])
+
+    def test_multi_service_action_requires_target(self):
+        config = command_config()
+        vm = config["vms"][0]
+        vm.pop("work_check")
+        vm["services"] = [{"name": "service-one"}, {"name": "service-two"}]
+
+        with self.assertRaisesRegex(ValueError, "requires service"):
+            resolve_guest_action("service-status", vm, config)
+
+        action = resolve_guest_action(
+            "service-status",
+            vm,
+            config,
+            service_name="service-two",
+        )
+        self.assertIn("service-two", action["script"][0])
+
+    def test_custom_action_cannot_override_builtin(self):
+        config = command_config()
+        config["guest_actions"]["service-status"] = {"script": ["true"]}
+
+        with self.assertRaisesRegex(monitor.ConfigError, "cannot override"):
+            monitor.validate_config(config)
+
+    def test_accepts_multiple_services(self):
+        config = command_config()
+        vm = config["vms"][0]
+        vm.pop("work_check")
+        vm["services"] = [
+            {"name": "service-one", "work_check": {"type": "systemd_only"}},
+            {"name": "service-two", "work_check": {"type": "systemd_only"}},
+        ]
+
+        monitor.validate_config(config)
+
+        self.assertEqual(
+            [service["name"] for service in monitor.configured_services(vm, config["global"])],
+            ["service-one", "service-two"],
+        )
+
+    def test_rejects_duplicate_services(self):
+        config = command_config()
+        vm = config["vms"][0]
+        vm.pop("work_check")
+        vm["services"] = [{"name": "same"}, {"name": "same"}]
+
+        with self.assertRaisesRegex(monitor.ConfigError, "duplicate service"):
+            monitor.validate_config(config)
+
+    def test_rejects_mixed_legacy_and_multi_service_config(self):
+        config = command_config()
+        config["vms"][0]["services"] = [{"name": "service-one"}]
+
+        with self.assertRaisesRegex(monitor.ConfigError, "cannot be combined"):
             monitor.validate_config(config)
 
 
@@ -334,6 +427,209 @@ class GuestCommandExecutionTests(unittest.TestCase):
         )
         process_guest_command.assert_not_called()
         process_vm.assert_called_once()
+
+
+class MultiServiceRuntimeTests(unittest.TestCase):
+    def multi_config(self):
+        config = command_config()
+        vm = config["vms"][0]
+        vm.pop("work_check")
+        vm["services"] = [
+            {"name": "service-one", "work_check": {"type": "systemd_only"}},
+            {"name": "service-two", "work_check": {"type": "systemd_only"}},
+        ]
+        return config
+
+    def test_running_vm_checks_all_services(self):
+        config = self.multi_config()
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        credential_cache = Mock()
+        credential_cache.compute_client.return_value = Mock()
+        state = FakeState()
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch(
+                "monitor.check_service_state",
+                side_effect=["active", "active"],
+            ) as check_service_state,
+            patch("monitor.is_krea2_working", return_value=True),
+        ):
+            monitor.process_vm(
+                config["vms"][0],
+                config["global"],
+                credential_cache,
+                config["credentials"],
+                state,
+            )
+
+        self.assertEqual(
+            [call.args[1] for call in check_service_state.call_args_list],
+            ["service-one", "service-two"],
+        )
+        controller.stop.assert_not_called()
+
+    def test_service_recovery_state_is_cleared_independently(self):
+        config = self.multi_config()
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        credential_cache = Mock()
+        credential_cache.compute_client.return_value = Mock()
+        state = FakeState(
+            {
+                "service_states": {
+                    "service-one": {
+                        "cloud_recovery_issued": True,
+                        "recovery_started_at": 1000,
+                    },
+                    "service-two": {
+                        "cloud_recovery_issued": False,
+                        "recovery_started_at": None,
+                    },
+                }
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", side_effect=["active", "active"]),
+            patch("monitor.is_krea2_working", return_value=True),
+        ):
+            monitor.process_vm(
+                config["vms"][0],
+                config["global"],
+                credential_cache,
+                config["credentials"],
+                state,
+            )
+
+        service_states = state.data["service_states"]
+        self.assertFalse(service_states["service-one"]["cloud_recovery_issued"])
+        self.assertFalse(service_states["service-two"]["cloud_recovery_issued"])
+
+    def test_second_failure_locks_vm_and_identifies_service(self):
+        config = self.multi_config()
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = True
+        credential_cache = Mock()
+        credential_cache.compute_client.return_value = Mock()
+        state = FakeState(
+            {
+                "service_states": {
+                    "service-one": {
+                        "cloud_recovery_issued": True,
+                        "recovery_started_at": 1000,
+                    }
+                }
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="failed"),
+        ):
+            monitor.process_vm(
+                config["vms"][0],
+                config["global"],
+                credential_cache,
+                config["credentials"],
+                state,
+            )
+
+        self.assertTrue(state.data["recovery_lockout"])
+        self.assertIn("service-one", state.data["recovery_lockout_reason"])
+        self.assertTrue(
+            state.data["service_states"]["service-one"]["recovery_lockout"]
+        )
+        self.assertTrue(
+            any(
+                update.get("recovery_lockout")
+                and "service_states" in update
+                for update in state.updates
+            )
+        )
+        controller.stop.assert_called_once_with(deallocate=True)
+
+    def test_legacy_incident_migrates_by_persisted_service_identity(self):
+        config = self.multi_config()
+        state = FakeState(
+            {
+                "cloud_recovery_issued": True,
+                "recovery_started_at": 1000,
+                "recovery_service_name": "service-two",
+            }
+        )
+        vm_state = state.get_vm_state("vm-one")
+
+        updated = monitor._synchronize_recovery_state(
+            "vm-one",
+            config["vms"][0],
+            vm_state,
+            state,
+            2000,
+            config["vms"][0]["services"],
+        )
+
+        self.assertIn("service-two", updated["service_states"])
+        self.assertTrue(
+            updated["service_states"]["service-two"]["cloud_recovery_issued"]
+        )
+        self.assertFalse(updated["cloud_recovery_issued"])
+
+    def test_legacy_incident_without_identity_fails_closed(self):
+        config = self.multi_config()
+        state = FakeState(
+            {
+                "cloud_recovery_issued": True,
+                "recovery_started_at": 1000,
+            }
+        )
+
+        updated = monitor._synchronize_recovery_state(
+            "vm-one",
+            config["vms"][0],
+            state.get_vm_state("vm-one"),
+            state,
+            2000,
+            config["vms"][0]["services"],
+        )
+
+        self.assertTrue(updated["recovery_lockout"])
+        self.assertIn(
+            "cannot be assigned safely",
+            updated["recovery_lockout_reason"],
+        )
+
+    def test_multi_service_incident_migrates_back_only_to_matching_service(self):
+        config = command_config()
+        state = FakeState(
+            {
+                "service_states": {
+                    "krea2": {
+                        "cloud_recovery_issued": True,
+                        "recovery_started_at": 1000,
+                    }
+                }
+            }
+        )
+        services = monitor.configured_services(
+            config["vms"][0], config["global"]
+        )
+
+        updated = monitor._synchronize_recovery_state(
+            "vm-one",
+            config["vms"][0],
+            state.get_vm_state("vm-one"),
+            state,
+            2000,
+            services,
+        )
+
+        self.assertTrue(updated["cloud_recovery_issued"])
+        self.assertEqual(updated["recovery_service_name"], "krea2")
+        self.assertEqual(updated["service_states"], {})
 
 
 if __name__ == "__main__":
