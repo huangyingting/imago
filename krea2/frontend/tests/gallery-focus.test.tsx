@@ -9,7 +9,7 @@ import {
 } from "../src/views/GalleryView";
 import type { ImageRecord } from "../src/types/api";
 import type { NotificationRecord } from "../src/hooks/useNotifications";
-import { render } from "./harness";
+import { overlay, render } from "./harness";
 
 function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   const id = overrides.id ?? "abc123";
@@ -107,8 +107,7 @@ describe("NotificationCenter", () => {
     );
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".notification__close")
+      harness.container.querySelector<HTMLButtonElement>(".notification__close")
         ?.click();
     });
 
@@ -207,18 +206,16 @@ describe("GalleryView focus", () => {
     expect(handled).toHaveBeenCalledWith(1);
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[aria-label="Close image detail"]')
+      overlay().querySelector<HTMLButtonElement>('[aria-label="Close image detail"]')
         ?.click();
     });
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[aria-label="Refresh gallery"]')
+      harness.container.querySelector<HTMLButtonElement>('[aria-label="Refresh gallery"]')
         ?.click();
       await Promise.resolve();
     });
 
-    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(overlay().querySelector('[role="dialog"]')).toBeNull();
     expect(resolve).toHaveBeenCalledTimes(1);
     harness.unmount();
   });
@@ -249,41 +246,38 @@ describe("GalleryView focus", () => {
       await Promise.resolve();
     });
     await harness.act(async () => {
-      harness.container
-        .querySelectorAll<HTMLButtonElement>(".gallery-card__button")[1]
+      harness.container.querySelectorAll<HTMLButtonElement>(".gallery-card__button")[1]
         ?.click();
     });
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[aria-label="Delete image"]')
+      overlay().querySelector<HTMLButtonElement>('[aria-label="Delete image"]')
         ?.click();
     });
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
+      overlay().querySelector<HTMLButtonElement>(
           ".delete-confirmation .button--danger",
         )
         ?.click();
       await Promise.resolve();
     });
 
-    const dialog = harness.container.querySelector('[role="dialog"]');
+    const dialog = overlay().querySelector('[role="dialog"]');
     expect(remove).toHaveBeenCalledWith("second");
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain("third.jpg");
     expect(dialog?.textContent).not.toContain("second.jpg");
-    const preview = harness.container.querySelector<HTMLImageElement>(
+    const preview = overlay().querySelector<HTMLImageElement>(
       ".viewer__layer--preview",
     );
     expect(preview?.src).toContain("/v1/images/third/thumbnail");
     expect(
-      harness.container.querySelector(".viewer")?.classList,
+      overlay().querySelector(".viewer")?.classList,
     ).not.toContain("is-preview-ready");
     await harness.act(async () => {
       preview?.dispatchEvent(new Event("load"));
     });
     expect(
-      harness.container.querySelector(".viewer")?.classList,
+      overlay().querySelector(".viewer")?.classList,
     ).toContain("is-preview-ready");
     expect(
       harness.container.querySelectorAll(".gallery-card__button"),
@@ -320,11 +314,10 @@ describe("GalleryView focus", () => {
       await Promise.resolve();
     });
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".gallery-card__button")
+      harness.container.querySelector<HTMLButtonElement>(".gallery-card__button")
         ?.click();
     });
-    const firstPreview = harness.container.querySelector<HTMLImageElement>(
+    const firstPreview = overlay().querySelector<HTMLImageElement>(
       ".viewer__layer--preview",
     );
     await harness.act(async () => {
@@ -333,13 +326,12 @@ describe("GalleryView focus", () => {
     expect(firstPreview?.classList).toContain("is-loaded");
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[aria-label="Refresh gallery"]')
+      harness.container.querySelector<HTMLButtonElement>('[aria-label="Refresh gallery"]')
         ?.click();
       await Promise.resolve();
     });
 
-    const nextPreview = harness.container.querySelector<HTMLImageElement>(
+    const nextPreview = overlay().querySelector<HTMLImageElement>(
       ".viewer__layer--preview",
     );
     expect(nextPreview).not.toBe(firstPreview);

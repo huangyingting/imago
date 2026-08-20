@@ -4,7 +4,7 @@ import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { ApiError, api } from "../src/lib/api";
 import type { GenerationRemix } from "../src/lib/generation";
 import type { ImageRecord } from "../src/types/api";
-import { render, type RenderHarness } from "./harness";
+import { overlay, render, type RenderHarness } from "./harness";
 
 const record: ImageRecord = {
   id: "abc123",
@@ -36,7 +36,7 @@ function drawer(onRemix?: (remix: GenerationRemix) => void) {
 }
 
 function describeButton(harness: RenderHarness) {
-  return harness.container.querySelector<HTMLButtonElement>(
+  return overlay().querySelector<HTMLButtonElement>(
     '[aria-label="Describe this image"]',
   );
 }
@@ -79,7 +79,7 @@ describe("Describing a catalog image", () => {
     });
 
     expect(describeCall).toHaveBeenCalledWith("abc123");
-    expect(harness.container.textContent).toContain("Qwen is reading");
+    expect(overlay().textContent).toContain("Qwen is reading");
     expect(describeButton(harness)?.disabled).toBe(true);
 
     await harness.act(async () => {
@@ -87,14 +87,14 @@ describe("Describing a catalog image", () => {
       await Promise.resolve();
     });
 
-    const text = harness.container.querySelector<HTMLTextAreaElement>(
+    const text = overlay().querySelector<HTMLTextAreaElement>(
       '[aria-label="Described prompt"]',
     );
     expect(text?.value).toBe("A calm harbour at dawn.");
 
     await harness.act(async () => {
       [
-        ...harness.container.querySelectorAll<HTMLButtonElement>(
+        ...overlay().querySelectorAll<HTMLButtonElement>(
           ".prompt-panel__actions button",
         ),
       ]
@@ -129,11 +129,11 @@ describe("Describing a catalog image", () => {
       await Promise.resolve();
     });
 
-    expect(harness.container.textContent).toContain("The describer is busy.");
+    expect(overlay().textContent).toContain("The describer is busy.");
 
     await harness.act(async () => {
       [
-        ...harness.container.querySelectorAll<HTMLButtonElement>(
+        ...overlay().querySelectorAll<HTMLButtonElement>(
           ".prompt-panel button",
         ),
       ]
@@ -144,7 +144,7 @@ describe("Describing a catalog image", () => {
 
     expect(describeCall).toHaveBeenCalledTimes(2);
     expect(
-      harness.container.querySelector<HTMLTextAreaElement>(
+      overlay().querySelector<HTMLTextAreaElement>(
         '[aria-label="Described prompt"]',
       )?.value,
     ).toBe("Second time lucky.");

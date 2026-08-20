@@ -9,7 +9,7 @@ import type {
   JobCounts,
   ServiceStatus,
 } from "../src/types/api";
-import { render } from "./harness";
+import { overlay, render } from "./harness";
 
 const STATUS: ServiceStatus = {
   mode: "queue",
@@ -184,16 +184,14 @@ describe("studio shell", () => {
       });
     });
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".notification__action")
+      harness.container.querySelector<HTMLButtonElement>(".notification__action")
         ?.click();
       await Promise.resolve();
     });
-    expect(harness.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(overlay().querySelector('[role="dialog"]')).not.toBeNull();
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[aria-label="Close image detail"]')
+      overlay().querySelector<HTMLButtonElement>('[aria-label="Close image detail"]')
         ?.click();
       const navigation = [
         ...harness.container.querySelectorAll<HTMLButtonElement>(
@@ -212,7 +210,7 @@ describe("studio shell", () => {
       await Promise.resolve();
     });
 
-    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(overlay().querySelector('[role="dialog"]')).toBeNull();
     expect(resolve).toHaveBeenCalledTimes(1);
     harness.unmount();
   });
@@ -257,8 +255,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "generationData").mockResolvedValue({});
     const harness = await mount();
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".gallery-card__button")
+      harness.container.querySelector<HTMLButtonElement>(".gallery-card__button")
         ?.click();
     });
 
@@ -271,7 +268,7 @@ describe("studio shell", () => {
       await Promise.resolve();
     });
 
-    const dialog = harness.container.querySelector('[role="dialog"]');
+    const dialog = overlay().querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain("second.jpg");
     expect(dialog?.textContent).not.toContain("first.jpg");
@@ -376,12 +373,11 @@ describe("studio shell", () => {
     const harness = await mount();
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".gallery-card__button")
+      harness.container.querySelector<HTMLButtonElement>(".gallery-card__button")
         ?.click();
       await Promise.resolve();
     });
-    const remix = harness.container.querySelector<HTMLButtonElement>(
+    const remix = overlay().querySelector<HTMLButtonElement>(
       '[aria-label="Remix in Studio"]',
     );
     expect(remix).not.toBeNull();
@@ -391,7 +387,7 @@ describe("studio shell", () => {
       await Promise.resolve();
     });
 
-    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(overlay().querySelector('[role="dialog"]')).toBeNull();
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe("cinematic portrait in a quiet library");
@@ -442,7 +438,7 @@ describe("queue drawer", () => {
     window.history.replaceState(null, "", "#queue");
     const harness = await mount();
 
-    expect(harness.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(overlay().querySelector('[role="dialog"]')).not.toBeNull();
     harness.unmount();
   });
 
@@ -477,8 +473,7 @@ describe("queue drawer", () => {
     });
 
     await harness.act(async () => {
-      harness.container
-        .querySelector<HTMLButtonElement>(".button--generate")
+      harness.container.querySelector<HTMLButtonElement>(".button--generate")
         ?.click();
     });
 
