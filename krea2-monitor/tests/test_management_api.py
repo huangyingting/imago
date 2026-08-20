@@ -612,6 +612,50 @@ class ManagementApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+    def test_multi_service_command_requires_service_target(self):
+        config = valid_config()
+        vm = config["vms"][0]
+        vm.pop("work_check")
+        vm["services"] = [{"name": "service-one"}, {"name": "service-two"}]
+        vm["allowed_guest_actions"] = ["service-status"]
+        request = self.request(
+            body={"action": "service-status", "reason": "diagnose"}
+        )
+
+        with patch("function_app.load_function_config", return_value=config):
+            response = management_submit_command(request)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("requires service", self.response_json(response)["error"])
+
+    def test_multi_service_command_persists_selected_service(self):
+        config = valid_config()
+        vm = config["vms"][0]
+        vm.pop("work_check")
+        vm["services"] = [{"name": "service-one"}, {"name": "service-two"}]
+        vm["allowed_guest_actions"] = ["service-status"]
+        store = Mock()
+        store.submit.return_value = {"id": "command-one", "status": "pending"}
+        request = self.request(
+            body={
+                "action": "service-status",
+                "service": "service-two",
+                "reason": "diagnose",
+            }
+        )
+
+        with (
+            patch("function_app.load_function_config", return_value=config),
+            patch("function_app.build_blob_command_store", return_value=store),
+        ):
+            response = management_submit_command(request)
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(
+            store.submit.call_args.kwargs["service_name"],
+            "service-two",
+        )
+
     def test_list_commands_returns_records(self):
         store = Mock()
         store.list.return_value = [{"id": "command-one"}]
@@ -694,8 +738,10 @@ class ManagementDeploymentContractTests(unittest.TestCase):
         self.assertIn('"$PROJECT_ROOT/control_store.py"', bash)
         self.assertIn("'command_store.py'", powershell)
         self.assertIn("'blob_command_store.py'", powershell)
+        self.assertIn("'guest_actions.py'", powershell)
         self.assertIn('"$PROJECT_ROOT/command_store.py"', bash)
         self.assertIn('"$PROJECT_ROOT/blob_command_store.py"', bash)
+        self.assertIn('"$PROJECT_ROOT/guest_actions.py"', bash)
 
     def test_both_deployment_scripts_verify_all_registered_functions(self):
         powershell = self.read_project_file("infra", "deploy.ps1")

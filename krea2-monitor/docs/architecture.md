@@ -104,6 +104,9 @@ Each guest command is stored independently. Local service deployments use one
 atomically replaced JSON file per command; Function deployments use one Blob
 per command with ETag-conditional lifecycle updates. The action owner writes
 `dispatching` before RunCommand, so a crash cannot cause automatic replay.
+Built-in actions cover structured service status, restart, and bounded host/
+GPU/process diagnostics. Service actions derive the already validated per-VM
+systemd unit; API callers cannot supply service names or shell fragments.
 
 A `StateStoreError` escapes `run_once` and fails the cycle. Other exceptions are
 logged per VM so one unrelated VM failure does not prevent processing the
@@ -191,6 +194,7 @@ following defaults when read:
 | `recovery_started_at` | Unix timestamp for known non-active timeout evaluation |
 | `recovery_lockout` | Auto-start is blocked and containment is active |
 | `recovery_lockout_reason` | Operator-facing containment explanation |
+| `recovery_service_name` | Legacy single-service incident owner for safe configuration migration |
 | `recovery_reset_token_hash` | SHA-256 of the last applied reset generation |
 | `permanently_disabled` | Useful-work failure blocks future auto-start |
 | `disabled_reason` | Operator-facing permanent-disable explanation |
@@ -204,11 +208,18 @@ following defaults when read:
 | `control_generation_applied` | Last runtime-control generation completed |
 | `control_mode_applied` | Mode associated with that acknowledgement |
 | `control_applied_at` | Unix timestamp of acknowledgement |
+| `service_states` | Per-systemd-unit recovery incidents for multi-service VMs |
 
 Service-recovery fields and VM-start-retry fields are separate. A successful
 service recovery does not imply anything about a future allocation failure,
 and a successful VM start clears start intent without manufacturing a service
 recovery.
+
+Legacy `service_name` configurations retain the original flat recovery fields.
+VMs configured with `services` store independent incidents in `service_states`;
+any terminal service incident also sets the aggregate VM lockout before
+deallocation. This keeps power containment unambiguous while allowing healthy
+services to clear only their own incidents.
 
 ## State backends
 

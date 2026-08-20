@@ -19,6 +19,7 @@ from command_store import (
     CommandValidationError,
     utc_now,
 )
+from guest_actions import command_service_name, commands_enabled
 from control_store import (
     BlobControlStore,
     ControlStoreConflictError,
@@ -26,10 +27,10 @@ from control_store import (
     ControlValidationError,
     default_vm_control,
 )
-from monitor import ConfigError, run_once, validate_config
+from monitor import ConfigError, configured_services, run_once, validate_config
 from state_store import (
     StateStoreError,
-    cleared_recovery_state,
+    cleared_all_recovery_state,
 )
 
 log = logging.getLogger("krea2monitor.function")
@@ -137,6 +138,7 @@ def _public_vm_state(state: Dict[str, Any]) -> Dict[str, Any]:
         "recovery_started_at",
         "recovery_lockout",
         "recovery_lockout_reason",
+        "recovery_service_name",
         "permanently_disabled",
         "disabled_reason",
         "last_power_state",
@@ -148,6 +150,7 @@ def _public_vm_state(state: Dict[str, Any]) -> Dict[str, Any]:
         "control_generation_applied",
         "control_mode_applied",
         "control_applied_at",
+        "service_states",
     )
     return {field: state.get(field) for field in fields}
 
@@ -190,9 +193,7 @@ def monitor_timer(timer: func.TimerRequest) -> None:
     config = load_function_config()
     state = build_blob_state_store()
     controls = build_blob_control_store().all()
-    command_store = (
-        build_blob_command_store() if config.get("guest_actions") else None
-    )
+    command_store = build_blob_command_store() if commands_enabled(config) else None
     log.info("Starting scheduled krea2-monitor cycle")
     run_once(
         config,
@@ -225,6 +226,12 @@ def management_list_vms(req: func.HttpRequest) -> func.HttpResponse:
                     "resource_group": vm["resource_group"],
                     "vm_name": vm["vm_name"],
                     "monitor_service": vm.get("monitor_service", True),
+                    "services": [
+                        service["name"]
+                        for service in configured_services(
+                            vm, config.get("global", {})
+                        )
+                    ],
                     "config_observe_only": vm.get("observe_only", False),
                     "control": controls.get_vm_control(name),
                     "state": _public_vm_state(state.get_vm_state(name)),
@@ -313,7 +320,7 @@ def management_unlock_recovery(req: func.HttpRequest) -> func.HttpResponse:
         if _configured_vm(config, name) is None:
             return _json_response({"error": f"Unknown VM {name!r}"}, 404)
         state = build_blob_state_store()
-        state.update_vm_state(name, **cleared_recovery_state())
+        state.update_vm_state(name, **cleared_all_recovery_state())
         return _json_response(
             {
                 "name": name,
@@ -344,7 +351,7 @@ def management_enable_vm(req: func.HttpRequest) -> func.HttpResponse:
             name,
             permanently_disabled=False,
             disabled_reason=None,
-            **cleared_recovery_state(),
+            **cleared_all_recovery_state(),
         )
         return _json_response(
             {
@@ -378,7 +385,7 @@ def management_submit_command(req: func.HttpRequest) -> func.HttpResponse:
             return _json_response({"error": "Request body must be JSON"}, 400)
         if not isinstance(body, dict):
             return _json_response({"error": "Request body must be a JSON object"}, 400)
-        unknown_fields = set(body) - {"action", "reason"}
+        unknown_fields = set(body) - {"action", "reason", "service"}
         if unknown_fields:
             return _json_response(
                 {
@@ -394,6 +401,15 @@ def management_submit_command(req: func.HttpRequest) -> func.HttpResponse:
                 {"error": f"Action {action!r} is not allowed for VM {name!r}"},
                 400,
             )
+        try:
+            selected_service = command_service_name(
+                action,
+                body.get("service"),
+                vm_cfg,
+                config,
+            )
+        except ValueError as exc:
+            return _json_response({"error": str(exc)}, 400)
         requested_at = datetime.now(timezone.utc)
         expires_at = requested_at + timedelta(
             seconds=int(config.get("global", {}).get("command_ttl_seconds", 3600))
@@ -401,6 +417,7 @@ def management_submit_command(req: func.HttpRequest) -> func.HttpResponse:
         record = build_blob_command_store().submit(
             name,
             action,
+            service_name=selected_service,
             reason=reason,
             requested_at=requested_at.isoformat().replace("+00:00", "Z"),
             requested_by=_request_actor(req),

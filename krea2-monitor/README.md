@@ -110,6 +110,23 @@ Set `monitor_service: false` on a VM for power-only monitoring. The monitor
 will start that VM whenever `job_check` reports pending work, but will not
 inspect, restart, or stop its guest service.
 
+For multiple systemd services on one VM, replace the VM-level `service_name`
+and `work_check` with `services`:
+
+```yaml
+services:
+  - name: renderer
+    work_check:
+      type: systemd_only
+  - name: renderer-api
+    work_check:
+      type: systemd_only
+```
+
+Each service has an independent durable recovery incident. A terminal failure
+or recovery timeout in any critical service creates the aggregate VM lockout
+and deallocates the VM. Operator recovery resets clear all service incidents.
+
 ## Azure Function management API
 
 The Azure Function exposes Function-key-protected runtime controls without
@@ -301,7 +318,8 @@ python monitor.py --config config.yaml
 ### Install as a systemd service (monitor itself)
 
 ```bash
-sudo mkdir -p /opt/krea2-monitor /etc/krea2-monitor /var/lib/krea2-monitor /var/log/krea2-monitor
+sudo mkdir -p /opt/krea2-monitor /etc/krea2-monitor \
+  /var/lib/krea2-monitor/commands /var/log/krea2-monitor
 sudo cp -r . /opt/krea2-monitor
 sudo useradd --system --home-dir /var/lib/krea2-monitor --shell /usr/sbin/nologin krea2monitor || true
 sudo chown -R krea2monitor:krea2monitor /opt/krea2-monitor /var/lib/krea2-monitor /var/log/krea2-monitor
@@ -343,16 +361,25 @@ python admin_cli.py reset-attempts vm1
 python admin_cli.py command submit vm1 inspect-krea2 \
   --reason "diagnose unhealthy service"
 
+# Service actions on a multi-service VM require an explicit target
+python admin_cli.py command submit vm1 service-status \
+  --service renderer-api --reason "inspect API state"
+
 # Inspect, list, or cancel a still-pending command
 python admin_cli.py command status COMMAND_ID
 python admin_cli.py command list --vm vm1
 python admin_cli.py command cancel COMMAND_ID
 ```
 
-Guest actions are static scripts defined under top-level `guest_actions` and
-explicitly enabled per VM with `allowed_guest_actions`. Requests cannot provide
-shell text. Commands require a running VM, are durably marked `dispatching`
-before RunCommand, and are never automatically repeated after an indeterminate
+Built-in actions are `service-status`, `service-restart`,
+`system-summary`, `gpu-summary`, and `process-summary`. Service actions safely
+derive each VM's validated `service_name`, so the same names work for any
+monitored systemd service. Optional static scripts can also be defined under
+top-level `guest_actions`. Every action must be explicitly enabled per VM with
+`allowed_guest_actions`, and requests cannot provide shell text.
+
+Commands require a running VM, are durably marked `dispatching` before
+RunCommand, and are never automatically repeated after an indeterminate
 outcome. Only one pending command is processed per VM per cycle; its normal
 service probe is skipped for that cycle. Terminal command records are retained
 for `global.command_retention_seconds` (seven days by default). Standard output
@@ -368,8 +395,10 @@ DELETE /api/v1/commands/{command_id}
 ```
 
 Submit JSON such as
-`{"action":"inspect-krea2","reason":"diagnose unhealthy service"}`. Submission
-returns `202`; execution occurs no later than the next timer invocation.
+`{"action":"service-status","service":"renderer-api","reason":"diagnose"}`.
+The `service` field is required for service actions on multi-service VMs and
+omitted for host-wide actions. Submission returns `202`; execution occurs no
+later than the next timer invocation.
 
 For Blob-backed production state, fix the underlying service first and call
 `POST /api/v1/vms/{name}/unlock-recovery`. Use the `enable` route when
@@ -397,6 +426,8 @@ The configured local JSON file, or the Function's Blob state, persists these
 per-VM fields:
 
 - `cloud_recovery_issued` — the incident's single cloud recovery is consumed.
+- `service_states` — independent recovery incidents keyed by systemd unit when
+  the VM uses `services`.
 - `recovery_started_at` — Unix timestamp used for recovery timeout evaluation.
 - `recovery_lockout` and `recovery_lockout_reason` — block auto-start and record
   why containment occurred.

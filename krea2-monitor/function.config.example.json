@@ -10,16 +10,10 @@
     "log_level": "INFO"
   },
   "guest_actions": {
-    "inspect-krea2": {
+    "application-health": {
       "timeout_seconds": 60,
       "script": [
-        "systemctl status krea2 --no-pager"
-      ]
-    },
-    "restart-krea2": {
-      "timeout_seconds": 120,
-      "script": [
-        "systemctl restart krea2"
+        "/opt/krea2/bin/health-check"
       ]
     }
   },
@@ -37,15 +31,30 @@
       "vm_name": "worker-one",
       "observe_only": false,
       "allowed_guest_actions": [
-        "inspect-krea2",
-        "restart-krea2"
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary",
+        "application-health"
       ],
       "job_check": {
         "type": "always"
       },
-      "work_check": {
-        "type": "systemd_only"
-      }
+      "services": [
+        {
+          "name": "krea2",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        },
+        {
+          "name": "krea2-api",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ]
     },
     {
       "name": "worker-two",
