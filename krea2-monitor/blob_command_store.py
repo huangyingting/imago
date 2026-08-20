@@ -128,9 +128,11 @@ class BlobCommandStore:
         *,
         vm_name: str | None = None,
         statuses: Iterable[str] | None = None,
-        limit: int = 100,
+        limit: int | None = 100,
     ) -> list[Dict[str, Any]]:
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0
+        ):
             raise CommandValidationError("limit must be a positive integer")
         status_filter = set(statuses) if statuses is not None else None
         if status_filter is not None and not status_filter <= COMMAND_STATUSES:
@@ -154,7 +156,8 @@ class BlobCommandStore:
         except AzureError as exc:
             raise CommandStoreError(f"Cannot list command blobs: {exc}") from exc
         records.sort(key=lambda item: (item["requested_at"], item["id"]), reverse=True)
-        return copy.deepcopy(records[:limit])
+        selected = records if limit is None else records[:limit]
+        return copy.deepcopy(selected)
 
     def mark_dispatching(
         self, command_id: str, dispatched_at: str
@@ -178,6 +181,8 @@ class BlobCommandStore:
         exit_code: int | None = None,
         stdout: str = "",
         stderr: str = "",
+        stdout_truncated: bool = False,
+        stderr_truncated: bool = False,
         error: str | None = None,
     ) -> Dict[str, Any]:
         if status not in {"succeeded", "failed", "indeterminate", "expired"}:
@@ -192,6 +197,8 @@ class BlobCommandStore:
             exit_code=exit_code,
             stdout=stdout,
             stderr=stderr,
+            stdout_truncated=stdout_truncated,
+            stderr_truncated=stderr_truncated,
             error=error,
         )
         self._replace(updated, etag)

@@ -97,11 +97,13 @@ class FileCommandStoreTests(unittest.TestCase):
                 completed_at="2026-08-20T00:02:00Z",
                 exit_code=0,
                 stdout="active",
+                stdout_truncated=True,
             )
 
             self.assertEqual(completed["status"], "succeeded")
             self.assertEqual(completed["service_name"], "service-one")
             self.assertEqual(completed["stdout"], "active")
+            self.assertTrue(completed["stdout_truncated"])
             self.assertEqual(store.get(record["id"]), completed)
 
     def test_only_pending_command_can_be_cancelled(self):
@@ -143,6 +145,33 @@ class FileCommandStoreTests(unittest.TestCase):
             records = store.list(vm_name="vm-one", statuses={"pending"})
 
             self.assertEqual([record["id"] for record in records], [expected["id"]])
+
+    def test_list_without_limit_returns_all_matching_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = FileCommandStore(directory)
+            first = store.submit(
+                "vm-one",
+                "inspect-service",
+                reason="first",
+                requested_at="2026-08-20T00:00:00Z",
+                requested_by="operator",
+                expires_at="2026-08-20T01:00:00Z",
+            )
+            second = store.submit(
+                "vm-one",
+                "inspect-service",
+                reason="second",
+                requested_at="2026-08-20T00:01:00Z",
+                requested_by="operator",
+                expires_at="2026-08-20T01:00:00Z",
+            )
+
+            records = store.list(statuses={"pending"}, limit=None)
+
+            self.assertEqual(
+                [record["id"] for record in records],
+                [second["id"], first["id"]],
+            )
 
     def test_prune_removes_only_old_terminal_commands(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -308,6 +337,8 @@ class GuestCommandExecutionTests(unittest.TestCase):
         marker = "KREA2_GUEST_COMMAND_fixed"
         output = (
             f"{marker}:EXIT:7\n"
+            f"{marker}:STDOUT_TRUNCATED:0\n"
+            f"{marker}:STDERR_TRUNCATED:0\n"
             f"{marker}:STDOUT\nstandard output\n"
             f"{marker}:STDERR\nstandard error\n"
             f"{marker}:END"
@@ -326,6 +357,34 @@ class GuestCommandExecutionTests(unittest.TestCase):
         self.assertEqual(result.exit_code, 7)
         self.assertEqual(result.stdout, "standard output")
         self.assertEqual(result.stderr, "standard error")
+
+    def test_structured_run_command_preserves_guest_truncation_flags(self):
+        controller = VmController(Mock(), "rg-one", "vm-one")
+        marker = "KREA2_GUEST_COMMAND_fixed"
+        output = (
+            f"{marker}:EXIT:0\n"
+            f"{marker}:STDOUT_TRUNCATED:1\n"
+            f"{marker}:STDERR_TRUNCATED:1\n"
+            f"{marker}:STDOUT\nstandard output\n"
+            f"{marker}:STDERR\nstandard error\n"
+            f"{marker}:END"
+        )
+        with (
+            patch("azure_client.uuid.uuid4", return_value=SimpleNamespace(hex="fixed")),
+            patch.object(
+                controller,
+                "_run_command_messages",
+                return_value=(True, [f"[stdout]\n{output}\n[stderr]\n"]),
+            ) as run_command,
+        ):
+            result = controller.run_guest_command(["printf output"])
+
+        self.assertTrue(result.confirmed)
+        self.assertTrue(result.stdout_truncated)
+        self.assertTrue(result.stderr_truncated)
+        wrapper = run_command.call_args.args[0][0]
+        self.assertIn('head -c 2048 "$_krea2_stdout"', wrapper)
+        self.assertIn('head -c 1024 "$_krea2_stderr"', wrapper)
 
     def test_running_vm_executes_command_and_skips_monitoring(self):
         config = command_config()
@@ -382,6 +441,52 @@ class GuestCommandExecutionTests(unittest.TestCase):
         self.assertEqual(command_store.complete.call_args.kwargs["status"], "failed")
         controller.run_guest_command.assert_not_called()
 
+    def test_operator_observe_rejects_command_without_azure_call(self):
+        config = command_config()
+        command_store = Mock()
+        credential_cache = Mock()
+
+        monitor.process_guest_command(
+            config["vms"][0],
+            config,
+            credential_cache,
+            command_store,
+            pending_command(),
+            {
+                "mode": "observe",
+                "desired_power": None,
+                "generation": 1,
+            },
+        )
+
+        command_store.mark_dispatching.assert_called_once()
+        self.assertEqual(command_store.complete.call_args.kwargs["status"], "failed")
+        credential_cache.compute_client.assert_not_called()
+
+    def test_command_expiring_during_power_check_is_not_dispatched(self):
+        config = command_config()
+        command_store = Mock()
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        credential_cache = Mock()
+        credential_cache.compute_client.return_value = Mock()
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor._command_expired", side_effect=[False, True]),
+        ):
+            monitor.process_guest_command(
+                config["vms"][0],
+                config,
+                credential_cache,
+                command_store,
+                pending_command(),
+            )
+
+        command_store.mark_dispatching.assert_not_called()
+        self.assertEqual(command_store.complete.call_args.kwargs["status"], "expired")
+        controller.run_guest_command.assert_not_called()
+
     def test_run_once_routes_pending_command_instead_of_monitor(self):
         config = command_config()
         command = pending_command()
@@ -401,12 +506,16 @@ class GuestCommandExecutionTests(unittest.TestCase):
 
         process_guest_command.assert_called_once()
         process_vm.assert_not_called()
+        command_store.list.assert_called_once_with(
+            statuses={"pending", "dispatching"},
+            limit=None,
+        )
 
     def test_run_once_marks_stale_dispatch_as_indeterminate_without_replay(self):
         config = command_config()
         command = pending_command()
         command["status"] = "dispatching"
-        command["dispatched_at"] = "2026-08-20T00:01:00Z"
+        command["dispatched_at"] = "2000-01-01T00:01:00Z"
         command_store = Mock()
         command_store.list.return_value = [command]
 
@@ -426,7 +535,54 @@ class GuestCommandExecutionTests(unittest.TestCase):
             "indeterminate",
         )
         process_guest_command.assert_not_called()
-        process_vm.assert_called_once()
+        process_vm.assert_not_called()
+
+    def test_builtin_action_uses_its_timeout_for_stale_dispatch(self):
+        config = command_config()
+        config["guest_actions"] = {}
+        config["vms"][0]["allowed_guest_actions"] = ["service-status"]
+        command = new_command_record(
+            "vm-one",
+            "service-status",
+            service_name="krea2",
+            reason="diagnose",
+            requested_at="2026-08-20T00:00:00Z",
+            requested_by="operator-one",
+            expires_at="2026-08-20T02:00:00Z",
+        )
+        command["status"] = "dispatching"
+        command["dispatched_at"] = "2026-08-20T00:00:00Z"
+
+        self.assertTrue(
+            monitor._command_dispatch_stale(
+                command,
+                config,
+                monitor.datetime.fromisoformat("2026-08-20T00:03:01+00:00"),
+            )
+        )
+
+    def test_run_once_skips_vm_while_command_is_still_dispatching(self):
+        config = command_config()
+        command = pending_command()
+        command["status"] = "dispatching"
+        command["dispatched_at"] = "2999-08-20T00:01:00Z"
+        command_store = Mock()
+        command_store.list.return_value = [command]
+
+        with (
+            patch("monitor.process_guest_command") as process_guest_command,
+            patch("monitor.process_vm") as process_vm,
+        ):
+            monitor.run_once(
+                config,
+                Mock(),
+                Mock(),
+                command_store=command_store,
+            )
+
+        command_store.complete.assert_not_called()
+        process_guest_command.assert_not_called()
+        process_vm.assert_not_called()
 
 
 class MultiServiceRuntimeTests(unittest.TestCase):

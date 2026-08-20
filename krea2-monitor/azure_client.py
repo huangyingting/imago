@@ -32,6 +32,8 @@ log = logging.getLogger("krea2monitor.azure")
 _ENV_VAR_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 _RUN_COMMAND_CONFLICT_RETRIES = 2
 _RUN_COMMAND_CONFLICT_BACKOFF_SECONDS = 10
+_GUEST_STDOUT_CAPTURE_BYTES = 2048
+_GUEST_STDERR_CAPTURE_BYTES = 1024
 _RETRYABLE_START_ERROR_CODES = {
     "AllocationFailed",
     "InternalOperationError",
@@ -256,6 +258,8 @@ class GuestCommandResult:
     exit_code: Optional[int] = None
     stdout: str = ""
     stderr: str = ""
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
     error: str = ""
 
 
@@ -517,11 +521,25 @@ _krea2_stderr=$(mktemp) || {{
 {body}
 ) >"$_krea2_stdout" 2>"$_krea2_stderr"
 _krea2_exit=$?
+_krea2_stdout_size=$(wc -c <"$_krea2_stdout" 2>/dev/null) || _krea2_stdout_size=0
+_krea2_stderr_size=$(wc -c <"$_krea2_stderr" 2>/dev/null) || _krea2_stderr_size=0
+if [ "$_krea2_stdout_size" -gt {_GUEST_STDOUT_CAPTURE_BYTES} ]; then
+    _krea2_stdout_truncated=1
+else
+    _krea2_stdout_truncated=0
+fi
+if [ "$_krea2_stderr_size" -gt {_GUEST_STDERR_CAPTURE_BYTES} ]; then
+    _krea2_stderr_truncated=1
+else
+    _krea2_stderr_truncated=0
+fi
 printf '%s:EXIT:%s\\n' '{marker}' "$_krea2_exit"
+printf '%s:STDOUT_TRUNCATED:%s\\n' '{marker}' "$_krea2_stdout_truncated"
+printf '%s:STDERR_TRUNCATED:%s\\n' '{marker}' "$_krea2_stderr_truncated"
 printf '%s:STDOUT\\n' '{marker}'
-cat "$_krea2_stdout"
+head -c {_GUEST_STDOUT_CAPTURE_BYTES} "$_krea2_stdout"
 printf '\\n%s:STDERR\\n' '{marker}'
-cat "$_krea2_stderr"
+head -c {_GUEST_STDERR_CAPTURE_BYTES} "$_krea2_stderr"
 printf '\\n%s:END\\n' '{marker}'
 rm -f "$_krea2_stdout" "$_krea2_stderr"
 exit 0
@@ -534,16 +552,36 @@ exit 0
 
         output = _format_run_command_output(messages)
         exit_marker = f"{marker}:EXIT:"
+        stdout_truncated_marker = f"{marker}:STDOUT_TRUNCATED:"
+        stderr_truncated_marker = f"{marker}:STDERR_TRUNCATED:"
         stdout_marker = f"{marker}:STDOUT\n"
         stderr_marker = f"\n{marker}:STDERR\n"
         end_marker = f"\n{marker}:END"
         try:
             exit_section = output.split(exit_marker, 1)[1]
             exit_text, streams = exit_section.split("\n", 1)
+            stdout_truncated_section = streams.split(
+                stdout_truncated_marker, 1
+            )[1]
+            stdout_truncated_text, streams = stdout_truncated_section.split(
+                "\n", 1
+            )
+            stderr_truncated_section = streams.split(
+                stderr_truncated_marker, 1
+            )[1]
+            stderr_truncated_text, streams = stderr_truncated_section.split(
+                "\n", 1
+            )
             stdout_section = streams.split(stdout_marker, 1)[1]
             stdout, stderr_section = stdout_section.split(stderr_marker, 1)
             stderr = stderr_section.split(end_marker, 1)[0]
             exit_code = int(exit_text.strip())
+            if exit_code < 0 or exit_code > 255:
+                raise ValueError("invalid guest exit code")
+            if stdout_truncated_text not in {"0", "1"}:
+                raise ValueError("invalid stdout truncation flag")
+            if stderr_truncated_text not in {"0", "1"}:
+                raise ValueError("invalid stderr truncation flag")
         except (IndexError, ValueError):
             return GuestCommandResult(
                 confirmed=False,
@@ -555,4 +593,6 @@ exit 0
             exit_code=exit_code,
             stdout=stdout.rstrip("\n"),
             stderr=stderr.rstrip("\n"),
+            stdout_truncated=stdout_truncated_text == "1",
+            stderr_truncated=stderr_truncated_text == "1",
         )
