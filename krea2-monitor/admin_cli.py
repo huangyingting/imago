@@ -7,9 +7,13 @@ underlying issue is fixed, use this to re-enable auto-start.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
+from datetime import datetime, timedelta, timezone
 
+from command_store import CommandStoreError, FileCommandStore, utc_now
+from monitor import ConfigError, load_config
 from state_store import StateStore, cleared_recovery_state
 
 
@@ -18,6 +22,14 @@ def main() -> int:
     parser.add_argument(
         "--state-file",
         default=os.environ.get("KREA2_MONITOR_STATE_FILE", "/var/lib/krea2-monitor/state.json"),
+    )
+    parser.add_argument(
+        "--config",
+        default=os.environ.get("KREA2_MONITOR_CONFIG", "/etc/krea2-monitor/config.yaml"),
+    )
+    parser.add_argument(
+        "--command-dir",
+        default=os.environ.get("KREA2_MONITOR_COMMAND_DIR"),
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -38,7 +50,91 @@ def main() -> int:
     )
     p_reset.add_argument("vm_name")
 
+    p_command = sub.add_parser("command", help="Manage one-shot guest commands")
+    command_sub = p_command.add_subparsers(dest="command_cmd", required=True)
+
+    p_submit = command_sub.add_parser("submit", help="Queue a configured guest action")
+    p_submit.add_argument("vm_name")
+    p_submit.add_argument("action")
+    p_submit.add_argument("--reason", required=True)
+
+    p_status = command_sub.add_parser("status", help="Show one guest command")
+    p_status.add_argument("command_id")
+
+    p_list = command_sub.add_parser("list", help="List recent guest commands")
+    p_list.add_argument("--vm")
+    p_list.add_argument("--limit", type=int, default=100)
+
+    p_cancel = command_sub.add_parser(
+        "cancel", help="Cancel a guest command that is still pending"
+    )
+    p_cancel.add_argument("command_id")
+
     args = parser.parse_args()
+
+    if args.cmd == "command":
+        try:
+            config = load_config(args.config)
+            command_store = FileCommandStore(
+                args.command_dir
+                or config.get("global", {}).get(
+                    "command_store_dir",
+                    "/var/lib/krea2-monitor/commands",
+                )
+            )
+            if args.command_cmd == "status":
+                print(
+                    json.dumps(
+                        command_store.get(args.command_id),
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
+                return 0
+            if args.command_cmd == "list":
+                print(
+                    json.dumps(
+                        command_store.list(vm_name=args.vm, limit=args.limit),
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
+                return 0
+            if args.command_cmd == "cancel":
+                record = command_store.cancel(args.command_id, utc_now())
+                print(json.dumps(record, indent=2, sort_keys=True))
+                return 0
+
+            vm_cfg = next(
+                (vm for vm in config["vms"] if vm["name"] == args.vm_name),
+                None,
+            )
+            if vm_cfg is None:
+                raise ConfigError(f"Unknown VM {args.vm_name!r}")
+            if args.action not in vm_cfg.get("allowed_guest_actions", []):
+                raise ConfigError(
+                    f"Action {args.action!r} is not allowed for VM {args.vm_name!r}"
+                )
+            requested_at = datetime.now(timezone.utc)
+            expires_at = requested_at + timedelta(
+                seconds=int(
+                    config.get("global", {}).get("command_ttl_seconds", 3600)
+                )
+            )
+            record = command_store.submit(
+                args.vm_name,
+                args.action,
+                reason=args.reason,
+                requested_at=requested_at.isoformat().replace("+00:00", "Z"),
+                requested_by=getpass.getuser(),
+                expires_at=expires_at.isoformat().replace("+00:00", "Z"),
+            )
+            print(json.dumps(record, indent=2, sort_keys=True))
+            return 0
+        except (CommandStoreError, ConfigError) as exc:
+            print(f"Command error: {exc}")
+            return 2
+
     store = StateStore(args.state_file)
 
     if args.cmd == "list":

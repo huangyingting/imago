@@ -20,9 +20,12 @@ from control_store import (
 )
 from function_app import (
     app,
+    management_command,
     management_enable_vm,
+    management_list_commands,
     management_list_vms,
     management_set_control,
+    management_submit_command,
     management_unlock_recovery,
     monitor_timer,
 )
@@ -576,6 +579,72 @@ class ManagementApiTests(unittest.TestCase):
 
         run_once.assert_not_called()
 
+    def test_submit_command_queues_allowlisted_action(self):
+        config = valid_config()
+        config["guest_actions"] = {
+            "inspect-service": {"script": ["systemctl status krea2pipe"]}
+        }
+        config["vms"][0]["allowed_guest_actions"] = ["inspect-service"]
+        store = Mock()
+        store.submit.return_value = {"id": "command-one", "status": "pending"}
+        request = self.request(
+            body={"action": "inspect-service", "reason": "diagnose"}
+        )
+
+        with (
+            patch("function_app.load_function_config", return_value=config),
+            patch("function_app.build_blob_command_store", return_value=store),
+        ):
+            response = management_submit_command(request)
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(
+            store.submit.call_args.kwargs["requested_by"], "function-key"
+        )
+
+    def test_submit_command_rejects_disallowed_action(self):
+        request = self.request(
+            body={"action": "raw-shell", "reason": "diagnose"}
+        )
+
+        with patch("function_app.load_function_config", return_value=valid_config()):
+            response = management_submit_command(request)
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_list_commands_returns_records(self):
+        store = Mock()
+        store.list.return_value = [{"id": "command-one"}]
+        request = Mock()
+        request.params = {}
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_command_store", return_value=store),
+        ):
+            response = management_list_commands(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.response_json(response)["commands"][0]["id"], "command-one"
+        )
+
+    def test_delete_command_cancels_pending_record(self):
+        store = Mock()
+        store.cancel.return_value = {"id": "command-one", "status": "cancelled"}
+        request = Mock()
+        request.route_params = {"command_id": "command-one"}
+        request.method = "DELETE"
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_command_store", return_value=store),
+        ):
+            response = management_command(request)
+
+        self.assertEqual(response.status_code, 200)
+        store.cancel.assert_called_once()
+
 
 class ManagementDeploymentContractTests(unittest.TestCase):
     @staticmethod
@@ -587,9 +656,11 @@ class ManagementDeploymentContractTests(unittest.TestCase):
     def test_function_routes_require_platform_function_key(self):
         source = self.read_project_file("function_app.py")
 
-        self.assertEqual(source.count("auth_level=func.AuthLevel.FUNCTION"), 4)
+        self.assertEqual(source.count("auth_level=func.AuthLevel.FUNCTION"), 7)
         self.assertIn('route="v1/vms"', source)
         self.assertIn('route="v1/vms/{name}/control"', source)
+        self.assertIn('route="v1/vms/{name}/commands"', source)
+        self.assertIn('route="v1/commands/{command_id}"', source)
 
     def test_function_input_bindings_match_python_parameters(self):
         for function in app.get_functions():
@@ -613,6 +684,7 @@ class ManagementDeploymentContractTests(unittest.TestCase):
         template = self.read_project_file("infra", "main.bicep")
 
         self.assertIn("KREA2_CONTROL_BLOB: 'control.json'", template)
+        self.assertIn("KREA2_COMMAND_PREFIX: 'commands'", template)
 
     def test_both_deployment_scripts_package_control_store(self):
         powershell = self.read_project_file("infra", "deploy.ps1")
@@ -620,14 +692,21 @@ class ManagementDeploymentContractTests(unittest.TestCase):
 
         self.assertIn("'control_store.py'", powershell)
         self.assertIn('"$PROJECT_ROOT/control_store.py"', bash)
+        self.assertIn("'command_store.py'", powershell)
+        self.assertIn("'blob_command_store.py'", powershell)
+        self.assertIn('"$PROJECT_ROOT/command_store.py"', bash)
+        self.assertIn('"$PROJECT_ROOT/blob_command_store.py"', bash)
 
     def test_both_deployment_scripts_verify_all_registered_functions(self):
         powershell = self.read_project_file("infra", "deploy.ps1")
         bash = self.read_project_file("infra", "deploy.sh")
         expected_functions = (
+            "management_command",
             "management_enable_vm",
+            "management_list_commands",
             "management_list_vms",
             "management_set_control",
+            "management_submit_command",
             "management_unlock_recovery",
             "monitor_timer",
         )

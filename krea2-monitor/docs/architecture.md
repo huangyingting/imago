@@ -14,6 +14,8 @@ flowchart LR
     Operator[Operator with Function key] --> API[HTTP management routes]
     API --> Control[(control.json)]
     Control --> Monitor
+    API --> Commands[(commands/*.json)]
+    Commands --> Monitor
     State[(Local JSON or Azure Blob state)] <--> Monitor
     Monitor --> Cache[TenantCredentialCache]
     Cache --> ARM[Azure Compute control plane]
@@ -53,6 +55,9 @@ The same Function app exposes Function-key-protected HTTP routes for listing
 cached status, changing per-VM control, unlocking recovery, and enabling a
 permanently disabled VM. HTTP handlers do not perform Azure VM actions. A
 control update takes effect through the timer, preserving one action owner.
+Guest command routes follow the same rule: they persist a reviewed action
+request, and the timer executes at most one command per VM before that VM's
+normal service probe.
 
 The module-level `TenantCredentialCache` may be reused by warm Function worker
 processes. Durable decisions do not depend on process reuse.
@@ -71,6 +76,8 @@ cadence is independently controlled by elapsed wall-clock time.
 | `state_store.py` | State schema, thread-safe base behavior, local JSON backend |
 | `blob_state_store.py` | Blob loading, ETag-protected saves, concurrency rejection |
 | `control_store.py` | Control schema, validation, ETag-protected Blob updates |
+| `command_store.py` | Guest command schema and atomic local file backend |
+| `blob_command_store.py` | Per-command Blob backend with conditional updates |
 | `function_app.py` | Azure timer and key-protected HTTP entry points |
 | `admin_cli.py` | Local-state inspection and explicit operator resets |
 | `infra/main.bicep` | Flex Function, private Storage, networking, identity, and RBAC |
@@ -92,6 +99,11 @@ writers; timer invocations load it read-only before creating the VM worker
 pool. Competing control requests use its own ETag and return conflict rather
 than overwriting each other. State and control writes therefore do not contend
 under normal operation.
+
+Each guest command is stored independently. Local service deployments use one
+atomically replaced JSON file per command; Function deployments use one Blob
+per command with ETag-conditional lifecycle updates. The action owner writes
+`dispatching` before RunCommand, so a crash cannot cause automatic replay.
 
 A `StateStoreError` escapes `run_once` and fails the cycle. Other exceptions are
 logged per VM so one unrelated VM failure does not prevent processing the

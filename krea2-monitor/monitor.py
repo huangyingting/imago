@@ -25,12 +25,14 @@ import re
 import signal
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 from urllib.parse import urlparse
 
 import yaml
 
 from azure_client import StartResult, TenantCredentialCache, VmController
+from command_store import CommandStore, CommandStoreError, FileCommandStore, utc_now
 from hooks import has_pending_job, is_krea2_working
 from state_store import (
     StateStore,
@@ -46,6 +48,7 @@ _SYSTEMD_UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]+$")
 _RESTART_ACCEPTED_MARKER = "KREA2_MONITOR_RESTART_ACCEPTED"
 _UNKNOWN_SERVICE_STATE = "unknown"
 _CONTROL_MODES = frozenset({"managed", "observe", "suspended"})
+_GUEST_ACTION_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
 
 
 class ConfigError(ValueError):
@@ -182,6 +185,7 @@ def validate_config(config: Any) -> Dict[str, Any]:
     for key, default in (
         ("state_file", "/var/lib/krea2-monitor/state.json"),
         ("log_file", "/var/log/krea2-monitor/monitor.log"),
+        ("command_store_dir", "/var/lib/krea2-monitor/commands"),
     ):
         value = global_cfg.get(key, default)
         if not isinstance(value, str) or not value.strip():
@@ -200,6 +204,50 @@ def validate_config(config: Any) -> Dict[str, Any]:
     service_name = global_cfg.get("service_name", "krea2")
     if not isinstance(service_name, str) or not _SYSTEMD_UNIT_RE.fullmatch(service_name):
         raise ConfigError("global.service_name contains invalid systemd unit characters")
+
+    _positive_int(
+        global_cfg.get("command_ttl_seconds", 3600),
+        "global.command_ttl_seconds",
+    )
+    _positive_int(
+        global_cfg.get("command_retention_seconds", 604800),
+        "global.command_retention_seconds",
+    )
+    guest_actions = config.get("guest_actions", {})
+    if not isinstance(guest_actions, dict):
+        raise ConfigError("guest_actions must be a mapping")
+    for action_name, action_cfg in guest_actions.items():
+        context = f"guest_actions.{action_name}"
+        if not isinstance(action_name, str) or not _GUEST_ACTION_RE.fullmatch(
+            action_name
+        ):
+            raise ConfigError(
+                "Guest action names must contain lowercase letters, numbers, "
+                "and hyphens"
+            )
+        if not isinstance(action_cfg, dict):
+            raise ConfigError(f"{context} must be a mapping")
+        unknown_fields = set(action_cfg) - {"script", "timeout_seconds"}
+        if unknown_fields:
+            raise ConfigError(
+                f"{context} contains unknown fields: "
+                + ", ".join(sorted(unknown_fields))
+            )
+        script = action_cfg.get("script")
+        if (
+            not isinstance(script, list)
+            or not script
+            or any(not isinstance(line, str) or not line.strip() for line in script)
+        ):
+            raise ConfigError(f"{context}.script must be a non-empty list of strings")
+        if len(script) > 100 or sum(len(line) for line in script) > 16384:
+            raise ConfigError(f"{context}.script is too large")
+        timeout = _positive_int(
+            action_cfg.get("timeout_seconds", 60),
+            f"{context}.timeout_seconds",
+        )
+        if timeout > 600:
+            raise ConfigError(f"{context}.timeout_seconds must not exceed 600")
 
     credentials = config.get("credentials")
     if not isinstance(credentials, dict) or not credentials:
@@ -266,6 +314,25 @@ def validate_config(config: Any) -> Dict[str, Any]:
         monitor_service = vm_cfg.get("monitor_service", True)
         if not isinstance(monitor_service, bool):
             raise ConfigError(f"{context}.monitor_service must be true or false")
+
+        allowed_actions = vm_cfg.get("allowed_guest_actions", [])
+        if (
+            not isinstance(allowed_actions, list)
+            or any(not isinstance(action, str) for action in allowed_actions)
+        ):
+            raise ConfigError(
+                f"{context}.allowed_guest_actions must be a list of action names"
+            )
+        if len(allowed_actions) != len(set(allowed_actions)):
+            raise ConfigError(
+                f"{context}.allowed_guest_actions must not contain duplicates"
+            )
+        unknown_actions = set(allowed_actions) - set(guest_actions)
+        if unknown_actions:
+            raise ConfigError(
+                f"{context}.allowed_guest_actions references unknown actions: "
+                + ", ".join(sorted(unknown_actions))
+            )
 
         recovery_reset_token = vm_cfg.get("recovery_reset_token")
         if recovery_reset_token is not None and (
@@ -1054,16 +1121,212 @@ def process_vm(
     log.info("[%s] %s in state %s; no action this cycle", name, service_name, service_state)
 
 
+def _command_expired(command: Dict[str, Any], now: datetime) -> bool:
+    expires_at = datetime.fromisoformat(
+        command["expires_at"].replace("Z", "+00:00")
+    )
+    return expires_at <= now
+
+
+def process_guest_command(
+    vm_cfg: Dict[str, Any],
+    config: Dict[str, Any],
+    cred_cache: TenantCredentialCache,
+    command_store: CommandStore,
+    command: Dict[str, Any],
+    control: Dict[str, Any] | None = None,
+) -> None:
+    """Execute one durable configured guest action instead of monitoring this VM."""
+    name = vm_cfg["name"]
+    command_id = command["id"]
+    now = datetime.now(timezone.utc)
+    now_text = now.isoformat().replace("+00:00", "Z")
+    if _command_expired(command, now):
+        command_store.complete(
+            command_id,
+            status="expired",
+            completed_at=now_text,
+            error="Command expired before dispatch",
+        )
+        log.warning("[%s] Guest command %s expired before dispatch", name, command_id)
+        return
+
+    control = _normalized_control(name, control)
+    if (
+        control["mode"] == "suspended"
+        and control.get("desired_power") == "deallocated"
+    ):
+        command_store.mark_dispatching(command_id, now_text)
+        command_store.complete(
+            command_id,
+            status="failed",
+            completed_at=utc_now(),
+            error="A suspended control requests VM deallocation",
+        )
+        log.warning(
+            "[%s] Guest command %s rejected because deallocation is requested",
+            name,
+            command_id,
+        )
+        return
+
+    action_name = command["action"]
+    allowed_actions = set(vm_cfg.get("allowed_guest_actions", []))
+    action_cfg = config.get("guest_actions", {}).get(action_name)
+    if action_name not in allowed_actions or action_cfg is None:
+        command_store.mark_dispatching(command_id, now_text)
+        command_store.complete(
+            command_id,
+            status="failed",
+            completed_at=utc_now(),
+            error=f"Action {action_name!r} is not allowed for VM {name!r}",
+        )
+        log.error(
+            "[%s] Guest command %s references disallowed action %s",
+            name,
+            command_id,
+            action_name,
+        )
+        return
+
+    credentials_cfg = config.get("credentials", {})
+    cred_name = vm_cfg["credential"]
+    cred_cfg = credentials_cfg.get(cred_name)
+    if cred_cfg is None:
+        raise CommandStoreError(
+            f"VM {name!r} references unknown credential {cred_name!r}"
+        )
+    client = cred_cache.compute_client(
+        cred_name, cred_cfg, vm_cfg["subscription_id"]
+    )
+    vm_ctrl = VmController(client, vm_cfg["resource_group"], vm_cfg["vm_name"])
+    power_state = vm_ctrl.get_power_state()
+    if power_state is None or power_state.is_transitioning:
+        log.info(
+            "[%s] Guest command %s remains pending while power state is %s",
+            name,
+            command_id,
+            power_state.code if power_state else "unknown",
+        )
+        return
+
+    command_store.mark_dispatching(command_id, now_text)
+    if not power_state.is_running:
+        command_store.complete(
+            command_id,
+            status="failed",
+            completed_at=utc_now(),
+            error=f"VM is not running ({power_state.code})",
+        )
+        log.warning(
+            "[%s] Guest command %s failed because VM is %s",
+            name,
+            command_id,
+            power_state.code,
+        )
+        return
+
+    log.warning(
+        "[%s] Dispatching guest action %s (command=%s, requested_by=%s, reason=%s)",
+        name,
+        action_name,
+        command_id,
+        command["requested_by"],
+        command["reason"],
+    )
+    result = vm_ctrl.run_guest_command(
+        action_cfg["script"],
+        timeout_seconds=int(action_cfg.get("timeout_seconds", 60)),
+    )
+    if not result.confirmed:
+        command_store.complete(
+            command_id,
+            status="indeterminate",
+            completed_at=utc_now(),
+            stdout=result.stdout,
+            stderr=result.stderr,
+            error=result.error or "Guest command outcome could not be confirmed",
+        )
+        log.error(
+            "[%s] Guest command %s has an indeterminate outcome: %s",
+            name,
+            command_id,
+            result.error,
+        )
+        return
+
+    status = "succeeded" if result.exit_code == 0 else "failed"
+    command_store.complete(
+        command_id,
+        status=status,
+        completed_at=utc_now(),
+        exit_code=result.exit_code,
+        stdout=result.stdout,
+        stderr=result.stderr,
+        error=None if status == "succeeded" else "Guest command returned non-zero",
+    )
+    log.warning(
+        "[%s] Guest command %s %s with exit code %s",
+        name,
+        command_id,
+        status,
+        result.exit_code,
+    )
+
+
 def run_once(
     config: Dict[str, Any],
     cred_cache: TenantCredentialCache,
     state: StateStore,
     controls: Dict[str, Dict[str, Any]] | None = None,
+    command_store: CommandStore | None = None,
 ) -> None:
     global_cfg = config.get("global", {})
     credentials_cfg = config.get("credentials", {})
     vms = config.get("vms", [])
     controls = controls or {}
+    pending_commands: Dict[str, Dict[str, Any]] = {}
+    if command_store is not None:
+        retention_cutoff = datetime.now(timezone.utc) - timedelta(
+            seconds=int(global_cfg.get("command_retention_seconds", 604800))
+        )
+        command_store.prune(
+            retention_cutoff.isoformat().replace("+00:00", "Z")
+        )
+        commands = command_store.list(
+            statuses={"pending", "dispatching"},
+            limit=1000,
+        )
+        commands.sort(key=lambda item: (item["requested_at"], item["id"]))
+        configured_names = {vm["name"] for vm in vms}
+        for command in commands:
+            if command["status"] == "dispatching":
+                command_store.complete(
+                    command["id"],
+                    status="indeterminate",
+                    completed_at=utc_now(),
+                    stdout=command.get("stdout", ""),
+                    stderr=command.get("stderr", ""),
+                    error=(
+                        "The previous monitor execution ended after dispatch; "
+                        "the guest outcome is unknown"
+                    ),
+                )
+        for command in commands:
+            if (
+                command["status"] == "pending"
+                and command["vm_name"] in configured_names
+                and command["vm_name"] not in pending_commands
+            ):
+                pending_commands[command["vm_name"]] = command
+            elif command["status"] == "pending" and command["vm_name"] not in configured_names:
+                command_store.mark_dispatching(command["id"], utc_now())
+                command_store.complete(
+                    command["id"],
+                    status="failed",
+                    completed_at=utc_now(),
+                    error=f"VM {command['vm_name']!r} is no longer configured",
+                )
     max_workers = min(int(global_cfg.get("max_concurrent_vms", 4)), len(vms))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -1071,13 +1334,28 @@ def run_once(
             (
                 vm_cfg,
                 executor.submit(
-                    process_vm,
-                    vm_cfg,
-                    global_cfg,
-                    cred_cache,
-                    credentials_cfg,
-                    state,
-                    controls.get(vm_cfg["name"]),
+                    process_guest_command
+                    if vm_cfg["name"] in pending_commands
+                    else process_vm,
+                    *(
+                        (
+                            vm_cfg,
+                            config,
+                            cred_cache,
+                            command_store,
+                            pending_commands[vm_cfg["name"]],
+                            controls.get(vm_cfg["name"]),
+                        )
+                        if vm_cfg["name"] in pending_commands
+                        else (
+                            vm_cfg,
+                            global_cfg,
+                            cred_cache,
+                            credentials_cfg,
+                            state,
+                            controls.get(vm_cfg["name"]),
+                        )
+                    ),
                 ),
             )
             for vm_cfg in vms
@@ -1125,6 +1403,14 @@ def main() -> int:
         log.critical("%s", exc)
         return 2
     cred_cache = TenantCredentialCache()
+    command_store = None
+    if config.get("guest_actions"):
+        command_store = FileCommandStore(
+            global_cfg.get(
+                "command_store_dir",
+                "/var/lib/krea2-monitor/commands",
+            )
+        )
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
@@ -1133,7 +1419,7 @@ def main() -> int:
 
     if args.once:
         try:
-            run_once(config, cred_cache, state)
+            run_once(config, cred_cache, state, command_store=command_store)
         except StateStoreError as exc:
             log.critical("%s", exc)
             return 2
@@ -1142,7 +1428,7 @@ def main() -> int:
     while not _SHOULD_STOP:
         cycle_start = time.monotonic()
         try:
-            run_once(config, cred_cache, state)
+            run_once(config, cred_cache, state, command_store=command_store)
         except StateStoreError as exc:
             log.critical("%s; stopping monitor to avoid unsafe actions", exc)
             return 2
