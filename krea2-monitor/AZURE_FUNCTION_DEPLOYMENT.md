@@ -471,7 +471,7 @@ Confirm:
 - Blob, Queue, and Table private endpoints are approved
 - each Storage private DNS zone is linked to the VNet and has an A record
 - the resource group has no Application Insights or Log Analytics resource
-- `monitor_timer` and all four HTTP management functions are registered
+- `monitor_timer` and all seven HTTP management functions are registered
 - every HTTP route rejects requests without a Function key
 - the timer starts one monitor cycle
 - the Function can read each VM power state
@@ -479,6 +479,9 @@ Confirm:
 - each guest reports the bounded restart values above and no `OnFailure` helper
 - the `monitor-state/state.json` blob is created
 - the first API control update creates `monitor-state/control.json`
+- a submitted guest action creates a record under `monitor-state/commands/`
+- a command is marked `dispatching` before RunCommand and reaches a terminal
+  result without duplicating the VM's normal service probe in that cycle
 - the state contains the new incident fields (`cloud_recovery_issued`,
   `recovery_started_at`, `recovery_lockout`, `recovery_lockout_reason`, and
   `recovery_reset_token_hash`) after each VM is first processed

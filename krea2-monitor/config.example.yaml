@@ -9,6 +9,9 @@ global:
   state_file: /var/lib/krea2-monitor/state.json
   log_file: /var/log/krea2-monitor/monitor.log
   log_level: INFO
+  command_store_dir: /var/lib/krea2-monitor/commands
+  command_ttl_seconds: 3600       # pending commands expire after one hour
+  command_retention_seconds: 604800 # retain terminal results for seven days
   recovery_timeout_seconds: 900    # max time to remain non-active after the one cloud recovery
   max_concurrent_vms: 4            # monitor independent VMs in parallel
   service_name: krea2              # systemd unit name to watch on each VM
@@ -17,6 +20,18 @@ global:
   # across tenants/subscriptions as long as the credential below has the
   # "Virtual Machine Contributor" (or equivalent) role.
   remote_exec_method: run-command
+
+# Operators can submit only these reviewed, deployment-controlled scripts.
+# API/CLI requests name an action; they never provide arbitrary shell text.
+guest_actions:
+  inspect-krea2:
+    timeout_seconds: 60
+    script:
+      - systemctl status krea2 --no-pager
+  restart-krea2:
+    timeout_seconds: 120
+    script:
+      - systemctl restart krea2
 
 # ---------------------------------------------------------------------------
 # Credentials — one entry per Azure AD tenant. Each VM below references one
@@ -93,6 +108,9 @@ vms:
     # Set false for power-only monitoring: start the VM when job_check is true,
     # but do not inspect, restart, or stop its guest service.
     monitor_service: true
+    allowed_guest_actions:
+      - inspect-krea2
+      - restart-krea2
     vm_name: "vm1"
     # Set true while commissioning: status checks and job-gated VM starts are
     # allowed, but service restart and VM stop/deallocate actions are suppressed.

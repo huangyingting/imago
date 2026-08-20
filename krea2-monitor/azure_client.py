@@ -9,6 +9,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
@@ -247,6 +248,17 @@ class StartResult:
         return self.succeeded
 
 
+@dataclass(frozen=True)
+class GuestCommandResult:
+    """Confirmed guest exit status and captured output from Azure RunCommand."""
+
+    confirmed: bool
+    exit_code: Optional[int] = None
+    stdout: str = ""
+    stderr: str = ""
+    error: str = ""
+
+
 def build_credential(cred_name: str, cred_cfg: dict) -> TokenCredential:
     """Build a credential for one tenant, supporting several auth modes.
 
@@ -429,14 +441,11 @@ class VmController:
             log.error("Failed to stop VM %s: %s", self.vm_name, exc)
             return False
 
-    def run_command(self, script_lines: list, timeout_seconds: int = 60) -> Tuple[bool, str]:
-        """Execute a shell script on the VM via Azure RunCommand.
-
-        Works for both Linux ("RunShellScript") VMs without needing SSH
-        access or open network ports; only requires the VM agent to be
-        running and the credential to have RunCommand permission.
-        Returns (success, combined_stdout_stderr).
-        """
+    def _run_command_messages(
+        self,
+        script_lines: list[str],
+        timeout_seconds: int,
+    ) -> Tuple[bool, list[str] | str]:
         for attempt in range(_RUN_COMMAND_CONFLICT_RETRIES + 1):
             try:
                 poller = self.client.virtual_machines.begin_run_command(
@@ -448,14 +457,14 @@ class VmController:
                     ),
                 )
                 result = poller.result(timeout=timeout_seconds)
-                combined = _format_run_command_output(
+                return (
+                    True,
                     [
                         status.message
                         for status in result.value or []
                         if status.message
-                    ]
+                    ],
                 )
-                return True, combined
             except (AzureError, TimeoutError) as exc:
                 if (
                     isinstance(exc, AzureError)
@@ -476,3 +485,74 @@ class VmController:
                 return False, str(exc)
 
         raise AssertionError("RunCommand retry loop exhausted unexpectedly")
+
+    def run_command(
+        self,
+        script_lines: list[str],
+        timeout_seconds: int = 60,
+    ) -> Tuple[bool, str]:
+        """Execute a shell script and return Azure's combined output."""
+        succeeded, messages = self._run_command_messages(
+            script_lines, timeout_seconds
+        )
+        if not succeeded:
+            return False, str(messages)
+        return True, _format_run_command_output(messages)
+
+    def run_guest_command(
+        self,
+        script_lines: list[str],
+        timeout_seconds: int = 60,
+    ) -> GuestCommandResult:
+        """Execute trusted configured script lines and confirm the guest exit code."""
+        marker = f"KREA2_GUEST_COMMAND_{uuid.uuid4().hex}"
+        body = "\n".join(script_lines)
+        wrapper = f"""\
+_krea2_stdout=$(mktemp) || exit 125
+_krea2_stderr=$(mktemp) || {{
+  rm -f "$_krea2_stdout"
+  exit 125
+}}
+(
+{body}
+) >"$_krea2_stdout" 2>"$_krea2_stderr"
+_krea2_exit=$?
+printf '%s:EXIT:%s\\n' '{marker}' "$_krea2_exit"
+printf '%s:STDOUT\\n' '{marker}'
+cat "$_krea2_stdout"
+printf '\\n%s:STDERR\\n' '{marker}'
+cat "$_krea2_stderr"
+printf '\\n%s:END\\n' '{marker}'
+rm -f "$_krea2_stdout" "$_krea2_stderr"
+exit 0
+"""
+        succeeded, messages = self._run_command_messages(
+            [wrapper], timeout_seconds
+        )
+        if not succeeded:
+            return GuestCommandResult(confirmed=False, error=str(messages))
+
+        output = _format_run_command_output(messages)
+        exit_marker = f"{marker}:EXIT:"
+        stdout_marker = f"{marker}:STDOUT\n"
+        stderr_marker = f"\n{marker}:STDERR\n"
+        end_marker = f"\n{marker}:END"
+        try:
+            exit_section = output.split(exit_marker, 1)[1]
+            exit_text, streams = exit_section.split("\n", 1)
+            stdout_section = streams.split(stdout_marker, 1)[1]
+            stdout, stderr_section = stdout_section.split(stderr_marker, 1)
+            stderr = stderr_section.split(end_marker, 1)[0]
+            exit_code = int(exit_text.strip())
+        except (IndexError, ValueError):
+            return GuestCommandResult(
+                confirmed=False,
+                stdout=output,
+                error="Azure RunCommand completed without a command result marker",
+            )
+        return GuestCommandResult(
+            confirmed=True,
+            exit_code=exit_code,
+            stdout=stdout.rstrip("\n"),
+            stderr=stderr.rstrip("\n"),
+        )

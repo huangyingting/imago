@@ -4,13 +4,21 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 import azure.functions as func
 
 from azure_client import TenantCredentialCache, build_credential
+from blob_command_store import BlobCommandStore
 from blob_state_store import BlobStateStore
+from command_store import (
+    CommandNotFoundError,
+    CommandStoreConflictError,
+    CommandStoreError,
+    CommandValidationError,
+    utc_now,
+)
 from control_store import (
     BlobControlStore,
     ControlStoreConflictError,
@@ -83,6 +91,25 @@ def build_blob_control_store() -> BlobControlStore:
     )
 
 
+def build_blob_command_store() -> BlobCommandStore:
+    account_url = os.environ.get("KREA2_STATE_ACCOUNT_URL")
+    container_name = os.environ.get("KREA2_STATE_CONTAINER", "monitor-state")
+    prefix = os.environ.get("KREA2_COMMAND_PREFIX", "commands")
+    if not account_url:
+        raise ConfigError("KREA2_STATE_ACCOUNT_URL is not set")
+
+    credential_config: Dict[str, str] = {"auth_type": "managed_identity"}
+    client_id = os.environ.get("KREA2_MANAGED_IDENTITY_CLIENT_ID")
+    if client_id:
+        credential_config["client_id"] = client_id
+    return BlobCommandStore(
+        account_url=account_url,
+        container_name=container_name,
+        prefix=prefix,
+        credential=build_credential("function-command", credential_config),
+    )
+
+
 def _json_response(
     payload: Dict[str, Any],
     status_code: int = 200,
@@ -137,6 +164,19 @@ def _control_store_error_response(exc: ControlStoreError) -> func.HttpResponse:
     return _json_response({"error": str(exc)}, status_code)
 
 
+def _command_store_error_response(exc: CommandStoreError) -> func.HttpResponse:
+    if isinstance(exc, CommandNotFoundError):
+        status_code = 404
+    elif isinstance(exc, CommandValidationError):
+        status_code = 400
+    elif isinstance(exc, CommandStoreConflictError):
+        status_code = 409
+    else:
+        status_code = 503
+    log.warning("Management command operation failed: %s", exc)
+    return _json_response({"error": str(exc)}, status_code)
+
+
 @app.timer_trigger(
     schedule="%KREA2_MONITOR_SCHEDULE%",
     arg_name="timer",
@@ -150,8 +190,17 @@ def monitor_timer(timer: func.TimerRequest) -> None:
     config = load_function_config()
     state = build_blob_state_store()
     controls = build_blob_control_store().all()
+    command_store = (
+        build_blob_command_store() if config.get("guest_actions") else None
+    )
     log.info("Starting scheduled krea2-monitor cycle")
-    run_once(config, _CREDENTIAL_CACHE, state, controls)
+    run_once(
+        config,
+        _CREDENTIAL_CACHE,
+        state,
+        controls,
+        command_store=command_store,
+    )
     log.info("Scheduled krea2-monitor cycle completed")
 
 
@@ -308,3 +357,115 @@ def management_enable_vm(req: func.HttpRequest) -> func.HttpResponse:
         return _json_response({"error": str(exc)}, 503)
     except StateStoreError as exc:
         return _state_store_error_response(exc)
+
+
+@app.route(
+    route="v1/vms/{name}/commands",
+    methods=["POST"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_submit_command(req: func.HttpRequest) -> func.HttpResponse:
+    """Queue a configured one-shot guest action for the monitor action owner."""
+    name = req.route_params.get("name", "")
+    try:
+        config = load_function_config()
+        vm_cfg = _configured_vm(config, name)
+        if vm_cfg is None:
+            return _json_response({"error": f"Unknown VM {name!r}"}, 404)
+        try:
+            body = req.get_json()
+        except ValueError:
+            return _json_response({"error": "Request body must be JSON"}, 400)
+        if not isinstance(body, dict):
+            return _json_response({"error": "Request body must be a JSON object"}, 400)
+        unknown_fields = set(body) - {"action", "reason"}
+        if unknown_fields:
+            return _json_response(
+                {
+                    "error": "Unknown command fields: "
+                    + ", ".join(sorted(unknown_fields))
+                },
+                400,
+            )
+        action = body.get("action")
+        reason = body.get("reason")
+        if action not in vm_cfg.get("allowed_guest_actions", []):
+            return _json_response(
+                {"error": f"Action {action!r} is not allowed for VM {name!r}"},
+                400,
+            )
+        requested_at = datetime.now(timezone.utc)
+        expires_at = requested_at + timedelta(
+            seconds=int(config.get("global", {}).get("command_ttl_seconds", 3600))
+        )
+        record = build_blob_command_store().submit(
+            name,
+            action,
+            reason=reason,
+            requested_at=requested_at.isoformat().replace("+00:00", "Z"),
+            requested_by=_request_actor(req),
+            expires_at=expires_at.isoformat().replace("+00:00", "Z"),
+        )
+        return _json_response(
+            {
+                "command": record,
+                "takes_effect": "no later than the next timer invocation",
+            },
+            202,
+        )
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except CommandStoreError as exc:
+        return _command_store_error_response(exc)
+
+
+@app.route(
+    route="v1/commands",
+    methods=["GET"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_list_commands(req: func.HttpRequest) -> func.HttpResponse:
+    """List recent command records, optionally filtered by configured VM name."""
+    try:
+        config = load_function_config()
+        vm_name = req.params.get("vm") if req.params else None
+        if vm_name and _configured_vm(config, vm_name) is None:
+            return _json_response({"error": f"Unknown VM {vm_name!r}"}, 404)
+        try:
+            limit = int(req.params.get("limit", "100")) if req.params else 100
+        except ValueError:
+            return _json_response({"error": "limit must be an integer"}, 400)
+        commands = build_blob_command_store().list(
+            vm_name=vm_name,
+            limit=limit,
+        )
+        return _json_response({"commands": commands})
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except CommandStoreError as exc:
+        return _command_store_error_response(exc)
+
+
+@app.route(
+    route="v1/commands/{command_id}",
+    methods=["GET", "DELETE"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_command(req: func.HttpRequest) -> func.HttpResponse:
+    """Return one command, or cancel it while it remains pending."""
+    command_id = req.route_params.get("command_id", "")
+    try:
+        load_function_config()
+        store = build_blob_command_store()
+        if req.method == "DELETE":
+            record = store.cancel(command_id, utc_now())
+        else:
+            record = store.get(command_id)
+        return _json_response({"command": record})
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except CommandStoreError as exc:
+        return _command_store_error_response(exc)
