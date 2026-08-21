@@ -111,6 +111,38 @@ The deploying identity needs:
 - permission to create role assignments on every monitored VM resource group
 - access to every subscription named in the monitor configuration
 
+### GitHub Actions workload identity
+
+The repository includes `.github/workflows/deploy-krea2-monitor.yml` for
+secretless deployment from GitHub Actions. It uses Azure workload identity
+federation rather than a client secret or Function publishing key. The Azure
+user-assigned managed identity is `id-github-fixit-krea2-monitor`, and its
+federated credential accepts only this subject:
+
+```text
+repo:huangyingting/fixit:ref:refs/heads/main
+```
+
+The workflow grants only `contents: read` and `id-token: write`, refuses to run
+outside `refs/heads/main`, runs the complete monitor test suite, and then calls
+the normal Bash deployment script. The Azure client, tenant, and subscription
+IDs in the workflow are identifiers rather than credentials. No Azure secret
+is stored in GitHub.
+
+The deployment identity has `Contributor` and `Role Based Access Control
+Administrator` at these resource-group scopes only:
+
+- `KREA2`, to update infrastructure, app settings, identity-backed deployment
+  storage, Function code, and the Function identity's storage roles;
+- `VM08`, `VM09`, `VM07`, and `VM04`, to deploy the nested VM-role module and
+  maintain the Function identity's VM Contributor assignment.
+
+Production inventory is checked in as
+`function.config.production.json`. It contains no credential secret. Pushes to
+`main` that affect `krea2-monitor/**` or the workflow trigger deployment;
+`workflow_dispatch` also permits a deliberate rerun from `main`. GitHub
+serializes production deployments so a second run cannot overlap the first.
+
 Install the Python dependencies.
 
 From the monorepo root on PowerShell, use the shared development environment:
