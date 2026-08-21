@@ -120,8 +120,12 @@ user-assigned managed identity is `id-github-fixit-krea2-monitor`, and its
 federated credential accepts only this subject:
 
 ```text
-repo:huangyingting/fixit:ref:refs/heads/main
+repo:huangyingting@24954047/fixit@1330648696:ref:refs/heads/main
 ```
+
+This repository's GitHub OIDC subject template includes the immutable owner and
+repository IDs. That prevents a renamed or recreated repository from inheriting
+the trust. The suffix still limits deployment to the `main` branch.
 
 The workflow grants only `contents: read` and `id-token: write`, refuses to run
 outside `refs/heads/main`, runs the complete monitor test suite, and then calls

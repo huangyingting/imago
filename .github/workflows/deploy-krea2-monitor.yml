@@ -91,4 +91,4 @@ jobs:
       - name: Sign out of Azure
         if: always()
         working-directory: .
-        run: az logout
+        run: az logout || true
