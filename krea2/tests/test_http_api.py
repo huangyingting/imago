@@ -625,6 +625,118 @@ def test_repeated_thumbnail_requests_encode_once(tmp_path):
     assert catalog._thumbnail_gates == {}
 
 
+def test_small_thumbnail_downscales_a_cached_larger_tile(tmp_path):
+    """Decoding the original dominates the cost, so reuse a bigger tile."""
+    output = tmp_path / "output"
+    _image(output / "big.png", (2000, 2000))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    record = catalog.list()[0][0]
+    catalog.thumbnail(record.image_id, 512)
+    sources: list[Path] = []
+    original = catalog._encode_thumbnail
+
+    def encode(source, target, max_side):
+        sources.append(source)
+        original(source, target, max_side)
+
+    catalog._encode_thumbnail = encode
+    small = catalog.thumbnail(record.image_id, 256)
+
+    assert sources == [catalog._thumbnail_path(record, 512)]
+    with Image.open(small) as opened:
+        assert max(opened.size) == 256
+
+
+def test_thumbnail_falls_back_to_the_original_without_a_larger_tile(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "only.png", (2000, 2000))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    record = catalog.list()[0][0]
+    # A cached tile smaller than the request must never be upscaled.
+    catalog.thumbnail(record.image_id, 128)
+    sources: list[Path] = []
+    original = catalog._encode_thumbnail
+
+    def encode(source, target, max_side):
+        sources.append(source)
+        original(source, target, max_side)
+
+    catalog._encode_thumbnail = encode
+    catalog.thumbnail(record.image_id, 512)
+
+    assert sources == [record.path]
+
+
+def test_publishing_an_output_warms_its_gallery_tiles(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "seed.png", (400, 400))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog.list()
+    published = output / "fresh.png"
+    _image(published, (1200, 1200))
+
+    assert catalog.register_output_paths([str(published)]) is True
+    catalog.wait_for_thumbnail_warm(timeout=30)
+
+    record = catalog.get(catalog._image_id("fresh.png"))
+    for side in http_api.WARM_THUMBNAIL_SIDES:
+        assert catalog._thumbnail_path(record, side).is_file()
+    catalog.close()
+
+
+def test_thumbnail_warm_survives_an_image_removed_before_it_runs(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "seed.png", (400, 400))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog.list()
+
+    catalog.warm_thumbnails(["0" * 32])
+    catalog.wait_for_thumbnail_warm(timeout=30)
+
+    assert catalog._warming == set()
+    catalog.close()
+
+
+def test_backfill_warms_tiles_for_images_already_in_the_catalog(tmp_path):
+    """Warming on publish only covers new images; existing ones need this."""
+    output = tmp_path / "output"
+    for index in range(3):
+        _image(output / f"old-{index}.png", (1200, 1200))
+    catalog = ImageCatalog(output, tmp_path / "state")
+
+    assert catalog.warm_missing_thumbnails() == 3
+    catalog.wait_for_thumbnail_warm(timeout=60)
+
+    for record in catalog.list()[0]:
+        for side in http_api.WARM_THUMBNAIL_SIDES:
+            assert catalog._thumbnail_path(record, side).is_file()
+    # A second pass has nothing left to do.
+    assert catalog.warm_missing_thumbnails() == 0
+    catalog.close()
+
+
+def test_closing_the_catalog_drops_queued_warm_work(tmp_path):
+    output = tmp_path / "output"
+    _image(output / "seed.png", (400, 400))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog._warm_queue.append("deadbeef")
+    catalog._warming.add("deadbeef")
+
+    catalog.close()
+
+    assert not catalog._warm_queue
+    assert "deadbeef" not in catalog._warming
+
+
+def test_listen_backlog_is_raised_above_the_socketserver_default(tmp_path):
+    """A gallery opens more connections at once than the default queue of 5."""
+    assert http_api._BacklogThreadingHTTPServer.request_queue_size >= 128
+    assert (
+        http_api._IPv6ThreadingHTTPServer.request_queue_size
+        == http_api._BacklogThreadingHTTPServer.request_queue_size
+    )
+
+
 def test_listing_reuses_a_recent_scan_until_invalidated(tmp_path):
     output = tmp_path / "output"
     _image(output / "first.png", (400, 400))
