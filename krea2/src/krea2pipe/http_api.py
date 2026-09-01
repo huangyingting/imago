@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -72,6 +73,14 @@ MAX_PAGE_SIZE = 200
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
 LABEL_THUMBNAIL_WORKERS = 4
+# The kernel accept queue. The stdlib default of 5 is far below what a gallery
+# page opens at once, and the overflow is dropped rather than refused, costing
+# the client a full SYN-retransmission timeout.
+LISTEN_BACKLOG = 128
+# Sides warmed in the background as soon as an image is published, so a gallery
+# tile is served from cache instead of paying for a decode of the original.
+WARM_THUMBNAIL_SIDES = (256, 512)
+THUMBNAIL_WARM_WORKERS = 2
 # WebP effort. 4 encodes a 512px tile in roughly half the time of 6 and costs
 # about three percent more bytes, which is the better trade for a gallery that
 # renders dozens of tiles at once.
@@ -268,6 +277,104 @@ class ImageCatalog:
         self._search_index_lock = threading.Lock()
         self._reconciled_at = 0.0
         self._direct_update_at = 0.0
+        # Tiles are warmed off the request path, so a freshly rendered image is
+        # already cached by the time the gallery asks for it. Workers are
+        # daemon threads that exit once the queue drains, so no catalog leaves
+        # a pool behind for the life of the process.
+        self._warm_queue: deque[str] = deque()
+        self._warming: set[str] = set()
+        self._warm_workers = 0
+        self._warm_lock = threading.Lock()
+
+    def warm_thumbnails(self, image_ids: Iterable[str]) -> None:
+        """Queue background encoding for images that have no cached tiles.
+
+        Generating a tile on first request costs about 90 ms, which a gallery
+        page pays for every visible image at once. Doing it when the image is
+        published moves that cost off the read path entirely.
+        """
+        with self._warm_lock:
+            for image_id in dict.fromkeys(image_ids):
+                if image_id in self._warming:
+                    continue
+                self._warming.add(image_id)
+                self._warm_queue.append(image_id)
+            starting = min(
+                THUMBNAIL_WARM_WORKERS - self._warm_workers,
+                len(self._warm_queue),
+            )
+            self._warm_workers += max(0, starting)
+        for _ in range(max(0, starting)):
+            threading.Thread(
+                target=self._warm_loop,
+                name="thumbnail-warm",
+                daemon=True,
+            ).start()
+
+    def _warm_loop(self) -> None:
+        while True:
+            with self._warm_lock:
+                if not self._warm_queue:
+                    self._warm_workers -= 1
+                    return
+                image_id = self._warm_queue.popleft()
+            try:
+                # Largest first: the smaller sides then downscale the tile this
+                # produced instead of decoding the original again.
+                for side in sorted(WARM_THUMBNAIL_SIDES, reverse=True):
+                    self.thumbnail(image_id, side)
+            except (ImageNotFoundError, InvalidImageRequest, OSError) as exc:
+                logger.debug(
+                    "thumbnail warm skipped for %s: %s", image_id, exc
+                )
+            except Exception:
+                logger.exception("thumbnail warm failed for %s", image_id)
+            finally:
+                with self._warm_lock:
+                    self._warming.discard(image_id)
+
+    def warm_missing_thumbnails(self) -> int:
+        """Queue every catalogued image that has no cached gallery tile.
+
+        Warming on publish only covers images rendered from now on, so an
+        existing library would still pay a decode per tile the first time it
+        is scrolled. Returns the number of images queued.
+        """
+        try:
+            self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
+        except OSError:
+            logger.debug("thumbnail backfill skipped: catalog walk failed")
+            return 0
+        with self._lock:
+            records = list(self._records.values())
+        largest = max(WARM_THUMBNAIL_SIDES)
+        pending = [
+            record.image_id
+            for record in records
+            if not self._thumbnail_path(record, largest).is_file()
+        ]
+        if pending:
+            logger.info("warming %d missing thumbnail sets", len(pending))
+            self.warm_thumbnails(pending)
+        return len(pending)
+
+    def wait_for_thumbnail_warm(self, timeout: float = 30.0) -> bool:
+        """Block until queued warming finishes. Returns False on timeout."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with self._warm_lock:
+                if not self._warming:
+                    return True
+            time.sleep(0.01)
+        with self._warm_lock:
+            return not self._warming
+
+    def close(self) -> None:
+        """Drop queued warming; running workers finish their current tile."""
+        with self._warm_lock:
+            for image_id in self._warm_queue:
+                self._warming.discard(image_id)
+            self._warm_queue.clear()
 
     @staticmethod
     def _image_id(relative_path: str, origin: str = "source") -> str:
@@ -446,6 +553,7 @@ class ImageCatalog:
         refresh fast while periodic reconciliation still catches external
         filesystem changes.
         """
+        published: list[str] = []
         with self._lock:
             had_snapshot = self._reconciled_at > 0.0
             complete = True
@@ -487,12 +595,15 @@ class ImageCatalog:
                     self._search_documents.pop(record.image_id, None)
                     self._remove_thumbnails(record.image_id)
                 self._records[record.image_id] = record
+                published.append(record.image_id)
             if complete and had_snapshot:
                 self._direct_update_at = time.monotonic()
             elif not complete:
                 self._reconciled_at = 0.0
                 self._direct_update_at = 0.0
-            return complete
+        # Encoding must never hold the catalog lock.
+        self.warm_thumbnails(published)
+        return complete
 
     def list(
         self,
@@ -792,7 +903,8 @@ class ImageCatalog:
                 if target.is_file() and not target.is_symlink():
                     return target
                 self.thumbnail_root.mkdir(parents=True, exist_ok=True)
-                self._encode_thumbnail(record.path, target, max_side)
+                source = self._cached_source(record, max_side) or record.path
+                self._encode_thumbnail(source, target, max_side)
                 try:
                     current = self.get(image_id)
                 except ImageNotFoundError:
@@ -813,6 +925,25 @@ class ImageCatalog:
         return self.thumbnail_root / (
             f"{record.image_id}-{record.revision}-{max_side}.webp"
         )
+
+    def _cached_source(
+        self,
+        record: ImageRecord,
+        max_side: int,
+    ) -> Path | None:
+        """Find an already-encoded larger tile to downscale from.
+
+        Decoding the 4096px original costs about 70 ms and dominates the work;
+        decoding a cached tile costs a few. `thumbnail` never upscales, so a
+        cached tile is a faithful source whenever its side is the larger one.
+        """
+        for side in sorted(WARM_THUMBNAIL_SIDES + (MAX_THUMBNAIL_SIDE,)):
+            if side <= max_side:
+                continue
+            candidate = self._thumbnail_path(record, side)
+            if candidate.is_file() and not candidate.is_symlink():
+                return candidate
+        return None
 
     def _acquire_thumbnail_gate(self, name: str) -> threading.Lock:
         with self._gate_lock:
@@ -1152,7 +1283,15 @@ class RuntimeStatus:
             }
 
 
-class _IPv6ThreadingHTTPServer(ThreadingHTTPServer):
+class _BacklogThreadingHTTPServer(ThreadingHTTPServer):
+    # socketserver defaults the listen backlog to 5. A gallery page opens far
+    # more connections than that at once, and an overflowing accept queue is
+    # dropped silently rather than refused, so the client only recovers on its
+    # SYN retransmission about a second later.
+    request_queue_size = LISTEN_BACKLOG
+
+
+class _IPv6ThreadingHTTPServer(_BacklogThreadingHTTPServer):
     address_family = socket.AF_INET6
 
 
@@ -1172,7 +1311,9 @@ class HttpApiServer:
         labels: LabelStore | None = None,
         favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
+        backfill_thumbnails: bool = True,
     ):
+        self.backfill_thumbnails = backfill_thumbnails
         self.host = host
         self.port = port
         self.catalog = catalog
@@ -1221,7 +1362,7 @@ class HttpApiServer:
         server_type = (
             _IPv6ThreadingHTTPServer
             if address.version == 6
-            else ThreadingHTTPServer
+            else _BacklogThreadingHTTPServer
         )
         self.status.set_observer(self._publish_status)
         if self.submitted_jobs is not None:
@@ -1235,6 +1376,14 @@ class HttpApiServer:
             daemon=True,
         )
         self._thread.start()
+        if self.backfill_thumbnails:
+            # Off the startup path: the walk and the encoding both take longer
+            # than a client is willing to wait for the first page.
+            threading.Thread(
+                target=self._backfill_thumbnails,
+                name="thumbnail-backfill",
+                daemon=True,
+            ).start()
         host, port = self.address
         display_host = f"[{host}]" if ":" in host else host
         logger.info("HTTP API listening on http://%s:%d", display_host, port)
@@ -1271,7 +1420,14 @@ class HttpApiServer:
                 logger.debug("job counts unavailable for event", exc_info=True)
         self.events.publish("jobs", payload)
 
+    def _backfill_thumbnails(self) -> None:
+        try:
+            self.catalog.warm_missing_thumbnails()
+        except Exception:  # pragma: no cover - advisory background work
+            logger.exception("thumbnail backfill failed")
+
     def __exit__(self, *_exc: object) -> None:
+        self.catalog.close()
         self.status.stopping()
         self.status.set_observer(None)
         if self.submitted_jobs is not None:

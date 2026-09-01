@@ -1114,7 +1114,19 @@ keep-alive and disables Nagle delays so small responses do not stall on a
 reused connection. Thumbnail encoding runs outside the catalog lock behind a
 per-file gate, so concurrent tiles are encoded in parallel and a duplicate
 request waits for the in-flight encode
-instead of repeating it. Completed output paths are inserted into the catalog
+instead of repeating it. Tiles are also encoded ahead of demand rather than on
+first sight: publishing a rendered image queues its gallery sizes on a small
+pool of daemon workers, and the service warms whatever the existing library is
+still missing once at startup. Generating a tile costs roughly 90 ms, almost
+all of it decoding the 4096 px original, which a gallery page would otherwise
+pay for every visible image at once — measured on this catalog it moved the
+median tile from 622 ms to 29 ms. When a larger tile is already cached the
+smaller sizes downscale that instead of decoding the original again, which is
+about four times cheaper. The listening socket also raises its accept queue
+well above the 5 that `socketserver` defaults to; an overflowing queue is
+dropped rather than refused, so a burst of connections used to stall on a
+client's SYN retransmission for a full second.
+Completed output paths are inserted into the catalog
 directly before the image event is published; periodic directory scans still
 recover external filesystem changes without putting a full walk on every
 render's critical path. Memoized workspaces and image cards also keep worker
