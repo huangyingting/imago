@@ -1681,6 +1681,47 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.start.assert_not_called()
         controller.stop.assert_not_called()
 
+    def test_missing_power_state_with_pending_work_attempts_idempotent_start(self):
+        controller = Mock()
+        controller.get_power_state.return_value = None
+        controller.start.return_value = StartResult(succeeded=True)
+        state = FakeState({"last_power_state": "PowerState/running"})
+
+        with patch("monitor.VmController", return_value=controller):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_called_once()
+        self.assertEqual(state.data["last_power_state"], "PowerState/running")
+        self.assertFalse(state.data["start_retry_pending"])
+
+    def test_missing_power_state_without_pending_work_leaves_vm_unchanged(self):
+        controller = Mock()
+        controller.get_power_state.return_value = None
+        state = FakeState()
+        config = dict(self.vm_config)
+        config["job_check"] = {"type": "command", "command": "false"}
+
+        with patch("monitor.VmController", return_value=controller), patch(
+            "monitor.has_pending_job", return_value=False
+        ):
+            monitor.process_vm(
+                config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.start.assert_not_called()
+        controller.stop.assert_not_called()
+        self.assertEqual(state.data["last_power_state"], "PowerState/unknown")
+
     def test_state_store_error_stops_cycle(self):
         with patch(
             "monitor.process_vm", side_effect=StateStoreError("disk full")
