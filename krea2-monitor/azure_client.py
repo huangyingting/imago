@@ -139,6 +139,18 @@ class PersistentDeviceCodeCredential:
             client_id=self._client_id,
             authentication_record=self._record,
             cache_persistence_options=self._cache_options,
+            prompt_callback=self._show_device_code,
+        )
+
+    @staticmethod
+    def _show_device_code(
+        verification_uri: str,
+        user_code: str,
+        _expires_on,
+    ) -> None:
+        print(
+            f"Open {verification_uri} and enter code {user_code} to sign in.",
+            flush=True,
         )
 
     def _ensure_record(self, scopes: tuple[str, ...]) -> None:
@@ -146,6 +158,11 @@ class PersistentDeviceCodeCredential:
             return
 
         self._record = self._credential.authenticate(scopes=scopes)
+        self._persist_record()
+        self._credential.close()
+        self._credential = self._build_credential()
+
+    def _persist_record(self) -> None:
         record_dir = os.path.dirname(self._record_path)
         os.makedirs(record_dir, mode=0o700, exist_ok=True)
         temp_path = f"{self._record_path}.tmp"
@@ -159,7 +176,15 @@ class PersistentDeviceCodeCredential:
                 f"Cannot persist device-code authentication record "
                 f"{self._record_path}: {exc}"
             ) from exc
-        self._credential = self._build_credential()
+
+    def authenticate(self, *, scopes: tuple[str, ...]) -> AuthenticationRecord:
+        """Force a fresh device-code challenge and replace the saved account."""
+        with self._token_lock:
+            self._record = self._credential.authenticate(scopes=scopes)
+            self._persist_record()
+            self._credential.close()
+            self._credential = self._build_credential()
+            return self._record
 
     def get_token(self, *scopes: str, **kwargs):
         with self._token_lock:

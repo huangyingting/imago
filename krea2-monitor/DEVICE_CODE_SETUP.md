@@ -121,43 +121,31 @@ continuously.
 
 ## 4. Authenticate without changing any VM
 
-Run the following command as the same Linux user that runs the service. It
-authenticates every configured credential but does not process the `vms`
-section, so it cannot start, stop, or run commands on a VM:
+Run the monitor's authentication-only mode as the same Linux user that runs
+the service. It authenticates one named credential and exits before state,
+commands, or the `vms` section are opened, so it cannot start, stop, or run
+commands on a VM:
 
 ```bash
 cd /opt/krea2-monitor
 sudo -u krea2monitor -H \
-  /opt/krea2-monitor/venv/bin/python - \
-  /etc/krea2-monitor/config.yaml <<'PY'
-import sys
-
-import yaml
-
-from azure_client import build_credential
-
-with open(sys.argv[1], encoding="utf-8") as config_file:
-    config = yaml.safe_load(config_file)
-
-for name, credential_config in config.get("credentials", {}).items():
-    if credential_config.get("auth_type") != "device_code":
-        continue
-    print(f"Authenticating {name}...")
-    credential = build_credential(name, credential_config)
-    credential.get_token("https://management.azure.com/.default")
-    print(f"Authenticated {name}.")
-PY
+  /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/monitor.py \
+  --config /etc/krea2-monitor/config.yaml \
+  --authenticate aiid-account
 ```
 
-For each prompt:
+Repeat the command with each configured device-code credential name. For each
+run, a fresh device-code challenge is always requested and the saved
+authentication record is replaced. For each prompt:
 
 1. Open the displayed Microsoft device-login URL.
 2. Enter the displayed code.
 3. Sign in with the account named immediately before the prompt.
-4. Return to the terminal and wait for the next account.
+4. Return to the terminal and wait for the success message.
 
-Run the command a second time. It should finish without displaying new device
-codes, confirming that all sessions can be loaded from their caches.
+The success message confirms that the authentication record and token cache
+were updated for the service user.
 
 ## 5. Test one monitor cycle
 

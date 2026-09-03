@@ -332,6 +332,16 @@ For interactive multi-account deployments, follow
 same service user that runs the daemon because token caches and authentication
 records are user-scoped.
 
+Reauthenticate one account without loading monitor state or processing any VM:
+
+```bash
+sudo -u krea2monitor -H \
+  /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/monitor.py \
+  --config /etc/krea2-monitor/config.yaml \
+  --authenticate aiid-account
+```
+
 ## Telemetry and audit limits
 
 The default Bicep intentionally creates no Application Insights or Log
