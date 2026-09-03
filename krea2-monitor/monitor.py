@@ -1375,7 +1375,24 @@ def process_vm(
             name, vm_cfg, global_cfg, vm_ctrl, state, vm_state, now
         ):
             return
-        log.warning("[%s] Could not determine power state this cycle; skipping", name)
+        # Azure can transiently omit PowerState/* while a start/deallocation
+        # operation is settling. With pending work, an idempotent start request
+        # either confirms availability or records a retryable Azure failure for
+        # the existing backoff path. Without pending work, remain fail-closed.
+        if has_pending_job(vm_ctrl, vm_cfg.get("job_check")):
+            log.warning(
+                "[%s] Could not determine power state with pending work; "
+                "attempting an idempotent VM start",
+                name,
+            )
+            _attempt_vm_start(name, vm_ctrl, state, vm_state, now)
+            return
+        state.update_vm_state(name, last_power_state="PowerState/unknown")
+        log.warning(
+            "[%s] Could not determine power state and no work is pending; "
+            "leaving VM unchanged",
+            name,
+        )
         return
 
     log.info("[%s] power_state=%s", name, power_state.code)
