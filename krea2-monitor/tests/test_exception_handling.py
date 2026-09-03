@@ -14,6 +14,7 @@ import monitor
 import admin_cli
 from azure.core.exceptions import AzureError, ResourceModifiedError, ResourceNotFoundError
 from azure_client import (
+    PersistentDeviceCodeCredential,
     PowerState,
     StartResult,
     VmController,
@@ -192,6 +193,49 @@ class ConfigValidationTests(unittest.TestCase):
             monitor.load_config(config_path)
 
 
+class AuthenticationCommandTests(unittest.TestCase):
+    def test_authenticates_named_device_credential_without_monitor_state(self):
+        credential = Mock()
+        config = valid_config()
+        argv = [
+            "monitor.py",
+            "--config",
+            "/tmp/config.yaml",
+            "--authenticate",
+            "account-one",
+        ]
+
+        with (
+            patch("sys.argv", argv),
+            patch("monitor.load_config", return_value=config),
+            patch("monitor.setup_logging"),
+            patch("monitor.build_credential", return_value=credential),
+            patch("monitor.StateStore") as state_store,
+            patch("builtins.print"),
+        ):
+            result = monitor.main()
+
+        self.assertEqual(result, 0)
+        credential.authenticate.assert_called_once_with(
+            scopes=("https://management.azure.com/.default",)
+        )
+        credential.close.assert_called_once_with()
+        state_store.assert_not_called()
+
+    def test_rejects_unknown_authentication_credential(self):
+        with self.assertRaisesRegex(monitor.ConfigError, "Unknown credential"):
+            monitor.authenticate_device_code_credential(valid_config(), "missing")
+
+    def test_rejects_non_device_authentication_credential(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {
+            "auth_type": "managed_identity",
+        }
+
+        with self.assertRaisesRegex(monitor.ConfigError, "does not use device_code"):
+            monitor.authenticate_device_code_credential(config, "account-one")
+
+
 class StateStoreTests(unittest.TestCase):
     def test_rejects_corrupt_state_instead_of_resetting_it(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as state_file:
@@ -340,6 +384,20 @@ class BlobStateStoreTests(unittest.TestCase):
 
 
 class AzureClientTests(unittest.TestCase):
+    def test_device_code_prompt_is_flushed_immediately(self):
+        with patch("builtins.print") as print_message:
+            PersistentDeviceCodeCredential._show_device_code(
+                "https://microsoft.com/devicelogin",
+                "ABCD-EFGH",
+                Mock(),
+            )
+
+        print_message.assert_called_once_with(
+            "Open https://microsoft.com/devicelogin and enter code "
+            "ABCD-EFGH to sign in.",
+            flush=True,
+        )
+
     def test_builds_system_assigned_managed_identity_credential(self):
         with patch("azure_client.ManagedIdentityCredential") as credential_type:
             credential = build_credential(
@@ -402,6 +460,39 @@ class AzureClientTests(unittest.TestCase):
                 thread.join()
 
         self.assertEqual(peak_active, 1)
+
+    def test_device_credential_authenticate_replaces_saved_record(self):
+        initial_record = Mock()
+        refreshed_record = Mock()
+
+        with (
+            patch(
+                "azure_client.PersistentDeviceCodeCredential._load_record",
+                return_value=initial_record,
+            ),
+            patch(
+                "azure_client.PersistentDeviceCodeCredential._persist_record"
+            ) as persist_record,
+            patch("azure_client.DeviceCodeCredential") as credential_type,
+        ):
+            initial_credential = credential_type.return_value
+            initial_credential.authenticate.return_value = refreshed_record
+            credential = build_credential(
+                "device",
+                {"auth_type": "device_code", "tenant_id": "tenant-one"},
+            )
+            result = credential.authenticate(
+                scopes=("https://management.azure.com/.default",)
+            )
+
+        self.assertIs(result, refreshed_record)
+        initial_credential.authenticate.assert_called_once_with(
+            scopes=("https://management.azure.com/.default",)
+        )
+        persist_record.assert_called_once_with()
+        initial_credential.close.assert_called_once_with()
+        self.assertIs(credential._record, refreshed_record)
+        self.assertEqual(credential_type.call_count, 2)
 
     def test_formats_run_command_stream_wrappers(self):
         output = _format_run_command_output(

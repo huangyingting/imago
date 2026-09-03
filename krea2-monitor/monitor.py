@@ -31,7 +31,12 @@ from urllib.parse import urlparse
 
 import yaml
 
-from azure_client import StartResult, TenantCredentialCache, VmController
+from azure_client import (
+    StartResult,
+    TenantCredentialCache,
+    VmController,
+    build_credential,
+)
 from command_store import CommandStore, CommandStoreError, FileCommandStore, utc_now
 from guest_actions import (
     BUILTIN_GUEST_ACTIONS,
@@ -1860,13 +1865,49 @@ def run_once(
                 )
 
 
+def authenticate_device_code_credential(
+    config: Dict[str, Any],
+    credential_name: str,
+) -> None:
+    """Authenticate one configured device-code identity without VM actions."""
+    credentials = config.get("credentials", {})
+    credential_config = credentials.get(credential_name)
+    if credential_config is None:
+        raise ConfigError(f"Unknown credential {credential_name!r}")
+    if credential_config.get("auth_type") != "device_code":
+        raise ConfigError(
+            f"Credential {credential_name!r} does not use device_code authentication"
+        )
+
+    print(f"Authenticating {credential_name}...", flush=True)
+    credential = build_credential(credential_name, credential_config)
+    try:
+        credential.authenticate(
+            scopes=("https://management.azure.com/.default",)
+        )
+    finally:
+        close = getattr(credential, "close", None)
+        if close is not None:
+            close()
+    print(f"Authenticated {credential_name}.", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="krea2 multi-tenant Azure VM monitor")
     parser.add_argument(
         "--config", default=os.environ.get("KREA2_MONITOR_CONFIG", "config.yaml")
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--once", action="store_true", help="Run a single poll cycle and exit"
+    )
+    mode.add_argument(
+        "--authenticate",
+        metavar="CREDENTIAL",
+        help=(
+            "Authenticate one configured device-code credential and exit "
+            "without reading state or processing VMs"
+        ),
     )
     args = parser.parse_args()
 
@@ -1883,6 +1924,14 @@ def main() -> int:
     )
 
     log.info("krea2-monitor starting, config=%s", args.config)
+
+    if args.authenticate:
+        try:
+            authenticate_device_code_credential(config, args.authenticate)
+        except ConfigError as exc:
+            print(f"Configuration error: {exc}", file=sys.stderr)
+            return 2
+        return 0
 
     try:
         state = StateStore(
