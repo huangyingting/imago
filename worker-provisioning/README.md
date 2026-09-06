@@ -120,6 +120,7 @@ when an asset-free guest setup is intentional.
 - Indonesia Central (`indonesiacentral`)
 - `Standard_NC40ads_H100_v5`
 - Spot priority with `Deallocate` eviction behavior
+- Regional, non-zonal deployment with no infrastructure redundancy
 - Four 128 GiB `StandardSSD_LRS` disks
 - Administrator `azureuser`
 - RFC4716 public key `C:\path\to\worker-key.pub` and matching private key
@@ -140,6 +141,35 @@ for the Civitai token unless `-SkipModelDownloads` or
 Before running it, authenticate Azure CLI to a tenant in which the configured
 subscription is visible and confirm that Indonesia Central has both quota and
 capacity for `Standard_NC40ads_H100_v5`.
+
+### VM03 deployment profile
+
+`infra/deploy-vm03.ps1` contains the fixed Southeast Asia A100 worker values:
+
+- Subscription `***REMOVED-SUBSCRIPTION***`
+- Resource group and VM name `VM03`
+- Southeast Asia (`southeastasia`)
+- `Standard_NC24ads_A100_v4`
+- Spot priority with `Deallocate` eviction behavior
+- Regional, non-zonal deployment with no infrastructure redundancy
+- Four 128 GiB `StandardSSD_LRS` disks
+- Administrator `azureuser`
+- RFC4716 public key `C:\path\to\worker-key.pub` and matching private key
+  `C:\path\to\worker-key.pem`
+- SSH TCP <ssh-port> restricted to `203.0.113.10/32`
+- VM tags `Region=SoutheastAsia` and `Workload=Krea2`
+
+Run the profile after authenticating to tenant
+`***REMOVED-TENANT***`:
+
+```powershell
+.\worker-provisioning\infra\deploy-vm03.ps1
+```
+
+The SSH CIDR is an operational allowlist, not a permanent identity. Update it
+before redeployment if the operator's public address changes. The profile
+securely prompts for the Civitai token unless `-SkipModelDownloads` or
+`-SkipGuestConfiguration` is selected.
 
 For historical context only, the smoke profile validated on August 12, 2026
 used Korea Central,
