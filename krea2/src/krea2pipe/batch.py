@@ -352,7 +352,7 @@ class SourceQueue:
     """Compact incremental SQLite index backed by immutable source-file ranges."""
 
     # Bump this for every table or index change so incompatible state is rejected.
-    _SCHEMA_VERSION = 3
+    _SCHEMA_VERSION = 4
     _TAIL_BYTES = 4096
     _INSERT_BATCH = 1000
     _PROMPT_UPSERT = """
@@ -430,7 +430,7 @@ class SourceQueue:
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, 2, self._SCHEMA_VERSION}:
+        if version not in {0, 2, 3, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -439,6 +439,19 @@ class SourceQueue:
         try:
             if version == 2:
                 self._migrate_v2()
+            if version in {2, 3}:
+                self._db.execute(
+                    "ALTER TABLE source_prompts "
+                    "ADD COLUMN pending INTEGER NOT NULL DEFAULT 1"
+                )
+                self._db.execute(
+                    """
+                    UPDATE source_prompts SET pending = 0
+                    WHERE prompt_id IN (
+                        SELECT prompt_id FROM source_prompt_completions
+                    )
+                    """
+                )
             self._create_schema()
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._db.commit()
@@ -493,6 +506,7 @@ class SourceQueue:
                 text_hash BLOB NOT NULL,
                 occurrence INTEGER NOT NULL,
                 active INTEGER NOT NULL DEFAULT 1,
+                pending INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (source_id, prompt_id)
             ) WITHOUT ROWID
             """
@@ -509,14 +523,7 @@ class SourceQueue:
             ON source_files (source_id, size)
             """
         )
-        self._db.execute(
-            """
-            CREATE INDEX IF NOT EXISTS source_prompts_pending
-            ON source_prompts (
-                source_id, active, file_id, line_number, prompt_id
-            )
-            """
-        )
+        self._db.execute("DROP INDEX IF EXISTS source_prompts_pending")
         self._db.execute(
             """
             CREATE TABLE IF NOT EXISTS source_prompt_completions (
@@ -525,6 +532,54 @@ class SourceQueue:
             ) WITHOUT ROWID
             """
         )
+        for statement in (
+            """
+            CREATE INDEX IF NOT EXISTS source_files_order
+            ON source_files (source_id, active, path, file_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS source_prompts_occurrence
+            ON source_prompts (source_id, file_id, text_hash, occurrence)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS source_prompts_identity
+            ON source_prompts (prompt_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS source_prompts_ready
+            ON source_prompts (source_id, file_id, line_number, prompt_id)
+            WHERE active = 1 AND pending = 1
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS source_prompt_inserted
+            AFTER INSERT ON source_prompts
+            WHEN EXISTS (
+                SELECT 1 FROM source_prompt_completions
+                WHERE prompt_id = NEW.prompt_id
+            )
+            BEGIN
+                UPDATE source_prompts SET pending = 0
+                WHERE source_id = NEW.source_id AND prompt_id = NEW.prompt_id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS source_prompt_completed
+            AFTER INSERT ON source_prompt_completions
+            BEGIN
+                UPDATE source_prompts SET pending = 0
+                WHERE prompt_id = NEW.prompt_id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS source_prompt_reset
+            AFTER DELETE ON source_prompt_completions
+            BEGIN
+                UPDATE source_prompts SET pending = 1
+                WHERE prompt_id = OLD.prompt_id;
+            END
+            """,
+        ):
+            self._db.execute(statement)
 
     @staticmethod
     def _snapshot(stat: os.stat_result) -> tuple[int, int, int, int]:
@@ -1058,16 +1113,26 @@ class SourceQueue:
                 SELECT f.path, f.file_id, f.file_key, q.line_number,
                        q.byte_offset, q.byte_length, q.text_hash,
                        q.occurrence, q.prompt_id
-                FROM source_prompts AS q
+                FROM source_prompts AS q INDEXED BY source_prompts_ready
                 JOIN source_files AS f ON f.file_id = q.file_id
-                LEFT JOIN source_prompt_completions AS c
-                    ON c.prompt_id = q.prompt_id
                 WHERE q.source_id = ? AND q.active = 1
-                  AND c.prompt_id IS NULL
-                ORDER BY f.path, q.line_number, q.prompt_id
+                  AND q.pending = 1 AND q.file_id = (
+                      SELECT first.file_id FROM source_files AS first
+                      WHERE first.source_id = ? AND first.active = 1
+                        AND EXISTS (
+                            SELECT 1 FROM source_prompts AS ready
+                            INDEXED BY source_prompts_ready
+                            WHERE ready.source_id = first.source_id
+                              AND ready.file_id = first.file_id
+                              AND ready.active = 1 AND ready.pending = 1
+                        )
+                      ORDER BY first.path
+                      LIMIT 1
+                  )
+                ORDER BY q.line_number, q.prompt_id
                 LIMIT 1
                 """,
-                (self.source_id,),
+                (self.source_id, self.source_id),
             ).fetchone()
             if row is None:
                 return None

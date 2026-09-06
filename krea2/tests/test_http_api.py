@@ -316,14 +316,14 @@ def test_image_search_cache_tracks_replaced_revisions(tmp_path, monkeypatch):
     write("old lighthouse")
     catalog = ImageCatalog(output, tmp_path / "state")
     reads: list[Path] = []
-    original_read = metadata.read_generation_manifest
+    original_read = metadata.manifest_from_image
 
-    def track_read(file):
-        reads.append(Path(file))
-        return original_read(file)
+    def track_read(image):
+        reads.append(Path(image.filename))
+        return original_read(image)
 
     monkeypatch.setattr(
-        "krea2pipe.http_api.read_generation_manifest",
+        "krea2pipe.http_api.manifest_from_image",
         track_read,
     )
     assert catalog.search(query="old lighthouse")[2] == 1
@@ -1404,6 +1404,7 @@ def _template_payload(name: str = "Portrait") -> dict:
             "anatomy_review": True,
             "loras": [
                 {"name": "grain.safetensors", "strength": 0.4},
+                {"name": "detail.safetensors", "strength": -0.25},
             ],
         },
         "output": {"subdir": "portraits"},
@@ -1439,6 +1440,7 @@ def test_http_api_crud_for_generation_templates(tmp_path):
         created = json.loads(body)["template"]
         assert created["name"] == "Portrait"
         assert created["params"]["seed"] == "random"
+        assert created["params"]["loras"] == _template_payload()["params"]["loras"]
         template_id = created["id"]
 
         code, _content_type, body = _request(base, "/v1/templates")
@@ -1460,6 +1462,7 @@ def test_http_api_crud_for_generation_templates(tmp_path):
         assert updated["created_at"] == created["created_at"]
         assert updated["name"] == "Portrait · Warm"
         assert updated["params"]["steps"] == 11
+        assert updated["params"]["loras"] == updated_payload["params"]["loras"]
 
         code, _content_type, _body = _request(
             base,
@@ -1663,6 +1666,7 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
         assert response["params"]["height"] == 2048
         assert response["params"]["steps"] == 10
         assert response["params"]["anatomy_review"] is True
+        assert response["params"]["loras"] == payload["params"]["loras"]
         assert Path(response["backup"]).is_file()
 
         defaults = json.loads(_request(base, "/v1/defaults")[2])
@@ -1679,6 +1683,7 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
         assert effective["steps"] == 10
         assert effective["width"] == 1376
         assert effective["anatomy_review"] is True
+        assert effective["loras"] == payload["params"]["loras"]
 
     written = tomllib.loads(config_file.read_text())
     overrides = written["pipeline-overrides"]
@@ -1686,6 +1691,7 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
     assert overrides["height"] == 2048
     assert overrides["steps"] == 10
     assert overrides["dit-model"] == payload["params"]["model"]
+    assert overrides["loras"] == payload["params"]["loras"]
     assert written["seed"] == "random"
 
 
@@ -1732,7 +1738,8 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         assert max(preset["width"], preset["height"]) == 2_048, preset
 
 
-def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
+@pytest.mark.parametrize("strength", [-4, -0.65, 0.65, 4])
+def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config = WorkflowConfig(
@@ -1757,7 +1764,7 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
                     "prompt": "a quiet street",
                     "params": {
                         "loras": [
-                            {"name": "grain.safetensors", "strength": 0.65}
+                            {"name": "grain.safetensors", "strength": strength}
                         ]
                     },
                 }
@@ -1768,10 +1775,10 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
         assert code == HTTPStatus.ACCEPTED
         job = json.loads(body)["job"]
         assert job["request"]["params"]["loras"] == [
-            {"name": "grain.safetensors", "strength": 0.65}
+            {"name": "grain.safetensors", "strength": strength}
         ]
         assert job["effective"]["params"]["loras"] == [
-            {"name": "grain.safetensors", "strength": 0.65}
+            {"name": "grain.safetensors", "strength": strength}
         ]
 
         code, _content_type, body = _request(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
@@ -113,6 +112,12 @@ def image_dimensions(image: Tensor) -> tuple[int, int, int]:
 
 # --- tiled upscale-model inference --------------------------------------------------
 
+def _tile_starts(length: int, tile: int, overlap: int) -> range:
+    if length < 1 or tile < 1 or not 0 <= overlap < tile:
+        raise ValueError("tile dimensions must be positive and overlap smaller than the tile")
+    return range(0, max(1, length - overlap), tile - overlap)
+
+
 @torch.no_grad()
 def tiled_upscale(
     samples: Tensor,
@@ -139,10 +144,8 @@ def tiled_upscale(
     mask_cache: dict[tuple[int, int, torch.dtype, torch.device], Tensor] = {}
     feather = round(overlap * upscale_amount)
 
-    for y in range(0, samples.shape[2], tile_y - overlap):
-        for x in range(0, samples.shape[3], tile_x - overlap):
-            x = max(0, min(samples.shape[-1] - overlap, x))
-            y = max(0, min(samples.shape[-2] - overlap, y))
+    for y in _tile_starts(samples.shape[2], tile_y, overlap):
+        for x in _tile_starts(samples.shape[3], tile_x, overlap):
             s_in = samples[:, :, y : y + tile_y, x : x + tile_x]
 
             ps = function(s_in).to(output_device)
@@ -169,7 +172,7 @@ def tiled_upscale(
             if pbar is not None:
                 for _ in range(samples.shape[0]):
                     pbar()
-    return out / out_div
+    return out.div_(out_div)
 
 
 def count_upscale_tiles(
@@ -179,6 +182,6 @@ def count_upscale_tiles(
     tile_y: int,
     overlap: int,
 ) -> int:
-    rows = math.ceil((height - overlap) / (tile_y - overlap))
-    cols = math.ceil((width - overlap) / (tile_x - overlap))
+    rows = len(_tile_starts(height, tile_y, overlap))
+    cols = len(_tile_starts(width, tile_x, overlap))
     return rows * cols

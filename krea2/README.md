@@ -124,8 +124,8 @@ Every verdict is recorded in the saved image's generation manifest under
 one written to the manifest and the A1111 parameter string.
 
 Jobs submitted over the HTTP API can override the switch per job with the
-`anatomy_review` parameter, and Krea2 Studio exposes it under **Advanced** in
-the composer.
+`anatomy_review` parameter, and Krea2 Studio exposes it under **Sampling &
+output** in the configuration inspector.
 
 #### Labelled defect set
 
@@ -241,7 +241,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 
 ### Requirements
 
-* Python ≥ 3.12 and < 3.13, CUDA 13 GPU runtime. PyTorch and `sgl-kernel`
+* Python ≥ 3.12 and < 3.13, CUDA 13 GPU runtime. PyTorch 2.11 and torchvision
   are locked to their official cu130 distributions. Developed and
   tested on an **NVIDIA A100 80 GB** (the full 4096² run peaks at **55 GB**; override
   `seedvr2-resolution = 2048` or `run-seedvr2 = false` under
@@ -295,21 +295,34 @@ pipeline orchestration. Compute-dtype LoRA side adapters use the shared
 reuse them. DiT and Qwen loaders consume the same normalized checkpoint
 classification, prefix projection, conversion estimate, and memory-reservation
 policy. Backend constants drive both CLI choices and validation, and the model
-cache is keyed by the complete immutable `Krea2Models` configuration. SeedVR2
-keeps a separate mixed-FP8 policy because it also supports native FP8, while
-reusing the shared Marlin linear implementation. Kernel capability checks also
+cache is keyed by the complete immutable `Krea2Models` configuration. An
+unchanged Qwen encoder and VAE stay resident across DiT/LoRA switches; replacing
+a DiT releases the old one rather than retaining several large checkpoints.
+Prompt and prepared-context caches are bounded by entry count and tensor
+bytes, and reference-image features are reused by content identity. Interactive
+description and theme expansion do not evict the active DiT.
+
+Native FP8 sibling projections share activation quantization while their LoRA
+branches retain compute-dtype inputs. Boosted edits use a broadcast key bias
+and split attention instead of a quadratic dense mask, and only edit target
+tokens reach the final projection. Plain generation retains its established
+output-head layout and explicit Qwen attention mask.
+
+SeedVR2
+keeps a separate mixed-FP8 policy while reusing the shared Marlin linear
+implementation. Kernel capability checks also
 verify that the installed binary can load, so automatic selection falls
 back safely instead of failing after model allocation.
 
 ### Krea2 and Qwen FP8
 
 `fp8-backend = "auto"` detects FP8 independently in the primary Krea2 DiT and
-Qwen3-VL-4B encoder. It chooses the faster compute-dtype conversion when the
-converted weights plus 12 GiB of runtime headroom fit in currently available
-GPU memory. Otherwise, a supported CUDA GPU preserves E4M3 weights and replaces
-aligned linear layers with `sgl-kernel` Marlin W8A16; unsupported devices use
-conversion because they have no packed-kernel alternative. `marlin` and
-`convert` force either behavior. Concurrent DiT/Qwen loading reserves projected
+Qwen3-VL-4B encoder. On Ada/Hopper/Blackwell it preserves E4M3 weights and uses
+native scaled FP8 tensor-core GEMMs with dynamically quantized activations.
+Otherwise it uses compute-dtype conversion; the supported A100/H100 deployment
+has enough memory for that fallback. `native` and `convert` force either
+behavior. The legacy `marlin` choice remains available only when a compatible
+`sgl-kernel` is installed separately. Concurrent DiT/Qwen loading reserves projected
 conversion storage atomically so both decisions cannot overcommit the same free
 VRAM. Raw unit-scale tensors and scaled FP8 checkpoint conventions are supported:
 legacy scale markers, per-layer `.comfy_quant`, and standalone `weight_scale`
@@ -332,7 +345,7 @@ preserves that activation-precision boundary while consuming the scaled FP8
 weights directly. Scaled Qwen converts all 252 transformer linears; its tied
 token embedding remains BF16 as stored by the checkpoint.
 
-LoRAs do not need FP8 variants. With a Marlin base, their standard BF16/FP16
+LoRAs do not need FP8 variants. With a native or Marlin base, their standard BF16/FP16
 low-rank matrices remain side adapters and are evaluated after the packed base
 linear, avoiding lossy requantization of the LoRA delta. The tested
 `atmospheric photography` LoRA patched 168 FP8 linears. There is no public FP8
@@ -355,10 +368,9 @@ Prompt encoding remains negligible after model loading, while a
 64-token theme expansion improves from 3.25 to 2.48 seconds because
 autoregressive decoding is memory-bound. The eight-step decoded images versus
 BF16 conversion measured 2.36/255 mean absolute difference and 0.99860 cosine
-similarity. Use `convert` when A100 memory is plentiful and steady-state speed
-matters; use `marlin` when capacity or cold-start latency matters. `auto`
-selects conversion on an otherwise free A100 80 GB and falls back to Marlin
-when other allocations leave insufficient headroom.
+similarity. `auto` selects conversion on A100 and native FP8 on H100. The
+legacy `marlin` option is available only with a separately installed,
+ABI-compatible kernel build.
 
 ### Krea2 and Qwen INT8 ConvRot
 
@@ -427,13 +439,23 @@ upstream, all documented in `seedvr2/__init__.py`:
 * apex `FusedLayerNorm`/`FusedRMSNorm` → torch equivalents (`FusedRMSNormCompat`
   keeps the checkpoint key names).
 * `.safetensors` checkpoints are loadable. For mixed-FP8 weights, `auto` uses
-  native FP8 on CUDA compute capability 8.9+, Marlin W8A16 on supported older
-  GPUs, and compute-dtype conversion elsewhere.
+  native FP8 on CUDA compute capability 8.9+, an available Marlin W8A16 kernel
+  on supported older GPUs, and compute-dtype conversion elsewhere.
 * `color_fix.py` provides selectable correction, and `max_resolution` caps the
   long edge.
 * `vae/tiling.py` adds spatial VAE tiling (`encode_tiled`/`decode_tiled`, on by
   default with a 1024/128 tile). The official repo always runs
   the VAE on the whole frame, which costs ~10 s and 35 GB more at 4096².
+
+Unequal-window attention caches its grouping/index plans and scatters each
+group together without changing SDPA group sizes or ordering. Single-image
+modulation broadcasts its vectors instead of repeating full token tables;
+LAB correction scatters histogram matches instead of sorting inverse
+permutations, and reference wavelet processing computes only the low-pass
+result it uses. Model residency is separate from per-request seeds, output
+resolution, and correction settings, while fixed prompt embeddings and
+same-device positional caches survive repeated requests. These paths retain
+the existing compute dtype, spatial VAE tiles, and stock PyTorch convolutions.
 
 ---
 
@@ -476,19 +498,40 @@ external font request is ever made.
 
 | Stage | Output | Warm time |
 | --- | --- | ---: |
-| text encode (resident Qwen) | — | 0.05 s |
-| Krea 2 sampling + VAE decode | 2048² | ~35 s |
+| text encode (resident Qwen) | — | cached for repeated prompts |
+| Krea 2 sampling + VAE decode | 2048² | ~24.0 s |
 | Tiled redraw | skipped | — |
 | ColorMatch | skipped | — |
-| SeedVR2 (7B) | 4096² | ~9.5 s |
-| 4× model upscale + Lanczos + blend 0.4 | 4096² | ~3 s |
-| JPEG save (quality 100) | 4096² | ~0.3 s |
-| **resident total** | **4096²** | **~47–48 s**, ~55 GB |
+| SeedVR2 (7B) | 4096² | ~16.1 s |
+| 4× model upscale + Lanczos + blend 0.4 | 4096² | ~4.3 s |
+| JPEG save (quality 100) | 4096² | ~0.4 s |
+| **resident total, including orchestration** | **4096²** | **~45.0 s**, ~55.1 GiB |
 
-The first image after service startup is about **69 s** because checkpoints and
-compiled kernels must be loaded. Resident runs are approximately **47–48 s**.
-The one-time compile from source takes longer on the very first run, but
-Inductor's disk cache is persistent in the supplied service.
+Measured on A100 80 GB with PyTorch 2.11, an eight-step 2048² BF16 base,
+`er_sde`/`simple`, the default photography LoRA, and the 7B SeedVR2/LAB/blend
+4096² recipe. Two controlled warm replays took 44.87 and 45.26 seconds. The
+preceding service baseline averaged 45.96 seconds; an installed-code direct
+replay took 46.36 seconds. After deployment, real API jobs took 44.78 and
+45.20 seconds, averaging 44.99 seconds. The default render improvement is
+modest, about 2.1%, rather than a major sampling speedup. SeedVR2's warm stage
+peak allocation
+fell from 56.10 to 53.86 GiB.
+
+The controlled pixel comparison preserves the entire recipe, including the
+SeedVR2 seed.
+Against the installed-code replay, the base tensors are identical and final
+float-image mean absolute difference is 0.00034/255. First-image timing depends
+heavily on checkpoint loading, CUDA warmup, and compilation; it is not
+interchangeable with resident timing. Inductor's disk cache persists in the
+supplied service. H100 native-FP8 improvements are not included in these A100
+measurements.
+
+Model-upscale stitching uses GPU accumulation when memory headroom permits,
+with CPU accumulation tried before reducing tile size after a stitching OOM.
+CPU image decoding and saving do not hold the inference coordinator; a
+separate save lock preserves unique filenames while the next inference runs.
+JPEG/WebP metadata is included in the initial encode rather than inserted by
+rereading and rewriting the completed image.
 
 `batch-size=N` creates one independent latent per requested image: one prompt
 produces N different deterministic images. Krea2 samples the latent batch
@@ -670,26 +713,20 @@ listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Baseline official SeedVR inference took **88 s / 62.8 GB**. Six optimizations
 reduced that cost:
 
-1. **cuDNN `Conv3d` workaround** (`conv3d_compat.py`, ~9 s). PyTorch 2.9/2.10
-   built against cuDNN ≥ 9.10.2 dispatch fp16/bf16 `Conv3d` through a path that
-   uses ~3× the memory and is much slower. Calling `torch.cudnn_convolution`
-   directly avoids it. Both VAEs are `Conv3d`-based, so the optimization also
-   helps the Krea 2 VAE.
-   SeedVR2 VAE encode 5.9 → 3.6 s, decode 12.8 → 7.8 s.
-2. **Spatial VAE tiling** (`seedvr2/vae/tiling.py`, ~10 s and 35 GB). The
+1. **Spatial VAE tiling** (`seedvr2/vae/tiling.py`, ~10 s and 35 GB). The
    official repo only has whole-frame VAE. The default uses 1024 px tiles with
    128 px overlap and is numerically stable.
-3. **numpy pin** (~1.5 s). `color-matcher`'s `hm-mkl-hm` transfer is ~1.7×
+2. **numpy pin** (~1.5 s). `color-matcher`'s `hm-mkl-hm` transfer is ~1.7×
    slower on numpy ≥ 2.4 (5.9 s vs 3.5 s on a 2496² image), so `pyproject.toml`
    caps it at `<2.4`.
-4. **Regional `torch.compile`** (~7 s warm). The 28 repeated Krea2 blocks share
+3. **Regional `torch.compile`** (~7 s warm). The 28 repeated Krea2 blocks share
    one dynamic compiled graph across base and tiled redraw resolutions. The RealPLKSR
    4× model runs channels-last and compiled. The final blend path defaults to
    1024 px tiles on the target A100/H100 GPUs, with automatic 512 px retry after
    a CUDA OOM. Tiled redraw keeps 512 px for its smaller 1248 px input: a production-shape
    H100 benchmark found 1024 px was about 2% slower and used 3.7× the isolated
    upscaler VRAM there. Its separate diffusion tile geometry is unchanged.
-5. **Cross-image batching**. RealPLKSR and tiled redraw submit corresponding tiles
+4. **Cross-image batching**. RealPLKSR and tiled redraw submit corresponding tiles
    together. Independent `ColorMatch` transfers run on four CPU workers; at
    batch 4 this reduced that stage from 8.0 s to 2.6 s. Tiled model upscaling
    now caches one broadcast feather mask per tile shape and uses a single-channel
@@ -697,13 +734,13 @@ reduced that cost:
    input size this reduced the H100 upscale from 2.32 s to 2.07 s with bit-exact
    output. Batched PIL/Lanczos and tiled redraw image operations use up to four workers;
    a four-image 4096→2048 Lanczos resize fell from 2.13 s to 1.10 s, also exactly.
-6. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
+5. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
    12 KV heads directly to SDPA instead of materialising four copies of K/V.
    Prompt fusion, resolution-dependent RoPE, and sigma schedules are cached
    across identical tiled redraw tile calls, and the ancestral sampler no longer
    evaluates CUDA sigma scalars as Python booleans. On H100, four repeated
    tile-setup calls fell from 11.21 ms to 2.74 ms.
-7. **Native SeedVR2 layout operations**. Hot-path channel and video-axis
+6. **Native SeedVR2 layout operations**. Hot-path channel and video-axis
    rearrangements use PyTorch `movedim`/`permute` directly without changing
    tensor values.
 
@@ -716,9 +753,8 @@ kernel is available. BF16 Marlin requires Ampere or newer; FP16 Marlin supports
 CUDA capability 7.5+. The setting can also force `native`, `marlin`, or
 `convert`; unsupported forced modes fail explicitly. Marlin keeps 285 aligned
 linear weights in FP8, while the one unaligned input projection and the mixed
-FP16 block use ordinary compute-dtype linear layers. The official
-cu130 build of `sgl-kernel==0.3.21` provides the Marlin kernels and is pinned
-to its verified CUDA 13 release artifact.
+FP16 block use ordinary compute-dtype linear layers. Marlin now requires a
+separately installed `sgl-kernel` build matching PyTorch's C++ ABI.
 
 Measured on the A100 80 GB at the real 4096² SeedVR2 stage:
 
@@ -811,6 +847,12 @@ source files and one prompt is read on demand. A metadata-only tree
 reconciliation runs every five minutes by default to recover from missed events
 or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
 consumes the current files and exits.
+
+The source index uses schema 4. A transactional migration preserves existing
+completion records while adding a partial index of pending prompts and an
+occurrence lookup index. Dispatch walks files in path order without repeatedly
+scanning completed prompt history; completion and reset transactions maintain
+the pending index across source views.
 
 Each indexed file receives a persistent random identity. Same-filesystem
 renames retain it through device/inode matching; Git-style moves that recreate
@@ -1011,10 +1053,17 @@ jobs, generation metadata, downloads, guarded image deletion, and a Label view
 for building the anatomy defect set described above. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
 have applied, so the form shows real numbers instead of "Default" placeholders,
-and a reset link restores the published defaults after an edit. The same
-response carries an `options` block describing what this deployment can
+and a reset link restores the published defaults after an edit. The workspace
+retains unsaved prompt and configuration edits through navigation
+and reloads within the browser tab; this draft is kept in session storage,
+not on the server or shared across tabs. Edits stay local to the composer and
+storage writes are debounced for 400 ms, with pending changes flushed on
+navigation, unmount, and page hide. Only explicit edits override newly
+loaded service defaults. Negative text also appears in the collapsed guidance
+summary, and job remixes restore negative prompts and their guidance settings.
+The defaults response also carries an `options` block describing what this deployment can
 actually offer, so the composer only presents choices the service can honour:
-the framing chips, the installed diffusion checkpoints, and the installed
+the framing menu, the installed diffusion checkpoints, and the installed
 LoRAs are all read from the running service rather than hard-coded. Composing and watching share one
 page: a single sticky top bar carries navigation together with service state,
 the current stage, and background lane progress drawn as a hairline along its
@@ -1030,9 +1079,17 @@ can send its prompt and settings back to the composer, retry a failed render wit
 its exact original request, or cancel a job that has not started yet, and a
 banner above the list clears the entire backlog behind one confirmation while
 leaving running work to finish. The composer
-fills exactly one screen: a prompt canvas that grows to the available height
-sits beside a settings rail that scrolls on its own, so the page itself never
-gains a scrollbar on the desktop layout. Size is chosen as a framing rather
+uses a flat, paper-and-graphite workspace with a deep-green accent, shared
+with Gallery and Label in both light and dark themes. The workspace starts
+with its recipe controls, without promotional headings or introductory copy.
+On a desktop, the prompt canvas and configuration inspector scroll
+independently. **Generate** sits directly below the prompt editor, alongside
+**Reset settings** after an edit, leaving the inspector the full height below
+the recipe bar. Narrow viewports use a single document flow: prompt, Generate,
+then configuration, without a floating action bar. Short desktop windows keep
+both columns and allow the page to scroll when needed. Text editors use a
+single border that changes color on focus, without an additional outline.
+Size is chosen as a framing rather
 than as pixels: a **Framing** dropdown lists every aspect ratio the service
 publishes with its exact pixel size. Each entry leads with a rectangle drawn to
 that ratio, so the shape of the render reads before the numbers do; the
@@ -1051,11 +1108,24 @@ slider over the 6-12 band this pipeline is tuned for, defaulting to 8. There is
 no seed field at all, because a fresh random seed is what an interactive
 composer almost always wants; a remix that carries an exact seed says so in a
 small status strip with a **Randomize** action, so reproducibility stays
-available without occupying the rail. Under **Advanced**, the model is a
+available without occupying the rail. Independently collapsible
+sections organize complex setups into **Model & adapters**, **Prompt guidance**,
+and **Sampling & output**. Each section shows its current values in a compact
+summary; **Expand all** and **Collapse all** support detailed editing.
+Closing a section never discards its settings, and validation reopens the
+affected section and focuses its invalid control. The model is a
 dropdown of the checkpoints actually present under `diffusion_models`, the
 **LoRA stack** blends any number of installed adapters together with an
-independent strength slider each, and the negative prompt is grouped with the
-CFG and guidance settings that only matter alongside it. The identity-edit
+independent strength slider each, spanning **-4 to 4** in 0.05 increments.
+Negative strengths reverse the adapter contribution; recipes, defaults, and
+image or job remixes preserve the signed values. The negative prompt is grouped with the
+CFG and guidance settings that only matter alongside it. Its editor is a
+single-line text box with no resize handle; existing or pasted line-separated
+concepts appear with comma separators. An untouched empty field shows
+`Artifacts, text, blur` in full and fills it as editable text on first focus,
+after service defaults have loaded. Existing prompts and explicitly cleared
+values are preserved; the suggestion is not submitted unless accepted by
+focusing the field. The identity-edit
 adapter is deliberately absent from that list: the pipeline attaches it itself
 whenever edit mode runs and discards any manual copy, so offering it would only
 invite a selection the renderer overrides. The rail earns its width rather than
@@ -1066,8 +1136,9 @@ prompt fields, and the LoRA stack take the full width. Per-field guidance lives
 in the label's info affordance instead of a standing line of prose under every
 control, so the settings that matter stay on screen together; the hint text is
 still attached with `aria-describedby`, so assistive technology reads it
-whether or not the bubble is open. Together these roughly halve the rail's
-scroll height. Dropdown menus are rendered in a
+whether or not the bubble is open. Configuration controls and their portalled
+menus share a compact type scale; touch devices keep larger targets and readable
+input text. Dropdown menus are rendered in a
 portal, so no panel can clip them. Every overlay is portalled to the document
 body for a second reason as well: the view wrapper animates a transform, and a
 transformed ancestor becomes the containing block for `position: fixed`, which
@@ -1078,7 +1149,10 @@ The Studio treats reusable generation setups as **recipes**, not as another
 advanced-settings subsection. A compact recipe bar spans the prompt canvas and
 settings inspector: selecting one restores its prompt, framing, step count,
 checkpoint, LoRA stack, guidance, sampler, scheduler, anatomy review, and job
-output folder. **Save as** captures the current canvas under a new name;
+output folder. **Save as** replaces the recipe toolbar with an inline name
+field; description is available on demand, Enter saves, and Escape cancels
+without changing the canvas. Failed saves keep the entered name and description.
+Saving or cancelling returns focus to **Save as**.
 **Update** appears only after a selected recipe has changed; delete and
 **Make default** both use inline confirmation rather than surprise actions.
 The latter atomically writes the validated generation parameters to
@@ -1090,6 +1164,12 @@ the service config, and rewriting the source/theme output layout would be an
 unrelated side effect. Recipes themselves live in
 `state-dir/generation-templates.json`, written via a sibling temporary file,
 because they are user data rather than service topology.
+
+Gallery and Label start with compact task controls instead of introductory
+headings. Gallery keeps thumbnail density in a compact picker alongside search
+and filters. Label shows the current flagged/clean counts beside batch actions,
+keeps labelling guidance on demand, and asks inline before a new batch discards
+unsaved flag changes.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
@@ -1103,10 +1183,10 @@ desktop rail — the segmented filters, the flag and favourite badges, the small
 buttons — grow to a 36 px minimum wherever the pointer is coarse, and the
 label info affordance keeps its glyph size while its pressable area extends
 past it, so the inspector rows keep their alignment. Nothing floats over the canvas, so the
-workspace below the bar is entirely content. Legacy `#create` and `#queue` links still
-resolve, with `#queue` opening the drawer. Every hint uses an in-app tooltip
+workspace below the bar is entirely content. Every hint uses an in-app tooltip
 instead of the platform `title` bubble, so hints appear instantly and share the
-interface typography. **Describe image** beside the main prompt accepts a PNG,
+interface typography. **Describe image** opens an inline panel within the
+prompt workspace, without a modal, focus trap, or page scroll lock. It accepts a PNG,
 JPEG, or WebP from the file picker, drag and drop, or an image pasted directly
 into the prompt field. The service passes it in memory to the resident
 Qwen3-VL-4B vision model and returns an editable, generation-ready description;
@@ -1129,12 +1209,15 @@ without a single round trip; replacing a file changes the token and URL. Every
 image response also carries an `ETag`, the server speaks HTTP/1.1 with
 keep-alive and disables Nagle delays so small responses do not stall on a
 reused connection. Thumbnail encoding runs outside the catalog lock behind a
-per-file gate, so concurrent tiles are encoded in parallel and a duplicate
+per-file gate and a shared four-encode limit, so concurrent tiles are encoded
+in bounded parallel work and a duplicate
 request waits for the in-flight encode
 instead of repeating it. Tiles are also encoded ahead of demand rather than on
 first sight: publishing a rendered image queues its gallery sizes on a small
 pool of daemon workers, and the service warms whatever the existing library is
-still missing once at startup. Generating a tile costs roughly 90 ms, almost
+still missing once at startup. Visible requests take priority over newly
+published images, which take priority over background library warming.
+Generating a tile costs roughly 90 ms, almost
 all of it decoding the 4096 px original, which a gallery page would otherwise
 pay for every visible image at once — measured on this catalog it moved the
 median tile from 622 ms to 29 ms. When a larger tile is already cached the
@@ -1146,8 +1229,25 @@ client's SYN retransmission for a full second.
 Completed output paths are inserted into the catalog
 directly before the image event is published; periodic directory scans still
 recover external filesystem changes without putting a full walk on every
-render's critical path. Memoized workspaces and image cards also keep worker
+render's critical path. Scans run outside the record lock and merge concurrent
+publications and deletions before replacing the snapshot. Sorted catalog
+views, revision-keyed metadata, and search documents are reused; a bulk action
+reconciles missing IDs once and removes cached thumbnails in one directory
+pass rather than once per image. On the roughly 700-image local catalog,
+requests separated by the reconciliation interval fell from 149-173 ms to
+43-71 ms.
+
+Memoized workspaces and image cards also keep worker
 status updates and unchanged catalog records from rerendering the gallery. The
+grid mounts only viewport rows plus a small overscan and any focused row;
+loaded image records remain available for range selection and viewer paging.
+Row geometry follows the measured responsive CSS grid, with scroll anchors and
+keyboard focus preserved when rows are retired.
+The production build emits gzip sidecars for hashed JavaScript and CSS assets;
+the service negotiates them with representation-specific ETags and `Vary:
+Accept-Encoding`. The original files remain available for clients that do not
+accept gzip. Generation-data responses also support conditional ETag requests.
+
 Gallery search runs against the complete server catalog — including unloaded
 pages — and matches prompts, negative prompts, filenames, folders, and model
 names, with separate Studio and Source filters. Metadata search documents are
@@ -1255,11 +1355,13 @@ It preserves a configured API port and changes an explicit finite
 `reconcile-interval = 0` to 300 seconds so the deployed
 source watcher remains persistent.
 
-Deployment stops the old service and checkpoints the submitted-job SQLite
-queue before replacing code. While the new service is undergoing its health
+Deployment stops the old service and checkpoints both source and submitted-job
+SQLite queues before replacing code. While the new service is undergoing its health
 check, `POST /v1/jobs` returns HTTP 503 so rollback cannot discard a newly
-accepted schema-2 request. A failed health check restores the queue together
+accepted schema-2 request. A failed health check restores both queues together
 with the previous code and configuration before restarting the old service.
+Installation sets ownership only on installed files and required directories;
+it does not recursively traverse the output library, thumbnail cache, or venv.
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -1547,7 +1649,6 @@ src/krea2pipe/
   image_ops.py     tensor/PIL conversion, resizing, and tiled scaling
   upscale.py       spandrel model upscaling with tiled inference
   tiled_redraw.py  whole-image upscale and ordered diffusion redraw
-  conv3d_compat.py cuDNN Conv3d fast path (see "Where the time went")
   seedvr2/         embedded official SeedVR2 implementation (Apache-2.0)
     vae/tiling.py  spatial tiled VAE encode/decode
 tests/               pytest suite (CPU + opt-in GPU)

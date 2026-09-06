@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 import torch
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from krea2pipe import image_ops, upscale, tiled_redraw
 
@@ -80,6 +80,29 @@ def test_resize_bchw_center_crop_keeps_aspect():
 def test_count_upscale_tiles():
     assert image_ops.count_upscale_tiles(1024, 1024, 512, 512, 32) > 0
     assert image_ops.count_upscale_tiles(512, 512, 512, 512, 0) == 1
+
+
+@pytest.mark.parametrize("size,calls", [(1, 1), (8, 1), (32, 1), (56, 4), (57, 9)])
+def test_upscale_skips_fully_covered_trailing_tiles(size, calls):
+    image = torch.rand(1, 3, size, size)
+    actual_calls = []
+    output = image_ops.tiled_upscale(
+        image,
+        lambda tile: actual_calls.append(tile.shape) or tile,
+        tile_x=32,
+        tile_y=32,
+        overlap=8,
+        upscale_amount=1,
+    )
+    assert len(actual_calls) == calls
+    assert image_ops.count_upscale_tiles(size, size, 32, 32, 8) == calls
+    torch.testing.assert_close(output, image)
+
+
+@pytest.mark.parametrize("overlap", [-1, 32, 33])
+def test_upscale_rejects_invalid_tile_geometry(overlap):
+    with pytest.raises(ValueError, match="overlap"):
+        image_ops.count_upscale_tiles(64, 64, 32, 32, overlap)
 
 
 def test_tiled_upscale_matches_direct_upscale_for_identity():
@@ -174,6 +197,40 @@ def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
 
     assert attempted_tiles == [(1024, 1024), (512, 512)]
     assert torch.equal(output, image)
+
+
+def test_upscale_stitching_respects_available_gpu_memory(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _device: 256 * 1024**2)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _device: 128 * 1024**2)
+    image = torch.empty(1, 2048, 2048, 3, device="meta")
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _device: (4 * 1024**3, 80 * 1024**3))
+    assert upscale._stitch_device(image, 4, "cuda") == "cuda"
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _device: (128 * 1024**2, 80 * 1024**3))
+    assert upscale._stitch_device(image, 4, "cuda") == "cpu"
+    assert upscale._stitch_device(image, 4, "cpu") == "cpu"
+
+
+def test_upscale_retries_cpu_stitching_before_reducing_tile(monkeypatch):
+    class IdentityUpscaler:
+        scale = 1
+
+        def to(self, _device):
+            return self
+
+    attempts = []
+
+    def fake_tiled(samples, _function, *, output_device, tile_x, **_kwargs):
+        attempts.append((output_device, tile_x))
+        if output_device == "cuda":
+            raise torch.cuda.OutOfMemoryError
+        return samples
+
+    monkeypatch.setattr(upscale, "_stitch_device", lambda *_args: "cuda")
+    monkeypatch.setattr(upscale, "tiled_upscale", fake_tiled)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    image = torch.rand(1, 16, 16, 3)
+    assert torch.equal(upscale.upscale_with_model(IdentityUpscaler(), image, device="cpu"), image)
+    assert attempts == [("cuda", 1024), ("cpu", 1024)]
 
 
 # --- TiledRedraw helpers -----------------------------------------------------------
@@ -349,6 +406,47 @@ def test_tiled_redraw_parallel_tile_processing_matches_serial(monkeypatch):
         cond is negative_cond and strength == 0.2 and steps == 4
         for cond, strength, steps in sample_calls
     )
+
+
+@pytest.mark.parametrize("blur", [0, 2, 8])
+@pytest.mark.parametrize("box", [(0, 0, 31, 31), (13, 15, 40, 44)])
+def test_redraw_roi_composite_matches_full_canvas(blur, box):
+    class FakePipeline:
+        @staticmethod
+        def vae_encode(image):
+            return image
+
+        @staticmethod
+        def sample(_cond, latent, **_kwargs):
+            return torch.full_like(latent, 0.7)
+
+        @staticmethod
+        def vae_decode(latent):
+            return latent
+
+    image = image_ops.tensor_to_pil(torch.rand(1, 64, 64, 3))
+    original = image.tobytes()
+    mask = Image.new("L", image.size, 0)
+    ImageDraw.Draw(mask).rectangle(box, fill=255)
+    worker = tiled_redraw.TiledRedraw(
+        FakePipeline(), None, None,
+        tiled_redraw.TiledRedrawParams(
+            tile_width=32, tile_height=32, tile_padding=0,
+            mask_blur=blur, force_uniform_tiles=False,
+        ),
+    )
+    crop = tiled_redraw.get_crop_region(mask, 0)
+    tile = Image.new("RGB", (crop[2] - crop[0], crop[3] - crop[1]), (178,) * 3)
+    full = Image.new("RGBA", image.size)
+    full.paste(tile, crop[:2])
+    temporary = full.copy()
+    temporary.putalpha(mask.filter(ImageFilter.GaussianBlur(blur)) if blur else mask)
+    full.paste(temporary, full)
+    reference = image.convert("RGBA")
+    reference.alpha_composite(full)
+    actual = worker._process_tile([image], mask)[0]
+    assert actual.tobytes() == reference.convert("RGB").tobytes()
+    assert image.tobytes() == original
 
 
 def test_tiled_redraw_passes_the_outer_image_batch_to_one_worker(monkeypatch):

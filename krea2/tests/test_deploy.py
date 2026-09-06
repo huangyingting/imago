@@ -47,11 +47,14 @@ def test_service_installer_provisions_requested_paths():
     assert "UV_NO_MODIFY_PATH=1" in script
     assert "nvidia-modprobe" in script
     assert "nvidia-smi" in script
-    assert 'chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"' in script
+    assert 'chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"' not in script
+    assert 'rsync -a --delete --chown="${SERVICE_USER}:${SERVICE_GROUP}"' in script
+    assert '"${APP_HOME}/.cache" \\' in script
     assert '"${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md"' in script
     assert '"${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md"' in script
-    assert "backup_submitted_job_queue" in script
-    assert "restore_submitted_job_queue" in script
+    assert "backup_queue_state" in script
+    assert "restore_queue_state" in script
+    assert '".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"' in script
     assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
     assert 'KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
     assert 'printf \'%s\\n\' "$$" >"${DEPLOY_MARKER}"' in script
@@ -59,7 +62,7 @@ def test_service_installer_provisions_requested_paths():
         'if systemctl is-active --quiet "${SERVICE_NAME}.service"; then',
         script.index("ROLLBACK_READY=1"),
     )
-    backup_call = script.rindex("    backup_submitted_job_queue")
+    backup_call = script.rindex("    backup_queue_state")
     source_install = script.index(
         'install -m 0644 -o "${SERVICE_USER}"',
         deploy_stop,

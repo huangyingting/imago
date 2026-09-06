@@ -8,11 +8,10 @@ import { StatusBar } from "./components/StatusBar";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
-import {
-  queueRequestedByHash,
-  useViewNavigation,
-} from "./hooks/useViewNavigation";
+import { useStudioDraft } from "./hooks/useStudioDraft";
+import { useViewNavigation } from "./hooks/useViewNavigation";
 import { api } from "./lib/api";
+import { reconcileRecentJobs, rememberJob } from "./lib/jobs";
 import type {
   GenerationRemix,
   PendingGenerationRemix,
@@ -43,13 +42,18 @@ function jobLabel(job: Job): string {
 }
 
 export default function App() {
-  const { view, setView } = useViewNavigation();
+  const { view, setView: navigate } = useViewNavigation();
   const { notifications, notify, dismiss, pause, resume } = useNotifications();
+  const { draft, saveDraft, flushDraft } = useStudioDraft(notify);
+  const setView = useCallback((next: Parameters<typeof navigate>[0]) => {
+    flushDraft();
+    navigate(next);
+  }, [flushDraft, navigate]);
   const [acceptedJobs, setAcceptedJobs] = useState<Job[]>([]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
-  const [queueOpen, setQueueOpen] = useState(queueRequestedByHash);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
     token: 0,
     pending: false,
@@ -95,6 +99,7 @@ export default function App() {
         setCounts(nextCounts);
       }
       if (resumed && !replayComplete) {
+        setAcceptedJobs([]);
         setJobsVersion((version) => version + 1);
         setGalleryUpdate((current) => ({
           ...current,
@@ -154,14 +159,21 @@ export default function App() {
 
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
-      setJobsVersion((version) => version + 1);
       if (event.counts) {
         setCounts(event.counts);
       }
       const job = event.job;
-      if (!job) {
+      if (event.event === "cleared") {
+        setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
+        setJobsVersion((version) => version + 1);
         return;
       }
+      if (!job || event.event === "cancelled") {
+        if (job) setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
+        setJobsVersion((version) => version + 1);
+        return;
+      }
+      setAcceptedJobs((current) => rememberJob(current, job));
       const label = jobLabel(job);
       if (event.event === "running") {
         notify({
@@ -248,11 +260,11 @@ export default function App() {
   // Submitting already raises a notification, so the drawer stays under the
   // reader's control instead of covering the composer they just used.
   const handleAccepted = useCallback((job: Job) => {
-    setAcceptedJobs((current) => [
-      job,
-      ...current.filter((item) => item.id !== job.id),
-    ]);
-    setJobsVersion((version) => version + 1);
+    setAcceptedJobs((current) => rememberJob(current, job));
+  }, []);
+
+  const handleJobsLoaded = useCallback((jobs: Job[]) => {
+    setAcceptedJobs((current) => reconcileRecentJobs(current, jobs));
   }, []);
 
   const statusError = streamLive ? null : fallback.error;
@@ -282,6 +294,8 @@ export default function App() {
             revision={jobsVersion}
             live={streamLive}
             status={status}
+            liveCounts={counts}
+            onJobsLoaded={handleJobsLoaded}
             onOpenGallery={handleOpenGallery}
             onRemix={handleQueueRemix}
             onNotify={notify}
@@ -292,6 +306,10 @@ export default function App() {
     >
       {view === "studio" && (
         <CreateView
+          key={studioRemixSequence.current}
+          draft={draft}
+          onDraftChange={saveDraft}
+          onDraftFlush={flushDraft}
           status={status}
           statusError={statusError}
           remix={studioRemix}

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Check,
   ExternalLink,
+  Info,
   Loader2,
   Maximize2,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { Tooltip } from "../components/Tooltip";
 import { useNotifications } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { api, errorMessage } from "../lib/api";
@@ -51,12 +53,14 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LabelCandidate | null>(null);
+  const [confirmNewBatch, setConfirmNewBatch] = useState(false);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
       setSelected(null);
+      setConfirmNewBatch(false);
       try {
         const next = await api.labelBatch(BATCH_SIZE, false, signal);
         setBatch(next);
@@ -106,6 +110,9 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
     () => images.filter((image) => flagged.has(image.path)).length,
     [images, flagged],
   );
+  const dirty = images.some(
+    (image) => flagged.has(image.path) !== (image.verdict === "defect"),
+  );
 
   const save = useCallback(async () => {
     if (!images.length) {
@@ -142,31 +149,62 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
 
   return (
     <section className="labelling" aria-labelledby="labelling-title">
+      <h1 id="labelling-title" className="sr-only">Label</h1>
       <header className="labelling__head">
-        <div>
-          <p className="labelling__eyebrow">Dataset</p>
-          <h1 id="labelling-title">Anatomy labelling</h1>
-          <p className="labelling__hint">
-            Flag every image with a real anatomical defect — a limb attached in
-            the wrong place, a missing arm or leg, or a body part that belongs
-            to nobody. Everything left unflagged is saved as clean.
-          </p>
+        <div className="labelling__summary">
+          {batch && (
+            <div className="labelling__stats" role="status">
+              <strong>{defects} flagged · {images.length - defects} clean</strong>
+              <span>{batch.summary.total} labelled · {batch.remaining} remaining</span>
+            </div>
+          )}
+          <Tooltip
+            label="Flag anatomical defects. Unflagged images are saved as clean."
+            placement="bottom"
+          >
+            <button type="button" className="field__info" aria-label="About labelling">
+              <Info size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
         <div className="labelling__actions">
+          {confirmNewBatch ? (
+            <div className="labelling__confirm" role="group" aria-label="Discard unsaved labels">
+              <span>Discard changes?</span>
+              <button
+                type="button"
+                className="button button--danger button--small"
+                onClick={() => void load()}
+                disabled={loading || saving}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setConfirmNewBatch(false)}
+                disabled={loading || saving}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
           <button
             type="button"
             className="button button--secondary"
-            onClick={() => void load()}
+            onClick={() => dirty ? setConfirmNewBatch(true) : void load()}
             disabled={loading || saving}
           >
             <RefreshCw size={16} aria-hidden={true} />
             <span>New batch</span>
           </button>
+          )}
           <button
             type="button"
             className="button button--primary"
             onClick={() => void save()}
             disabled={loading || saving || !images.length}
+            aria-describedby="labelling-save-hint"
           >
             {saving ? (
               <Loader2 size={16} aria-hidden={true} className="spin" />
@@ -177,15 +215,9 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
           </button>
         </div>
       </header>
-
-      {batch && (
-        <p className="labelling__stats" role="status">
-          <strong>{defects}</strong> flagged in this batch ·{" "}
-          <strong>{batch.summary.total}</strong> labelled overall (
-          {batch.summary.defect} defect, {batch.summary.clean} clean) ·{" "}
-          <strong>{batch.remaining}</strong> still unlabelled
-        </p>
-      )}
+      <p id="labelling-save-hint" className="sr-only">
+        Unflagged images are saved as clean.
+      </p>
 
       {error && (
         <p className="labelling__error" role="alert">
@@ -212,6 +244,7 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
             flagged={flagged.has(image.path)}
             onToggle={toggle}
             onPreview={setSelected}
+            disabled={loading || saving}
           />
         ))}
       </ul>
@@ -222,6 +255,7 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
           flagged={flagged.has(selected.path)}
           onToggle={toggle}
           onClose={() => setSelected(null)}
+          disabled={loading || saving}
         />
       )}
     </section>
@@ -234,6 +268,7 @@ interface LabelTileProps {
   image: LabelCandidate;
   index: number;
   flagged: boolean;
+  disabled: boolean;
   onToggle: (path: string) => void;
   onPreview: (image: LabelCandidate) => void;
 }
@@ -242,6 +277,7 @@ const LabelTile = memo(function LabelTile({
   image,
   index,
   flagged,
+  disabled,
   onToggle,
   onPreview,
 }: LabelTileProps) {
@@ -266,6 +302,7 @@ const LabelTile = memo(function LabelTile({
         type="button"
         className={`labelling__flag ${flagged ? "is-flagged" : ""}`}
         aria-pressed={flagged}
+        disabled={disabled}
         aria-label={`${flagged ? "Unflag" : "Flag"} ${image.path}`}
         onClick={() => onToggle(image.path)}
       >
@@ -278,6 +315,7 @@ const LabelTile = memo(function LabelTile({
 interface LabelPreviewProps {
   image: LabelCandidate;
   flagged: boolean;
+  disabled: boolean;
   onToggle: (path: string) => void;
   onClose: () => void;
 }
@@ -285,6 +323,7 @@ interface LabelPreviewProps {
 function LabelPreview({
   image,
   flagged,
+  disabled,
   onToggle,
   onClose,
 }: LabelPreviewProps) {
@@ -328,6 +367,7 @@ function LabelPreview({
                 flagged ? "button--secondary" : "button--danger"
               }`}
               aria-pressed={flagged}
+              disabled={disabled}
               onClick={() => onToggle(image.path)}
             >
               {flagged ? (

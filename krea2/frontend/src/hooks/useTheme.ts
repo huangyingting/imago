@@ -34,7 +34,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "light" ? "#efece4" : "#131418");
+      ?.setAttribute("content", theme === "light" ? "#f6f5f1" : "#151c19");
   }, [theme]);
 
   useEffect(() => {

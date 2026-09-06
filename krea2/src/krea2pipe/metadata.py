@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from struct import error as StructError
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import torch
@@ -298,28 +299,38 @@ def encode_manifest(manifest: Mapping[str, Any]) -> str:
     return json.dumps(manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def read_generation_manifest(path: str | os.PathLike) -> dict[str, Any] | None:
-    """Read a krea2pipe manifest from PNG, JPEG, or WebP."""
-    file = Path(path)
-    with Image.open(file) as image:
-        if image.format == "PNG":
-            raw = image.info.get(PNG_KEY)
-        else:
-            import piexif
+def manifest_from_image(image: Image.Image) -> dict[str, Any] | None:
+    """Read metadata already fetched by Pillow, without reopening the image."""
+    if image.format == "PNG":
+        raw = image.info.get(PNG_KEY)
+    else:
+        import piexif
 
-            exif = piexif.load(str(file))
-            raw = exif.get("0th", {}).get(piexif.ImageIFD.ImageDescription)
-            if isinstance(raw, bytes):
-                raw = raw.rstrip(b"\0").decode("utf-8")
+        exif_bytes = image.info.get("exif")
+        if not exif_bytes:
+            return None
+        try:
+            exif = piexif.load(exif_bytes)
+        except StructError as exc:
+            raise ValueError(f"invalid {PNG_KEY} EXIF metadata: {exc}") from exc
+        raw = exif.get("0th", {}).get(piexif.ImageIFD.ImageDescription)
+        if isinstance(raw, bytes):
+            raw = raw.rstrip(b"\0").decode("utf-8")
     if raw is None:
         return None
     if not isinstance(raw, str):
-        raise ValueError(f"invalid {PNG_KEY} metadata in {file}")
+        raise ValueError(f"invalid {PNG_KEY} metadata")
     manifest = json.loads(raw)
     if (
         not isinstance(manifest, dict)
         or manifest.get("schema") != SCHEMA
         or manifest.get("schema_version") not in READABLE_SCHEMA_VERSIONS
     ):
-        raise ValueError(f"unsupported {PNG_KEY} metadata in {file}")
+        raise ValueError(f"unsupported {PNG_KEY} metadata")
     return manifest
+
+
+def read_generation_manifest(path: str | os.PathLike) -> dict[str, Any] | None:
+    """Read a krea2pipe manifest from PNG, JPEG, or WebP."""
+    with Image.open(path) as image:
+        return manifest_from_image(image)

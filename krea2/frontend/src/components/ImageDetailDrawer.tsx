@@ -51,6 +51,7 @@ import { Tooltip } from "./Tooltip";
 interface ImageDetailDrawerProps {
   image: ImageRecord;
   onClose: () => void;
+  onRestoreFocus?: () => void;
   onDeleted: (image: ImageRecord) => void;
   onToggleFavorite?: (image: ImageRecord) => void;
   onRemix?: (remix: GenerationRemix) => void;
@@ -180,6 +181,7 @@ function summarizeMetadata(
 export function ImageDetailDrawer({
   image,
   onClose,
+  onRestoreFocus,
   onDeleted,
   onToggleFavorite,
   onRemix,
@@ -208,8 +210,8 @@ export function ImageDetailDrawer({
   const dialogRef = useRef<HTMLElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const deletingRef = useRef(false);
-  const handlersRef = useRef({ onClose, onPrevious, onNext });
-  handlersRef.current = { onClose, onPrevious, onNext };
+  const handlersRef = useRef({ onClose, onPrevious, onNext, onRestoreFocus });
+  handlersRef.current = { onClose, onPrevious, onNext, onRestoreFocus };
   // Touch users get the same paging the arrow keys give the desktop.
   const swipe = useSwipe({
     onSwipeLeft: onNext,
@@ -368,7 +370,11 @@ export function ImageDetailDrawer({
     return () => {
       unlockScroll();
       document.removeEventListener("keydown", handleKeyDown);
-      previousFocus?.focus({ preventScroll: true });
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      } else {
+        handlersRef.current.onRestoreFocus?.();
+      }
     };
   }, []);
 

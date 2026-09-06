@@ -39,8 +39,9 @@ class FusedRMSNormCompat(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         dims = tuple(range(-len(self.normalized_shape), 0))
-        variance = x.float().pow(2).mean(dims, keepdim=True)
-        out = (x.float() * torch.rsqrt(variance + self.eps)).to(x.dtype)
+        x_float = x.float()
+        variance = x_float.pow(2).mean(dims, keepdim=True)
+        out = (x_float * torch.rsqrt(variance + self.eps)).to(x.dtype)
         if self.weight is not None:
             out = out * self.weight.to(device=x.device, dtype=x.dtype)
         return out

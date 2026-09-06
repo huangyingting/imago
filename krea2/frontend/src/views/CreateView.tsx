@@ -1,7 +1,6 @@
 import {
   BookmarkPlus,
   Check,
-  ChevronDown,
   CircleAlert,
   Dices,
   ImagePlus,
@@ -9,7 +8,6 @@ import {
   LoaderCircle,
   RotateCcw,
   Save,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   X,
@@ -20,6 +18,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -27,10 +26,11 @@ import {
 } from "react";
 
 import {
-  ImageDescriptionDialog,
+  ImageDescriptionPanel,
   type ImageDescriptionSession,
-} from "../components/ImageDescriptionDialog";
+} from "../components/ImageDescriptionPanel";
 import { Select } from "../components/Select";
+import { SettingsSection } from "../components/SettingsSection";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
@@ -50,6 +50,7 @@ import {
   SAMPLERS,
   clampSteps,
   type GenerationErrors,
+  type GenerationDraft,
   type GenerationField,
   type GenerationFormValues,
   type PendingGenerationRemix,
@@ -70,6 +71,9 @@ import type {
 interface CreateViewProps {
   status: ServiceStatus | null;
   statusError: unknown;
+  draft?: GenerationDraft | null;
+  onDraftChange?: (draft: GenerationDraft) => void;
+  onDraftFlush?: () => void;
   remix?: PendingGenerationRemix | null;
   onRemixHandled?: (token: number) => void;
   onAccepted: (job: Job) => void;
@@ -125,19 +129,13 @@ function formFromDefaults(
     model: params.model,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
-    sampler: (SAMPLERS as readonly string[]).includes(params.sampler)
-      ? (params.sampler as GenerationFormValues["sampler"])
-      : "",
-    scheduler: (SCHEDULERS as readonly string[]).includes(params.scheduler)
-      ? (params.scheduler as GenerationFormValues["scheduler"])
-      : "",
+    sampler: params.sampler,
+    scheduler: params.scheduler,
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
     anatomyReview: params.anatomy_review,
     outputSubdir: defaults.output.subdir,
-    // A service that reports its stack hands the composer an editable copy;
-    // an older one leaves null so the stack is inherited untouched.
-    loras: params.loras ? params.loras.map((entry) => ({ ...entry })) : null,
+    loras: params.loras.map((entry) => ({ ...entry })),
   };
 }
 
@@ -166,18 +164,20 @@ function formFromTemplate(
   };
 }
 
-const ADVANCED_FIELDS = new Set<GenerationField>([
-  "model",
-  "negativePrompt",
-  "cfg",
-  "sampler",
-  "scheduler",
-  "negativeGuidanceStrength",
-  "negativeGuidanceSteps",
-  "anatomyReview",
-  "outputSubdir",
-  "loras",
-]);
+const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
+const SETTINGS_GROUPS = ["model", "guidance", "output"] as const;
+type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
+
+const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
+  model: ["model", "loras"],
+  guidance: [
+    "negativePrompt",
+    "cfg",
+    "negativeGuidanceStrength",
+    "negativeGuidanceSteps",
+  ],
+  output: ["sampler", "scheduler", "anatomyReview", "outputSubdir"],
+};
 
 function Field({
   id,
@@ -241,6 +241,9 @@ function controlDescription(id: string, error?: string, hint?: string) {
 function CreateViewComponent({
   status,
   statusError,
+  draft = null,
+  onDraftChange,
+  onDraftFlush,
   remix = null,
   onRemixHandled,
   onAccepted,
@@ -248,29 +251,39 @@ function CreateViewComponent({
 }: CreateViewProps) {
   const initialRemixRef = useRef(remix);
   const initialRemix = initialRemixRef.current;
-  const editedRef = useRef(false);
-  const [values, setValues] = useState<GenerationFormValues>(() =>
-    initialRemix
-      ? { ...INITIAL_GENERATION_FORM, ...initialRemix.values }
-      : INITIAL_GENERATION_FORM,
+  const overridesRef = useRef<Partial<GenerationFormValues>>(
+    initialRemix?.values ?? draft?.values ?? {},
   );
+  const [values, setValues] = useState<GenerationFormValues>(() => ({
+    ...INITIAL_GENERATION_FORM,
+    ...overridesRef.current,
+  }));
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
   const [templates, setTemplates] = useState<GenerationTemplate[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [selectedTemplateId, setSelectedTemplateId] = useState(
+    initialRemix ? "" : draft?.templateId ?? "",
+  );
   const [templateEditorOpen, setTemplateEditorOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [templateDescription, setTemplateDescription] = useState("");
+  const [templateDescriptionOpen, setTemplateDescriptionOpen] = useState(false);
   const [templateBusy, setTemplateBusy] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [confirmingTemplateAction, setConfirmingTemplateAction] = useState<
     "defaults" | "delete" | null
   >(null);
-  const [advancedOpen, setAdvancedOpen] = useState(Boolean(initialRemix));
+  const [openSettings, setOpenSettings] = useState<Set<SettingsGroup>>(
+    () => new Set(initialRemix ? SETTINGS_GROUPS : ["model"]),
+  );
+  const advancedOpen = SETTINGS_GROUPS.every((group) => openSettings.has(group));
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [configurationError, setConfigurationError] = useState<string | null>(
+    null,
+  );
   const [descriptionDialog, setDescriptionDialog] = useState<
     ImageDescriptionSession & { open: boolean }
   >({
@@ -288,34 +301,70 @@ function CreateViewComponent({
     [values],
   );
   const formRef = useRef<HTMLFormElement>(null);
+  const recipeNameRef = useRef<HTMLInputElement>(null);
+  const saveRecipeRef = useRef<HTMLButtonElement>(null);
+  const restoreRecipeFocusRef = useRef(false);
   const sizes = options?.sizes ?? [];
   const selectedSize = matchingSize(sizes, values.width, values.height);
+  const toggleSettings = (group: SettingsGroup) => {
+    setOpenSettings((current) => {
+      const next = new Set(current);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
+      return next;
+    });
+  };
+
+  const revealInvalidSettings = (errors: GenerationErrors) => {
+    setOpenSettings((current) => {
+      const next = new Set(current);
+      for (const group of SETTINGS_GROUPS) {
+        if (SETTINGS_FIELDS[group].some((field) => errors[field])) {
+          next.add(group);
+        }
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    onDraftChange?.({
+      values: { ...overridesRef.current },
+      templateId: selectedTemplateId,
+    });
+  }, [values, selectedTemplateId, onDraftChange]);
+
+  useEffect(() => onDraftFlush, [onDraftFlush]);
+
+  useEffect(() => {
+    if (templateEditorOpen) {
+      recipeNameRef.current?.focus();
+      recipeNameRef.current?.select();
+    } else if (restoreRecipeFocusRef.current) {
+      restoreRecipeFocusRef.current = false;
+      saveRecipeRef.current?.focus({ preventScroll: true });
+    }
+  }, [templateEditorOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
     api
       .defaults(controller.signal)
       .then((response) => {
+        setConfigurationError(null);
         setDefaults(response);
-        setOptions(response.options ?? null);
-        setValues((current) => {
-          if (editedRef.current) {
-            return current;
-          }
-          const defaultsForm = formFromDefaults(
-            INITIAL_GENERATION_FORM,
-            response,
-          );
-          return initialRemix
-            ? { ...defaultsForm, ...initialRemix.values }
-            : current === INITIAL_GENERATION_FORM
-              ? defaultsForm
-              : current;
-        });
+        setOptions(response.options);
+        setValues((current) => ({
+          ...formFromDefaults(current, response),
+          ...overridesRef.current,
+        }));
       })
-      .catch(() => {
-        // An older service has no defaults endpoint; blank fields still
-        // inherit whatever the service is configured with.
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setConfigurationError(
+            `Could not load Studio configuration: ${errorMessage(error)}`,
+          );
+        }
       });
     return () => controller.abort();
   }, []);
@@ -325,11 +374,18 @@ function CreateViewComponent({
     api
       .templates(controller.signal)
       .then((response) => setTemplates(response.templates))
-      .catch(() => {
-        // An older service simply has no recipe shelf.
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          onNotify({
+            key: "studio:templates",
+            tone: "error",
+            title: "Could not load recipes",
+            description: errorMessage(error),
+          });
+        }
       });
     return () => controller.abort();
-  }, []);
+  }, [onNotify]);
 
   useEffect(() => {
     if (!initialRemix) {
@@ -351,14 +407,33 @@ function CreateViewComponent({
     return validation.errors[field];
   };
 
-  const setField = <K extends keyof GenerationFormValues>(
+  const setField = useCallback(<K extends keyof GenerationFormValues>(
     field: K,
     value: GenerationFormValues[K],
   ) => {
-    editedRef.current = true;
+    overridesRef.current = { ...overridesRef.current, [field]: value };
     setValues((current) => ({ ...current, [field]: value }));
     setSubmitError(null);
-  };
+  }, []);
+
+  const prefillNegativePrompt = useCallback(() => {
+    if (
+      defaults &&
+      !values.negativePrompt &&
+      overridesRef.current.negativePrompt === undefined
+    ) {
+      setField("negativePrompt", NEGATIVE_PROMPT_SUGGESTION);
+    }
+  }, [defaults, values.negativePrompt, setField]);
+
+  useEffect(() => {
+    if (
+      formRef.current?.querySelector("#negative-prompt") ===
+      document.activeElement
+    ) {
+      prefillNegativePrompt();
+    }
+  }, [prefillNegativePrompt]);
 
   const touch = (field: GenerationField) => {
     setTouched((current) => {
@@ -429,6 +504,20 @@ function CreateViewComponent({
     void describeFile(file);
   };
 
+  const handleNegativePromptPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData("text/plain");
+    if (!/[\r\n]/.test(text)) return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    input.setRangeText(
+      text.replace(/[\r\n]+/g, ", "),
+      input.selectionStart ?? input.value.length,
+      input.selectionEnd ?? input.value.length,
+      "end",
+    );
+    setField("negativePrompt", input.value);
+  };
+
   const useImageDescription = () => {
     const description = descriptionDialog.description.trim();
     if (!description) {
@@ -456,7 +545,11 @@ function CreateViewComponent({
       (option) => sizeKey(option.width, option.height) === key,
     );
     if (!preset) return;
-    editedRef.current = true;
+    overridesRef.current = {
+      ...overridesRef.current,
+      width: String(preset.width),
+      height: String(preset.height),
+    };
     setValues((current) => ({
       ...current,
       width: String(preset.width),
@@ -468,15 +561,15 @@ function CreateViewComponent({
   const setLoras = (
     update: (stack: LoraSelection[]) => LoraSelection[],
   ) => {
-    editedRef.current = true;
-    setValues((current) => ({
-      ...current,
-      loras: update(current.loras ?? []),
-    }));
+    setValues((current) => {
+      const loras = update(current.loras ?? []);
+      overridesRef.current = { ...overridesRef.current, loras };
+      return { ...current, loras };
+    });
     setSubmitError(null);
   };
 
-  const stack = values.loras ?? [];
+  const stack = values.loras;
   const unusedLoras = (options?.loras ?? []).filter(
     (name) => !stack.some((entry) => entry.name === name),
   );
@@ -485,7 +578,7 @@ function CreateViewComponent({
     if (!defaults) {
       return;
     }
-    editedRef.current = true;
+    overridesRef.current = { prompt: values.prompt, seed: values.seed };
     setValues((current) => formFromDefaults(current, defaults));
     setSubmitError(null);
   };
@@ -501,13 +594,7 @@ function CreateViewComponent({
 
   const revealSettingsErrors = () => {
     setAttempted(true);
-    if (
-      Object.keys(settingsValidation.errors).some((field) =>
-        ADVANCED_FIELDS.has(field as GenerationField),
-      )
-    ) {
-      setAdvancedOpen(true);
-    }
+    revealInvalidSettings(settingsValidation.errors);
     window.requestAnimationFrame(() => {
       formRef.current
         ?.querySelector<HTMLElement>('[aria-invalid="true"]')
@@ -532,6 +619,7 @@ function CreateViewComponent({
   };
 
   const selectTemplate = (templateId: string) => {
+    if (templateBusy) return;
     setSelectedTemplateId(templateId);
     setConfirmingTemplateAction(null);
     setTemplateError(null);
@@ -539,8 +627,9 @@ function CreateViewComponent({
     if (!template) {
       return;
     }
-    editedRef.current = true;
-    setValues((current) => formFromTemplate(current, template));
+    const next = formFromTemplate(values, template);
+    overridesRef.current = next;
+    setValues(next);
     setTouched(new Set());
     setAttempted(false);
   };
@@ -554,12 +643,14 @@ function CreateViewComponent({
     setTemplateError(null);
     try {
       const response = await api.createTemplate(draft);
+      overridesRef.current = { ...values, ...overridesRef.current };
       setTemplates((current) =>
         [...current, response.template].sort((left, right) =>
           left.name.localeCompare(right.name),
         ),
       );
       setSelectedTemplateId(response.template.id);
+      restoreRecipeFocusRef.current = true;
       setTemplateEditorOpen(false);
       setTemplateName("");
       setTemplateDescription("");
@@ -587,6 +678,12 @@ function CreateViewComponent({
       templateName.trim(),
       templateDescription.trim(),
     );
+  };
+
+  const closeTemplateEditor = () => {
+    restoreRecipeFocusRef.current = true;
+    setTemplateEditorOpen(false);
+    setTemplateError(null);
   };
 
   const updateTemplate = async () => {
@@ -662,7 +759,7 @@ function CreateViewComponent({
     try {
       const response = await api.applyDefaults(settingsValidation.settings);
       setDefaults(response);
-      setOptions(response.options ?? null);
+      setOptions(response.options);
       setConfirmingTemplateAction(null);
       onNotify({
         tone: "success",
@@ -681,20 +778,13 @@ function CreateViewComponent({
     }
   };
 
-  const advancedHasErrors = (errors: GenerationErrors) =>
-    Object.keys(errors).some((field) =>
-      ADVANCED_FIELDS.has(field as GenerationField),
-    );
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setAttempted(true);
     setSubmitError(null);
     const nextValidation = validateGenerationForm(values);
     if (!nextValidation.payload) {
-      if (advancedHasErrors(nextValidation.errors)) {
-        setAdvancedOpen(true);
-      }
+      revealInvalidSettings(nextValidation.errors);
       window.requestAnimationFrame(() => {
         const invalid = formRef.current?.querySelector<HTMLElement>(
           '[aria-invalid="true"]',
@@ -785,14 +875,7 @@ function CreateViewComponent({
   }, [selectedSize, sizes, values.height, values.width]);
   // The seed is no longer an input: new work is always random, and only a
   // remix can pin one, which is worth saying out loud.
-  // A checkpoint the service no longer offers must stay selectable, or a
-  // remix would silently retarget itself at a different model.
-  const modelChoices = useMemo(() => {
-    const listed = options?.models ?? [];
-    return values.model && !listed.includes(values.model)
-      ? [...listed, values.model]
-      : listed;
-  }, [options, values.model]);
+  const modelChoices = options?.models ?? [];
   const modelHint = options
     ? `${modelChoices.length} checkpoint${
         modelChoices.length === 1 ? "" : "s"
@@ -808,33 +891,45 @@ function CreateViewComponent({
     defaults !== null &&
     JSON.stringify(formFromDefaults(values, defaults)) !==
       JSON.stringify(values);
+  const loraSummary = `${stack.length} LoRA${stack.length === 1 ? "" : "s"}`;
+  const guidanceSummary = values.negativeGuidanceStrength === ""
+    ? "Loading guidance"
+    : Number(values.negativeGuidanceStrength) > 0
+      ? `Negative guidance ${values.negativeGuidanceStrength}`
+      : "Negative guidance off";
 
   return (
     <div className="view create-view">
+      <h1 className="sr-only">Studio</h1>
       <form
         className="composer"
         onSubmit={handleSubmit}
         noValidate
         ref={formRef}
       >
-        <section className="recipe-bar panel" aria-label="Generation recipes">
+        <section
+          className={`recipe-bar${templateEditorOpen ? " is-editing" : ""}`}
+          aria-label="Generation recipes"
+        >
           <div className="recipe-bar__identity">
             <span className="recipe-bar__mark">
               <BookmarkPlus size={17} aria-hidden="true" />
             </span>
             <div>
-              <strong>Recipe</strong>
-              <span>Prompt + every generation setting</span>
+              <label htmlFor={templateEditorOpen ? "recipe-name" : "generation-recipe"}>Recipe</label>
             </div>
           </div>
+          {!templateEditorOpen && <>
           <div className="recipe-bar__picker">
             <Select
               id="generation-recipe"
+              compact
+              disabled={templateBusy}
               value={selectedTemplateId}
               onChange={selectTemplate}
-              placeholder="Current canvas"
+              placeholder="Custom settings"
               options={[
-                { value: "", label: "Current canvas", hint: "Unsaved" },
+                { value: "", label: "Custom settings" },
                 ...templates.map((template) => ({
                   value: template.id,
                   label: template.name,
@@ -893,7 +988,7 @@ function CreateViewComponent({
               </div>
             ) : (
               <>
-                {selectedTemplate && (
+                {selectedTemplate && templateDirty && (
                   <button
                     type="button"
                     className="button button--secondary button--small"
@@ -907,12 +1002,14 @@ function CreateViewComponent({
                 <button
                   type="button"
                   className="button button--secondary button--small"
+                  ref={saveRecipeRef}
                   onClick={() => {
                     setTemplateError(null);
                     setTemplateName(
-                      selectedTemplate ? `${selectedTemplate.name} copy` : "",
+                      selectedTemplate ? `${selectedTemplate.name.slice(0, 75)} copy` : "",
                     );
-                    setTemplateDescription("");
+                    setTemplateDescription(selectedTemplate?.description ?? "");
+                    setTemplateDescriptionOpen(Boolean(selectedTemplate?.description));
                     setTemplateEditorOpen(true);
                     setConfirmingTemplateAction(null);
                   }}
@@ -944,37 +1041,54 @@ function CreateViewComponent({
               </>
             )}
           </div>
+          </>}
           {templateEditorOpen && (
-            <div className="recipe-bar__editor">
-              <div className="recipe-bar__editor-copy">
-                <strong>Save current canvas</strong>
-                <span>Prompt, framing, model, LoRAs, and output settings.</span>
-              </div>
+            <div
+              className="recipe-bar__editor"
+              role="group"
+              aria-label="Save recipe"
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Escape" &&
+                  !event.nativeEvent.isComposing &&
+                  !templateBusy
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeTemplateEditor();
+                }
+              }}
+            >
               <label className="recipe-bar__editor-field">
-                <span>Name</span>
+                <span className="sr-only">Recipe name</span>
                 <input
-                  autoFocus
+                  id="recipe-name"
+                  ref={recipeNameRef}
                   value={templateName}
                   maxLength={80}
-                  onChange={(event) => setTemplateName(event.target.value)}
+                  onChange={(event) => {
+                    setTemplateName(event.target.value);
+                    setTemplateError(null);
+                  }}
                   onKeyDown={saveTemplateOnEnter}
-                  placeholder="Editorial portrait"
+                  placeholder="Recipe name"
+                  disabled={templateBusy}
+                  aria-invalid={Boolean(templateError)}
+                  aria-describedby={templateError ? "recipe-save-error" : undefined}
                   required
                 />
               </label>
-              <label className="recipe-bar__editor-field">
-                <span>Description <em>Optional</em></span>
-                <input
-                  value={templateDescription}
-                  maxLength={280}
-                  onChange={(event) =>
-                    setTemplateDescription(event.target.value)
-                  }
-                  onKeyDown={saveTemplateOnEnter}
-                  placeholder="When to use this recipe"
-                />
-              </label>
               <div className="recipe-bar__editor-actions">
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={templateBusy}
+                  aria-expanded={templateDescriptionOpen}
+                  aria-controls="recipe-description"
+                  onClick={() => setTemplateDescriptionOpen((open) => !open)}
+                >
+                  Description
+                </button>
                 <button
                   type="button"
                   className="button button--primary button--small"
@@ -995,16 +1109,27 @@ function CreateViewComponent({
                   type="button"
                   className="text-button"
                   disabled={templateBusy}
-                  onClick={() => {
-                    setTemplateEditorOpen(false);
-                    setTemplateError(null);
-                  }}
+                  onClick={closeTemplateEditor}
                 >
                   Cancel
                 </button>
               </div>
+              {templateDescriptionOpen && (
+                <label className="recipe-bar__editor-field recipe-bar__description">
+                  <span className="sr-only">Description</span>
+                  <input
+                    id="recipe-description"
+                    value={templateDescription}
+                    maxLength={280}
+                    disabled={templateBusy}
+                    onChange={(event) => setTemplateDescription(event.target.value)}
+                    onKeyDown={saveTemplateOnEnter}
+                    placeholder="Description (optional)"
+                  />
+                </label>
+              )}
               {templateError && (
-                <p className="recipe-bar__editor-error" role="alert">
+                <p className="recipe-bar__editor-error" id="recipe-save-error" role="alert">
                   {templateError}
                 </p>
               )}
@@ -1012,36 +1137,55 @@ function CreateViewComponent({
           )}
         </section>
 
-        <section className="composer__canvas panel">
-          <header className="composer__head">
-            <p className="eyebrow">Local image generation</p>
-            <h1>
-              Turn an idea into <span>something tangible.</span>
-            </h1>
-          </header>
-
+        <section className="composer__canvas">
           {initialRemix && (
             <div className="composer__remix" role="status">
               <Sparkles size={17} aria-hidden="true" />
               <div>
                 <strong>Remixing {fileName(initialRemix.source)}</strong>
-                <span>
-                  Prompt and compatible settings restored. Review them before
-                  queueing.
-                </span>
               </div>
             </div>
           )}
 
+          {descriptionDialog.open && (
+            <ImageDescriptionPanel
+              session={descriptionDialog}
+              hasPrompt={Boolean(values.prompt.trim())}
+              onClose={() => {
+                setDescriptionDialog((current) => ({
+                  ...current,
+                  open: false,
+                }));
+                window.requestAnimationFrame(() => {
+                  formRef.current
+                    ?.querySelector<HTMLButtonElement>(".field__label-action")
+                    ?.focus();
+                });
+              }}
+              onFile={(file) => void describeFile(file)}
+              onDescriptionChange={(description) =>
+                setDescriptionDialog((current) => ({ ...current, description }))
+              }
+              onRetry={() => {
+                if (descriptionDialog.file) {
+                  void describeFile(descriptionDialog.file);
+                }
+              }}
+              onUse={useImageDescription}
+            />
+          )}
+
           <Field
             id="prompt"
-            label="Describe your image"
+            label="Prompt"
             error={promptError}
             className="field--grow"
             action={
               <button
                 type="button"
                 className="field__label-action"
+                aria-expanded={descriptionDialog.open}
+                aria-controls="image-description"
                 onClick={() =>
                   setDescriptionDialog((current) => ({
                     ...current,
@@ -1064,11 +1208,13 @@ function CreateViewComponent({
               <textarea
                 id="prompt"
                 name="prompt"
-                rows={4}
+                rows={6}
                 value={values.prompt}
                 onChange={(event) => setField("prompt", event.target.value)}
                 onPaste={handlePromptPaste}
-                onBlur={() => touch("prompt")}
+                onBlur={() => {
+                  if (values.prompt.trim()) touch("prompt");
+                }}
                 placeholder="A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence..."
                 aria-invalid={Boolean(promptError)}
                 aria-describedby={controlDescription(
@@ -1090,50 +1236,62 @@ function CreateViewComponent({
             </p>
           )}
 
-          {(attempted && !validation.payload) || submitError ? (
+          {configurationError ||
+          (attempted && !validation.payload) ||
+          submitError ? (
             <div className="composer__error-summary" role="alert">
               <CircleAlert size={17} aria-hidden="true" />
               <span>
-                {submitError ??
+                {configurationError ??
+                  submitError ??
                   "Review the highlighted fields before generating."}
               </span>
             </div>
           ) : null}
 
-          <div className="composer__footer">
-            <p>
-              Images stay local.{" "}
-              {dirty ? (
+          <footer className="composer__footer">
+            <div className="composer__submit">
+              {dirty && (
                 <button
                   type="button"
                   className="text-button"
                   onClick={resetToDefaults}
                 >
                   <RotateCcw size={13} aria-hidden="true" />
-                  Reset to service defaults
+                  Reset settings
                 </button>
-              ) : defaults ? (
-                "Settings match the service defaults."
-              ) : (
-                "Blank settings inherit service defaults."
               )}
-            </p>
-            <button
-              type="submit"
-              className="button button--primary button--generate"
-              disabled={submitting}
-            >
-              {submitting ? (
-                <LoaderCircle className="spin" size={18} aria-hidden="true" />
-              ) : (
-                <Sparkles size={18} aria-hidden="true" />
-              )}
-              {submitting ? "Submitting…" : "Generate"}
-            </button>
-          </div>
+              <button
+                type="submit"
+                className="button button--primary button--generate"
+                disabled={submitting || defaults === null}
+              >
+                {submitting ? (
+                  <LoaderCircle className="spin" size={17} aria-hidden="true" />
+                ) : (
+                  <Sparkles size={17} aria-hidden="true" />
+                )}
+                {submitting ? "Submitting…" : "Generate"}
+              </button>
+            </div>
+          </footer>
         </section>
 
-        <aside className="composer__rail panel">
+        <aside className="composer__rail" aria-label="Generation settings">
+          <div className="inspector-heading">
+            <h2>Configuration</h2>
+            <button
+              type="button"
+              className="advanced__toggle"
+              onClick={() =>
+                setOpenSettings(new Set(advancedOpen ? [] : SETTINGS_GROUPS))
+              }
+              aria-expanded={advancedOpen}
+              aria-controls="advanced-controls"
+            >
+              {advancedOpen ? "Collapse all" : "Expand all"}
+            </button>
+          </div>
           <div className="composer__rail-scroll">
             <div className="essential-controls">
             <Field
@@ -1146,10 +1304,14 @@ function CreateViewComponent({
               {sizeChoices.length > 0 ? (
                 <Select
                   id="size-preset"
+                  compact
+                  describedBy={controlDescription(
+                    "size-preset", dimensionsError, sizeHint,
+                  )}
                   value={sizeKey(values.width, values.height)}
                   onChange={selectSize}
                   options={sizeChoices}
-                  placeholder="Inherit configured size"
+                  placeholder="Choose framing"
                   invalid={Boolean(dimensionsError)}
                 />
               ) : (
@@ -1201,36 +1363,19 @@ function CreateViewComponent({
             )}
             </div>
 
-            <div className="advanced">
-            <button
-              type="button"
-              className="advanced__toggle"
-              onClick={() => setAdvancedOpen((open) => !open)}
-              aria-expanded={advancedOpen}
-              aria-controls="advanced-controls"
-            >
-              <span>
-                <SlidersHorizontal size={16} aria-hidden="true" />
-                Advanced
-              </span>
-              <span className="advanced__toggle-meta">
-                <span>{defaults ? "Prefilled" : "Inherited"}</span>
-                <ChevronDown
-                  size={16}
-                  className={advancedOpen ? "rotate" : undefined}
-                  aria-hidden="true"
-                />
-              </span>
-            </button>
-
-            {advancedOpen && (
-              <div id="advanced-controls" className="advanced__panel">
+            <div id="advanced-controls">
+              <SettingsSection
+                id="settings-model"
+                title="Model & adapters"
+                summary={`${values.model.replace(/\.[^.]+$/, "") || "Service checkpoint"} · ${loraSummary}`}
+                open={openSettings.has("model")}
+                onToggle={() => toggleSettings("model")}
+              >
                 <div className="advanced-grid">
                   <Field
                     id="model"
                     label="Model"
                     inline
-                    optional
                     error={displayedError("model")}
                     hint={modelHint}
                     className="field--wide"
@@ -1238,37 +1383,21 @@ function CreateViewComponent({
                     {options ? (
                       <Select
                         id="model"
+                        compact
+                        invalid={Boolean(displayedError("model"))}
+                        describedBy={controlDescription(
+                          "model", displayedError("model"), modelHint,
+                        )}
                         value={values.model}
                         onChange={(value) => setField("model", value)}
-                        options={[
-                          { value: "", label: "Inherit active checkpoint" },
-                          // The hint is the extension alone; repeating the
-                          // whole filename only widened the menu.
-                          ...modelChoices.map((name) => ({
+                        options={modelChoices.map((name) => ({
                             value: name,
                             label: name.replace(/\.[^.]+$/, ""),
                             hint: /\.[^.]+$/.exec(name)?.[0],
-                          })),
-                        ]}
+                          }))}
                       />
                     ) : (
-                      <input
-                        id="model"
-                        type="text"
-                        value={values.model}
-                        onChange={(event) =>
-                          setField("model", event.target.value)
-                        }
-                        onBlur={() => touch("model")}
-                        placeholder="Inherit active checkpoint"
-                        spellCheck={false}
-                        aria-invalid={Boolean(displayedError("model"))}
-                        aria-describedby={controlDescription(
-                          "model",
-                          displayedError("model"),
-                          modelHint,
-                        )}
-                      />
+                      <p className="field__hint">Loading checkpoints…</p>
                     )}
                   </Field>
 
@@ -1280,12 +1409,18 @@ function CreateViewComponent({
                     hint={loraHint}
                     className="field--wide"
                   >
-                    <div className="lora-stack" id="lora-stack">
+                    <div
+                      className="lora-stack"
+                      id="lora-stack"
+                      tabIndex={-1}
+                      aria-invalid={Boolean(displayedError("loras"))}
+                      aria-describedby={controlDescription(
+                        "lora-stack", displayedError("loras"), loraHint,
+                      )}
+                    >
                       {stack.length === 0 && (
                         <p className="lora-stack__empty">
-                          {values.loras === null
-                            ? "Inheriting the adapters the service is configured with."
-                            : "No adapters — the base checkpoint renders on its own."}
+                          No adapters — the base checkpoint renders on its own.
                         </p>
                       )}
                       {stack.map((entry, index) => (
@@ -1321,8 +1456,8 @@ function CreateViewComponent({
                           <input
                             className="slider"
                             type="range"
-                            min={0}
-                            max={MAX_LORA_STRENGTH / 2}
+                            min={-MAX_LORA_STRENGTH}
+                            max={MAX_LORA_STRENGTH}
                             step={0.05}
                             value={entry.strength}
                             aria-label={`${entry.name} strength`}
@@ -1341,26 +1476,35 @@ function CreateViewComponent({
                         stack.length < MAX_LORAS && (
                           <Select
                             id="lora-add"
+                            compact
+                            ariaLabel="Add a LoRA"
                             value=""
+                            placeholder="Add a LoRA…"
                             onChange={(name) =>
                               setLoras((current) => [
                                 ...current,
                                 { name, strength: 0.5 },
                               ])
                             }
-                            options={[
-                              { value: "", label: "Add a LoRA…" },
-                              ...unusedLoras.map((name) => ({
-                                value: name,
-                                label: name.replace(/\.[^.]+$/, ""),
-                                hint: name,
-                              })),
-                            ]}
+                            options={unusedLoras.map((name) => ({
+                              value: name,
+                              label: name.replace(/\.[^.]+$/, ""),
+                              hint: /\.[^.]+$/.exec(name)?.[0],
+                            }))}
                           />
                         )}
                     </div>
                   </Field>
+                </div>
+              </SettingsSection>
 
+              <SettingsSection
+                id="settings-guidance"
+                title="Prompt guidance"
+                summary={`${values.negativePrompt.trim() ? `${values.negativePrompt.trim()} · ` : ""}CFG ${values.cfg || "loading"} · ${guidanceSummary}`}
+                open={openSettings.has("guidance")}
+                onToggle={() => toggleSettings("guidance")}
+              >
                   <fieldset className="control-group field--wide">
                     <legend>
                       Negative prompt
@@ -1385,15 +1529,17 @@ function CreateViewComponent({
                     error={displayedError("negativePrompt")}
                     className="field--wide"
                   >
-                    <textarea
+                    <input
                       id="negative-prompt"
-                      rows={2}
-                      value={values.negativePrompt}
+                      type="text"
+                      value={values.negativePrompt.replace(/[\r\n]+/g, ", ")}
                       onChange={(event) =>
                         setField("negativePrompt", event.target.value)
                       }
+                      onFocus={prefillNegativePrompt}
                       onBlur={() => touch("negativePrompt")}
-                      placeholder="Artifacts, text, blur..."
+                      onPaste={handleNegativePromptPaste}
+                      placeholder={NEGATIVE_PROMPT_SUGGESTION}
                       aria-invalid={Boolean(
                         displayedError("negativePrompt"),
                       )}
@@ -1408,7 +1554,6 @@ function CreateViewComponent({
                     id="cfg"
                     label="CFG"
                     inline
-                    optional
                     error={displayedError("cfg")}
                     hint="Must be 1 when negative guidance is enabled."
                   >
@@ -1421,7 +1566,7 @@ function CreateViewComponent({
                       value={values.cfg}
                       onChange={(event) => setField("cfg", event.target.value)}
                       onBlur={() => touch("cfg")}
-                      placeholder="Inherit"
+                      placeholder="Required"
                       aria-invalid={Boolean(displayedError("cfg"))}
                       aria-describedby={controlDescription(
                         "cfg",
@@ -1435,9 +1580,8 @@ function CreateViewComponent({
                     id="negative-guidance-strength"
                     label="Strength"
                     inline
-                    optional
                     error={displayedError("negativeGuidanceStrength")}
-                    hint="Negative guidance strength, 0–1. A blank negative prompt inherits the service value."
+                    hint="Negative guidance strength, 0–1. Values above zero require a negative prompt."
                   >
                     <input
                       id="negative-guidance-strength"
@@ -1454,14 +1598,14 @@ function CreateViewComponent({
                         )
                       }
                       onBlur={() => touch("negativeGuidanceStrength")}
-                      placeholder="Inherit"
+                      placeholder="Required"
                       aria-invalid={Boolean(
                         displayedError("negativeGuidanceStrength"),
                       )}
                       aria-describedby={controlDescription(
                         "negative-guidance-strength",
                         displayedError("negativeGuidanceStrength"),
-                        "Range 0–1. Blank negative prompt inherits the service value.",
+                        "Range 0–1. Values above zero require a negative prompt.",
                       )}
                     />
                   </Field>
@@ -1470,7 +1614,6 @@ function CreateViewComponent({
                     id="negative-guidance-steps"
                     label="Lead steps"
                     inline
-                    optional
                     error={displayedError("negativeGuidanceSteps")}
                     hint="How many leading sampling steps evaluate negative guidance."
                   >
@@ -1486,23 +1629,34 @@ function CreateViewComponent({
                         setField("negativeGuidanceSteps", event.target.value)
                       }
                       onBlur={() => touch("negativeGuidanceSteps")}
-                      placeholder="Inherit"
+                      placeholder="Required"
                       aria-invalid={Boolean(
                         displayedError("negativeGuidanceSteps"),
                       )}
                       aria-describedby={controlDescription(
                         "negative-guidance-steps",
                         displayedError("negativeGuidanceSteps"),
+                        "How many leading sampling steps evaluate negative guidance.",
                       )}
                     />
                   </Field>
 
                     </div>
                   </fieldset>
+              </SettingsSection>
 
-                  <Field id="sampler" label="Sampler" inline optional>
+              <SettingsSection
+                id="settings-output"
+                title="Sampling & output"
+                summary={`${values.sampler || "Loading sampler"} / ${values.scheduler || "loading schedule"} · Review ${values.anatomyReview ? "on" : "off"}`}
+                open={openSettings.has("output")}
+                onToggle={() => toggleSettings("output")}
+              >
+                <div className="advanced-grid">
+                  <Field id="sampler" label="Sampler" inline>
                     <Select
                       id="sampler"
+                      compact
                       value={values.sampler}
                       onChange={(value) =>
                         setField(
@@ -1510,19 +1664,17 @@ function CreateViewComponent({
                           value as GenerationFormValues["sampler"],
                         )
                       }
-                      options={[
-                        { value: "", label: "Inherit" },
-                        ...SAMPLERS.map((sampler) => ({
+                      options={SAMPLERS.map((sampler) => ({
                           value: sampler,
                           label: sampler,
-                        })),
-                      ]}
+                        }))}
                     />
                   </Field>
 
-                  <Field id="scheduler" label="Scheduler" inline optional>
+                  <Field id="scheduler" label="Scheduler" inline>
                     <Select
                       id="scheduler"
+                      compact
                       value={values.scheduler}
                       onChange={(value) =>
                         setField(
@@ -1530,13 +1682,10 @@ function CreateViewComponent({
                           value as GenerationFormValues["scheduler"],
                         )
                       }
-                      options={[
-                        { value: "", label: "Inherit" },
-                        ...SCHEDULERS.map((scheduler) => ({
+                      options={SCHEDULERS.map((scheduler) => ({
                           value: scheduler,
                           label: scheduler,
-                        })),
-                      ]}
+                        }))}
                     />
                   </Field>
 
@@ -1594,37 +1743,11 @@ function CreateViewComponent({
                     />
                   </Field>
                 </div>
-              </div>
-            )}
+              </SettingsSection>
             </div>
           </div>
         </aside>
       </form>
-      {descriptionDialog.open && (
-        <ImageDescriptionDialog
-          session={descriptionDialog}
-          hasPrompt={Boolean(values.prompt.trim())}
-          onClose={() =>
-            setDescriptionDialog((current) => ({
-              ...current,
-              open: false,
-            }))
-          }
-          onFile={(file) => void describeFile(file)}
-          onDescriptionChange={(description) =>
-            setDescriptionDialog((current) => ({
-              ...current,
-              description,
-            }))
-          }
-          onRetry={() => {
-            if (descriptionDialog.file) {
-              void describeFile(descriptionDialog.file);
-            }
-          }}
-          onUse={useImageDescription}
-        />
-      )}
     </div>
   );
 }
@@ -1641,6 +1764,8 @@ export const CreateView = memo(
     Boolean(previous.statusError) === Boolean(next.statusError) &&
     previous.remix?.token === next.remix?.token &&
     previous.onRemixHandled === next.onRemixHandled &&
+    previous.onDraftChange === next.onDraftChange &&
+    previous.onDraftFlush === next.onDraftFlush &&
     previous.onAccepted === next.onAccepted &&
     previous.onNotify === next.onNotify,
 );

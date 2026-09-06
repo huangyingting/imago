@@ -12,8 +12,6 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from ..conv3d_compat import conv3d_forward
-
 
 class CausalConv3d(nn.Conv3d):
     """Conv3d with causal zero padding along the temporal axis."""
@@ -22,10 +20,6 @@ class CausalConv3d(nn.Conv3d):
         super().__init__(*args, **kwargs)
         self._padding = 2 * self.padding[0]
         self.padding = (0, self.padding[1], self.padding[2])
-
-    def _conv_forward(self, input, weight, bias):
-        out = conv3d_forward(self, input, weight, bias)
-        return super()._conv_forward(input, weight, bias) if out is None else out
 
     def forward(self, x: Tensor) -> Tensor:
         if self._padding > 0:

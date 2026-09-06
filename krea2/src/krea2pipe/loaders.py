@@ -55,12 +55,17 @@ def _resolve_weight_only_fp8_backend(
         WEIGHT_ONLY_FP8_BACKENDS,
         device_supports_marlin,
     )
-    from .quantization import conversion_fits_device
-
+    from .native_fp8 import device_supports_native_fp8
     if requested not in WEIGHT_ONLY_FP8_BACKENDS:
         raise ValueError(f"unsupported weight-only FP8 backend {requested!r}")
     if requested == "convert":
         return requested
+    if requested == "native":
+        if device_supports_native_fp8(device, dtype):
+            return requested
+        raise RuntimeError(
+            f"native FP8 is not supported on {torch.device(device)} with {dtype}"
+        )
     if requested == "marlin":
         if dtype not in {torch.float16, torch.bfloat16}:
             raise RuntimeError(
@@ -71,17 +76,8 @@ def _resolve_weight_only_fp8_backend(
         raise RuntimeError(
             f"Marlin FP8 is not supported on {torch.device(device)} with {dtype}"
         )
-    if conversion_fits_device(
-        device,
-        converted_bytes,
-        available_bytes=available_bytes,
-    ):
-        return "convert"
-    if (
-        dtype in {torch.float16, torch.bfloat16}
-        and device_supports_marlin(device, dtype)
-    ):
-        return "marlin"
+    if device_supports_native_fp8(device, dtype):
+        return "native"
     return "convert"
 
 
@@ -283,9 +279,21 @@ def load_dit(
 
     uses_float8 = checkpoint.kind == "fp8"
     converted_bytes = checkpoint.converted_nbytes(dtype)
+    native_auto = (
+        uses_float8
+        and fp8_backend == "auto"
+        and _resolve_weight_only_fp8_backend(
+            fp8_backend,
+            device,
+            dtype,
+            converted_bytes,
+            available_bytes=0,
+        )
+        == "native"
+    )
     reservation = (
         try_reserve_conversion(device, converted_bytes)
-        if uses_float8 and fp8_backend == "auto"
+        if uses_float8 and fp8_backend == "auto" and not native_auto
         else None
     )
     try:
@@ -318,12 +326,12 @@ def load_dit(
             sd,
             dtype,
             device,
-            preserve_float8=backend == "marlin",
+            preserve_float8=backend in {"native", "marlin"},
         )
     finally:
         if reservation is not None:
             reservation.release()
-    if backend == "marlin":
+    if backend in {"native", "marlin"}:
         model._fp8_load_plan = FP8LoadPlan(
             backend,
             dtype,
@@ -354,13 +362,24 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
     plan = getattr(model, "_fp8_load_plan", None)
     if plan is None:
         return
-    from .marlin import convert_fp8_linears
     from .quantization import FLOAT8_DTYPES
 
-    conversion = convert_fp8_linears(model, plan.dtype, plan.scales)
-    if not conversion.converted:
+    if plan.backend == "native":
+        from .native_fp8 import convert_native_fp8_linears
+
+        conversion = convert_native_fp8_linears(model, plan.dtype, plan.scales)
+        backend_name = "native"
+        skipped = conversion.skipped
+    else:
+        from .marlin import convert_fp8_linears
+
+        conversion = convert_fp8_linears(model, plan.dtype, plan.scales)
+        backend_name = "Marlin"
+        skipped = conversion.skipped_unaligned
+    if not conversion.converted and not skipped:
         raise RuntimeError(
-            "Marlin FP8 selected but no compatible Krea2 linear layers were found"
+            f"{backend_name} FP8 selected but no compatible Krea2 linear layers "
+            "were found"
         )
     remaining = [
         name
@@ -371,12 +390,17 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
         raise RuntimeError(
             f"Krea2 FP8 parameters were not converted: {remaining[:3]}"
         )
-    model.to(dtype=plan.dtype)
-    model._uses_marlin = True
+    if plan.backend == "native":
+        if conversion.converted:
+            model._uses_native_fp8 = True
+    else:
+        model.to(dtype=plan.dtype)
+        model._uses_marlin = True
     logger.info(
-        "Krea2 FP8 backend: Marlin (%d linears, %d compute-dtype fallbacks)",
+        "Krea2 FP8 backend: %s (%d linears, %d compute-dtype fallbacks)",
+        backend_name,
         conversion.converted,
-        len(conversion.skipped_unaligned),
+        len(skipped),
     )
 
 

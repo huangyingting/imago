@@ -56,6 +56,30 @@ afterEach(() => {
 });
 
 describe("image description", () => {
+  it("closes inline on Escape and restores focus without intercepting paste elsewhere", async () => {
+    const describeImage = vi.spyOn(api, "describeImage");
+    const harness = render(view());
+    await harness.act(async () => { await Promise.resolve(); });
+    const trigger = harness.container.querySelector<HTMLButtonElement>(".field__label-action");
+    await harness.act(() => { trigger?.click(); });
+    const outsidePaste = clipboardEvent(new File(["pixels"], "outside.png", { type: "image/png" }));
+    await harness.act(() => { document.dispatchEvent(outsidePaste); });
+    expect(outsidePaste.defaultPrevented).toBe(false);
+    expect(describeImage).not.toHaveBeenCalled();
+    expect(document.body.classList.contains("modal-open")).toBe(false);
+    await harness.act(() => {
+      harness.container.querySelector("#image-description")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    await harness.act(() => new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve()),
+    ));
+    expect(harness.container.querySelector("#image-description")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    harness.unmount();
+  });
+
   it("uploads a chosen image and uses the editable Qwen result as the prompt", async () => {
     const describeImage = vi.spyOn(api, "describeImage").mockResolvedValue({
       description:
@@ -74,8 +98,10 @@ describe("image description", () => {
         ?.click();
     });
     expect(
-      document.querySelector('[role="dialog"]')?.textContent,
+      harness.container.querySelector("#image-description")?.textContent,
     ).toContain("Paste an image here");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.classList.contains("modal-open")).toBe(false);
 
     const file = new File(["pixels"], "reference.png", {
       type: "image/png",
@@ -117,7 +143,7 @@ describe("image description", () => {
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toContain("cobalt ceramic vessel");
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(harness.container.querySelector("#image-description")).toBeNull();
     harness.unmount();
   });
 
