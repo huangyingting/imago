@@ -3,6 +3,7 @@ import type {
   Job,
   JobSubmission,
   JobSubmitParams,
+  GenerationTemplateSettings,
   LoraSelection,
   Sampler,
   Scheduler,
@@ -74,6 +75,11 @@ export type GenerationErrors = Partial<Record<GenerationField, string>>;
 export interface GenerationValidation {
   errors: GenerationErrors;
   payload: JobSubmission | null;
+}
+
+export interface GenerationSettingsValidation {
+  errors: GenerationErrors;
+  settings: GenerationTemplateSettings | null;
 }
 
 export interface GenerationRemix {
@@ -651,4 +657,82 @@ export function validateGenerationForm(
     payload.output = { subdir };
   }
   return { errors, payload };
+}
+
+export function validateGenerationSettings(
+  values: GenerationFormValues,
+): GenerationSettingsValidation {
+  const validation = validateGenerationForm({
+    ...values,
+    // A recipe may intentionally leave the prompt empty. Parameter
+    // validation should not invent a prompt requirement.
+    prompt: values.prompt.trim() || "recipe settings",
+  });
+  const errors = { ...validation.errors };
+  if (!values.width.trim() || !values.height.trim()) {
+    errors.dimensions =
+      "Choose a framing before saving reusable settings.";
+  }
+  if (!values.model.trim()) {
+    errors.model = "Select a model before saving reusable settings.";
+  }
+  if (!values.sampler) {
+    errors.sampler = "Select a sampler before saving reusable settings.";
+  }
+  if (!values.scheduler) {
+    errors.scheduler = "Select a scheduler before saving reusable settings.";
+  }
+  if (!values.cfg.trim()) {
+    errors.cfg = "Set CFG before saving reusable settings.";
+  }
+  if (!values.negativeGuidanceStrength.trim()) {
+    errors.negativeGuidanceStrength =
+      "Set guidance strength before saving reusable settings.";
+  }
+  if (!values.negativeGuidanceSteps.trim()) {
+    errors.negativeGuidanceSteps =
+      "Set guidance steps before saving reusable settings.";
+  }
+  if (
+    Number(values.negativeGuidanceStrength) > 0 &&
+    !values.negativePrompt.trim()
+  ) {
+    errors.negativePrompt =
+      "Add a negative prompt when negative guidance is enabled.";
+  }
+  if (values.loras === null) {
+    errors.loras =
+      "Load the current LoRA stack before saving reusable settings.";
+  }
+  if (Object.keys(errors).length > 0 || !validation.payload) {
+    return { errors, settings: null };
+  }
+  const params = validation.payload.params ?? {};
+  return {
+    errors,
+    settings: {
+      params: {
+        seed: params.seed ?? "random",
+        width: params.width ?? Number(values.width),
+        height: params.height ?? Number(values.height),
+        steps: params.steps ?? Number(values.steps),
+        model: values.model.trim(),
+        negative_prompt: values.negativePrompt.trim(),
+        negative_guidance_strength:
+          params.negative_guidance_strength ??
+          Number(values.negativeGuidanceStrength),
+        negative_guidance_steps:
+          params.negative_guidance_steps ??
+          Number(values.negativeGuidanceSteps),
+        cfg: params.cfg ?? Number(values.cfg),
+        sampler: values.sampler as Sampler,
+        scheduler: values.scheduler as Scheduler,
+        anatomy_review: values.anatomyReview,
+        loras: (values.loras ?? []).map((entry) => ({ ...entry })),
+      },
+      output: {
+        subdir: validation.payload.output?.subdir ?? "",
+      },
+    },
+  };
 }

@@ -51,6 +51,8 @@ from .profiles import (
 
 __all__ = [
     "AppliedProfile",
+    "AppliedGenerationDefaults",
+    "apply_generation_defaults",
     "apply_pipeline_profile",
     "config_options",
     "load_config",
@@ -59,6 +61,22 @@ __all__ = [
     "render_effective_config",
     "write_config_template",
 ]
+
+_GENERATION_DEFAULT_KEYS = {
+    "seed": "seed",
+    "width": "width",
+    "height": "height",
+    "steps": "steps",
+    "model": "dit-model",
+    "negative_prompt": "negative-prompt",
+    "negative_guidance_strength": "negative-guidance-strength",
+    "negative_guidance_steps": "negative-guidance-steps",
+    "cfg": "cfg",
+    "sampler": "sampler",
+    "scheduler": "scheduler",
+    "anatomy_review": "anatomy-review",
+    "loras": "loras",
+}
 
 _TEMPLATE_SKIP = {
     "help",
@@ -566,6 +584,14 @@ class AppliedProfile:
     removed_pipeline_keys: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class AppliedGenerationDefaults:
+    """Result of atomically replacing the UI-managed generation defaults."""
+
+    path: Path
+    backup: Path
+
+
 def _render_mapping(
     values: dict[str, Any],
     overrides: dict[str, Any] | None = None,
@@ -580,6 +606,64 @@ def _render_mapping(
         for key, value in overrides.items():
             lines.append(f"{key} = {_toml_value(value)}")
     return "\n".join(lines) + "\n"
+
+
+def apply_generation_defaults(
+    path: str | os.PathLike[str],
+    valid: dict[str, str],
+    params: dict[str, Any],
+) -> AppliedGenerationDefaults:
+    """Atomically replace the UI-managed generation defaults in one TOML.
+
+    Named recipes are intentionally not stored here: unlike the service
+    configuration they may contain prompts, and ``prompt`` is CLI-only by
+    design. Only the recipe's validated generation parameters become durable
+    defaults.
+    """
+    unknown = set(params) - _GENERATION_DEFAULT_KEYS.keys()
+    if unknown:
+        raise ValueError(
+            f"unknown generation default: {sorted(unknown)[0]}"
+        )
+    file = Path(path).expanduser()
+    raw = _read(file)
+    overrides = raw.pop("pipeline-overrides", {})
+    if not isinstance(overrides, dict):
+        raise ValueError("pipeline-overrides must be a table")
+
+    managed_keys = set(_GENERATION_DEFAULT_KEYS.values())
+    for key in managed_keys:
+        raw.pop(key, None)
+        overrides.pop(key, None)
+    for api_key, value in params.items():
+        key = _GENERATION_DEFAULT_KEYS[api_key]
+        target = overrides if key in PROFILE_MANAGED_KEYS else raw
+        target[key] = value
+
+    rendered = _render_mapping(raw, overrides)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    mode = file.stat().st_mode
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{file.stem}.",
+        suffix=".defaults.tmp.toml",
+        dir=file.parent,
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(rendered)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, mode)
+        load_config(str(temporary), valid)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup = file.with_name(f"{file.name}.bak.{stamp}")
+        shutil.copy2(file, backup)
+        os.replace(temporary, file)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return AppliedGenerationDefaults(path=file, backup=backup)
 
 
 def apply_pipeline_profile(

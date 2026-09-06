@@ -807,6 +807,17 @@ def _render_next_submitted(
     return True
 
 
+def _generation_config_snapshot(cfg: WorkflowConfig) -> WorkflowConfig:
+    """Copy generation settings without racing a live defaults update."""
+    lock = getattr(cfg, "_generation_defaults_lock", None)
+    context = lock if lock is not None else nullcontext()
+    with context:
+        return replace(
+            cfg,
+            loras=[list(entry) for entry in cfg.loras],
+        )
+
+
 def _render_pending(
     cfg: WorkflowConfig,
     queue: batch.SourceQueue,
@@ -841,14 +852,17 @@ def _render_pending(
         # Models and compiled graphs are cached process-wide, so everything
         # after the first image skips loading and compilation.
         offset = prompt.seed_offset
+        current_cfg = _generation_config_snapshot(cfg)
         render_cfg = replace(
-            cfg,
+            current_cfg,
             prompt=prompt.text,
-            seed=(cfg.seed + offset) & MAX_SEED,
-            tiled_redraw_seed=(cfg.tiled_redraw_seed + offset) & MAX_SEED,
+            seed=(current_cfg.seed + offset) & MAX_SEED,
+            tiled_redraw_seed=(
+                current_cfg.tiled_redraw_seed + offset
+            ) & MAX_SEED,
             seedvr2=replace(
-                cfg.seedvr2,
-                seed=(cfg.seedvr2.seed + offset) & MAX_SEEDVR2,
+                current_cfg.seedvr2,
+                seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2,
             ),
         )
         if runtime is not None:
@@ -1067,19 +1081,18 @@ def _render_theme(
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
 ) -> int:
+    initial_cfg = _generation_config_snapshot(cfg)
     progress = batch.ThemeProgress(
-        cfg.state_dir,
+        initial_cfg.state_dir,
         theme,
-        {"base": cfg.seed, "tiled_redraw": cfg.tiled_redraw_seed, "seedvr2": cfg.seedvr2.seed},
-        cfg.theme_system_prompt,
+        {
+            "base": initial_cfg.seed,
+            "tiled_redraw": initial_cfg.tiled_redraw_seed,
+            "seedvr2": initial_cfg.seedvr2.seed,
+        },
+        initial_cfg.theme_system_prompt,
     )
     seeds = progress.seeds
-    theme_cfg = replace(
-        cfg,
-        seed=seeds["base"],
-        tiled_redraw_seed=seeds["tiled_redraw"],
-        seedvr2=replace(cfg.seedvr2, seed=seeds["seedvr2"]),
-    )
     index = progress.next_index
     target = "unbounded" if prompt_count == 0 else str(prompt_count)
     print(f"theme queue: {index} completed, target {target}", flush=True)
@@ -1096,6 +1109,13 @@ def _render_theme(
             runtime,
         ):
             continue
+        current_cfg = _generation_config_snapshot(cfg)
+        theme_cfg = replace(
+            current_cfg,
+            seed=seeds["base"],
+            tiled_redraw_seed=seeds["tiled_redraw"],
+            seedvr2=replace(current_cfg.seedvr2, seed=seeds["seedvr2"]),
+        )
         prompt_seed = (theme_cfg.seed + index) & MAX_SEED
         if runtime is not None:
             runtime.begin(
@@ -1508,10 +1528,12 @@ def main(argv: list[str] | None = None) -> int:
                         cfg,
                         labels=LabelStore(cfg.state_dir),
                         image_describer=lambda data, content_type: describe_image(
-                            cfg,
+                            _generation_config_snapshot(cfg),
                             data,
                             content_type,
                         ),
+                        config_path=args.config,
+                        config_valid=config_options(build_config_parser()),
                     )
                 )
             if runtime is not None:
