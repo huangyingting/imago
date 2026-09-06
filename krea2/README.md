@@ -1074,6 +1074,23 @@ transformed ancestor becomes the containing block for `position: fixed`, which
 otherwise anchored a dialog to the scrolled page instead of the viewport and
 stretched it to the full height of the gallery.
 
+The Studio treats reusable generation setups as **recipes**, not as another
+advanced-settings subsection. A compact recipe bar spans the prompt canvas and
+settings inspector: selecting one restores its prompt, framing, step count,
+checkpoint, LoRA stack, guidance, sampler, scheduler, anatomy review, and job
+output folder. **Save as** captures the current canvas under a new name;
+**Update** appears only after a selected recipe has changed; delete and
+**Make default** both use inline confirmation rather than surprise actions.
+The latter atomically writes the validated generation parameters to
+`[pipeline-overrides]` in the active TOML, creates a timestamped sibling
+backup, and updates the live `WorkflowConfig`, so the next submitted job or
+source render uses the new settings without a restart. Prompts and submitted
+job output folders remain recipe-level: a prompt is deliberately CLI-only in
+the service config, and rewriting the source/theme output layout would be an
+unrelated side effect. Recipes themselves live in
+`state-dir/generation-templates.json`, written via a sibling temporary file,
+because they are user data rather than service topology.
+
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
 is pushed past the clipped edge of the dialog, and the group dividers give way
@@ -1251,6 +1268,11 @@ with the previous code and configuration before restarting the old service.
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
 | `GET /v1/defaults` | Effective generation parameters the service applies when a request omits them, plus an `options` block listing the aspect-ratio framings, installed diffusion checkpoints, and installed LoRAs this deployment can offer; HTTP 404 when no job config is loaded |
+| `PUT /v1/defaults` | Atomically replace the UI-managed generation settings in the active TOML, create a timestamped backup, and update the live defaults for subsequent renders |
+| `GET /v1/templates` | List named generation recipes stored under the state directory |
+| `POST /v1/templates` | Save a named recipe containing an optional prompt and a complete validated generation setup |
+| `PUT /v1/templates/{id}` | Replace a recipe while retaining its stable id and creation timestamp |
+| `DELETE /v1/templates/{id}` | Delete a named recipe |
 | `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |

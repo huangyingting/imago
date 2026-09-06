@@ -170,7 +170,7 @@ def _loras(value: object) -> tuple[tuple[str, float], ...]:
     return tuple(stack)
 
 
-def _output_subdir(value: object) -> str:
+def normalize_output_subdir(value: object) -> str:
     if value is None:
         return ""
     if not isinstance(value, dict):
@@ -749,7 +749,7 @@ class SubmittedJobQueue:
             )
         normalized = self._normalize_prompt(payload.get("prompt"))
         parameters = JobParameters.from_json(payload.get("params"))
-        output_subdir = _output_subdir(payload.get("output"))
+        output_subdir = normalize_output_subdir(payload.get("output"))
         config_snapshot = None
         if base_config is not None:
             config_snapshot = _snapshot_config(
@@ -1047,7 +1047,7 @@ class SubmittedJobQueue:
                 f"unsupported submitted-job request schema {schema_version}"
             )
         parameters = JobParameters.from_json(request.get("params"))
-        output_subdir = _output_subdir(request.get("output"))
+        output_subdir = normalize_output_subdir(request.get("output"))
         result = (
             json.loads(row["result_json"])
             if row["result_json"] is not None

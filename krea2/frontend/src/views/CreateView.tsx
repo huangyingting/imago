@@ -1,4 +1,6 @@
 import {
+  BookmarkPlus,
+  Check,
   ChevronDown,
   CircleAlert,
   Dices,
@@ -6,14 +8,17 @@ import {
   Info,
   LoaderCircle,
   RotateCcw,
+  Save,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import {
   memo,
   type ClipboardEvent,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   useEffect,
   useMemo,
@@ -49,10 +54,13 @@ import {
   type GenerationFormValues,
   type PendingGenerationRemix,
   validateGenerationForm,
+  validateGenerationSettings,
 } from "../lib/generation";
 import type {
   ComposerOptions,
   GenerationDefaults,
+  GenerationTemplate,
+  GenerationTemplateDraft,
   Job,
   LoraSelection,
   ServiceStatus,
@@ -130,6 +138,31 @@ function formFromDefaults(
     // A service that reports its stack hands the composer an editable copy;
     // an older one leaves null so the stack is inherited untouched.
     loras: params.loras ? params.loras.map((entry) => ({ ...entry })) : null,
+  };
+}
+
+function formFromTemplate(
+  current: GenerationFormValues,
+  template: GenerationTemplate,
+): GenerationFormValues {
+  const params = template.params;
+  return {
+    ...current,
+    prompt: template.prompt,
+    width: String(params.width),
+    height: String(params.height),
+    steps: String(clampSteps(params.steps)),
+    seed: String(params.seed),
+    model: params.model,
+    negativePrompt: params.negative_prompt,
+    cfg: String(params.cfg),
+    sampler: params.sampler,
+    scheduler: params.scheduler,
+    negativeGuidanceStrength: String(params.negative_guidance_strength),
+    negativeGuidanceSteps: String(params.negative_guidance_steps),
+    anatomyReview: params.anatomy_review,
+    outputSubdir: template.output.subdir,
+    loras: params.loras.map((entry) => ({ ...entry })),
   };
 }
 
@@ -223,6 +256,16 @@ function CreateViewComponent({
   );
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
+  const [templates, setTemplates] = useState<GenerationTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [templateEditorOpen, setTemplateEditorOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [templateDescription, setTemplateDescription] = useState("");
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [confirmingTemplateAction, setConfirmingTemplateAction] = useState<
+    "defaults" | "delete" | null
+  >(null);
   const [advancedOpen, setAdvancedOpen] = useState(Boolean(initialRemix));
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
@@ -240,6 +283,10 @@ function CreateViewComponent({
   });
   const descriptionRequestRef = useRef(0);
   const validation = useMemo(() => validateGenerationForm(values), [values]);
+  const settingsValidation = useMemo(
+    () => validateGenerationSettings(values),
+    [values],
+  );
   const formRef = useRef<HTMLFormElement>(null);
   const sizes = options?.sizes ?? [];
   const selectedSize = matchingSize(sizes, values.width, values.height);
@@ -269,6 +316,17 @@ function CreateViewComponent({
       .catch(() => {
         // An older service has no defaults endpoint; blank fields still
         // inherit whatever the service is configured with.
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .templates(controller.signal)
+      .then((response) => setTemplates(response.templates))
+      .catch(() => {
+        // An older service simply has no recipe shelf.
       });
     return () => controller.abort();
   }, []);
@@ -432,6 +490,197 @@ function CreateViewComponent({
     setSubmitError(null);
   };
 
+  const selectedTemplate =
+    templates.find((template) => template.id === selectedTemplateId) ?? null;
+  const selectedTemplateForm = selectedTemplate
+    ? formFromTemplate(INITIAL_GENERATION_FORM, selectedTemplate)
+    : null;
+  const templateDirty =
+    selectedTemplateForm !== null &&
+    JSON.stringify(selectedTemplateForm) !== JSON.stringify(values);
+
+  const revealSettingsErrors = () => {
+    setAttempted(true);
+    if (
+      Object.keys(settingsValidation.errors).some((field) =>
+        ADVANCED_FIELDS.has(field as GenerationField),
+      )
+    ) {
+      setAdvancedOpen(true);
+    }
+    window.requestAnimationFrame(() => {
+      formRef.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+    });
+  };
+
+  const templateDraft = (
+    name: string,
+    description: string,
+  ): GenerationTemplateDraft | null => {
+    if (!settingsValidation.settings) {
+      revealSettingsErrors();
+      return null;
+    }
+    return {
+      name,
+      description,
+      prompt: values.prompt.trim(),
+      ...settingsValidation.settings,
+    };
+  };
+
+  const selectTemplate = (templateId: string) => {
+    setSelectedTemplateId(templateId);
+    setConfirmingTemplateAction(null);
+    setTemplateError(null);
+    const template = templates.find((item) => item.id === templateId);
+    if (!template) {
+      return;
+    }
+    editedRef.current = true;
+    setValues((current) => formFromTemplate(current, template));
+    setTouched(new Set());
+    setAttempted(false);
+  };
+
+  const createTemplate = async (name: string, description: string) => {
+    const draft = templateDraft(name, description);
+    if (!draft) {
+      return;
+    }
+    setTemplateBusy(true);
+    setTemplateError(null);
+    try {
+      const response = await api.createTemplate(draft);
+      setTemplates((current) =>
+        [...current, response.template].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        ),
+      );
+      setSelectedTemplateId(response.template.id);
+      setTemplateEditorOpen(false);
+      setTemplateName("");
+      setTemplateDescription("");
+      onNotify({
+        tone: "success",
+        title: "Recipe saved",
+        description: `${response.template.name} is ready to reuse.`,
+      });
+    } catch (error) {
+      setTemplateError(errorMessage(error));
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
+
+  const saveTemplateOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+      return;
+    }
+    event.preventDefault();
+    if (templateBusy || !templateName.trim()) {
+      return;
+    }
+    void createTemplate(
+      templateName.trim(),
+      templateDescription.trim(),
+    );
+  };
+
+  const updateTemplate = async () => {
+    if (!selectedTemplate) {
+      return;
+    }
+    const draft = templateDraft(
+      selectedTemplate.name,
+      selectedTemplate.description,
+    );
+    if (!draft) {
+      return;
+    }
+    setTemplateBusy(true);
+    try {
+      const response = await api.updateTemplate(selectedTemplate.id, draft);
+      setTemplates((current) =>
+        current.map((item) =>
+          item.id === response.template.id ? response.template : item,
+        ),
+      );
+      onNotify({
+        tone: "success",
+        title: "Recipe updated",
+        description: `${response.template.name} now matches the canvas.`,
+      });
+    } catch (error) {
+      onNotify({
+        tone: "error",
+        title: "Could not update recipe",
+        description: errorMessage(error),
+      });
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
+
+  const deleteTemplate = async () => {
+    if (!selectedTemplate) {
+      return;
+    }
+    setTemplateBusy(true);
+    try {
+      await api.deleteTemplate(selectedTemplate.id);
+      setTemplates((current) =>
+        current.filter((item) => item.id !== selectedTemplate.id),
+      );
+      setSelectedTemplateId("");
+      setConfirmingTemplateAction(null);
+      onNotify({
+        tone: "success",
+        title: "Recipe deleted",
+        description: `${selectedTemplate.name} was removed.`,
+      });
+    } catch (error) {
+      onNotify({
+        tone: "error",
+        title: "Could not delete recipe",
+        description: errorMessage(error),
+      });
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
+
+  const applyAsDefaults = async () => {
+    if (!settingsValidation.settings) {
+      revealSettingsErrors();
+      setConfirmingTemplateAction(null);
+      return;
+    }
+    setTemplateBusy(true);
+    try {
+      const response = await api.applyDefaults(settingsValidation.settings);
+      setDefaults(response);
+      setOptions(response.options ?? null);
+      setConfirmingTemplateAction(null);
+      onNotify({
+        tone: "success",
+        title: "Generation defaults updated",
+        description:
+          "New jobs and source renders now use these settings. A TOML backup was created.",
+      });
+    } catch (error) {
+      onNotify({
+        tone: "error",
+        title: "Could not update defaults",
+        description: errorMessage(error),
+      });
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
+
   const advancedHasErrors = (errors: GenerationErrors) =>
     Object.keys(errors).some((field) =>
       ADVANCED_FIELDS.has(field as GenerationField),
@@ -568,6 +817,201 @@ function CreateViewComponent({
         noValidate
         ref={formRef}
       >
+        <section className="recipe-bar panel" aria-label="Generation recipes">
+          <div className="recipe-bar__identity">
+            <span className="recipe-bar__mark">
+              <BookmarkPlus size={17} aria-hidden="true" />
+            </span>
+            <div>
+              <strong>Recipe</strong>
+              <span>Prompt + every generation setting</span>
+            </div>
+          </div>
+          <div className="recipe-bar__picker">
+            <Select
+              id="generation-recipe"
+              value={selectedTemplateId}
+              onChange={selectTemplate}
+              placeholder="Current canvas"
+              options={[
+                { value: "", label: "Current canvas", hint: "Unsaved" },
+                ...templates.map((template) => ({
+                  value: template.id,
+                  label: template.name,
+                  hint: template.description || "Saved recipe",
+                })),
+              ]}
+            />
+            {selectedTemplate && (
+              <span
+                className={`recipe-bar__state ${
+                  templateDirty ? "is-dirty" : ""
+                }`}
+              >
+                {templateDirty ? "Modified" : "Saved"}
+              </span>
+            )}
+          </div>
+          <div className="recipe-bar__actions">
+            {confirmingTemplateAction === "delete" && selectedTemplate ? (
+              <div className="recipe-bar__confirm" role="alert">
+                <span>Delete {selectedTemplate.name}?</span>
+                <button
+                  type="button"
+                  className="button button--danger button--small"
+                  onClick={deleteTemplate}
+                  disabled={templateBusy}
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setConfirmingTemplateAction(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : confirmingTemplateAction === "defaults" ? (
+              <div className="recipe-bar__confirm" role="alert">
+                <span>Use these settings for every future render?</span>
+                <button
+                  type="button"
+                  className="button button--primary button--small"
+                  onClick={applyAsDefaults}
+                  disabled={templateBusy}
+                >
+                  Apply
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setConfirmingTemplateAction(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <>
+                {selectedTemplate && (
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    onClick={updateTemplate}
+                    disabled={templateBusy || !templateDirty}
+                  >
+                    <Save size={15} aria-hidden="true" />
+                    Update
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  onClick={() => {
+                    setTemplateError(null);
+                    setTemplateName(
+                      selectedTemplate ? `${selectedTemplate.name} copy` : "",
+                    );
+                    setTemplateDescription("");
+                    setTemplateEditorOpen(true);
+                    setConfirmingTemplateAction(null);
+                  }}
+                  disabled={templateBusy}
+                >
+                  <BookmarkPlus size={15} aria-hidden="true" />
+                  Save as
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  onClick={() => setConfirmingTemplateAction("defaults")}
+                  disabled={templateBusy}
+                >
+                  <Check size={15} aria-hidden="true" />
+                  Make default
+                </button>
+                {selectedTemplate && (
+                  <button
+                    type="button"
+                    className="icon-button recipe-bar__delete"
+                    onClick={() => setConfirmingTemplateAction("delete")}
+                    disabled={templateBusy}
+                    aria-label={`Delete ${selectedTemplate.name}`}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+          {templateEditorOpen && (
+            <div className="recipe-bar__editor">
+              <div className="recipe-bar__editor-copy">
+                <strong>Save current canvas</strong>
+                <span>Prompt, framing, model, LoRAs, and output settings.</span>
+              </div>
+              <label className="recipe-bar__editor-field">
+                <span>Name</span>
+                <input
+                  autoFocus
+                  value={templateName}
+                  maxLength={80}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                  onKeyDown={saveTemplateOnEnter}
+                  placeholder="Editorial portrait"
+                  required
+                />
+              </label>
+              <label className="recipe-bar__editor-field">
+                <span>Description <em>Optional</em></span>
+                <input
+                  value={templateDescription}
+                  maxLength={280}
+                  onChange={(event) =>
+                    setTemplateDescription(event.target.value)
+                  }
+                  onKeyDown={saveTemplateOnEnter}
+                  placeholder="When to use this recipe"
+                />
+              </label>
+              <div className="recipe-bar__editor-actions">
+                <button
+                  type="button"
+                  className="button button--primary button--small"
+                  disabled={templateBusy || !templateName.trim()}
+                  onClick={() =>
+                    void createTemplate(
+                      templateName.trim(),
+                      templateDescription.trim(),
+                    )
+                  }
+                >
+                  {templateBusy && (
+                    <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                  )}
+                  {templateBusy ? "Saving…" : "Save recipe"}
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={templateBusy}
+                  onClick={() => {
+                    setTemplateEditorOpen(false);
+                    setTemplateError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+              {templateError && (
+                <p className="recipe-bar__editor-error" role="alert">
+                  {templateError}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+
         <section className="composer__canvas panel">
           <header className="composer__head">
             <p className="eyebrow">Local image generation</p>
