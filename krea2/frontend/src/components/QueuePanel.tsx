@@ -14,14 +14,15 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { SourceLane } from "./SourceLane";
 import { StateBadge } from "./StateBadge";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { ApiError, api, errorMessage } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
+import { mergeRecentJobs } from "../lib/jobs";
 import {
   generationRemixFromJob,
   jobResubmission,
@@ -38,7 +39,6 @@ import {
 import type {
   Job,
   JobCounts,
-  JobsResponse,
   ServiceStatus,
 } from "../types/api";
 
@@ -48,6 +48,8 @@ interface QueuePanelProps {
   revision: number;
   live: boolean;
   status: ServiceStatus | null;
+  liveCounts?: JobCounts | null;
+  onJobsLoaded?: (jobs: Job[]) => void;
   onOpenGallery: (outputPath: string) => void;
   onRemix?: (remix: GenerationRemix) => void;
   onNotify?: (input: NotificationInput) => void;
@@ -103,36 +105,6 @@ function matches(job: Job, filter: Filter): boolean {
   return job.state === filter;
 }
 
-function mergeJobs(remote: Job[], accepted: Job[]): Job[] {
-  const jobs = new Map<string, Job>();
-  accepted.forEach((job) => jobs.set(job.id, job));
-  remote.forEach((job) => jobs.set(job.id, job));
-  return [...jobs.values()].sort(
-    (left, right) =>
-      new Date(right.created_at).getTime() -
-      new Date(left.created_at).getTime(),
-  );
-}
-
-async function recentAcceptedFallback(
-  acceptedJobs: Job[],
-  signal: AbortSignal,
-): Promise<JobsResponse> {
-  const results = await Promise.allSettled(
-    acceptedJobs.map((job) => api.job(job.id, signal)),
-  );
-  const jobs = results.map((result, index) =>
-    result.status === "fulfilled"
-      ? result.value.job
-      : acceptedJobs[index],
-  ).filter((job): job is Job => Boolean(job));
-  return {
-    jobs,
-    counts: countsFor(jobs),
-    next_cursor: null,
-  };
-}
-
 const STATE_ICONS = {
   queued: Clock3,
   running: LoaderCircle,
@@ -159,7 +131,7 @@ function runtime(job: Job): string | null {
   return seconds >= 0 ? formatDuration(seconds) : null;
 }
 
-function JobRow({
+const JobRow = memo(function JobRow({
   job,
   expanded,
   onToggle,
@@ -171,7 +143,7 @@ function JobRow({
 }: {
   job: Job;
   expanded: boolean;
-  onToggle: () => void;
+  onToggle: (id: string) => void;
   onOpenGallery: (outputPath: string) => void;
   onCancel: ((job: Job) => void) | null;
   onRetry: ((job: Job) => void) | null;
@@ -179,14 +151,12 @@ function JobRow({
   busy: boolean;
 }) {
   const effective = job.effective?.params;
-  const requested = job.request.params;
-  const width = effective?.width ?? requested?.width;
-  const height = effective?.height ?? requested?.height;
-  const steps = effective?.steps ?? requested?.steps;
-  const seed = effective?.seed ?? requested?.seed;
-  const model = effective?.model ?? requested?.model;
-  const subdir =
-    job.effective?.output.subdir ?? job.request.output?.subdir ?? "";
+  const width = effective?.width;
+  const height = effective?.height;
+  const steps = effective?.steps;
+  const seed = effective?.seed;
+  const model = effective?.model;
+  const subdir = job.effective?.output.subdir ?? "";
   const outputs = job.result?.paths ?? [];
   const duration = runtime(job);
   const StateIcon = STATE_ICONS[job.state] ?? Clock3;
@@ -221,7 +191,7 @@ function JobRow({
       <button
         type="button"
         className="job-row__summary"
-        onClick={onToggle}
+        onClick={() => onToggle(job.id)}
         aria-expanded={expanded}
       >
         <span className="job-row__state">
@@ -244,7 +214,7 @@ function JobRow({
                 </span>
               ))
             ) : (
-              <span className="job-row__fact">Inherited settings</span>
+              <span className="job-row__fact">Details unavailable</span>
             )}
           </span>
           <span
@@ -274,15 +244,15 @@ function JobRow({
           <dl className="job-specs">
             <div>
               <dt>Size</dt>
-              <dd>{width && height ? `${width} × ${height}` : "Inherited"}</dd>
+              <dd>{width && height ? `${width} × ${height}` : "Unavailable"}</dd>
             </div>
             <div>
               <dt>Steps</dt>
-              <dd>{steps ?? "Inherited"}</dd>
+              <dd>{steps ?? "Unavailable"}</dd>
             </div>
             <div>
               <dt>Seed</dt>
-              <dd>{seed === undefined ? "Inherited" : formatSeed(seed)}</dd>
+              <dd>{seed === undefined ? "Unavailable" : formatSeed(seed)}</dd>
             </div>
             <div>
               <dt>Model</dt>
@@ -292,7 +262,7 @@ function JobRow({
                     <span>{fileName(model)}</span>
                   </Tooltip>
                 ) : (
-                  "Inherited"
+                  "Unavailable"
                 )}
               </dd>
             </div>
@@ -392,7 +362,7 @@ function JobRow({
       )}
     </li>
   );
-}
+});
 
 /**
  * Job history for the studio drawer: filters, the background lane, and the
@@ -403,6 +373,8 @@ export function QueuePanel({
   revision,
   live,
   status,
+  liveCounts,
+  onJobsLoaded,
   onOpenGallery,
   onRemix,
   onNotify,
@@ -414,23 +386,16 @@ export function QueuePanel({
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cancelled, setCancelled] = useState<string[]>([]);
+  const lastRevision = useRef(revision);
+  const liveCountsRef = useRef(liveCounts);
+  liveCountsRef.current = liveCounts;
 
   const load = useCallback(
     async (signal: AbortSignal) => {
-      try {
-        return await api.jobs(50, null, signal);
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          error.status === 404 &&
-          acceptedJobs.length > 0
-        ) {
-          return recentAcceptedFallback(acceptedJobs, signal);
-        }
-        throw error;
-      }
+      const observedCounts = liveCountsRef.current;
+      return { ...await api.jobs(50, null, signal), observedCounts };
     },
-    [acceptedJobs],
+    [],
   );
   const polling = usePolling({
     load,
@@ -439,20 +404,22 @@ export function QueuePanel({
   const { refresh } = polling;
 
   useEffect(() => {
-    if (revision > 0) {
+    if (revision !== lastRevision.current) {
+      lastRevision.current = revision;
       refresh();
     }
   }, [refresh, revision]);
 
   const jobs = useMemo(() => {
     const dropped = new Set(cancelled);
-    return mergeJobs(polling.data?.jobs ?? [], acceptedJobs).filter(
+    return mergeRecentJobs(polling.data?.jobs ?? [], acceptedJobs).filter(
       (job) => !dropped.has(job.id),
     );
   }, [acceptedJobs, cancelled, polling.data]);
   const counts = useMemo(
-    () => polling.data?.counts ?? countsFor(jobs),
-    [jobs, polling.data],
+    () => (live && liveCounts !== polling.data?.observedCounts ? liveCounts : null) ??
+      polling.data?.counts ?? countsFor(jobs),
+    [jobs, live, liveCounts, polling.data],
   );
   const visible = useMemo(
     () => jobs.filter((job) => matches(job, filter)),
@@ -464,6 +431,18 @@ export function QueuePanel({
       setConfirmClear(false);
     }
   }, [counts.queued]);
+
+  useEffect(() => {
+    if (!polling.data) return;
+    onJobsLoaded?.(polling.data.jobs);
+    const listed = new Set([...polling.data.jobs, ...acceptedJobs].map((job) => job.id));
+    setCancelled((current) => current.some((id) => !listed.has(id))
+      ? current.filter((id) => listed.has(id)) : current);
+  }, [acceptedJobs, onJobsLoaded, polling.data]);
+
+  const toggleExpanded = useCallback((id: string) => {
+    setExpanded((current) => current === id ? null : id);
+  }, []);
 
   const handleCancel = useCallback(
     async (job: Job) => {
@@ -684,9 +663,7 @@ export function QueuePanel({
               job={job}
               key={job.id}
               expanded={expanded === job.id}
-              onToggle={() =>
-                setExpanded((current) => (current === job.id ? null : job.id))
-              }
+              onToggle={toggleExpanded}
               onOpenGallery={onOpenGallery}
               onCancel={job.state === "queued" ? handleCancel : null}
               onRetry={job.state === "failed" ? handleRetry : null}

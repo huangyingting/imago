@@ -115,9 +115,9 @@ def apply_lora(
         if is_lora and weight.dtype in FLOAT8_DTYPES:
             plan = getattr(model, "_fp8_load_plan", None)
             module = model.get_submodule(base)
-            if plan is None or plan.backend != "marlin":
+            if plan is None or plan.backend not in {"native", "marlin"}:
                 raise RuntimeError(
-                    "LoRA on an FP8 base requires the Marlin backend"
+                    "LoRA on an FP8 base requires the native or Marlin backend"
                 )
             if not isinstance(module, torch.nn.Linear):
                 raise RuntimeError(

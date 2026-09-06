@@ -27,31 +27,54 @@ const image: ImageRecord = {
 
 describe("App", () => {
   it("renders the Create workspace as the default view", () => {
-    window.history.replaceState(null, "", "#create");
+    window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
-    expect(html).toContain("Turn an idea into");
-    expect(html).toContain("Describe your image");
+    expect(html).toContain('<h1 class="sr-only">Studio</h1>');
+    expect(html).toContain(">Prompt</label>");
     expect(html).toContain('aria-controls="advanced-controls"');
     expect(html).toContain('class="view-swap"');
   });
 
-  it("splits the composer into a prompt canvas and a settings rail", () => {
-    window.history.replaceState(null, "", "#create");
+  it("unifies the prompt canvas and settings rail in one workspace", () => {
+    window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
-    // The composer owns one screen: only the rail scrolls, so the canvas and
-    // the rail have to be siblings inside a single form.
-    expect(html).toContain('class="composer__canvas panel"');
-    expect(html).toContain('class="composer__rail panel"');
+    // The workspace stays flat, with independent editor and inspector areas.
+    expect(html).toContain('class="composer"');
+    expect(html).not.toContain('class="composer panel"');
+    expect(html).toContain('class="composer__canvas"');
+    expect(html).toContain('class="composer__rail"');
+    expect(html).not.toContain('class="composer__canvas panel"');
+    expect(html).not.toContain('class="composer__rail panel"');
     expect(html).toContain('class="composer__rail-scroll"');
+    expect(html).not.toContain('class="workspace-heading"');
+    expect(html).not.toContain('class="run-summary"');
+    expect(html).toContain("Model &amp; adapters");
+    expect(html).toContain("Prompt guidance");
+    expect(html).toContain("Sampling &amp; output");
     expect(html).not.toContain("create-hero");
   });
 
+  it("leads with controls rather than promotional headings or prompt instructions", () => {
+    window.history.replaceState(null, "", "#studio");
+
+    const html = renderToString(<App />);
+
+    expect(html).not.toContain("Create an image");
+    expect(html).not.toContain("Your ideas. Your models. Your machine.");
+    expect(html).not.toContain("Creative direction");
+    expect(html).not.toContain("Private by design");
+    expect(html).not.toContain("A clear direction goes a long way.");
+    expect(html).not.toContain("Frame &amp; detail");
+    expect(html).toContain(">Prompt</label>");
+    expect(html).toContain(">Configuration</h2>");
+  });
+
   it("keeps service health in the shell instead of the compose page", () => {
-    window.history.replaceState(null, "", "#create");
+    window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
@@ -61,7 +84,7 @@ describe("App", () => {
   });
 
   it("no longer sweeps a progress beam across the header", () => {
-    window.history.replaceState(null, "", "#create");
+    window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 

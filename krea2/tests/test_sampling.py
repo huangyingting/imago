@@ -304,7 +304,8 @@ def test_samplers_registry():
 
 # --- LoRA ------------------------------------------------------------------------------
 
-def test_apply_lora_merges_b_times_a():
+@pytest.mark.parametrize("strength", [-0.6, 0.6])
+def test_apply_lora_merges_b_times_a(strength):
     linear = torch.nn.Linear(4, 6, bias=False)
     before = linear.weight.detach().clone()
     down = torch.randn(2, 4)   # lora_A / lora_down: (rank, in)
@@ -321,10 +322,10 @@ def test_apply_lora_merges_b_times_a():
         model,
         {"diffusion_model.layer.lora_down.weight": down,
          "diffusion_model.layer.lora_up.weight": up},
-        strength=0.6,
+        strength=strength,
     )
     assert patched == 1
-    assert torch.allclose(linear.weight, before + 0.6 * (up @ down), atol=1e-6)
+    assert torch.allclose(linear.weight, before + strength * (up @ down), atol=1e-6)
 
 
 def test_apply_lora_honours_alpha():
@@ -411,7 +412,8 @@ def test_apply_lora_rejects_unknown_keys():
         }, strength=1.0)
 
 
-def test_apply_lora_keeps_fp8_base_and_registers_marlin_adapter():
+@pytest.mark.parametrize("backend", ["native", "marlin"])
+def test_apply_lora_keeps_fp8_base_and_registers_packed_adapter(backend):
     from krea2pipe.loaders import FP8LoadPlan
 
     model = torch.nn.Module()
@@ -421,7 +423,7 @@ def test_apply_lora_keeps_fp8_base_and_registers_marlin_adapter():
         requires_grad=False,
     )
     model._fp8_load_plan = FP8LoadPlan(
-        "marlin",
+        backend,
         torch.bfloat16,
         {},
         False,

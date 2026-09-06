@@ -13,9 +13,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
-
-import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { fileName, formatBytes } from "../lib/format";
 import {
   clipboardImage,
@@ -30,7 +27,7 @@ export interface ImageDescriptionSession {
   image: { width: number; height: number } | null;
 }
 
-interface ImageDescriptionDialogProps {
+interface ImageDescriptionPanelProps {
   session: ImageDescriptionSession;
   hasPrompt: boolean;
   onClose: () => void;
@@ -40,7 +37,7 @@ interface ImageDescriptionDialogProps {
   onUse: () => void;
 }
 
-export function ImageDescriptionDialog({
+export function ImageDescriptionPanel({
   session,
   hasPrompt,
   onClose,
@@ -48,12 +45,14 @@ export function ImageDescriptionDialog({
   onDescriptionChange,
   onRetry,
   onUse,
-}: ImageDescriptionDialogProps) {
-  const dialogRef = useRef<HTMLElement>(null);
+}: ImageDescriptionPanelProps) {
+  const panelRef = useRef<HTMLElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  useScrollLock(true);
-  useDialogFocus(true, onClose, dialogRef);
+
+  useEffect(() => {
+    panelRef.current?.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
+  }, []);
 
   useEffect(() => {
     if (!session.file) {
@@ -64,21 +63,6 @@ export function ImageDescriptionDialog({
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [session.file]);
-
-  useEffect(() => {
-    const handlePaste = (event: ClipboardEvent) => {
-      const file = clipboardImage(event.clipboardData);
-      if (!file) {
-        return;
-      }
-      event.preventDefault();
-      if (!session.loading) {
-        onFile(file);
-      }
-    };
-    document.addEventListener("paste", handlePaste);
-    return () => document.removeEventListener("paste", handlePaste);
-  }, [onFile, session.loading]);
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -112,21 +96,24 @@ export function ImageDescriptionDialog({
     </label>
   );
 
-  return createPortal(
-    <div
-      className="lightbox image-description-layer"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
+  return (
       <section
         className="image-description"
-        role="dialog"
-        aria-modal="true"
+        id="image-description"
         aria-labelledby="image-description-title"
-        ref={dialogRef}
+        ref={panelRef}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            onClose();
+          }
+        }}
+        onPaste={(event) => {
+          const file = clipboardImage(event.clipboardData);
+          if (!file) return;
+          event.preventDefault();
+          if (!session.loading) onFile(file);
+        }}
       >
         <header className="image-description__head">
           <div className="image-description__heading">
@@ -134,7 +121,7 @@ export function ImageDescriptionDialog({
               <ImagePlus size={20} aria-hidden="true" />
             </span>
             <div>
-              <p className="eyebrow">Local Qwen3-VL 4B</p>
+              <p className="eyebrow">Image to prompt</p>
               <h2 id="image-description-title">Describe an image</h2>
             </div>
           </div>
@@ -252,7 +239,5 @@ export function ImageDescriptionDialog({
           </button>
         </footer>
       </section>
-    </div>,
-    document.body,
   );
 }

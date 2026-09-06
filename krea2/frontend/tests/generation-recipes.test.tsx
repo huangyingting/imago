@@ -65,7 +65,7 @@ const RECIPE: GenerationTemplate = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: true,
-    loras: [{ name: "grain.safetensors", strength: 0.4 }],
+    loras: [{ name: "grain.safetensors", strength: -0.4 }],
   },
   output: { subdir: "campaign/portraits" },
   created_at: "2026-09-01T00:00:00Z",
@@ -136,12 +136,60 @@ afterEach(() => {
 });
 
 describe("Studio generation recipes", () => {
+  it("edits the name in the toolbar, reveals description on demand, and cancels with Escape", async () => {
+    const create = vi.spyOn(api, "createTemplate");
+    const { harness } = await mount([]);
+    await harness.act(() => { button(harness.container, "Save as").click(); });
+    const editor = harness.container.querySelector<HTMLElement>(".recipe-bar__editor")!;
+    const name = editor.querySelector<HTMLInputElement>("#recipe-name")!;
+    expect(document.activeElement).toBe(name);
+    expect(harness.container.querySelector("#generation-recipe")).toBeNull();
+    expect(harness.container.querySelector(".recipe-bar__actions")).toBeNull();
+    expect(editor.querySelector("#recipe-description")).toBeNull();
+    await harness.act(() => { button(editor, "Description").click(); });
+    await harness.act(() => {
+      setNativeValue(editor.querySelector<HTMLInputElement>("#recipe-description")!, "Film grain setup");
+      button(editor, "Description").click();
+    });
+    await harness.act(() => { button(editor, "Description").click(); });
+    expect(editor.querySelector<HTMLInputElement>("#recipe-description")?.value).toBe("Film grain setup");
+    await harness.act(() => {
+      name.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", isComposing: true, bubbles: true,
+      }));
+    });
+    expect(harness.container.querySelector(".recipe-bar__editor")).toBe(editor);
+    await harness.act(() => {
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(harness.container.querySelector(".recipe-bar__editor")).toBeNull();
+    expect(document.activeElement).toBe(button(harness.container, "Save as"));
+    expect(create).not.toHaveBeenCalled();
+    harness.unmount();
+  });
+
+  it("keeps the name and description after a failed save so it can be retried", async () => {
+    vi.spyOn(api, "createTemplate").mockRejectedValue(new Error("Name already exists"));
+    const { harness } = await mount();
+    await chooseRecipe(harness);
+    await harness.act(() => { button(harness.container, "Save as").click(); });
+    expect(harness.container.querySelector<HTMLInputElement>("#recipe-description")?.value)
+      .toBe(RECIPE.description);
+    await harness.act(() => { button(harness.container, "Save recipe").click(); });
+    expect(harness.container.querySelector("#recipe-save-error")?.textContent).toBe("Name already exists");
+    expect(harness.container.querySelector<HTMLInputElement>("#recipe-name")?.value)
+      .toBe(`${RECIPE.name} copy`);
+    expect(harness.container.querySelector<HTMLInputElement>("#recipe-description")?.value)
+      .toBe(RECIPE.description);
+    harness.unmount();
+  });
+
   it("restores the prompt and every setting from one compact selector", async () => {
     const { harness } = await mount();
 
     await chooseRecipe(harness);
     await harness.act(async () => {
-      button(harness.container, "Advanced").click();
+      button(harness.container, "Expand all").click();
     });
 
     expect(
@@ -161,6 +209,9 @@ describe("Studio generation recipes", () => {
         ?.value,
     ).toBe("campaign/portraits");
     expect(harness.container.textContent).toContain("grain");
+    expect(
+      harness.container.querySelector<HTMLInputElement>(".lora-row .slider")?.value,
+    ).toBe("-0.4");
     expect(harness.container.textContent).toContain("Saved");
     harness.unmount();
   });
@@ -234,7 +285,7 @@ describe("Studio generation recipes", () => {
       RECIPE.id,
       expect.objectContaining({
         name: RECIPE.name,
-        params: expect.objectContaining({ steps: 11 }),
+        params: expect.objectContaining({ steps: 11, loras: RECIPE.params.loras }),
       }),
     );
     harness.unmount();
@@ -247,6 +298,7 @@ describe("Studio generation recipes", () => {
     });
     const { harness } = await mount();
 
+    await chooseRecipe(harness);
     await harness.act(async () => {
       button(harness.container, "Make default").click();
     });
@@ -262,8 +314,9 @@ describe("Studio generation recipes", () => {
     expect(apply).toHaveBeenCalledWith(
       expect.objectContaining({
         params: expect.objectContaining({
-          width: 2048,
-          model: "base.safetensors",
+          width: 1376,
+          model: "portrait.safetensors",
+          loras: RECIPE.params.loras,
         }),
       }),
     );

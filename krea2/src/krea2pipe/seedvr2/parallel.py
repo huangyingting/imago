@@ -13,6 +13,7 @@ one of those collectives is documented to be a no-op when no process group
 exists (see ``common/distributed/ops.py``), so they are simply identities here.
 """
 
+from itertools import chain
 from typing import Any, List, Optional
 
 import torch
@@ -49,6 +50,19 @@ def get_device(device: str | torch.device | None = None) -> torch.device:
     if device is not None:
         return torch.device(device)
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def ensure_model_device(module: nn.Module, device: str | torch.device) -> nn.Module:
+    target = torch.device(device)
+    if target.type == "cuda" and target.index is None:
+        target = torch.device("cuda", torch.cuda.current_device())
+    tensors = chain(module.parameters(), module.buffers())
+    first = next(tensors, None)
+    if first is not None and first.device == target and all(
+        tensor.device == target for tensor in tensors
+    ):
+        return module
+    return module.to(target)
 
 
 def get_global_rank() -> int:

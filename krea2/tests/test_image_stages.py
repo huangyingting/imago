@@ -250,6 +250,23 @@ def test_save_image_jpeg_with_metadata(tmp_path):
         assert "a prompt".encode("utf-16-be") in img.info.get("exif", b"")
 
 
+@pytest.mark.parametrize("extension", ["jpg", "webp"])
+def test_metadata_is_written_during_initial_encoding(tmp_path, monkeypatch, extension):
+    import piexif
+    from PIL import Image
+
+    def reject_rewrite(*_args, **_kwargs):
+        raise AssertionError("encoded image was rewritten for metadata")
+
+    monkeypatch.setattr(piexif, "insert", reject_rewrite)
+    (path,) = image_output.save_image_batch(
+        torch.rand(1, 16, 16, 3), str(tmp_path), "embedded",
+        extension=extension, metadata="cafe \u00e9",
+    )
+    with Image.open(path) as image:
+        assert "cafe \u00e9".encode("utf-16-be") in image.info["exif"]
+
+
 def test_save_image_is_atomic_and_leaves_no_temporary_file(tmp_path):
     (path,) = image_output.save_image_batch(
         torch.rand(1, 8, 8, 3), str(tmp_path), "atomic", extension="png"

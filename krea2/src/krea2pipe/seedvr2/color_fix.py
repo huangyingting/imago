@@ -67,7 +67,9 @@ def wavelet_decomposition(image: Tensor, levels: int = 5) -> tuple[Tensor, Tenso
 def wavelet_reconstruction(content_feat: Tensor, style_feat: Tensor) -> Tensor:
     """Content detail + style colour."""
     content_high, _ = wavelet_decomposition(content_feat)
-    _, style_low = wavelet_decomposition(style_feat)
+    style_low = style_feat
+    for i in range(5):
+        style_low = wavelet_blur(style_low, 2 ** i)
     return content_high + style_low
 
 
@@ -136,8 +138,9 @@ def match_histogram(source: Tensor, reference: Tensor) -> Tensor:
         quantiles = torch.linspace(0, 1, src_sorted.numel(), device=source.device)
         idx = (quantiles * (ref_sorted.numel() - 1)).long().clamp_(0, ref_sorted.numel() - 1)
         matched_sorted = ref_sorted[idx]
-    inverse = torch.argsort(src_index)
-    return matched_sorted[inverse].reshape(shape)
+    return matched_sorted.new_empty(src.shape).scatter_(
+        0, src_index.to(matched_sorted.device), matched_sorted
+    ).reshape(shape)
 
 
 def lab_color_transfer(content_feat: Tensor, style_feat: Tensor,

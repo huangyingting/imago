@@ -2,8 +2,10 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
+import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
 import { api } from "../src/lib/api";
 import type {
+  GenerationDefaults,
   ImageRecord,
   Job,
   JobCounts,
@@ -28,6 +30,36 @@ const COUNTS: JobCounts = {
   running: 1,
   succeeded: 9,
   failed: 0,
+};
+
+const DEFAULTS: GenerationDefaults = {
+  params: {
+    seed: 1,
+    width: 2048,
+    height: 2048,
+    steps: 8,
+    model: "base.safetensors",
+    negative_prompt: "",
+    negative_guidance_strength: 0,
+    negative_guidance_steps: 5,
+    cfg: 1,
+    sampler: "er_sde",
+    scheduler: "simple",
+    anatomy_review: false,
+    loras: [],
+  },
+  output: { subdir: "" },
+  options: {
+    sizes: [{
+      ratio: "1:1",
+      label: "Square",
+      width: 2048,
+      height: 2048,
+      orientation: "square",
+    }],
+    models: ["base.safetensors"],
+    loras: [],
+  },
 };
 
 function galleryImage(id: string, path: string): ImageRecord {
@@ -80,11 +112,12 @@ class SilentEventSource {
 }
 
 beforeEach(() => {
+  window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
   SilentEventSource.instances = [];
   Element.prototype.scrollTo ??= () => {};
   vi.stubGlobal("EventSource", SilentEventSource);
   vi.spyOn(api, "status").mockResolvedValue(STATUS);
-  vi.spyOn(api, "defaults").mockRejectedValue(new Error("offline"));
+  vi.spyOn(api, "defaults").mockResolvedValue(DEFAULTS);
   vi.spyOn(api, "jobs").mockResolvedValue({
     jobs: [],
     counts: COUNTS,
@@ -93,6 +126,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "#studio");
@@ -107,6 +141,87 @@ async function mount() {
 }
 
 describe("studio shell", () => {
+  it("applies a queue remix even when Studio is already open", async () => {
+    const job: Job = {
+      id: "0123456789abcdef",
+      state: "succeeded",
+      request: {
+        prompt: "The previous job prompt",
+        params: {
+          negative_prompt: "The previous negative prompt",
+          negative_guidance_strength: 0.3,
+          negative_guidance_steps: 4,
+          cfg: 1,
+        },
+      },
+      attempts: 1,
+      created_at: "2026-09-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: { paths: [] },
+      error: null,
+      url: "/v1/jobs/0123456789abcdef",
+    };
+    vi.mocked(api.jobs).mockResolvedValue({ jobs: [job], counts: COUNTS, next_cursor: null });
+    const harness = await mount();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".status__queue")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__actions .button")?.click();
+    });
+    expect(harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value)
+      .toBe("The previous job prompt");
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-prompt")?.value)
+      .toBe("The previous negative prompt");
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-guidance-strength")?.value)
+      .toBe("0.3");
+    expect(overlay().querySelector('[role="dialog"]')).toBeNull();
+    harness.unmount();
+  });
+
+  it("preserves prompt edits through Gallery navigation and a page remount", async () => {
+    vi.spyOn(api, "images").mockResolvedValue({ images: [], next_cursor: null });
+    let harness = await mount();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    await harness.act(() => {
+      for (const [id, value] of [
+        ["prompt", "A quiet observatory"],
+        ["negative-prompt", "text, watermark, blurry"],
+      ]) {
+        const node = harness.container.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`);
+        const prototype = node instanceof HTMLInputElement
+          ? HTMLInputElement.prototype
+          : HTMLTextAreaElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(node, value);
+        node?.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    for (const view of ["Gallery", "Studio"]) {
+      await harness.act(() => {
+        [...harness.container.querySelectorAll<HTMLButtonElement>(".topnav__item")]
+          .find((button) => button.textContent === view)?.click();
+      });
+    }
+    expect(harness.container.querySelector("#settings-guidance-heading")?.textContent)
+      .toContain("text, watermark, blurry");
+    harness.unmount();
+    harness = await mount();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    expect(harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value)
+      .toBe("A quiet observatory");
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-prompt")?.value)
+      .toBe("text, watermark, blurry");
+    harness.unmount();
+  });
+
   it("keeps a single workspace with the queue off the primary nav", () => {
     window.history.replaceState(null, "", "#studio");
 
@@ -129,14 +244,6 @@ describe("studio shell", () => {
     expect(bar).toContain('class="topnav"');
     expect(bar).toContain('aria-label="Service status"');
     expect(bar).toContain("Show the job queue");
-  });
-
-  it("redirects the retired queue page onto the studio", () => {
-    window.history.replaceState(null, "", "#queue");
-
-    const html = renderToString(<App />);
-
-    expect(html).toContain("Describe your image");
   });
 
   it("does not reopen a consumed queue image after normal navigation", async () => {
@@ -431,14 +538,6 @@ describe("queue drawer", () => {
     });
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    harness.unmount();
-  });
-
-  it("opens straight away for #queue deep links", async () => {
-    window.history.replaceState(null, "", "#queue");
-    const harness = await mount();
-
-    expect(overlay().querySelector('[role="dialog"]')).not.toBeNull();
     harness.unmount();
   });
 

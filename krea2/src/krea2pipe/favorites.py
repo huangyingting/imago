@@ -37,7 +37,9 @@ class FavoriteStore:
     ):
         self.path = Path(state_dir).expanduser().resolve() / filename
         self._lock = threading.RLock()
+        self._write_lock = threading.Lock()
         self._entries: dict[str, dict[str, str]] = {}
+        self._ids: frozenset[str] | None = None
         self._loaded = False
 
     def _load_locked(self) -> None:
@@ -73,14 +75,9 @@ class FavoriteStore:
                 ),
             }
 
-    def _write_locked(self) -> None:
+    def _write_locked(self, entries: dict[str, dict[str, str]]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "favorites": sorted(
-                self._entries.values(),
-                key=lambda entry: entry["favorited_at"],
-            )
-        }
+        payload = {"favorites": list(entries.values())}
         handle, temporary = tempfile.mkstemp(
             dir=str(self.path.parent),
             prefix=f".{self.path.name}.",
@@ -88,7 +85,7 @@ class FavoriteStore:
         )
         try:
             with os.fdopen(handle, "w", encoding="utf-8") as file:
-                json.dump(payload, file, ensure_ascii=False, indent=2)
+                json.dump(payload, file, ensure_ascii=False, separators=(",", ":"))
                 file.write("\n")
             os.replace(temporary, self.path)
         except BaseException:
@@ -100,7 +97,15 @@ class FavoriteStore:
 
         with self._lock:
             self._load_locked()
-            return frozenset(self._entries)
+            if self._ids is None:
+                self._ids = frozenset(self._entries)
+            return self._ids
+
+    def _publish(self, entries: dict[str, dict[str, str]]) -> None:
+        self._write_locked(entries)
+        with self._lock:
+            self._entries = entries
+            self._ids = None
 
     def contains(self, image_id: str) -> bool:
         with self._lock:
@@ -115,49 +120,58 @@ class FavoriteStore:
     def add(self, image_id: str, relative_path: str = "") -> bool:
         """Mark an image. Returns ``True`` when it was not already marked."""
 
-        with self._lock:
-            self._load_locked()
-            if image_id in self._entries:
-                return False
-            self._entries[image_id] = {
+        with self._write_lock:
+            with self._lock:
+                self._load_locked()
+                if image_id in self._entries:
+                    return False
+                candidate = dict(self._entries)
+            candidate[image_id] = {
                 "id": image_id,
                 "path": relative_path,
                 "favorited_at": _now(),
             }
-            self._write_locked()
+            self._publish(candidate)
             return True
 
     def remove(self, image_id: str) -> bool:
         """Unmark an image. Returns ``True`` when it had been marked."""
 
-        with self._lock:
-            self._load_locked()
-            if self._entries.pop(image_id, None) is None:
-                return False
-            self._write_locked()
+        with self._write_lock:
+            with self._lock:
+                self._load_locked()
+                if image_id not in self._entries:
+                    return False
+                candidate = dict(self._entries)
+            candidate.pop(image_id)
+            self._publish(candidate)
             return True
 
     def discard_many(self, image_ids: Iterable[str]) -> int:
         """Drop marks for deleted images. Returns how many were removed."""
 
-        with self._lock:
-            self._load_locked()
+        with self._write_lock:
+            with self._lock:
+                self._load_locked()
+                candidate = dict(self._entries)
             removed = 0
             for image_id in image_ids:
-                if self._entries.pop(image_id, None) is not None:
+                if candidate.pop(image_id, None) is not None:
                     removed += 1
             if removed:
-                self._write_locked()
+                self._publish(candidate)
             return removed
 
     def as_json(self) -> dict[str, Any]:
         with self._lock:
             self._load_locked()
             return {
-                "favorites": sorted(
-                    self._entries.values(),
-                    key=lambda entry: entry["favorited_at"],
-                    reverse=True,
-                ),
+                "favorites": [
+                    dict(entry) for entry in sorted(
+                        self._entries.values(),
+                        key=lambda entry: entry["favorited_at"],
+                        reverse=True,
+                    )
+                ],
                 "total": len(self._entries),
             }

@@ -326,8 +326,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
-                        "compute-dtype conversion when GPU memory safely fits it "
-                        "and Marlin as the lower-memory fallback")
+                        "native FP8 on supported GPUs and compute-dtype "
+                        "conversion elsewhere")
     g.add_argument("--int8-backend", default=d.int8_backend,
                    choices=INT8_BACKENDS,
                    help="INT8 ConvRot execution: auto uses optimized W8A8 kernels "

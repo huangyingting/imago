@@ -20,8 +20,10 @@ import {
 } from "react";
 
 import { ImageDetailDrawer } from "../components/ImageDetailDrawer";
+import { Select } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
+import { useGalleryWindow } from "../hooks/useGalleryWindow";
 import { ApiError, api, errorMessage } from "../lib/api";
 import type { GenerationRemix } from "../lib/generation";
 import {
@@ -165,6 +167,8 @@ export interface HeadRefresh {
 
 interface GalleryCardProps {
   image: ImageRecord;
+  position: number;
+  total: number;
   sizes: string;
   eager: boolean;
   highPriority: boolean;
@@ -176,6 +180,8 @@ interface GalleryCardProps {
 
 const GalleryCard = memo(function GalleryCard({
   image,
+  position,
+  total,
   sizes,
   eager,
   highPriority,
@@ -188,6 +194,10 @@ const GalleryCard = memo(function GalleryCard({
   return (
     <article
       className={`gallery-card ${selected ? "is-selected" : ""}`.trim()}
+      data-gallery-id={image.id}
+      role="listitem"
+      aria-posinset={position}
+      aria-setsize={total}
     >
       <button
         type="button"
@@ -313,7 +323,10 @@ function GalleryViewComponent({
   const [error, setError] = useState<unknown>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
+  const [windowReplacement, setWindowReplacement] = useState(0);
+  const windowing = useGalleryWindow(images, density, windowReplacement);
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [origin, setOrigin] = useState<GalleryOrigin>("all");
   const [total, setTotal] = useState<number | null>(null);
@@ -520,6 +533,13 @@ function GalleryViewComponent({
   }, [replaceSelection]);
 
   useEffect(() => {
+    const loaded = new Set(images.map((image) => image.id));
+    const remaining = [...selectedIdsRef.current].filter((id) => loaded.has(id));
+    if (remaining.length !== selectedIdsRef.current.size) replaceSelection(remaining);
+    if (anchorRef.current && !loaded.has(anchorRef.current)) anchorRef.current = null;
+  }, [images, replaceSelection]);
+
+  useEffect(() => {
     const normalized = query.trim();
     if (normalized === debouncedQuery) {
       return;
@@ -570,6 +590,9 @@ function GalleryViewComponent({
             favorite: favoritesOnly || undefined,
           },
         );
+        if (controller.signal.aborted || controllerRef.current !== controller) {
+          return false;
+        }
         const continuity = headRef.current;
         const refreshed =
           replace && keepTail
@@ -582,6 +605,9 @@ function GalleryViewComponent({
               )
             : null;
         const replacement = refreshed?.images ?? response.images;
+        if (replace && (!keepTail || !refreshed?.preserveCursor)) {
+          setWindowReplacement((current) => current + 1);
+        }
         if (
           replace &&
           selectedIdRef.current &&
@@ -625,6 +651,9 @@ function GalleryViewComponent({
         }
         return true;
       } catch (nextError) {
+        if (controller.signal.aborted || controllerRef.current !== controller) {
+          return false;
+        }
         if (
           !(nextError instanceof DOMException) ||
           nextError.name !== "AbortError"
@@ -918,15 +947,13 @@ function GalleryViewComponent({
 
   return (
     <div className="view gallery-view" aria-busy={loading}>
-      <header className="view-header gallery-header">
-        <div>
-          <p className="eyebrow">Local gallery</p>
-          <h1>Gallery</h1>
-        </div>
+      <h1 className="sr-only">Gallery</h1>
+      <header className="gallery-header">
         <div className="gallery-discovery">
           <div className="gallery-search" role="search">
             <Search size={16} aria-hidden="true" />
             <input
+              ref={searchRef}
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -976,24 +1003,21 @@ function GalleryViewComponent({
                 {total === null && nextCursor ? "+" : ""}
               </span>
             )}
-            <div
-              className="segmented"
-              role="group"
-              aria-label="Gallery tile size"
-            >
-              {DENSITIES.map((option) => (
-                <button
-                  type="button"
-                  key={option.id}
-                  className={`segmented__option ${
-                    density === option.id ? "is-active" : ""
-                  }`}
-                  onClick={() => changeDensity(option.id)}
-                  aria-pressed={density === option.id}
-                >
-                  {option.label}
-                </button>
-              ))}
+            <div className="gallery-density">
+              <Select
+                id="gallery-density"
+                compact
+                ariaLabel="Gallery tile size"
+                value={density}
+                options={DENSITIES.map((option) => ({
+                  value: option.id,
+                  label: option.label,
+                }))}
+                onChange={(value) => {
+                  const option = DENSITIES.find((item) => item.id === value);
+                  if (option) changeDensity(option.id);
+                }}
+              />
             </div>
             <Tooltip
               label={
@@ -1165,24 +1189,43 @@ function GalleryViewComponent({
         </div>
       ) : images.length > 0 ? (
         <>
+          <p className="sr-only" id="gallery-keyboard-help">
+            Use arrow keys to move between images, or Home and End to reach
+            the first and last loaded images.
+          </p>
           <section
-            className="gallery-grid"
+            className="gallery-grid gallery-grid--windowed"
+            ref={windowing.attachGrid}
             data-density={density}
+            role="list"
             aria-label="Image gallery"
+            aria-describedby="gallery-keyboard-help"
+            onKeyDown={windowing.onKeyDown}
           >
-            {images.map((image, index) => (
+            {windowing.segments.flatMap((segment) => segment.kind === "space" ? [
+              <div
+                key={`space-${segment.row}`}
+                className="gallery-grid__space"
+                ref={(node) => {
+                  node?.style.setProperty("--gallery-space", `${segment.height}px`);
+                }}
+                aria-hidden="true"
+              />,
+            ] : images.slice(segment.start, segment.end).map((image, offset) => (
               <GalleryCard
                 key={image.id}
                 image={image}
+                position={segment.start + offset + 1}
+                total={images.length}
                 sizes={sizes}
-                eager={index < 8}
-                highPriority={index < 4}
+                eager={segment.start + offset < 8}
+                highPriority={segment.start + offset < 4}
                 selectable={selectionMode}
                 selected={selectedIds.has(image.id)}
                 onSelect={handleCardActivate}
                 onToggleFavorite={handleToggleFavorite}
               />
-            ))}
+            )))}
           </section>
 
           <div className="gallery-sentinel" ref={attachSentinel}>
@@ -1251,6 +1294,11 @@ function GalleryViewComponent({
         <ImageDetailDrawer
           image={selected}
           onClose={() => selectImage(null)}
+          onRestoreFocus={() => {
+            if (!windowing.focusImage(selected.id)) {
+              searchRef.current?.focus({ preventScroll: true });
+            }
+          }}
           onDeleted={handleDeleted}
           onToggleFavorite={handleToggleFavorite}
           onRemix={onRemix}

@@ -24,13 +24,11 @@ from diffusers.models.modeling_outputs import AutoencoderKLOutput
 from diffusers.models.resnet import ResnetBlock2D
 from diffusers.models.unets.unet_2d_blocks import DownEncoderBlock2D, UpDecoderBlock2D
 from diffusers.models.upsampling import Upsample2D
-from diffusers.utils import is_torch_version
 from diffusers.utils.accelerate_utils import apply_forward_hook
 from einops import rearrange
 
 from krea2pipe.seedvr2.parallel import get_sequence_parallel_world_size
 from krea2pipe.seedvr2.logger import get_logger
-from krea2pipe.seedvr2.half_precision import safe_pad_operation, safe_interpolate_operation
 from krea2pipe.seedvr2.vae.causal_inflation_lib import (
     InflatedCausalConv3d,
     causal_norm_wrapper,
@@ -228,7 +226,7 @@ class Downsample3D(Downsample2D):
 
         if self.use_conv and self.padding == 0 and self.spatial_down:
             pad = (0, 1, 0, 1)
-            hidden_states = safe_pad_operation(hidden_states, pad, mode="constant", value=0)
+            hidden_states = F.pad(hidden_states, pad, mode="constant", value=0)
 
         assert hidden_states.shape[1] == self.channels
 
@@ -810,7 +808,7 @@ class Encoder3D(nn.Module):
                     create_custom_forward(down_block), sample, memory_state, use_reentrant=False
                 )
                 if extra_block is not None:
-                    sample = sample + safe_interpolate_operation(extra_block(extra_cond), size=sample.shape[2:])
+                    sample = sample + F.interpolate(extra_block(extra_cond), size=sample.shape[2:])
 
             # middle
             sample = self.mid_block(sample, memory_state=memory_state)
@@ -825,7 +823,7 @@ class Encoder3D(nn.Module):
             for down_block, extra_block in zip(self.down_blocks, self.conv_extra_cond):
                 sample = down_block(sample, memory_state=memory_state)
                 if extra_block is not None:
-                    sample = sample + safe_interpolate_operation(extra_block(extra_cond), size=sample.shape[2:])
+                    sample = sample + F.interpolate(extra_block(extra_cond), size=sample.shape[2:])
 
             # middle
             sample = self.mid_block(sample, memory_state=memory_state)
@@ -981,29 +979,18 @@ class Decoder3D(nn.Module):
 
                 return custom_forward
 
-            if is_torch_version(">=", "1.11.0"):
-                sample = self.mid_block(sample, latent_embeds, memory_state=memory_state)
-                sample = sample.to(upscale_dtype)
+            sample = self.mid_block(sample, latent_embeds, memory_state=memory_state)
+            sample = sample.to(upscale_dtype)
 
-                # up
-                for up_block in self.up_blocks:
-                    sample = torch.utils.checkpoint.checkpoint(
-                        create_custom_forward(up_block),
-                        sample,
-                        latent_embeds,
-                        memory_state,
-                        use_reentrant=False,
-                    )
-            else:
-                # middle
-                sample = self.mid_block(sample, latent_embeds, memory_state=memory_state)
-                sample = sample.to(upscale_dtype)
-
-                # up
-                for up_block in self.up_blocks:
-                    sample = torch.utils.checkpoint.checkpoint(
-                        create_custom_forward(up_block), sample, latent_embeds, memory_state
-                    )
+            # up
+            for up_block in self.up_blocks:
+                sample = torch.utils.checkpoint.checkpoint(
+                    create_custom_forward(up_block),
+                    sample,
+                    latent_embeds,
+                    memory_state,
+                    use_reentrant=False,
+                )
         else:
             # middle
             sample = self.mid_block(sample, latent_embeds, memory_state=memory_state)

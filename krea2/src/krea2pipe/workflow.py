@@ -8,6 +8,7 @@ import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -38,7 +39,7 @@ from .anatomy_review import (
     AnatomyVerdict,
 )
 from .image_ops import image_dimensions
-from .pipeline import Krea2Models, Krea2Pipeline
+from .pipeline import Krea2Models, Krea2Pipeline, SharedModels
 from .profiles import (
     CONFIG_SCHEMA,
     DEFAULT_PROFILE,
@@ -279,6 +280,15 @@ class WorkflowResult:
     anatomy_verdicts: list[AnatomyVerdict] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class _WorkflowOutput:
+    result: WorkflowResult
+    config: WorkflowConfig
+    reference_ids: dict[str, dict[str, str]]
+    edit_mask_id: dict[str, str] | None
+    rendered_prompt: str
+
+
 class PipelineOutOfMemoryError(RuntimeError):
     """A CUDA allocation failure annotated with the active pipeline stage."""
 
@@ -377,6 +387,11 @@ def _prefetch(fn: Callable[[], object]) -> Callable[[], None]:
 #: ``run_workflow`` call in the same process skips all checkpoint loading.
 _PIPELINES: dict[Krea2Models, Krea2Pipeline] = {}
 _UPSCALERS: dict[tuple, object] = {}
+_SHARED_MODELS = SharedModels()
+_INPUT_CACHE: OrderedDict[tuple, tuple[int | None, LoadedInput]] = OrderedDict()
+_INPUT_CACHE_LOCK = threading.Lock()
+_INPUT_CACHE_MAX_BYTES = 512 * 1024**2
+_OUTPUT_LOCK = threading.Lock()
 
 
 class _InferenceCoordinator:
@@ -412,8 +427,8 @@ class _InferenceCoordinator:
 _INFERENCE_COORDINATOR = _InferenceCoordinator()
 
 
-def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
-    models = Krea2Models(
+def _model_config(cfg: WorkflowConfig) -> Krea2Models:
+    return Krea2Models(
         model_root=cfg.model_root,
         dit_model_name=cfg.dit_model_name,
         text_encoder_model_name=cfg.text_encoder_model_name,
@@ -424,11 +439,36 @@ def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
         fp8_backend=cfg.fp8_backend,
         int8_backend=cfg.int8_backend,
     )
+
+
+def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
+    models = _model_config(cfg)
     pipe = _PIPELINES.get(models)
     if pipe is None:
-        _PIPELINES.clear()          # only ever keep one set of weights resident
-        pipe = _PIPELINES.setdefault(models, Krea2Pipeline(models))
+        previous = next(iter(_PIPELINES.values()), None)
+        reuse_dit = previous is not None and previous.config.dit_key == models.dit_key
+        if previous is not None and not reuse_dit:
+            previous.release_dit()
+        _PIPELINES.clear()
+        gc.collect()
+        pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
+        if previous is not None:
+            pipe.inherit_conditioning(previous)
+            if reuse_dit:
+                pipe.inherit_dit(previous)
+        _PIPELINES[models] = pipe
     return pipe
+
+
+def _conditioning_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
+    """Descriptions and expansion must not evict the active diffusion model."""
+    if not _PIPELINES:
+        return _cached_pipeline(cfg)
+    models = _model_config(cfg)
+    current = next(iter(_PIPELINES.values()))
+    if current.config.text_encoder_key == models.text_encoder_key:
+        return current
+    return Krea2Pipeline(models, shared_models=_SHARED_MODELS)
 
 
 def _cached_upscale_model(model_name: str, device: str, model_root: str):
@@ -444,7 +484,10 @@ def release_models() -> None:
     """Drop every cached model and free the VRAM they hold."""
     with _INFERENCE_COORDINATOR.acquire():
         _PIPELINES.clear()
+        _SHARED_MODELS.clear()
         _UPSCALERS.clear()
+        with _INPUT_CACHE_LOCK:
+            _INPUT_CACHE.clear()
         from .seedvr2 import release_upscaler
 
         release_upscaler()
@@ -454,9 +497,9 @@ def release_models() -> None:
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
     """Expand one theme using the cached Qwen model."""
+    preflight(config)
     with _INFERENCE_COORDINATOR.acquire():
-        preflight(config)
-        return _cached_pipeline(config).expand_theme(
+        return _conditioning_pipeline(config).expand_theme(
             theme,
             seed,
             config.theme_system_prompt,
@@ -521,7 +564,7 @@ def describe_image(
     """Describe an uploaded image as a reusable generation prompt."""
     image, width, height = _load_description_image(data, content_type)
     with _INFERENCE_COORDINATOR.acquire(interactive=True):
-        description = _cached_pipeline(config).analyze_images(
+        description = _conditioning_pipeline(config).analyze_images(
             [image],
             image_description.INSTRUCTION,
             grounding_px=image_description.GROUNDING_PX,
@@ -537,36 +580,84 @@ def describe_image(
     )
 
 
-def _load_input_image(path: str) -> LoadedInput:
-    data = Path(path).expanduser().read_bytes()
+def _input_snapshot(path: Path) -> tuple:
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _load_input(path: str, mode: str) -> LoadedInput:
+    source = Path(path).expanduser().absolute()
+    snapshot = _input_snapshot(source)
+    key = (str(source), mode, snapshot)
+    with _INPUT_CACHE_LOCK:
+        entry = _INPUT_CACHE.get(key)
+        if (
+            entry is not None and entry[0] is not None
+            and entry[0] == Krea2Pipeline._tensor_version(entry[1].tensor)
+        ):
+            _INPUT_CACHE.move_to_end(key)
+            return entry[1]
+    data = source.read_bytes()
     with Image.open(io.BytesIO(data)) as image:
         tensor = image_ops.pil_to_tensor(
-            ImageOps.exif_transpose(image).convert("RGB")
+            ImageOps.exif_transpose(image).convert(mode)
         )
-    return LoadedInput(tensor, metadata.input_id(path, data))
+    if mode == "L":
+        tensor = tensor[..., 0]
+    loaded = LoadedInput(tensor, metadata.input_id(path, data))
+    try:
+        unchanged = _input_snapshot(source) == snapshot
+    except OSError:
+        unchanged = False
+    if unchanged:
+        with _INPUT_CACHE_LOCK:
+            for old_key in list(_INPUT_CACHE):
+                if old_key[:2] == key[:2]:
+                    del _INPUT_CACHE[old_key]
+            _INPUT_CACHE[key] = (Krea2Pipeline._tensor_version(tensor), loaded)
+            size = sum(item.tensor.nbytes for _, item in _INPUT_CACHE.values())
+            while _INPUT_CACHE and (
+                len(_INPUT_CACHE) > 8 or size > _INPUT_CACHE_MAX_BYTES
+            ):
+                _, (_, removed) = _INPUT_CACHE.popitem(last=False)
+                size -= removed.tensor.nbytes
+    return loaded
+
+
+def _load_input_image(path: str) -> LoadedInput:
+    return _load_input(path, "RGB")
 
 
 def _load_input_mask(path: str) -> LoadedInput:
-    data = Path(path).expanduser().read_bytes()
-    with Image.open(io.BytesIO(data)) as image:
-        mask = image_ops.pil_to_tensor(
-            ImageOps.exif_transpose(image).convert("L")
-        )
-    return LoadedInput(mask[..., 0], metadata.input_id(path, data))
+    return _load_input(path, "L")
 
 
 def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
+    cfg = config or WorkflowConfig()
+    preflight(cfg)
+    inputs = (
+        _load_input_image(cfg.edit_subject_image) if cfg.edit_subject_image else None,
+        _load_input_image(cfg.edit_scene_image) if cfg.edit_scene_image else None,
+        _load_input_mask(cfg.edit_subject_boost_mask)
+        if cfg.edit_enabled and cfg.edit_subject_boost_mask else None,
+    )
     with _INFERENCE_COORDINATOR.acquire():
-        return _run_workflow(config, progress)
+        output = _run_workflow(cfg, progress, inputs=inputs)
+    _save_workflow(output)
+    result = output.result
+    say = progress or (lambda msg: logger.info("%s", msg))
+    say(f"done: {result.width}x{result.height} in {sum(result.timings.values()):.1f}s")
+    return result
 
 
 def _run_workflow(config: WorkflowConfig | None = None,
-                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
+                  progress: Callable[[str], None] | None = None, *,
+                  inputs: tuple[LoadedInput | None, LoadedInput | None, LoadedInput | None],
+                  ) -> _WorkflowOutput:
     """Execute the pipeline and return the final image plus intermediates."""
     cfg = config or WorkflowConfig()
-    preflight(cfg)
     accel.tune_backends()
     say = progress or (lambda msg: logger.info("%s", msg))
     timings: dict[str, float] = {}
@@ -578,16 +669,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     say(f"base resolution: {width}x{height}")
 
     pipe = _cached_pipeline(cfg)
-    loaded_subject = (
-        _load_input_image(cfg.edit_subject_image)
-        if cfg.edit_subject_image is not None
-        else None
-    )
-    loaded_scene = (
-        _load_input_image(cfg.edit_scene_image)
-        if cfg.edit_scene_image is not None
-        else None
-    )
+    loaded_subject, loaded_scene, loaded_mask = inputs
     loaded_references = [
         reference
         for reference in (loaded_scene, loaded_subject)
@@ -682,7 +764,6 @@ def _run_workflow(config: WorkflowConfig | None = None,
                 reference_keys=reference_cache_keys,
             )
             if cfg.edit_subject_boost_mask:
-                loaded_mask = _load_input_mask(cfg.edit_subject_boost_mask)
                 subject_boost_mask = pipe.prepare_edit_mask(
                     loaded_mask.tensor,
                     references[-1],
@@ -845,7 +926,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
         matched = upscaled
     stages["color_match"] = matched
 
-    # The diffusion models are no longer needed - free the VRAM for SeedVR2.
+    # Release temporary diffusion allocations; resident weights stay cached.
     del pipe
     gc.collect()
     torch.cuda.empty_cache()
@@ -861,7 +942,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
         say("[5/6] SeedVR2 skipped")
         seed_out = matched
 
-    if cfg.run_blend and cfg.run_seedvr2:
+    if cfg.run_blend and cfg.run_seedvr2 and cfg.blend_factor != 0:
         target_w, target_h, _ = image_dimensions(seed_out)
         refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
         say(
@@ -890,52 +971,58 @@ def _run_workflow(config: WorkflowConfig | None = None,
         say("[6/6] blend skipped")
         final = seed_out
 
+    cpu_images = {}
+    for img in (final, base, *stages.values()):
+        if id(img) not in cpu_images:
+            cpu_images[id(img)] = img.cpu()
+    final, base = cpu_images[id(final)], cpu_images[id(base)]
+    stages = {name: cpu_images[id(img)] for name, img in stages.items()}
     out_w, out_h, _ = image_dimensions(final)
-    paths: list[str] = []
-    if cfg.save:
-        with _stage(timings, "save", cfg, width, height):
-            meta = image_output.build_a1111_parameters(
-                prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
-                cfg.seed,
-                width,
-                height,
-                cfg.dit_model_name,
-            )
-            manifest = metadata.build_generation_manifest(
-                cfg,
-                prompt,
-                width,
-                height,
-                edit_reference_ids=reference_ids,
-                edit_mask_id=edit_mask_id,
-                rendered_prompt=rendered_prompt,
-                anatomy_verdicts=verdicts,
-            )
-            paths = image_output.save_image_batch(
-                final, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
-                cfg.quality, cfg.time_format, metadata=meta,
-                generation_manifest=manifest,
-            )
-            if cfg.save_intermediates:
-                for name, img in stages.items():
-                    if img is final:
-                        continue
-                    image_output.save_image_batch(
-                        img,
-                        cfg.output_dir,
-                        f"{cfg.filename}_{name}",
-                        cfg.subdir,
-                        "png",
-                        cfg.quality,
-                        cfg.time_format,
-                        metadata=meta,
-                        generation_manifest=manifest,
-                        image_stage=name,
-                    )
-
-    say(f"done: {out_w}x{out_h} in {sum(timings.values()):.1f}s")
-    return WorkflowResult(
-        image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
-        paths=paths, stages=stages, timings=timings, seed=seed,
-        anatomy_verdicts=verdicts,
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
+            stages=stages, timings=timings, seed=seed,
+            anatomy_verdicts=verdicts,
+        ),
+        cfg, reference_ids, edit_mask_id, rendered_prompt,
     )
+
+
+def _image_alias_key(image: Tensor) -> tuple:
+    return (image.device, image.dtype, image.data_ptr(), tuple(image.shape), image.stride())
+
+
+def _save_workflow(output: _WorkflowOutput) -> None:
+    cfg, result = output.config, output.result
+    if not cfg.save:
+        return
+    width, height = cfg.resolve_size()
+    # Serialize filename allocation through publication, outside GPU ownership.
+    with _OUTPUT_LOCK, _Timer(result.timings, "save"):
+        meta = image_output.build_a1111_parameters(
+            result.prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
+            cfg.seed, width, height, cfg.dit_model_name,
+        )
+        manifest = metadata.build_generation_manifest(
+            cfg, result.prompt, width, height,
+            edit_reference_ids=output.reference_ids,
+            edit_mask_id=output.edit_mask_id,
+            rendered_prompt=output.rendered_prompt,
+            anatomy_verdicts=result.anatomy_verdicts,
+        )
+        result.paths = image_output.save_image_batch(
+            result.image, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
+            cfg.quality, cfg.time_format, metadata=meta, generation_manifest=manifest,
+        )
+        if cfg.save_intermediates:
+            saved = {_image_alias_key(result.image)}
+            for name, img in result.stages.items():
+                key = _image_alias_key(img)
+                if key in saved:
+                    continue
+                saved.add(key)
+                image_output.save_image_batch(
+                    img, cfg.output_dir, f"{cfg.filename}_{name}", cfg.subdir,
+                    "png", cfg.quality, cfg.time_format, metadata=meta,
+                    generation_manifest=manifest, image_stage=name,
+                )

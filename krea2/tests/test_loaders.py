@@ -78,9 +78,15 @@ def test_load_state_dict_preserves_unprefixed_checkpoint(tmp_path, monkeypatch):
     assert state == {"first.weight": expected}
 
 
-def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
+def test_weight_only_fp8_auto_converts_when_native_is_unavailable(monkeypatch):
     import krea2pipe.marlin as marlin
+    import krea2pipe.native_fp8 as native_fp8
 
+    monkeypatch.setattr(
+        native_fp8,
+        "device_supports_native_fp8",
+        lambda _device, _dtype=None: False,
+    )
     monkeypatch.setattr(
         marlin,
         "device_supports_marlin",
@@ -99,7 +105,7 @@ def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
         torch.bfloat16,
         16 * 1024**3,
         available_bytes=20 * 1024**3,
-    ) == "marlin"
+    ) == "convert"
 
     monkeypatch.setattr(
         marlin,
@@ -117,6 +123,62 @@ def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
         loaders._resolve_weight_only_fp8_backend(
             "marlin", "cuda", torch.bfloat16, 16 * 1024**3
         )
+
+
+def test_weight_only_fp8_auto_prefers_native(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+
+    monkeypatch.setattr(
+        native_fp8,
+        "device_supports_native_fp8",
+        lambda _device, _dtype=None: True,
+    )
+
+    assert loaders._resolve_weight_only_fp8_backend(
+        "auto",
+        "cuda",
+        torch.bfloat16,
+        16 * 1024**3,
+        available_bytes=40 * 1024**3,
+    ) == "native"
+    assert loaders._resolve_weight_only_fp8_backend(
+        "native",
+        "cuda",
+        torch.bfloat16,
+        16 * 1024**3,
+    ) == "native"
+
+
+def test_native_fp8_requires_supported_device(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+
+    monkeypatch.setattr(
+        native_fp8,
+        "device_supports_native_fp8",
+        lambda _device, _dtype=None: False,
+    )
+
+    with pytest.raises(RuntimeError, match="native FP8 is not supported"):
+        loaders._resolve_weight_only_fp8_backend(
+            "native",
+            "cuda",
+            torch.bfloat16,
+            16 * 1024**3,
+        )
+
+
+def test_native_fp8_ada_requires_bfloat16(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_capability",
+        lambda _device: (8, 9),
+    )
+
+    assert native_fp8.device_supports_native_fp8("cuda", torch.bfloat16)
+    assert not native_fp8.device_supports_native_fp8("cuda", torch.float16)
 
 
 def test_marlin_support_requires_loadable_binary_kernels(monkeypatch):
@@ -555,3 +617,118 @@ def test_unaligned_fp8_linear_merges_lora_before_fallback():
     assert conversion.skipped_unaligned == ("0",)
     assert torch.equal(model[0].weight, expected)
     assert not hasattr(model[0], "_quant_lora_adapters")
+
+
+def test_native_fp8_linear_applies_scales_bias_and_adapter(monkeypatch):
+    from krea2pipe.native_fp8 import NativeFP8Linear
+    from krea2pipe.quantization import LowRankAdapter
+
+    weight = torch.randn(16, 16).to(torch.float8_e4m3fn)
+    scale = torch.linspace(0.02, 0.04, 16).reshape(1, -1)
+    bias = torch.randn(16, dtype=torch.bfloat16)
+    adapter = LowRankAdapter(
+        torch.randn(2, 16),
+        torch.randn(16, 2),
+        0.25,
+        torch.bfloat16,
+        torch.device("cpu"),
+    )
+    layer = NativeFP8Linear(
+        weight,
+        scale,
+        torch.bfloat16,
+        bias,
+        torch.nn.ModuleList([adapter]),
+    )
+    inputs = torch.randn(2, 3, 16, dtype=torch.bfloat16)
+
+    def fake_scaled_mm(a, b, scale_a, scale_b, **kwargs):
+        output = (
+            (a.float() * scale_a)
+            @ (b.float() * scale_b)
+        ).to(kwargs["out_dtype"])
+        if kwargs["bias"] is not None:
+            output += kwargs["bias"]
+        return output
+
+    monkeypatch.setattr(torch, "_scaled_mm", fake_scaled_mm)
+    output = layer(inputs)
+    expected = (
+        torch.nn.functional.linear(
+            inputs.float(),
+            weight.float() * scale.reshape(-1, 1),
+            bias.float(),
+        ).to(torch.bfloat16)
+        + adapter(inputs)
+    )
+
+    assert output.shape == (2, 3, 16)
+    assert torch.allclose(output.float(), expected.float(), atol=0.2, rtol=0.03)
+
+
+def test_native_fp8_scalar_scale_expands_for_rowwise_kernel():
+    from krea2pipe.native_fp8 import _linear_weight_scale
+
+    scale = _linear_weight_scale(
+        torch.tensor(0.125),
+        16,
+        torch.float32,
+        torch.device("cpu"),
+    )
+
+    assert scale is not None
+    assert scale.shape == (1, 16)
+    assert scale.is_contiguous()
+    assert torch.equal(scale, torch.full((1, 16), 0.125))
+
+
+def test_native_fp8_conversion_falls_back_for_block_scales():
+    from krea2pipe.native_fp8 import convert_native_fp8_linears
+
+    linear = torch.nn.Linear(32, 16, bias=False)
+    linear.weight = torch.nn.Parameter(
+        linear.weight.detach().to(torch.float8_e4m3fn),
+        requires_grad=False,
+    )
+    model = torch.nn.Sequential(linear)
+    scale = torch.full((2, 2), 0.25)
+
+    conversion = convert_native_fp8_linears(
+        model,
+        torch.bfloat16,
+        {"0.weight": scale},
+    )
+
+    assert conversion.converted == 0
+    assert conversion.skipped == ("0",)
+    assert model[0].weight.dtype == torch.bfloat16
+
+
+def test_native_fp8_finalization_preserves_packed_buffer_dtypes(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+    from krea2pipe.native_fp8 import NativeFP8Conversion, NativeFP8Linear
+
+    model = torch.nn.Module()
+    model.layer = NativeFP8Linear(
+        torch.ones(16, 16, dtype=torch.float8_e4m3fn),
+        torch.ones(1, 16, dtype=torch.float32),
+        torch.bfloat16,
+        None,
+    )
+    model._fp8_load_plan = loaders.FP8LoadPlan(
+        "native",
+        torch.bfloat16,
+        {},
+        True,
+    )
+    monkeypatch.setattr(
+        native_fp8,
+        "convert_native_fp8_linears",
+        lambda *_args: NativeFP8Conversion(1, ()),
+    )
+
+    loaders.finalize_dit_quantization(model)
+
+    assert model.layer.weight.dtype == torch.float8_e4m3fn
+    assert model.layer.weight_scale.dtype == torch.float32
+    assert model._uses_native_fp8

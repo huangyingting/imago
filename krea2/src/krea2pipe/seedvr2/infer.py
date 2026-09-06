@@ -26,6 +26,7 @@ from krea2pipe.seedvr2.diffusion import (
     create_schedule_from_config,
 )
 from krea2pipe.seedvr2.parallel import (
+    ensure_model_device,
     get_device,
     get_global_rank,
 )
@@ -51,15 +52,14 @@ _FLOAT8_DTYPES = tuple(
 FP8_BACKENDS = ("auto", "native", "marlin", "convert")
 
 
-def device_supports_float8(device: str | torch.device) -> bool:
-    """Return whether ``device`` has native FP8 tensor-core support."""
-    device = torch.device(device)
-    if device.type != "cuda" or not torch.cuda.is_available() or not _FLOAT8_DTYPES:
-        return False
-    try:
-        return torch.cuda.get_device_capability(device) >= (8, 9)
-    except (AssertionError, RuntimeError):
-        return False
+def device_supports_float8(
+    device: str | torch.device,
+    dtype: torch.dtype | None = None,
+) -> bool:
+    """Use the shared native FP8 hardware and activation-dtype capability policy."""
+    from krea2pipe.native_fp8 import device_supports_native_fp8
+
+    return device_supports_native_fp8(device, dtype)
 
 
 def state_uses_float8(state: dict[str, Tensor]) -> bool:
@@ -79,9 +79,11 @@ def resolve_float8_backend(
     if requested == "convert":
         return requested
     if requested == "native":
-        if not device_supports_float8(device):
+        if dtype not in {torch.float16, torch.bfloat16}:
+            raise RuntimeError("native FP8 requires float16 or bfloat16 SeedVR2 compute dtype")
+        if not device_supports_float8(device, dtype):
             raise RuntimeError(
-                f"native FP8 is not supported on {torch.device(device)}; "
+                f"native FP8 is not supported on {torch.device(device)} with {dtype}; "
                 "use fp8_backend='marlin' or 'convert'"
             )
         return requested
@@ -100,7 +102,7 @@ def resolve_float8_backend(
                 f"with {dtype}"
             )
         return requested
-    if device_supports_float8(device):
+    if device_supports_float8(device, dtype):
         return "native"
     if conversion_fits_device(
         device,
@@ -197,6 +199,8 @@ class VideoDiffusionInfer():
         dtype = getattr(torch, self.config.dit.get("dtype", "bfloat16"))
         if fp8_backend not in FP8_BACKENDS:
             raise ValueError(f"unsupported SeedVR2 FP8 backend {fp8_backend!r}")
+        if fp8_backend == "native":
+            resolve_float8_backend("native", self.device, dtype, 0)
 
         # Load dit checkpoint.
         # For fast init & resume,
@@ -211,6 +215,7 @@ class VideoDiffusionInfer():
         with torch.device(init_device):
             self.dit = create_object(self.config.dit.model)
         self.dit.set_gradient_checkpointing(self.config.dit.gradient_checkpoint)
+        num_params = sum(p.numel() for p in self.dit.parameters())
 
         if checkpoint:
             # Load straight onto the target device when possible: the weights are
@@ -225,7 +230,7 @@ class VideoDiffusionInfer():
             available_bytes = cuda_free_memory(self.device)
             preserve_float8 = (
                 fp8_backend in {"native", "marlin"}
-                or device_supports_float8(self.device)
+                or device_supports_float8(self.device, dtype)
                 or (
                     fp8_backend == "auto"
                     and dtype in {torch.float16, torch.bfloat16}
@@ -240,13 +245,17 @@ class VideoDiffusionInfer():
             )
             has_float8 = state_uses_float8(state)
             converted_bytes = converted_state_nbytes(state, dtype)
+            native_auto = (
+                has_float8 and fp8_backend == "auto"
+                and device_supports_float8(self.device, dtype)
+            )
             reservation = (
                 try_reserve_conversion(
                     self.device,
                     converted_bytes,
                     available_bytes=available_bytes,
                 )
-                if has_float8 and fp8_backend == "auto"
+                if has_float8 and fp8_backend == "auto" and not native_auto
                 else None
             )
             selected_backend = (
@@ -299,7 +308,18 @@ class VideoDiffusionInfer():
             if reservation is not None:
                 reservation.release()
             if selected_backend == "native":
+                from krea2pipe.native_fp8 import convert_native_fp8_linears
+
                 convert_float8_buffers(self.dit, dtype)
+                conversion = convert_native_fp8_linears(self.dit, dtype)
+                get_logger(__name__).info(
+                    "converted %d SeedVR2 linears to native FP8; %d unsupported "
+                    "FP8 linear%s will use %s",
+                    conversion.converted,
+                    len(conversion.skipped),
+                    "" if len(conversion.skipped) == 1 else "s",
+                    dtype,
+                )
             elif selected_backend == "marlin":
                 from krea2pipe.marlin import convert_fp8_linears
 
@@ -327,7 +347,6 @@ class VideoDiffusionInfer():
         self.dit.eval().requires_grad_(False)
 
         # Print model size.
-        num_params = sum(p.numel() for p in self.dit.parameters())
         get_logger(__name__).info("SeedVR2 DiT parameters: %s", f"{num_params:,}")
 
     @log_on_entry
@@ -529,12 +548,14 @@ class VideoDiffusionInfer():
         noises: List[Tensor],
         conditions: List[Tensor],
         texts_pos: Union[List[str], List[Tensor], List[Tuple[Tensor]]],
-        texts_neg: Union[List[str], List[Tensor], List[Tuple[Tensor]]],
+        texts_neg: Optional[Union[List[str], List[Tensor], List[Tuple[Tensor]]]] = None,
         cfg_scale: Optional[float] = None,
         dit_offload: bool = False,
     ) -> List[Tensor]:
-        assert len(noises) == len(conditions) == len(texts_pos) == len(texts_neg)
+        assert len(noises) == len(conditions) == len(texts_pos)
         batch_size = len(noises)
+        if texts_neg is not None and len(texts_neg) not in (0, batch_size):
+            raise ValueError("negative text batch must match the latent batch")
 
         # Return if empty.
         if batch_size == 0:
@@ -543,12 +564,21 @@ class VideoDiffusionInfer():
         # Set cfg scale
         if cfg_scale is None:
             cfg_scale = self.config.diffusion.cfg.scale
+        uses_negative = (
+            cfg_scale != 1.0
+            and 1 / len(self.sampler.timesteps)
+            <= self.config.diffusion.cfg.get("partial", 1)
+        )
+        if uses_negative and not texts_neg:
+            raise ValueError("negative text embeddings are required when CFG is active")
 
         # Text embeddings.
-        assert type(texts_pos[0]) is type(texts_neg[0])
+        if uses_negative:
+            assert type(texts_pos[0]) is type(texts_neg[0])
         if isinstance(texts_pos[0], str):
             text_pos_embeds, text_pos_shapes = self.text_encode(texts_pos)
-            text_neg_embeds, text_neg_shapes = self.text_encode(texts_neg)
+            if uses_negative:
+                text_neg_embeds, text_neg_shapes = self.text_encode(texts_neg)
         elif isinstance(texts_pos[0], tuple):
             text_pos_embeds, text_pos_shapes = [], []
             text_neg_embeds, text_neg_shapes = [], []
@@ -556,20 +586,22 @@ class VideoDiffusionInfer():
                 emb, shape = na.flatten(pos)
                 text_pos_embeds.append(emb)
                 text_pos_shapes.append(shape)
-            for neg in zip(*texts_neg):
-                emb, shape = na.flatten(neg)
-                text_neg_embeds.append(emb)
-                text_neg_shapes.append(shape)
+            if uses_negative:
+                for neg in zip(*texts_neg):
+                    emb, shape = na.flatten(neg)
+                    text_neg_embeds.append(emb)
+                    text_neg_shapes.append(shape)
         else:
             text_pos_embeds, text_pos_shapes = na.flatten(texts_pos)
-            text_neg_embeds, text_neg_shapes = na.flatten(texts_neg)
+            if uses_negative:
+                text_neg_embeds, text_neg_shapes = na.flatten(texts_neg)
 
         # Flatten.
         latents, latents_shapes = na.flatten(noises)
         latents_cond, _ = na.flatten(conditions)
 
         # Enter eval mode.
-        self.dit.to(self.device)
+        ensure_model_device(self.dit, self.device)
         was_training = self.dit.training
         self.dit.eval()
 
@@ -604,7 +636,7 @@ class VideoDiffusionInfer():
         finally:
             self.dit.train(was_training)
             if dit_offload:
-                self.dit.to("cpu")
+                ensure_model_device(self.dit, "cpu")
 
         # Unflatten.
         latents = na.unflatten(latents, latents_shapes)
@@ -617,7 +649,7 @@ class VideoDiffusionInfer():
         noises: List[Tensor],
         conditions: List[Tensor],
         texts_pos: Union[List[str], List[Tensor], List[Tuple[Tensor]]],
-        texts_neg: Union[List[str], List[Tensor], List[Tuple[Tensor]]],
+        texts_neg: Optional[Union[List[str], List[Tensor], List[Tuple[Tensor]]]] = None,
         cfg_scale: Optional[float] = None,
         dit_offload: bool = False,
     ) -> List[Tensor]:
@@ -625,5 +657,5 @@ class VideoDiffusionInfer():
             noises, conditions, texts_pos, texts_neg,
             cfg_scale=cfg_scale, dit_offload=dit_offload,
         )
-        self.vae.to(self.device)
+        ensure_model_device(self.vae, self.device)
         return self.vae_decode(latents)

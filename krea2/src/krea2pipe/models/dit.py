@@ -21,6 +21,40 @@ from einops import rearrange
 from torch import Tensor
 
 from .. import enhancers
+from ..native_fp8 import NativeFP8Linear, linear_group
+
+
+@dataclass(frozen=True)
+class ReferenceAttentionBias:
+    """A reference-key bias applied only to the trailing target queries."""
+
+    target_start: int
+    key_bias: Tensor
+
+
+def reference_attention(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    bias: ReferenceAttentionBias,
+) -> Tensor:
+    prefix = F.scaled_dot_product_attention(
+        q[:, :, :bias.target_start], k, v,
+        enable_gqa=q.shape[1] != k.shape[1],
+    )
+    batch, heads, _, dim = q.shape
+    kvheads = k.shape[1]
+    groups = heads // kvheads
+    target_q = q[:, :, bias.target_start:]
+    # Broadcast K/V within each KV-head group without materializing repeats.
+    # Equal head counts also keep masked memory-efficient SDPA eligible.
+    target = F.scaled_dot_product_attention(
+        target_q.reshape(batch * kvheads, groups, target_q.shape[2], dim),
+        k.reshape(batch * kvheads, 1, k.shape[2], dim).expand(-1, groups, -1, -1),
+        v.reshape(batch * kvheads, 1, v.shape[2], v.shape[3]).expand(-1, groups, -1, -1),
+        attn_mask=bias.key_bias,
+    ).reshape(batch, heads, target_q.shape[2], v.shape[3])
+    return torch.cat((prefix, target), dim=2)
 
 
 @dataclass
@@ -135,6 +169,17 @@ class SwiGLU(nn.Module):
         self.down = nn.Linear(mlpdim, features, bias=bias)
 
     def forward(self, x: Tensor) -> Tensor:
+        if (
+            isinstance(self.gate, NativeFP8Linear)
+            and isinstance(self.up, NativeFP8Linear)
+            and self.gate.input_dtype == self.up.input_dtype
+            and self.gate.in_features == self.up.in_features
+        ):
+            prepared = self.gate.quantize_inputs(x)
+            gate = F.silu(self.gate(x, quantized_inputs=prepared))
+            gate.mul_(self.up(x, quantized_inputs=prepared))
+            del prepared
+            return self.down(gate)
         return self.down(F.silu(self.gate(x)).mul_(self.up(x)))
 
 
@@ -155,19 +200,24 @@ class Attention(nn.Module):
         self,
         x: Tensor,
         freqs: Tensor | None = None,
-        attention_bias: Tensor | None = None,
+        attention_bias: Tensor | ReferenceAttentionBias | None = None,
     ) -> Tensor:
-        q, k, v, gate = self.wq(x), self.wk(x), self.wv(x), self.gate(x)
+        q, k, v, gate = linear_group(x, (self.wq, self.wk, self.wv, self.gate))
         q = rearrange(q, "B L (H D) -> B H L D", H=self.heads)
         k = rearrange(k, "B L (H D) -> B H L D", H=self.kvheads)
         v = rearrange(v, "B L (H D) -> B H L D", H=self.kvheads)
         q, k = self.qknorm(q, k)
         if freqs is not None:
             q, k = apply_rope(q, k, freqs)
-        attention_options = {"enable_gqa": self.kvheads != self.heads}
-        if attention_bias is not None:
-            attention_options["attn_mask"] = attention_bias
-        out = F.scaled_dot_product_attention(q, k, v, **attention_options)
+        if isinstance(attention_bias, ReferenceAttentionBias):
+            out = reference_attention(q, k, v, attention_bias)
+        else:
+            options = {"enable_gqa": self.kvheads != self.heads}
+            if attention_bias is not None:
+                options["attn_mask"] = attention_bias
+            out = F.scaled_dot_product_attention(
+                q, k, v, **options,
+            )
         out = rearrange(out, "B H L D -> B L (H D)")
         return self.wo(out * F.sigmoid(gate))
 
@@ -245,7 +295,7 @@ class SingleStreamBlock(nn.Module):
         x: Tensor,
         vec: Tensor,
         freqs: Tensor,
-        attention_bias: Tensor | None = None,
+        attention_bias: Tensor | ReferenceAttentionBias | None = None,
     ) -> Tensor:
         prescale, preshift, pregate, postscale, postshift, postgate = self.mod(vec)
         x = x + pregate * self.attn(

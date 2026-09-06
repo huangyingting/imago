@@ -46,24 +46,25 @@ export function usePolling<T>({
     let hasLoaded = false;
 
     const schedule = () => {
-      if (!disposed) {
+      if (!disposed && !document.hidden) {
+        if (timer !== undefined) window.clearTimeout(timer);
         timer = window.setTimeout(() => {
+          timer = undefined;
           void run();
         }, intervalMs);
       }
     };
 
     const run = async () => {
-      if (disposed) {
+      if (disposed || controller) {
         return;
       }
       if (document.hidden) {
-        schedule();
         return;
       }
 
-      controller?.abort();
-      controller = new AbortController();
+      const request = new AbortController();
+      controller = request;
       if (hasLoaded) {
         setRefreshing(true);
       } else {
@@ -71,19 +72,20 @@ export function usePolling<T>({
       }
 
       try {
-        const next = await load(controller.signal);
-        if (!disposed) {
+        const next = await load(request.signal);
+        if (!disposed && !request.signal.aborted) {
           setData(next);
           setError(null);
           hasLoaded = true;
         }
       } catch (nextError) {
-        if (!disposed && !isAbortError(nextError)) {
+        if (!disposed && !request.signal.aborted && !isAbortError(nextError)) {
           setError(nextError);
           hasLoaded = true;
         }
       } finally {
         if (!disposed) {
+          controller = undefined;
           setLoading(false);
           setRefreshing(false);
           schedule();
@@ -92,10 +94,11 @@ export function usePolling<T>({
     };
 
     const handleVisibility = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
       if (!document.hidden) {
-        if (timer !== undefined) {
-          window.clearTimeout(timer);
-        }
         void run();
       }
     };
