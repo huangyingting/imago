@@ -6,6 +6,7 @@ import {
   INITIAL_GENERATION_FORM,
   MAX_UINT64,
   validateGenerationForm,
+  validateGenerationSettings,
 } from "../src/lib/generation";
 
 describe("validateGenerationForm", () => {
@@ -22,6 +23,7 @@ describe("validateGenerationForm", () => {
       prompt: "soft editorial portrait",
       params: { anatomy_review: false, steps: 8 },
     });
+
   });
 
   it("always sends the anatomy review switch so it can turn a default off", () => {
@@ -144,6 +146,24 @@ describe("validateGenerationForm", () => {
       },
     });
   });
+
+  it("requires an explicit negative prompt in reusable settings", () => {
+    const result = validateGenerationSettings({
+      ...INITIAL_GENERATION_FORM,
+      width: "2048",
+      height: "2048",
+      model: "base.safetensors",
+      cfg: "1",
+      sampler: "er_sde",
+      scheduler: "simple",
+      negativeGuidanceStrength: "0.4",
+      negativeGuidanceSteps: "5",
+      loras: [],
+    });
+
+    expect(result.errors.negativePrompt).toMatch(/negative prompt/i);
+    expect(result.settings).toBeNull();
+  });
 });
 
 describe("serializeJobSubmission", () => {
@@ -245,5 +265,54 @@ describe("generationRemixFromMetadata", () => {
     expect(
       generationRemixFromMetadata({ prompt: { negative: "blur" } }, "x.jpg"),
     ).toBeNull();
+  });
+});
+
+describe("validateGenerationSettings", () => {
+  it("captures a complete reusable setup even when prompt and negatives are blank", () => {
+    const result = validateGenerationSettings({
+      ...INITIAL_GENERATION_FORM,
+      width: "2048",
+      height: "2048",
+      model: "base.safetensors",
+      cfg: "1",
+      sampler: "er_sde",
+      scheduler: "simple",
+      negativeGuidanceStrength: "0",
+      negativeGuidanceSteps: "5",
+      loras: [],
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.settings).toEqual({
+      params: {
+        seed: "random",
+        width: 2048,
+        height: 2048,
+        steps: 8,
+        model: "base.safetensors",
+        negative_prompt: "",
+        negative_guidance_strength: 0,
+        negative_guidance_steps: 5,
+        cfg: 1,
+        sampler: "er_sde",
+        scheduler: "simple",
+        anatomy_review: false,
+        loras: [],
+      },
+      output: { subdir: "" },
+    });
+  });
+
+  it("requires concrete inherited fields before settings can be persisted", () => {
+    const result = validateGenerationSettings(INITIAL_GENERATION_FORM);
+
+    expect(result.settings).toBeNull();
+    expect(result.errors).toMatchObject({
+      dimensions: expect.any(String),
+      model: expect.any(String),
+      sampler: expect.any(String),
+      scheduler: expect.any(String),
+    });
   });
 });

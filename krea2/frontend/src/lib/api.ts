@@ -1,9 +1,14 @@
 import type {
+  AppliedGenerationDefaults,
   BulkDeleteResponse,
   ClearedJobsResponse,
   FavoriteResponse,
   GenerationData,
   GenerationDefaults,
+  GenerationTemplateDraft,
+  GenerationTemplateResponse,
+  GenerationTemplatesResponse,
+  GenerationTemplateSettings,
   HealthResponse,
   ImageFilters,
   ImageDescriptionResponse,
@@ -168,6 +173,24 @@ export function serializeJobSubmission(payload: JobSubmission): string {
   );
 }
 
+function serializeExactJson(payload: unknown): string {
+  const markers = new Map<string, string>();
+  let index = 0;
+  const serialized = JSON.stringify(payload, (_key, value) => {
+    if (typeof value !== "bigint") {
+      return value;
+    }
+    const marker = `__KREA2_EXACT_INTEGER_${index++}__`;
+    markers.set(marker, value.toString());
+    return marker;
+  });
+  return [...markers].reduce(
+    (body, [marker, integer]) =>
+      body.replace(`"${marker}"`, integer),
+    serialized,
+  );
+}
+
 async function requestJson<T>(
   path: string,
   init: RequestInit = {},
@@ -232,6 +255,54 @@ export const api = {
 
   defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
     return requestJson("/v1/defaults", { signal });
+  },
+
+  applyDefaults(
+    settings: GenerationTemplateSettings,
+    signal?: AbortSignal,
+  ): Promise<AppliedGenerationDefaults> {
+    return requestJson("/v1/defaults", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(settings),
+      signal,
+    });
+  },
+
+  templates(signal?: AbortSignal): Promise<GenerationTemplatesResponse> {
+    return requestJson("/v1/templates", { signal });
+  },
+
+  createTemplate(
+    template: GenerationTemplateDraft,
+    signal?: AbortSignal,
+  ): Promise<GenerationTemplateResponse> {
+    return requestJson("/v1/templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(template),
+      signal,
+    });
+  },
+
+  updateTemplate(
+    id: string,
+    template: GenerationTemplateDraft,
+    signal?: AbortSignal,
+  ): Promise<GenerationTemplateResponse> {
+    return requestJson(`/v1/templates/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(template),
+      signal,
+    });
+  },
+
+  async deleteTemplate(id: string, signal?: AbortSignal): Promise<void> {
+    await requestJson<undefined>(
+      `/v1/templates/${encodeURIComponent(id)}`,
+      { method: "DELETE", signal },
+    );
   },
 
   submitJob(

@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import threading
+import tomllib
 from http.client import HTTPConnection, IncompleteRead
 from http import HTTPStatus
 from pathlib import Path
@@ -23,6 +24,8 @@ from PIL.PngImagePlugin import PngInfo
 
 from krea2pipe import favorites as favorites_module
 from krea2pipe import http_api, metadata
+from krea2pipe.cli import build_config_parser
+from krea2pipe.config import config_options, render_config_template
 from krea2pipe.http_api import (
     HttpApiServer,
     ImageCatalog,
@@ -38,6 +41,7 @@ from krea2pipe.image_description import (
 )
 from krea2pipe.jobs import SubmittedJobQueue
 from krea2pipe.labels import LabelStore, THUMBNAIL_DIRECTORY
+from krea2pipe.templates import GenerationTemplateStore
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -1378,6 +1382,311 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         code, _content_type, body = _request(base, "/v1/defaults?verbose=1")
         assert code == HTTPStatus.BAD_REQUEST
         assert json.loads(body)["error"]["code"] == "invalid_request"
+
+
+def _template_payload(name: str = "Portrait") -> dict:
+    return {
+        "name": name,
+        "description": "Soft editorial portrait settings",
+        "prompt": "A quiet editorial portrait",
+        "params": {
+            "seed": "random",
+            "width": 1376,
+            "height": 2048,
+            "steps": 10,
+            "model": "moodyKrea2Mix_v50BF16.safetensors",
+            "negative_prompt": "",
+            "negative_guidance_strength": 0,
+            "negative_guidance_steps": 5,
+            "cfg": 1,
+            "sampler": "euler",
+            "scheduler": "simple",
+            "anatomy_review": True,
+            "loras": [
+                {"name": "grain.safetensors", "strength": 0.4},
+            ],
+        },
+        "output": {"subdir": "portraits"},
+    }
+
+
+def test_http_api_crud_for_generation_templates(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    store = GenerationTemplateStore(tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        job_config=config,
+        templates=store,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(_template_payload()).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.CREATED
+        created = json.loads(body)["template"]
+        assert created["name"] == "Portrait"
+        assert created["params"]["seed"] == "random"
+        template_id = created["id"]
+
+        code, _content_type, body = _request(base, "/v1/templates")
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["templates"] == [created]
+
+        updated_payload = _template_payload("Portrait · Warm")
+        updated_payload["params"]["steps"] = 11
+        code, _content_type, body = _request(
+            base,
+            f"/v1/templates/{template_id}",
+            method="PUT",
+            data=json.dumps(updated_payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        updated = json.loads(body)["template"]
+        assert updated["id"] == template_id
+        assert updated["created_at"] == created["created_at"]
+        assert updated["name"] == "Portrait · Warm"
+        assert updated["params"]["steps"] == 11
+
+        code, _content_type, _body = _request(
+            base,
+            f"/v1/templates/{template_id}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.NO_CONTENT
+        assert json.loads(_request(base, "/v1/templates")[2])["total"] == 0
+
+    assert store.path.is_file()
+
+
+def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    with HttpApiServer(
+        "127.0.0.1", 0, catalog, runtime, job_config=config
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        payload = _template_payload()
+        assert _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )[0] == HTTPStatus.CREATED
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["code"] == "invalid_template"
+
+        incomplete = _template_payload("Incomplete")
+        incomplete["params"].pop("scheduler")
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(incomplete).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "missing scheduler" in json.loads(body)["error"]["message"]
+
+        invalid = _template_payload("Invalid")
+        invalid["id"] = "client-owned"
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "server-managed" in json.loads(body)["error"]["message"]
+
+        invalid = _template_payload("Too many steps")
+        invalid["params"]["steps"] = 20
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "between 6 and 12" in json.loads(body)["error"]["message"]
+
+        invalid = _template_payload("Unknown sampler")
+        invalid["params"]["sampler"] = "not-a-sampler"
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "unsupported sampler" in json.loads(body)["error"]["message"]
+
+
+def test_generation_template_store_fails_closed_on_corrupt_state(tmp_path):
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    path = state_dir / "generation-templates.json"
+    original = "{not valid JSON"
+    path.write_text(original)
+    store = GenerationTemplateStore(state_dir)
+
+    with pytest.raises(OSError, match="invalid template store"):
+        store.create(_template_payload())
+
+    assert path.read_text() == original
+
+
+def test_generation_template_store_requires_version_and_stable_metadata(
+    tmp_path,
+):
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    path = state_dir / "generation-templates.json"
+    payload = _template_payload()
+    path.write_text(
+        json.dumps({"version": 1, "templates": [payload]}),
+    )
+
+    with pytest.raises(OSError, match="stored template is missing"):
+        GenerationTemplateStore(state_dir).list()
+
+    path.write_text(json.dumps({"version": 2, "templates": []}))
+    with pytest.raises(OSError, match="unsupported version"):
+        GenerationTemplateStore(state_dir).list()
+
+
+@pytest.mark.parametrize(
+    "subdir",
+    ["x" * 1025, "bad\0path", r"bad\path"],
+)
+def test_generation_template_store_rejects_invalid_output_subdir(
+    tmp_path,
+    subdir,
+):
+    payload = _template_payload()
+    payload["output"]["subdir"] = subdir
+
+    with pytest.raises(ValueError, match="output.subdir"):
+        GenerationTemplateStore(tmp_path / "state").create(payload)
+
+
+def test_generation_template_store_keeps_memory_when_write_fails(
+    tmp_path,
+    monkeypatch,
+):
+    store = GenerationTemplateStore(tmp_path / "state")
+    original = store.create(_template_payload())
+
+    def fail_write(_templates):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "_write_locked", fail_write)
+    with pytest.raises(OSError, match="disk full"):
+        store.create(_template_payload("Second"))
+
+    assert store.list() == [original]
+
+
+def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config_file = tmp_path / "krea2pipe.toml"
+    parser = build_config_parser()
+    config_file.write_text(render_config_template(parser))
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        steps=8,
+        width=2048,
+        height=2048,
+    )
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+            config_path=config_file,
+            config_valid=config_options(parser),
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        payload = _template_payload()
+        code, _content_type, body = _request(
+            base,
+            "/v1/defaults",
+            method="PUT",
+            data=json.dumps(
+                {
+                    "params": payload["params"],
+                    "output": payload["output"],
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        response = json.loads(body)
+        assert response["params"]["width"] == 1376
+        assert response["params"]["height"] == 2048
+        assert response["params"]["steps"] == 10
+        assert response["params"]["anatomy_review"] is True
+        assert Path(response["backup"]).is_file()
+
+        defaults = json.loads(_request(base, "/v1/defaults")[2])
+        assert defaults["params"] == response["params"]
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps({"prompt": "inherit the new defaults"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        effective = json.loads(body)["job"]["effective"]["params"]
+        assert effective["steps"] == 10
+        assert effective["width"] == 1376
+        assert effective["anatomy_review"] is True
+
+    written = tomllib.loads(config_file.read_text())
+    overrides = written["pipeline-overrides"]
+    assert overrides["width"] == 1376
+    assert overrides["height"] == 2048
+    assert overrides["steps"] == 10
+    assert overrides["dit-model"] == payload["params"]["model"]
+    assert written["seed"] == "random"
 
 
 def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
