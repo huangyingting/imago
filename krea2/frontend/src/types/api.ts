@@ -154,6 +154,56 @@ export interface GenerationDefaults {
   options?: ComposerOptions;
 }
 
+export interface GenerationTemplateSettings {
+  params: {
+    seed: number | bigint | "random";
+    width: number;
+    height: number;
+    steps: number;
+    model: string;
+    negative_prompt: string;
+    negative_guidance_strength: number;
+    negative_guidance_steps: number;
+    cfg: number;
+    sampler: Sampler;
+    scheduler: Scheduler;
+    anatomy_review: boolean;
+    loras: LoraSelection[];
+  };
+  output: {
+    subdir: string;
+  };
+}
+
+export interface GenerationTemplateDraft extends GenerationTemplateSettings {
+  name: string;
+  description: string;
+  prompt: string;
+}
+
+export interface GenerationTemplate
+  extends Omit<GenerationTemplateDraft, "params"> {
+  id: string;
+  params: Omit<GenerationTemplateSettings["params"], "seed"> & {
+    seed: number | string;
+  };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GenerationTemplatesResponse {
+  templates: GenerationTemplate[];
+  total: number;
+}
+
+export interface GenerationTemplateResponse {
+  template: GenerationTemplate;
+}
+
+export interface AppliedGenerationDefaults extends GenerationDefaults {
+  backup: string;
+}
+
 export interface JobResponse {
   job: Job;
 }

@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .config import apply_generation_defaults
 from .events import (
     Event,
     EventHub,
@@ -60,6 +61,12 @@ from .labels import (
 from .loaders import available_models
 from .metadata import read_generation_manifest
 from .resolution import aspect_ratio_presets
+from .templates import (
+    GenerationTemplateStore,
+    InvalidTemplateRequest,
+    TemplateNotFoundError,
+    normalize_settings,
+)
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -1312,6 +1319,9 @@ class HttpApiServer:
         favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
         backfill_thumbnails: bool = True,
+        templates: GenerationTemplateStore | None = None,
+        config_path: str | os.PathLike | None = None,
+        config_valid: dict[str, str] | None = None,
     ):
         self.backfill_thumbnails = backfill_thumbnails
         self.host = host
@@ -1328,6 +1338,18 @@ class HttpApiServer:
         self.image_describer = image_describer
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
+        self.templates = templates or GenerationTemplateStore(
+            catalog.thumbnail_root.parent
+        )
+        self.config_path = (
+            Path(config_path).expanduser()
+            if config_path is not None
+            else None
+        )
+        self.config_valid = dict(config_valid or {})
+        self._defaults_lock = threading.RLock()
+        if self.job_config is not None:
+            self.job_config._generation_defaults_lock = self._defaults_lock
         configured_marker = (
             os.environ.get(DEPLOYMENT_MARKER_ENV)
             if deployment_marker is None
@@ -1420,6 +1442,55 @@ class HttpApiServer:
                 logger.debug("job counts unavailable for event", exc_info=True)
         self.events.publish("jobs", payload)
 
+    def _apply_generation_defaults(
+        self,
+        value: object,
+    ) -> dict[str, Any]:
+        if self.job_config is None:
+            raise InvalidTemplateRequest(
+                "generation defaults require a configured service"
+            )
+        if self.config_path is None or not self.config_valid:
+            raise InvalidTemplateRequest(
+                "this service cannot write its configuration"
+            )
+        settings, runtime_params = normalize_settings(value)
+        with self._defaults_lock:
+            resolved = runtime_params.apply(
+                self.job_config,
+                prompt="generation defaults",
+                output_subdir="",
+            )
+            applied = apply_generation_defaults(
+                self.config_path,
+                self.config_valid,
+                settings["params"],
+            )
+            for name in (
+                "seed",
+                "width",
+                "height",
+                "steps",
+                "negative_prompt",
+                "negative_guidance_strength",
+                "negative_guidance_steps",
+                "cfg",
+                "scheduler",
+                "anatomy_review",
+                "loras",
+            ):
+                setattr(self.job_config, name, getattr(resolved, name))
+            self.job_config.dit_model_name = resolved.dit_model_name
+            self.job_config.sampler_name = resolved.sampler_name
+            return {
+                "params": JobParameters.effective_json(self.job_config),
+                # Submitted-job folders are recipe-specific and deliberately
+                # do not rewrite source/theme output layout in the service TOML.
+                "output": {"subdir": ""},
+                "options": _composer_options(self.job_config),
+                "backup": str(applied.backup),
+            }
+
     def _backfill_thumbnails(self) -> None:
         try:
             self.catalog.warm_missing_thumbnails()
@@ -1447,11 +1518,13 @@ class HttpApiServer:
         favorites = self.favorites
         runtime = self.status
         events = self.events
+        templates = self.templates
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
         deployment_marker = self.deployment_marker
         image_describer = self.image_describer
         description_gate = self._description_gate
+        api = self
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "krea2pipe"
@@ -1812,16 +1885,22 @@ class HttpApiServer:
                                 "endpoint not found",
                             )
                             return
-                        self._json(
-                            HTTPStatus.OK,
-                            {
+                        with api._defaults_lock:
+                            payload = {
                                 "params": JobParameters.effective_json(
                                     job_config
                                 ),
                                 "output": {"subdir": ""},
                                 "options": _composer_options(job_config),
-                            },
-                        )
+                            }
+                        self._json(HTTPStatus.OK, payload)
+                        return
+                    if target.path == "/v1/templates":
+                        if target.query:
+                            raise InvalidImageRequest(
+                                "templates does not accept query parameters"
+                            )
+                        self._json(HTTPStatus.OK, templates.as_json())
                         return
                     if target.path == "/v1/events":
                         query = self._query(target.query, {"last_event_id"})
@@ -2266,6 +2345,34 @@ class HttpApiServer:
             def do_DELETE(self) -> None:
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
+                if (
+                    len(parts) == 3
+                    and parts[:2] == ["v1", "templates"]
+                    and not target.query
+                ):
+                    try:
+                        templates.delete(parts[2])
+                    except TemplateNotFoundError:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "template_not_found",
+                            "generation template not found",
+                        )
+                        return
+                    except OSError:
+                        logger.exception("template deletion failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "template_store_error",
+                            "generation templates are unavailable",
+                        )
+                        return
+                    self._headers(
+                        HTTPStatus.NO_CONTENT,
+                        "application/json",
+                        0,
+                    )
+                    return
                 if target.path == "/v1/jobs":
                     self._clear_queued_jobs(target.query)
                     return
@@ -2338,6 +2445,7 @@ class HttpApiServer:
                 is_labels = target.path == "/v1/labels" and labels is not None
                 is_bulk_delete = target.path == "/v1/images/delete"
                 is_archive = target.path == "/v1/images/archive"
+                is_templates = target.path == "/v1/templates"
                 is_description = (
                     target.path == "/v1/images/describe"
                     and image_describer is not None
@@ -2348,6 +2456,7 @@ class HttpApiServer:
                     or is_description
                     or is_bulk_delete
                     or is_archive
+                    or is_templates
                 ):
                     self._method_not_allowed()
                     return
@@ -2493,6 +2602,29 @@ class HttpApiServer:
                 if is_archive:
                     self._archive_images(payload)
                     return
+                if is_templates:
+                    try:
+                        template = templates.create(payload)
+                    except InvalidTemplateRequest as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_template",
+                            str(exc),
+                        )
+                        return
+                    except OSError:
+                        logger.exception("template creation failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "template_store_error",
+                            "generation templates are unavailable",
+                        )
+                        return
+                    self._json(
+                        HTTPStatus.CREATED,
+                        {"template": template.as_json()},
+                    )
+                    return
                 if is_labels:
                     try:
                         if not isinstance(payload, dict):
@@ -2559,7 +2691,11 @@ class HttpApiServer:
                         raise InvalidJobRequest(
                             "request body must be a JSON object"
                         )
-                    job = submitted_jobs.submit(payload, job_config)
+                    # A defaults update mutates the shared WorkflowConfig only
+                    # after the TOML replacement succeeds. Snapshot a job
+                    # under the same lock so it sees either complete set.
+                    with api._defaults_lock:
+                        job = submitted_jobs.submit(payload, job_config)
                 except InvalidJobRequest as exc:
                     self._error(
                         HTTPStatus.BAD_REQUEST,
@@ -2583,6 +2719,121 @@ class HttpApiServer:
                     HTTPStatus.ACCEPTED,
                     {"job": job.as_json()},
                 )
+
+            def do_PUT(self) -> None:
+                target = urlsplit(self.path)
+                parts = [part for part in target.path.split("/") if part]
+                if (
+                    len(parts) == 4
+                    and parts[:2] == ["v1", "images"]
+                    and parts[3] == "favorite"
+                    and not target.query
+                ):
+                    self._set_favorite(parts[2], True)
+                    return
+                is_defaults = target.path == "/v1/defaults"
+                is_template = (
+                    len(parts) == 3
+                    and parts[:2] == ["v1", "templates"]
+                )
+                if not (is_defaults or is_template):
+                    self._method_not_allowed()
+                    return
+                if target.query:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "this endpoint does not accept query parameters",
+                    )
+                    return
+                if self.headers.get_content_type() != "application/json":
+                    self._error(
+                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                        "unsupported_media_type",
+                        "Content-Type must be application/json",
+                    )
+                    return
+                raw_length = self.headers.get("Content-Length")
+                if raw_length is None:
+                    self._error(
+                        HTTPStatus.LENGTH_REQUIRED,
+                        "length_required",
+                        "Content-Length is required",
+                    )
+                    return
+                try:
+                    length = int(raw_length)
+                except ValueError:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "Content-Length must be an integer",
+                    )
+                    return
+                if length < 0 or length > MAX_JOB_REQUEST_BYTES:
+                    too_large = length > MAX_JOB_REQUEST_BYTES
+                    self._error(
+                        (
+                            HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+                            if too_large
+                            else HTTPStatus.BAD_REQUEST
+                        ),
+                        (
+                            "request_too_large"
+                            if too_large
+                            else "invalid_request"
+                        ),
+                        "request body has an invalid size",
+                    )
+                    return
+                try:
+                    payload = json.loads(
+                        self.rfile.read(length).decode("utf-8")
+                    )
+                except (
+                    UnicodeDecodeError,
+                    json.JSONDecodeError,
+                    RecursionError,
+                    ValueError,
+                ):
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_json",
+                        "request body must be valid UTF-8 JSON",
+                    )
+                    return
+                try:
+                    if is_defaults:
+                        self._json(
+                            HTTPStatus.OK,
+                            api._apply_generation_defaults(payload),
+                        )
+                        return
+                    template = templates.update(parts[2], payload)
+                except TemplateNotFoundError:
+                    self._error(
+                        HTTPStatus.NOT_FOUND,
+                        "template_not_found",
+                        "generation template not found",
+                    )
+                except InvalidTemplateRequest as exc:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_template",
+                        str(exc),
+                    )
+                except (OSError, ValueError, SystemExit) as exc:
+                    logger.exception("generation settings update failed")
+                    self._error(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        "settings_store_error",
+                        str(exc),
+                    )
+                else:
+                    self._json(
+                        HTTPStatus.OK,
+                        {"template": template.as_json()},
+                    )
 
             def _describe_catalog_image(
                 self,
@@ -2827,19 +3078,6 @@ class HttpApiServer:
                     "method_not_allowed",
                     "the endpoint does not support this method",
                 )
-
-            def do_PUT(self) -> None:
-                target = urlsplit(self.path)
-                parts = [part for part in target.path.split("/") if part]
-                if (
-                    len(parts) == 4
-                    and parts[:2] == ["v1", "images"]
-                    and parts[3] == "favorite"
-                    and not target.query
-                ):
-                    self._set_favorite(parts[2], True)
-                    return
-                self._method_not_allowed()
 
             def do_PATCH(self) -> None:
                 self._method_not_allowed()
