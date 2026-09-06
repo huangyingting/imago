@@ -582,6 +582,8 @@ class SubmittedJobQueue:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.execute("PRAGMA busy_timeout=30000")
+        self._counts_cache: dict[str, int] | None = None
+        self._counts_version: tuple[int, int] | None = None
         try:
             self._initialize()
             self._sync_available_locked()
@@ -788,6 +790,7 @@ class SubmittedJobQueue:
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             sequence = int(cursor.lastrowid)
             self._available.set()
+        self._counts_changed(1, queued=1)
         job = SubmittedJob(
             job_id=job_id,
             sequence=sequence,
@@ -890,6 +893,7 @@ class SubmittedJobQueue:
                     f"submitted job {job_id} is no longer queued"
                 )
             self._sync_available_locked()
+        self._counts_changed(1, queued=-1)
         cancelled = replace(job, state="cancelled")
         self._notify_change("cancelled", cancelled)
         return cancelled
@@ -906,6 +910,7 @@ class SubmittedJobQueue:
             )
             removed = max(cursor.rowcount, 0)
             self._sync_available_locked()
+        self._counts_changed(removed, queued=-removed)
         return removed
 
     def claim_next(self) -> SubmittedJob | None:
@@ -943,6 +948,7 @@ class SubmittedJobQueue:
             except BaseException:
                 self._db.rollback()
                 raise
+        self._counts_changed(1, queued=-1, running=1)
         claimed = self.get(row["job_id"])
         self._notify_change("running", claimed)
         return claimed
@@ -1001,6 +1007,7 @@ class SubmittedJobQueue:
                 raise RuntimeError(
                     f"submitted job {job_id} is not running"
                 )
+        self._counts_changed(1, running=-1, **{state: 1})
         finished = self.get(job_id)
         self._notify_change(state, finished)
         return finished
@@ -1021,12 +1028,35 @@ class SubmittedJobQueue:
             )
             queued = self._sync_available_locked()
             recovered = max(cursor.rowcount, 0)
+        self._counts_changed(recovered, running=-recovered, queued=recovered)
         if queued:
             self._notify_worker()
         return recovered
 
+    def _counts_changed(self, rows: int, **changes: int) -> None:
+        """Advance a warm count snapshot only after its write has committed."""
+        with self._lock:
+            if (
+                self._counts_cache is not None
+                and self._counts_version is not None
+                and self._db.total_changes == self._counts_version[0] + rows
+            ):
+                for state, delta in changes.items():
+                    self._counts_cache[state] += delta
+                self._counts_version = (
+                    self._db.total_changes, self._counts_version[1],
+                )
+            else:
+                self._counts_cache = None
+
     def counts(self) -> dict[str, int]:
         with self._lock:
+            version = (
+                self._db.total_changes,
+                int(self._db.execute("PRAGMA data_version").fetchone()[0]),
+            )
+            if self._counts_cache is not None and self._counts_version == version:
+                return dict(self._counts_cache)
             rows = self._db.execute(
                 """
                 SELECT state, COUNT(*) AS count
@@ -1034,9 +1064,11 @@ class SubmittedJobQueue:
                 GROUP BY state
                 """
             ).fetchall()
-        counts = {state: 0 for state in self._STATES}
-        counts.update({row["state"]: int(row["count"]) for row in rows})
-        return counts
+            counts = {state: 0 for state in self._STATES}
+            counts.update({row["state"]: int(row["count"]) for row in rows})
+            self._counts_cache = counts
+            self._counts_version = version
+            return dict(counts)
 
     @staticmethod
     def _record(row: sqlite3.Row) -> SubmittedJob:

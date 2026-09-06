@@ -82,6 +82,34 @@ afterEach(() => {
 });
 
 describe("LabelView", () => {
+  it("keeps batch counts and actions visible without introductory copy", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    expect(harness.container.querySelector(".labelling__head h1")).toBeNull();
+    expect(harness.container.querySelector(".labelling__hint")).toBeNull();
+    expect(harness.container.querySelector(".labelling__stats")?.textContent)
+      .toContain("0 flagged · 1 clean");
+    expect(saveButton(harness)?.getAttribute("aria-describedby")).toBe("labelling-save-hint");
+  });
+
+  it("asks inline before replacing a batch with unsaved flag changes", async () => {
+    const load = vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    const button = (text: string) => [...harness.container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((node) => node.textContent?.includes(text))!;
+    await harness.act(() => { flagButtons(harness)[0]?.click(); });
+    await harness.act(() => { button("New batch").click(); });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(harness.container.querySelector('[aria-label="Discard unsaved labels"]')).not.toBeNull();
+    expect(overlay().querySelector('[role="dialog"]')).toBeNull();
+    await harness.act(() => { button("Cancel").click(); });
+    expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
+    await harness.act(() => { button("New batch").click(); });
+    await harness.act(() => { button("Discard").click(); });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("saves every tile, recording the unflagged ones as clean", async () => {
     vi.spyOn(api, "labelBatch").mockResolvedValue(
       makeBatch([makeCandidate(0), makeCandidate(1)]),
@@ -130,6 +158,23 @@ describe("LabelView", () => {
     });
 
     expect(save).toHaveBeenCalledWith([{ path: "VM01/0.jpg", verdict: "clean" }]);
+  });
+
+  it("prevents flag changes while the batch is being saved", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
+    let finish: ((value: Awaited<ReturnType<typeof api.saveLabels>>) => void) | undefined;
+    vi.spyOn(api, "saveLabels").mockImplementation(() => new Promise((resolve) => {
+      finish = resolve;
+    }));
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    await harness.act(() => { saveButton(harness)?.click(); });
+    expect(flagButtons(harness)[0]?.disabled).toBe(true);
+    await harness.act(() => { flagButtons(harness)[0]?.click(); });
+    expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("false");
+    await harness.act(() => {
+      finish?.({ saved: 1, captured: 1, summary: { defect: 0, clean: 1, skip: 0, total: 1 } });
+    });
+    expect(flagButtons(harness)[0]?.disabled).toBe(false);
   });
 
   it("keeps a defect verdict when an image is revisited", async () => {

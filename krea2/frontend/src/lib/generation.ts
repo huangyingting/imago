@@ -65,11 +65,15 @@ export interface GenerationFormValues {
   negativeGuidanceSteps: string;
   anatomyReview: boolean;
   outputSubdir: string;
-  /** ``null`` inherits the service stack; an array replaces it outright. */
-  loras: LoraSelection[] | null;
+  loras: LoraSelection[];
 }
 
 export type GenerationField = keyof GenerationFormValues | "dimensions";
+export interface GenerationDraft {
+  values: Partial<GenerationFormValues>;
+  templateId: string;
+}
+
 export type GenerationErrors = Partial<Record<GenerationField, string>>;
 
 export interface GenerationValidation {
@@ -106,7 +110,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   negativeGuidanceSteps: "",
   anatomyReview: false,
   outputSubdir: "",
-  loras: null,
+  loras: [],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -159,11 +163,26 @@ function compatibleModel(value: unknown): string | null {
     : null;
 }
 
+function compatibleLoras(value: unknown): LoraSelection[] | null {
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (entry: unknown): entry is LoraSelection =>
+        isRecord(entry) &&
+        typeof entry.name === "string" &&
+        typeof entry.strength === "number",
+    )
+  ) {
+    return null;
+  }
+  return validateLoras(value, {});
+}
+
 /**
  * Converts portable image metadata into safe composer overrides.
  *
- * Unknown or unsupported settings are deliberately omitted so an older image
- * can never leave the current composer in an invalid state.
+ * Unknown or unsupported settings are deliberately omitted so portable image
+ * metadata can never leave the current composer in an invalid state.
  */
 export function generationRemixFromMetadata(
   data: GenerationData,
@@ -229,6 +248,10 @@ export function generationRemixFromMetadata(
   const model = compatibleModel(models?.diffusion);
   if (model !== null) {
     values.model = model;
+  }
+  const loras = compatibleLoras(models?.loras);
+  if (loras !== null) {
+    values.loras = loras;
   }
 
   const guidance = isRecord(base?.negative_guidance)
@@ -303,6 +326,29 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
   };
+  const negativePrompt = requested?.negative_prompt ??
+    job.effective?.params.negative_prompt;
+  if (typeof negativePrompt === "string" && negativePrompt.length <= MAX_PROMPT_LENGTH) {
+    values.negativePrompt = negativePrompt;
+  }
+  const guidanceStrength = requested?.negative_guidance_strength ??
+    job.effective?.params.negative_guidance_strength;
+  if (
+    typeof guidanceStrength === "number" &&
+    Number.isFinite(guidanceStrength) &&
+    guidanceStrength >= 0 &&
+    guidanceStrength <= 1
+  ) {
+    values.negativeGuidanceStrength = String(guidanceStrength);
+  }
+  const guidanceSteps = compatibleInteger(
+    requested?.negative_guidance_steps ?? job.effective?.params.negative_guidance_steps,
+    1,
+    MAX_STEPS,
+  );
+  if (guidanceSteps !== null) {
+    values.negativeGuidanceSteps = String(guidanceSteps);
+  }
   const width = compatibleInteger(requested?.width, 1, MAX_DIMENSION);
   const height = compatibleInteger(requested?.height, 1, MAX_DIMENSION);
   if (
@@ -323,12 +369,9 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   if (seed !== null) {
     values.seed = seed;
   }
-  if (
-    typeof requested?.cfg === "number" &&
-    Number.isFinite(requested.cfg) &&
-    requested.cfg > 0
-  ) {
-    values.cfg = String(requested.cfg);
+  const cfg = requested?.cfg ?? job.effective?.params.cfg;
+  if (typeof cfg === "number" && Number.isFinite(cfg) && cfg > 0) {
+    values.cfg = String(cfg);
   }
   if ((SAMPLERS as readonly unknown[]).includes(requested?.sampler)) {
     values.sampler = requested?.sampler as Sampler;
@@ -339,6 +382,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const model = compatibleModel(requested?.model);
   if (model !== null) {
     values.model = model;
+  }
+  const loras = compatibleLoras(requested?.loras);
+  if (loras !== null) {
+    values.loras = loras;
   }
   const subdir = job.request.output?.subdir;
   if (typeof subdir === "string" && subdir) {
@@ -409,19 +456,10 @@ function validateOutputSubdir(
   return errors.outputSubdir ? null : value;
 }
 
-/**
- * Validates an explicit adapter stack.
- *
- * ``null`` means the composer never learned what the service loads, so the
- * key is omitted and the service keeps its own stack.
- */
 function validateLoras(
-  stack: LoraSelection[] | null,
+  stack: LoraSelection[],
   errors: GenerationErrors,
 ): LoraSelection[] | null {
-  if (stack === null) {
-    return null;
-  }
   if (stack.length > MAX_LORAS) {
     errors.loras = `Use at most ${MAX_LORAS} LoRAs.`;
     return null;
@@ -476,9 +514,9 @@ export function validateGenerationForm(
 
   const widthRaw = values.width.trim();
   const heightRaw = values.height.trim();
-  if (Boolean(widthRaw) !== Boolean(heightRaw)) {
-    errors.dimensions = "Width and height must be supplied together.";
-  } else if (widthRaw && heightRaw) {
+  if (!widthRaw || !heightRaw) {
+    errors.dimensions = "Choose a framing.";
+  } else {
     const width = parseInteger(
       widthRaw,
       "width",
@@ -508,7 +546,9 @@ export function validateGenerationForm(
   }
 
   const stepsRaw = values.steps.trim();
-  if (stepsRaw) {
+  if (!stepsRaw) {
+    errors.steps = "Set the number of steps.";
+  } else {
     const steps = parseInteger(
       stepsRaw,
       "steps",
@@ -527,7 +567,9 @@ export function validateGenerationForm(
   }
 
   const seedRaw = values.seed.trim();
-  if (seedRaw) {
+  if (!seedRaw) {
+    errors.seed = "Choose a random or fixed seed.";
+  } else {
     if (seedRaw.toLowerCase() === "random") {
       params.seed = "random";
     } else if (!/^\d+$/.test(seedRaw)) {
@@ -548,7 +590,9 @@ export function validateGenerationForm(
   }
 
   const model = values.model.trim();
-  if (model) {
+  if (!model) {
+    errors.model = "Select a model.";
+  } else {
     if (
       model.length > 255 ||
       model === "." ||
@@ -563,18 +607,18 @@ export function validateGenerationForm(
   }
 
   const negativePrompt = values.negativePrompt.trim();
-  if (negativePrompt) {
-    if (negativePrompt.length > MAX_PROMPT_LENGTH) {
-      errors.negativePrompt =
-        "Negative prompt must be at most 32,768 characters.";
-    } else {
-      params.negative_prompt = negativePrompt;
-    }
+  if (negativePrompt.length > MAX_PROMPT_LENGTH) {
+    errors.negativePrompt =
+      "Negative prompt must be at most 32,768 characters.";
+  } else {
+    params.negative_prompt = negativePrompt;
   }
 
   const cfgRaw = values.cfg.trim();
   let cfg: number | null = null;
-  if (cfgRaw) {
+  if (!cfgRaw) {
+    errors.cfg = "Set CFG.";
+  } else {
     cfg = parseFiniteNumber(cfgRaw, "cfg", "CFG", errors);
     if (cfg !== null) {
       if (cfg <= 0) {
@@ -585,19 +629,17 @@ export function validateGenerationForm(
     }
   }
 
-  // Sent unconditionally: a checkbox has no "unset" state, so omitting it
-  // would make turning the switch off unable to override a service default.
   params.anatomy_review = values.anatomyReview;
-  if (values.sampler) {
-    params.sampler = values.sampler;
-  }
-  if (values.scheduler) {
-    params.scheduler = values.scheduler;
-  }
+  if (!values.sampler) errors.sampler = "Select a sampler.";
+  else params.sampler = values.sampler;
+  if (!values.scheduler) errors.scheduler = "Select a scheduler.";
+  else params.scheduler = values.scheduler;
 
   const guidanceStrengthRaw = values.negativeGuidanceStrength.trim();
   let guidanceStrength: number | null = null;
-  if (guidanceStrengthRaw) {
+  if (!guidanceStrengthRaw) {
+    errors.negativeGuidanceStrength = "Set negative guidance strength.";
+  } else {
     guidanceStrength = parseFiniteNumber(
       guidanceStrengthRaw,
       "negativeGuidanceStrength",
@@ -615,7 +657,9 @@ export function validateGenerationForm(
   }
 
   const guidanceStepsRaw = values.negativeGuidanceSteps.trim();
-  if (guidanceStepsRaw) {
+  if (!guidanceStepsRaw) {
+    errors.negativeGuidanceSteps = "Set negative guidance steps.";
+  } else {
     const guidanceSteps = parseInteger(
       guidanceStepsRaw,
       "negativeGuidanceSteps",
@@ -636,6 +680,10 @@ export function validateGenerationForm(
     if (cfg !== null && cfg !== 1) {
       errors.cfg = "CFG must be 1 when negative guidance is enabled.";
     }
+    if (!negativePrompt) {
+      errors.negativePrompt =
+        "Add a negative prompt when negative guidance is enabled.";
+    }
   }
 
   const loras = validateLoras(values.loras, errors);
@@ -649,14 +697,14 @@ export function validateGenerationForm(
     return { errors, payload: null };
   }
 
-  const payload: JobSubmission = { prompt };
-  if (Object.keys(params).length > 0) {
-    payload.params = params;
-  }
-  if (subdir) {
-    payload.output = { subdir };
-  }
-  return { errors, payload };
+  return {
+    errors,
+    payload: {
+      prompt,
+      params,
+      output: { subdir: subdir ?? "" },
+    },
+  };
 }
 
 export function validateGenerationSettings(
@@ -700,10 +748,6 @@ export function validateGenerationSettings(
     errors.negativePrompt =
       "Add a negative prompt when negative guidance is enabled.";
   }
-  if (values.loras === null) {
-    errors.loras =
-      "Load the current LoRA stack before saving reusable settings.";
-  }
   if (Object.keys(errors).length > 0 || !validation.payload) {
     return { errors, settings: null };
   }
@@ -728,7 +772,7 @@ export function validateGenerationSettings(
         sampler: values.sampler as Sampler,
         scheduler: values.scheduler as Scheduler,
         anatomy_review: values.anatomyReview,
-        loras: (values.loras ?? []).map((entry) => ({ ...entry })),
+        loras: values.loras.map((entry) => ({ ...entry })),
       },
       output: {
         subdir: validation.payload.output?.subdir ?? "",

@@ -32,6 +32,9 @@ interface SelectProps {
   placeholder?: string;
   describedBy?: string;
   invalid?: boolean;
+  compact?: boolean;
+  disabled?: boolean;
+  ariaLabel?: string;
 }
 
 /**
@@ -46,6 +49,9 @@ export function Select({
   placeholder = "Select",
   describedBy,
   invalid = false,
+  compact = false,
+  disabled = false,
+  ariaLabel,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -53,6 +59,10 @@ export function Select({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = `${useId()}-listbox`;
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
 
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : null;
@@ -168,11 +178,20 @@ export function Select({
       return;
     }
     place();
-    const selectedOption = listRef.current?.querySelector<HTMLElement>(
-      '[aria-selected="true"]',
-    );
-    selectedOption?.scrollIntoView?.({ block: "nearest" });
   }, [open, place]);
+
+  useLayoutEffect(() => {
+    const menu = listRef.current;
+    const option = menu?.children.item(active);
+    if (!open || !menu || !(option instanceof HTMLElement)) return;
+    // Scroll only the list, never the page or the inspector behind it.
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < menu.scrollTop) menu.scrollTop = top;
+    else if (bottom > menu.scrollTop + menu.clientHeight) {
+      menu.scrollTop = bottom - menu.clientHeight;
+    }
+  }, [active, open]);
 
   const openAt = (index: number) => {
     setActive(Math.max(0, Math.min(options.length - 1, index)));
@@ -227,13 +246,19 @@ export function Select({
   };
 
   return (
-    <div className={`select ${open ? "is-open" : ""}`} ref={rootRef}>
+    <div
+      className={`select ${open ? "is-open" : ""}`}
+      data-compact={compact || undefined}
+      ref={rootRef}
+    >
       <button
         type="button"
+        disabled={disabled}
         id={id}
         ref={triggerRef}
         className={`select__trigger ${invalid ? "is-invalid" : ""}`}
         role="combobox"
+        aria-label={ariaLabel}
         aria-controls={listId}
         aria-expanded={open}
         aria-haspopup="listbox"
@@ -256,8 +281,10 @@ export function Select({
         createPortal(
           <ul
             className="select__menu"
+            data-compact={compact || undefined}
             id={listId}
             role="listbox"
+            aria-labelledby={id}
             ref={listRef}
             onKeyDown={handleKeyDown}
           >

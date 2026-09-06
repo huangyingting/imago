@@ -14,10 +14,13 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections import deque
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import cached_property
 from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,7 +62,7 @@ from .labels import (
     select_batch,
 )
 from .loaders import available_models
-from .metadata import read_generation_manifest
+from .metadata import manifest_from_image, read_generation_manifest
 from .resolution import aspect_ratio_presets
 from .templates import (
     GenerationTemplateStore,
@@ -88,6 +91,7 @@ LISTEN_BACKLOG = 128
 # tile is served from cache instead of paying for a decode of the original.
 WARM_THUMBNAIL_SIDES = (256, 512)
 THUMBNAIL_WARM_WORKERS = 2
+THUMBNAIL_ENCODE_WORKERS = 4
 # WebP effort. 4 encodes a 512px tile in roughly half the time of 6 and costs
 # about three percent more bytes, which is the better trade for a gallery that
 # renders dozens of tiles at once.
@@ -98,6 +102,7 @@ THUMBNAIL_WEBP_QUALITY = 85
 # always forces a fresh walk, so a newly rendered image is never hidden.
 RECONCILE_INTERVAL_SECONDS = 1.0
 MAX_IMAGE_SEARCH_LENGTH = 256
+MAX_CACHED_MANIFESTS = 128
 # Versioned original URLs may be reused briefly without a round trip.
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
@@ -163,6 +168,59 @@ class InvalidGenerationDataError(ValueError):
     """Raised when embedded krea2pipe metadata is invalid or unsupported."""
 
 
+class _ThumbnailBudget:
+    """Share decode capacity across HTTP, label, and background workers."""
+
+    def __init__(self, workers: int = THUMBNAIL_ENCODE_WORKERS):
+        self._condition = threading.Condition()
+        self._workers = workers
+        self._active = 0
+        self._waiting = [0, 0, 0]
+        self._priorities: dict[str, int] = {}
+        self._queued: dict[object, int] = {}
+
+    def promote(self, key: str, priority: int) -> None:
+        with self._condition:
+            self._priorities[key] = min(
+                priority, self._priorities.get(key, priority),
+            )
+            previous = self._queued.get(key)
+            if previous is not None and priority < previous:
+                self._waiting[previous] -= 1
+                self._waiting[priority] += 1
+                self._queued[key] = priority
+                self._condition.notify_all()
+
+    def forget(self, key: str) -> None:
+        with self._condition:
+            self._priorities.pop(key, None)
+
+    @contextmanager
+    def acquire(self, priority: int, key: str | None = None):
+        ticket = key if key is not None else object()
+        with self._condition:
+            priority = self._priorities.get(key, priority)
+            self._queued[ticket] = priority
+            self._waiting[priority] += 1
+            self._condition.notify_all()
+            try:
+                while (
+                    self._active >= self._workers
+                    or any(self._waiting[:self._queued[ticket]])
+                ):
+                    self._condition.wait()
+                self._active += 1
+            finally:
+                self._waiting[self._queued.pop(ticket)] -= 1
+                self._condition.notify_all()
+        try:
+            yield
+        finally:
+            with self._condition:
+                self._active -= 1
+                self._condition.notify_all()
+
+
 def _deployment_active(marker: Path | None) -> bool:
     if marker is None:
         return False
@@ -202,7 +260,7 @@ class ImageRecord:
     mtime_ns: int
     ctime_ns: int
 
-    @property
+    @cached_property
     def revision(self) -> str:
         """Short token that changes whenever the file on disk changes."""
         identity = (
@@ -271,15 +329,24 @@ class ImageCatalog:
         )
         self._records: dict[str, ImageRecord] = {}
         self._lock = threading.RLock()
+        self._reconcile_lock = threading.Lock()
+        self._generation = 0
+        self._mutations: dict[str, int] = {}
+        self._invalidations = 0
+        self._ordered_records: tuple[ImageRecord, ...] | None = None
+        self._ordered_positions: dict[str, int] = {}
+        self._manifest_cache: OrderedDict[
+            str, tuple[str, dict[str, Any] | None, str | None]
+        ] = OrderedDict()
         # Encoding must not run under the catalog lock, so each thumbnail gets
         # its own gate: concurrent requests for different images proceed in
         # parallel while requests for the same one wait instead of duplicating
         # the work.
         self._thumbnail_gates: dict[str, tuple[threading.Lock, list[int]]] = {}
         self._gate_lock = threading.Lock()
-        # Search metadata is indexed lazily by image revision. A normal
-        # Gallery load stays filesystem-only; the first search pays the small
-        # metadata-read cost and subsequent searches reuse normalized text.
+        self._thumbnail_budget = _ThumbnailBudget()
+        # New/replaced records extract metadata from the header already opened
+        # for dimensions. Searches then operate on revision-keyed documents.
         self._search_documents: dict[str, tuple[str, str]] = {}
         self._search_index_lock = threading.Lock()
         self._reconciled_at = 0.0
@@ -289,11 +356,15 @@ class ImageCatalog:
         # daemon threads that exit once the queue drains, so no catalog leaves
         # a pool behind for the life of the process.
         self._warm_queue: deque[str] = deque()
+        self._backfill_queue: Iterable[str] = iter(())
+        self._backfill_pending = False
         self._warming: set[str] = set()
         self._warm_workers = 0
         self._warm_lock = threading.Lock()
 
-    def warm_thumbnails(self, image_ids: Iterable[str]) -> None:
+    def warm_thumbnails(
+        self, image_ids: Iterable[str], *, backfill: bool = False,
+    ) -> None:
         """Queue background encoding for images that have no cached tiles.
 
         Generating a tile on first request costs about 90 ms, which a gallery
@@ -301,14 +372,21 @@ class ImageCatalog:
         published moves that cost off the read path entirely.
         """
         with self._warm_lock:
-            for image_id in dict.fromkeys(image_ids):
-                if image_id in self._warming:
-                    continue
-                self._warming.add(image_id)
-                self._warm_queue.append(image_id)
+            if backfill:
+                # Only active backfill items enter the work queue. Published
+                # outputs can jump ahead of the rest of this lazy iterator.
+                self._backfill_queue = iter(image_ids)
+                self._backfill_pending = True
+            else:
+                for image_id in dict.fromkeys(image_ids):
+                    if image_id in self._warming:
+                        continue
+                    self._warming.add(image_id)
+                    self._warm_queue.append(image_id)
             starting = min(
                 THUMBNAIL_WARM_WORKERS - self._warm_workers,
-                len(self._warm_queue),
+                THUMBNAIL_WARM_WORKERS
+                if self._backfill_pending else len(self._warm_queue),
             )
             self._warm_workers += max(0, starting)
         for _ in range(max(0, starting)):
@@ -321,15 +399,24 @@ class ImageCatalog:
     def _warm_loop(self) -> None:
         while True:
             with self._warm_lock:
-                if not self._warm_queue:
-                    self._warm_workers -= 1
-                    return
-                image_id = self._warm_queue.popleft()
+                priority = 1
+                if self._warm_queue:
+                    image_id = self._warm_queue.popleft()
+                else:
+                    priority = 2
+                    image_id = next(self._backfill_queue, None)
+                    if image_id is None:
+                        self._backfill_pending = False
+                        self._warm_workers -= 1
+                        return
+                    if image_id in self._warming:
+                        continue
+                    self._warming.add(image_id)
             try:
                 # Largest first: the smaller sides then downscale the tile this
                 # produced instead of decoding the original again.
                 for side in sorted(WARM_THUMBNAIL_SIDES, reverse=True):
-                    self.thumbnail(image_id, side)
+                    self.thumbnail(image_id, side, _priority=priority)
             except (ImageNotFoundError, InvalidImageRequest, OSError) as exc:
                 logger.debug(
                     "thumbnail warm skipped for %s: %s", image_id, exc
@@ -352,8 +439,7 @@ class ImageCatalog:
         except OSError:
             logger.debug("thumbnail backfill skipped: catalog walk failed")
             return 0
-        with self._lock:
-            records = list(self._records.values())
+        records = self._ordered_snapshot()
         largest = max(WARM_THUMBNAIL_SIDES)
         pending = [
             record.image_id
@@ -362,7 +448,7 @@ class ImageCatalog:
         ]
         if pending:
             logger.info("warming %d missing thumbnail sets", len(pending))
-            self.warm_thumbnails(pending)
+            self.warm_thumbnails(pending, backfill=True)
         return len(pending)
 
     def wait_for_thumbnail_warm(self, timeout: float = 30.0) -> bool:
@@ -370,11 +456,11 @@ class ImageCatalog:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             with self._warm_lock:
-                if not self._warming:
+                if not self._warming and not self._backfill_pending:
                     return True
             time.sleep(0.01)
         with self._warm_lock:
-            return not self._warming
+            return not self._warming and not self._backfill_pending
 
     def close(self) -> None:
         """Drop queued warming; running workers finish their current tile."""
@@ -382,6 +468,8 @@ class ImageCatalog:
             for image_id in self._warm_queue:
                 self._warming.discard(image_id)
             self._warm_queue.clear()
+            self._backfill_queue = iter(())
+            self._backfill_pending = False
 
     @staticmethod
     def _image_id(relative_path: str, origin: str = "source") -> str:
@@ -409,7 +497,15 @@ class ImageCatalog:
         root: Path,
         file: Path,
         previous: ImageRecord | None,
+        scanned_stat: os.stat_result | None = None,
     ) -> ImageRecord | None:
+        if (
+            scanned_stat is not None
+            and previous is not None
+            and previous.path == file
+            and self._same_stat(previous, scanned_stat)
+        ):
+            return previous
         safe = self._safe_file(file, root)
         if safe is None:
             return None
@@ -428,17 +524,23 @@ class ImageCatalog:
             previous is not None
             and previous.origin == origin
             and previous.relative_path == relative_path
-            and previous.device == stat.st_dev
-            and previous.inode == stat.st_ino
-            and previous.size == stat.st_size
-            and previous.mtime_ns == stat.st_mtime_ns
-            and previous.ctime_ns == stat.st_ctime_ns
+            and self._same_stat(previous, stat)
         ):
             return previous
         try:
             with Image.open(safe) as image:
                 width, height = image.size
                 image_format = image.format
+                try:
+                    manifest = manifest_from_image(image)
+                    metadata_error = None
+                except (OSError, ValueError) as exc:
+                    manifest = None
+                    metadata_error = str(exc)
+                    logger.warning(
+                        "could not index image metadata for %s: %s",
+                        safe, exc,
+                    )
         except (OSError, UnidentifiedImageError):
             return None
         if (
@@ -447,7 +549,7 @@ class ImageCatalog:
             or height < 1
         ):
             return None
-        return ImageRecord(
+        record = ImageRecord(
             image_id=self._image_id(relative_path, origin),
             origin=origin,
             relative_path=relative_path,
@@ -461,6 +563,90 @@ class ImageCatalog:
             mtime_ns=stat.st_mtime_ns,
             ctime_ns=stat.st_ctime_ns,
         )
+        try:
+            if not self._same_stat(record, safe.stat()):
+                return None
+        except OSError:
+            return None
+        with self._lock:
+            current = self._records.get(record.image_id)
+            if current is previous:
+                self._cache_manifest(record, manifest, metadata_error)
+        return record
+
+    @staticmethod
+    def _same_stat(record: ImageRecord, stat: os.stat_result) -> bool:
+        return (
+            record.device == stat.st_dev
+            and record.inode == stat.st_ino
+            and record.size == stat.st_size
+            and record.mtime_ns == stat.st_mtime_ns
+            and record.ctime_ns == stat.st_ctime_ns
+        )
+
+    def _image_files(self, root: Path):
+        pending = [root]
+        while pending:
+            directory = pending.pop()
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        if entry.name.startswith("."):
+                            continue
+                        file = directory / entry.name
+                        if file == self.thumbnail_root:
+                            continue
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                pending.append(file)
+                            elif (
+                                file.suffix.lower() in IMAGE_SUFFIXES
+                                and entry.is_file(follow_symlinks=False)
+                            ):
+                                yield file, entry.stat(follow_symlinks=False)
+                        except (FileNotFoundError, NotADirectoryError):
+                            continue
+                        except PermissionError as exc:
+                            logger.warning(
+                                "catalog skipped inaccessible entry %s: %s",
+                                file, exc,
+                            )
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except PermissionError as exc:
+                logger.warning(
+                    "catalog skipped inaccessible directory %s: %s",
+                    directory, exc,
+                )
+
+    def _changed_locked(self, image_id: str | None = None) -> None:
+        self._generation += 1
+        if image_id is not None:
+            self._mutations[image_id] = self._generation
+        self._ordered_records = None
+        self._ordered_positions = {}
+
+    def _ordered_snapshot(self) -> tuple[ImageRecord, ...]:
+        with self._lock:
+            if self._ordered_records is not None:
+                return self._ordered_records
+            generation = self._generation
+            records = tuple(self._records.values())
+        ordered = tuple(sorted(
+            records,
+            key=lambda item: (item.mtime_ns, item.origin, item.relative_path),
+            reverse=True,
+        ))
+        positions = {record.image_id: index for index, record in enumerate(ordered)}
+        with self._lock:
+            if generation == self._generation:
+                self._ordered_records = ordered
+                self._ordered_positions = positions
+        return ordered
+
+    def _fresh_locked(self, max_age: float) -> bool:
+        updated = max(self._reconciled_at, self._direct_update_at)
+        return max_age > 0 and updated > 0 and time.monotonic() - updated < max_age
 
     def reconcile(self, *, max_age: float = 0.0) -> None:
         """Refresh the catalog and discard files removed outside the API.
@@ -469,60 +655,29 @@ class ImageCatalog:
         zero always walks the filesystem.
         """
         with self._lock:
-            now = time.monotonic()
-            if (
-                max_age > 0.0
-                and (
-                    (
-                        self._reconciled_at > 0.0
-                        and now - self._reconciled_at < max_age
-                    )
-                    or (
-                        self._direct_update_at > 0.0
-                        and now - self._direct_update_at < max_age
-                    )
-                )
-            ):
+            if self._fresh_locked(max_age):
                 return
+        with self._reconcile_lock:
+            with self._lock:
+                if self._fresh_locked(max_age):
+                    return
+                before = dict(self._records)
+                generation = self._generation
+                invalidations = self._invalidations
             discovered: dict[str, ImageRecord] = {}
-            roots = tuple(self.output_roots.items())
-            for origin, root in roots:
-                if not root.is_dir():
-                    continue
-                for file in root.rglob("*"):
-                    if file.suffix.lower() not in IMAGE_SUFFIXES:
-                        continue
-                    if file.is_relative_to(self.thumbnail_root):
-                        continue
-                    if any(
-                        other_root != root
-                        and len(other_root.parts) > len(root.parts)
-                        and file.is_relative_to(other_root)
-                        for _other_origin, other_root in roots
-                    ):
-                        continue
+            for origin, root in self.output_roots.items():
+                for file, stat in self._image_files(root):
                     relative_hint = file.relative_to(root).as_posix()
                     image_id = self._image_id(relative_hint, origin)
                     record = self._record(
                         origin,
                         root,
                         file,
-                        self._records.get(image_id),
+                        before.get(image_id),
+                        stat,
                     )
                     if record is None:
                         continue
-                    previous = self._records.get(record.image_id)
-                    if (
-                        previous is not None
-                        and (
-                            previous.device != record.device
-                            or previous.inode != record.inode
-                            or previous.mtime_ns != record.mtime_ns
-                            or previous.ctime_ns != record.ctime_ns
-                            or previous.size != record.size
-                        )
-                    ):
-                        self._remove_thumbnails(record.image_id)
                     existing = discovered.get(record.image_id)
                     if (
                         existing is not None
@@ -538,17 +693,48 @@ class ImageCatalog:
                         )
                         continue
                     discovered[record.image_id] = record
-            removed = set(self._records) - set(discovered)
-            self._records = discovered
-            self._reconciled_at = time.monotonic()
-            self._direct_update_at = 0.0
-            for image_id in removed:
-                self._search_documents.pop(image_id, None)
-                self._remove_thumbnails(image_id)
+            with self._lock:
+                tombstones: set[str] = set()
+                if generation != self._generation:
+                    # API writes win over a scan that started before them,
+                    # including tombstones represented by a removed record.
+                    for image_id, changed in self._mutations.items():
+                        if changed <= generation:
+                            continue
+                        current = self._records.get(image_id)
+                        if current is None:
+                            discovered.pop(image_id, None)
+                            tombstones.add(image_id)
+                        else:
+                            discovered[image_id] = current
+                obsolete = {
+                    image_id
+                    for image_id, record in self._records.items()
+                    if record is not discovered.get(image_id)
+                } | tombstones
+                if self._records != discovered:
+                    self._records = discovered
+                    self._changed_locked()
+                self._reconciled_at = (
+                    time.monotonic()
+                    if invalidations == self._invalidations else 0.0
+                )
+                self._mutations.clear()
+                for image_id in obsolete:
+                    current = discovered.get(image_id)
+                    for cache in (self._search_documents, self._manifest_cache):
+                        cached = cache.get(image_id)
+                        if cached is not None and (
+                            current is None or cached[0] != current.revision
+                        ):
+                            cache.pop(image_id, None)
+            self._remove_thumbnails_many(obsolete)
 
     def invalidate(self) -> None:
         """Force the next listing to walk the filesystem again."""
         with self._lock:
+            self._invalidations += 1
+            self._generation += 1
             self._reconciled_at = 0.0
             self._direct_update_at = 0.0
 
@@ -561,6 +747,7 @@ class ImageCatalog:
         filesystem changes.
         """
         published: list[str] = []
+        obsolete: set[str] = set()
         with self._lock:
             had_snapshot = self._reconciled_at > 0.0
             complete = True
@@ -599,16 +786,20 @@ class ImageCatalog:
                     previous is not None
                     and previous.revision != record.revision
                 ):
-                    self._search_documents.pop(record.image_id, None)
-                    self._remove_thumbnails(record.image_id)
+                    obsolete.add(record.image_id)
+                if previous is not record:
+                    self._changed_locked(record.image_id)
                 self._records[record.image_id] = record
                 published.append(record.image_id)
             if complete and had_snapshot:
                 self._direct_update_at = time.monotonic()
             elif not complete:
+                self._invalidations += 1
+                self._generation += 1
                 self._reconciled_at = 0.0
                 self._direct_update_at = 0.0
         # Encoding must never hold the catalog lock.
+        self._remove_thumbnails_many(obsolete)
         self.warm_thumbnails(published)
         return complete
 
@@ -658,12 +849,9 @@ class ImageCatalog:
                         fields.append(name)
         return fields
 
-    def _search_document(self, record: ImageRecord) -> str:
-        with self._lock:
-            cached = self._search_documents.get(record.image_id)
-            if cached is not None and cached[0] == record.revision:
-                return cached[1]
-
+    def _document_for_record(
+        self, record: ImageRecord, manifest: dict[str, Any] | None,
+    ) -> str:
         fields = [
             record.relative_path,
             record.image_format,
@@ -671,40 +859,41 @@ class ImageCatalog:
             "studio" if record.origin == "job" else "source",
             f"{record.width}x{record.height}",
         ]
-        cacheable = True
-        try:
-            manifest = read_generation_manifest(record.path)
-        except OSError:
-            manifest = None
-            cacheable = False
-            logger.warning(
-                "could not read image metadata while searching: %s",
-                record.path,
-                exc_info=True,
-            )
-        except ValueError:
-            manifest = None
-            logger.warning(
-                "invalid image metadata ignored while searching: %s",
-                record.path,
-                exc_info=True,
-            )
         if manifest is not None:
             fields.extend(self._metadata_search_fields(manifest))
-        document = "\n".join(fields).casefold()
+        return "\n".join(fields).casefold()
 
-        if cacheable:
+    def _cache_manifest(
+        self,
+        record: ImageRecord,
+        manifest: dict[str, Any] | None,
+        error: str | None = None,
+    ) -> None:
+        self._manifest_cache[record.image_id] = (
+            record.revision, manifest, error,
+        )
+        self._manifest_cache.move_to_end(record.image_id)
+        while len(self._manifest_cache) > MAX_CACHED_MANIFESTS:
+            self._manifest_cache.popitem(last=False)
+        self._search_documents[record.image_id] = (
+            record.revision, self._document_for_record(record, manifest),
+        )
+
+    def _search_document(self, record: ImageRecord) -> str:
+        with self._lock:
+            cached = self._search_documents.get(record.image_id)
+            if cached is not None and cached[0] == record.revision:
+                return cached[1]
+        with self._search_index_lock:
             with self._lock:
-                current = self._records.get(record.image_id)
-                if (
-                    current is not None
-                    and current.revision == record.revision
-                ):
-                    self._search_documents[record.image_id] = (
-                        record.revision,
-                        document,
-                    )
-        return document
+                cached = self._search_documents.get(record.image_id)
+                if cached is not None and cached[0] == record.revision:
+                    return cached[1]
+            try:
+                manifest = self._manifest_for_record(record)
+            except (OSError, ValueError):
+                manifest = None
+            return self._document_for_record(record, manifest)
 
     def search(
         self,
@@ -731,16 +920,7 @@ class ImageCatalog:
         terms = tuple(normalized_query.casefold().split())
 
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-        with self._lock:
-            records = sorted(
-                self._records.values(),
-                key=lambda item: (
-                    item.mtime_ns,
-                    item.origin,
-                    item.relative_path,
-                ),
-                reverse=True,
-            )
+        records = self._ordered_snapshot()
         if normalized_origin is not None:
             records = [
                 record
@@ -754,30 +934,33 @@ class ImageCatalog:
                 record for record in records if record.image_id in favorites
             ]
         if terms:
-            # Aborted/replaced browser searches may overlap. Only one request
-            # populates missing documents; followers then reuse the cache
-            # instead of reopening the whole image library.
-            with self._search_index_lock:
-                matches: list[ImageRecord] = []
-                for record in records:
-                    document = self._search_document(record)
-                    if all(term in document for term in terms):
-                        matches.append(record)
-                records = matches
+            matches = []
+            for record in records:
+                document = self._search_document(record)
+                if all(term in document for term in terms):
+                    matches.append(record)
+            records = matches
 
         start = 0
         if cursor is not None:
             if not IMAGE_ID_PATTERN.fullmatch(cursor):
                 raise InvalidImageRequest("cursor is invalid")
             try:
-                start = next(
-                    index + 1
-                    for index, item in enumerate(records)
-                    if item.image_id == cursor
+                with self._lock:
+                    position = (
+                        self._ordered_positions.get(cursor)
+                        if records is self._ordered_records else None
+                    )
+                start = (
+                    position + 1 if position is not None else next(
+                        index + 1
+                        for index, item in enumerate(records)
+                        if item.image_id == cursor
+                    )
                 )
             except StopIteration as exc:
                 raise InvalidImageRequest("cursor no longer exists") from exc
-        page = records[start : start + limit]
+        page = list(records[start : start + limit])
         next_cursor = (
             page[-1].image_id
             if page and start + len(page) < len(records)
@@ -792,18 +975,9 @@ class ImageCatalog:
         ``list`` cannot express without walking every page.
         """
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-        with self._lock:
-            return sorted(
-                self._records.values(),
-                key=lambda item: (
-                    item.mtime_ns,
-                    item.origin,
-                    item.relative_path,
-                ),
-                reverse=True,
-            )
+        return list(self._ordered_snapshot())
 
-    def get(self, image_id: str) -> ImageRecord:
+    def get(self, image_id: str, *, _reconcile: bool = True) -> ImageRecord:
         if not IMAGE_ID_PATTERN.fullmatch(image_id):
             raise ImageNotFoundError(image_id)
         reconciled = False
@@ -811,7 +985,7 @@ class ImageCatalog:
             with self._lock:
                 record = self._records.get(image_id)
             if record is None:
-                if reconciled:
+                if reconciled or not _reconcile:
                     raise ImageNotFoundError(image_id)
                 self.reconcile()
                 reconciled = True
@@ -834,10 +1008,33 @@ class ImageCatalog:
                         and stat.st_ctime_ns == record.ctime_ns
                     ):
                         return record
-            if reconciled:
+            if reconciled or not _reconcile:
                 raise ImageNotFoundError(image_id)
             self.reconcile()
             reconciled = True
+
+    def get_many(
+        self, image_ids: Iterable[str],
+    ) -> tuple[list[ImageRecord], list[str]]:
+        """Resolve a selection with at most one safety scan for stale IDs."""
+        ids = list(dict.fromkeys(image_ids))
+        found: dict[str, ImageRecord] = {}
+        missing: list[str] = []
+        for image_id in ids:
+            try:
+                found[image_id] = self.get(image_id, _reconcile=False)
+            except ImageNotFoundError:
+                missing.append(image_id)
+        if missing:
+            self.reconcile()
+            found.clear()
+            missing.clear()
+            for image_id in ids:
+                try:
+                    found[image_id] = self.get(image_id, _reconcile=False)
+                except ImageNotFoundError:
+                    missing.append(image_id)
+        return [found[image_id] for image_id in ids if image_id in found], missing
 
     def resolve_output_path(self, output_path: str) -> ImageRecord:
         """Resolve an absolute workflow result path to its catalog record."""
@@ -868,16 +1065,43 @@ class ImageCatalog:
             return self.get(self._image_id(relative, origin))
         raise ImageNotFoundError(f"image output not found: {output_path}")
 
-    def generation_data(self, image_id: str) -> dict[str, Any]:
+    def generation_data(
+        self, image_id: str, *, expected_revision: str | None = None,
+    ) -> dict[str, Any]:
         # Reading the manifest touches the disk, so it happens outside the
         # catalog lock; `get` already validated that the file is unchanged.
         record = self.get(image_id)
+        if expected_revision is not None and record.revision != expected_revision:
+            raise ImageNotFoundError("image revision no longer exists")
         try:
-            manifest = read_generation_manifest(record.path)
+            manifest = self._manifest_for_record(record)
         except ValueError as exc:
             raise InvalidGenerationDataError(str(exc)) from exc
         if manifest is None:
             raise GenerationDataNotFoundError(image_id)
+        return deepcopy(manifest)
+
+    def _manifest_for_record(self, record: ImageRecord) -> dict[str, Any] | None:
+        with self._lock:
+            cached = self._manifest_cache.get(record.image_id)
+            if cached is not None and cached[0] == record.revision:
+                self._manifest_cache.move_to_end(record.image_id)
+                if cached[2] is not None:
+                    raise ValueError(cached[2])
+                return cached[1]
+        error = None
+        try:
+            manifest = read_generation_manifest(record.path)
+        except ValueError as exc:
+            manifest = None
+            error = str(exc)
+        if not self._same_stat(record, record.path.stat()):
+            raise ImageNotFoundError("image revision changed while reading metadata")
+        with self._lock:
+            if self._records.get(record.image_id) is record:
+                self._cache_manifest(record, manifest, error)
+        if error is not None:
+            raise ValueError(error)
         return manifest
 
     def thumbnail(
@@ -886,12 +1110,13 @@ class ImageCatalog:
         max_side: int,
         *,
         expected_revision: str | None = None,
+        _priority: int = 0,
     ) -> Path:
         if not 1 <= max_side <= MAX_THUMBNAIL_SIDE:
             raise InvalidImageRequest(
                 f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
             )
-        record = self.get(image_id)
+        record = self.get(image_id, _reconcile=_priority == 0)
         if (
             expected_revision is not None
             and record.revision != expected_revision
@@ -903,7 +1128,7 @@ class ImageCatalog:
         if target.is_file() and not target.is_symlink():
             return target
 
-        gate = self._acquire_thumbnail_gate(target.name)
+        gate = self._acquire_thumbnail_gate(target.name, _priority)
         try:
             with gate:
                 # A racing request may have finished while this one waited.
@@ -911,9 +1136,10 @@ class ImageCatalog:
                     return target
                 self.thumbnail_root.mkdir(parents=True, exist_ok=True)
                 source = self._cached_source(record, max_side) or record.path
-                self._encode_thumbnail(source, target, max_side)
+                with self._thumbnail_budget.acquire(_priority, target.name):
+                    self._encode_thumbnail(source, target, max_side)
                 try:
-                    current = self.get(image_id)
+                    current = self.get(image_id, _reconcile=_priority == 0)
                 except ImageNotFoundError:
                     target.unlink(missing_ok=True)
                     raise
@@ -923,7 +1149,7 @@ class ImageCatalog:
                         raise ImageNotFoundError(
                             f"image revision no longer exists: {image_id}"
                         )
-                    return self.thumbnail(image_id, max_side)
+                    return self.thumbnail(image_id, max_side, _priority=_priority)
         finally:
             self._release_thumbnail_gate(target.name)
         return target
@@ -952,13 +1178,16 @@ class ImageCatalog:
                 return candidate
         return None
 
-    def _acquire_thumbnail_gate(self, name: str) -> threading.Lock:
+    def _acquire_thumbnail_gate(
+        self, name: str, priority: int = 0,
+    ) -> threading.Lock:
         with self._gate_lock:
             entry = self._thumbnail_gates.get(name)
             if entry is None:
                 entry = (threading.Lock(), [0])
                 self._thumbnail_gates[name] = entry
             entry[1][0] += 1
+            self._thumbnail_budget.promote(name, priority)
             return entry[0]
 
     def _release_thumbnail_gate(self, name: str) -> None:
@@ -971,6 +1200,7 @@ class ImageCatalog:
             # queued request wait on a lock nobody else can see.
             if entry[1][0] <= 0:
                 self._thumbnail_gates.pop(name, None)
+                self._thumbnail_budget.forget(name)
 
     def _encode_thumbnail(
         self,
@@ -1012,18 +1242,27 @@ class ImageCatalog:
                     pass
                 raise
 
-    def delete(self, image_id: str) -> ImageRecord:
-        with self._lock:
-            record = self.get(image_id)
-            self._reconciled_at = 0.0
-            try:
-                record.path.unlink()
-            except FileNotFoundError as exc:
-                raise ImageNotFoundError(image_id) from exc
-            self._records.pop(image_id, None)
-            self._search_documents.pop(image_id, None)
+    def delete(
+        self, image_id: str, *, _reconcile: bool = True, _cleanup: bool = True,
+    ) -> ImageRecord:
+        while True:
+            record = self.get(image_id, _reconcile=_reconcile)
+            with self._lock:
+                if self._records.get(image_id) is not record:
+                    continue
+                try:
+                    record.path.unlink()
+                except FileNotFoundError as exc:
+                    raise ImageNotFoundError(image_id) from exc
+                self._records.pop(image_id, None)
+                self._search_documents.pop(image_id, None)
+                self._manifest_cache.pop(image_id, None)
+                self._changed_locked(image_id)
+                self._direct_update_at = time.monotonic()
+                break
+        if _cleanup:
             self._remove_thumbnails(image_id)
-            return record
+        return record
 
     def delete_many(
         self,
@@ -1035,11 +1274,14 @@ class ImageCatalog:
         every ID is reported back as deleted, already missing, or failed.
         """
         deleted: list[str] = []
-        missing: list[str] = []
+        records, missing = self.get_many(image_ids)
         failed: list[str] = []
-        for image_id in image_ids:
+        for record in records:
+            image_id = record.image_id
             try:
-                record = self.delete(image_id)
+                record = self.delete(
+                    image_id, _reconcile=False, _cleanup=False,
+                )
             except ImageNotFoundError:
                 missing.append(image_id)
             except OSError:
@@ -1047,16 +1289,38 @@ class ImageCatalog:
                 failed.append(image_id)
             else:
                 deleted.append(record.image_id)
+        self._remove_thumbnails_many(deleted)
         return deleted, missing, failed
 
     def _remove_thumbnails(self, image_id: str) -> None:
-        if not self.thumbnail_root.is_dir():
+        self._remove_thumbnails_many((image_id,))
+
+    def _remove_thumbnails_many(self, image_ids: Iterable[str]) -> None:
+        wanted = set(image_ids)
+        if not wanted:
             return
-        for thumbnail in self.thumbnail_root.glob(f"{image_id}-*.webp"):
-            try:
-                thumbnail.unlink()
-            except FileNotFoundError:
-                pass
+        try:
+            entries = os.scandir(self.thumbnail_root)
+        except FileNotFoundError:
+            return
+        with entries:
+            for entry in entries:
+                image_id, separator, revision = entry.name.partition("-")
+                if (
+                    not separator or image_id not in wanted
+                    or not entry.name.endswith(".webp")
+                ):
+                    continue
+                with self._lock:
+                    current = self._records.get(image_id)
+                    if current is not None and revision.startswith(
+                        current.revision + "-"
+                    ):
+                        continue
+                try:
+                    Path(entry.path).unlink()
+                except FileNotFoundError:
+                    pass
 
 
 class ArchiveTooLargeError(ValueError):
@@ -1074,21 +1338,14 @@ def _build_image_archive(
     compressed, so members are stored rather than deflated. Returns the
     archive path, the number of packed images, and the IDs that were skipped.
     """
-    records: list[ImageRecord] = []
-    skipped: list[str] = []
+    records, skipped = catalog.get_many(image_ids)
     total = 0
-    for image_id in image_ids:
-        try:
-            record = catalog.get(image_id)
-        except ImageNotFoundError:
-            skipped.append(image_id)
-            continue
+    for record in records:
         total += record.size
         if total > MAX_ARCHIVE_BYTES:
             raise ArchiveTooLargeError(
                 f"the selected images exceed {MAX_ARCHIVE_BYTES} bytes"
             )
-        records.append(record)
     if not records:
         raise ImageNotFoundError("none of the requested images are available")
 
@@ -1576,6 +1833,8 @@ class HttpApiServer:
                 cache_control: str = "no-store",
                 disposition: str | None = None,
                 etag: str | None = None,
+                content_encoding: str | None = None,
+                vary: str | None = None,
             ) -> None:
                 self.send_response(status)
                 if self.close_connection:
@@ -1587,6 +1846,10 @@ class HttpApiServer:
                 self.send_header("Cache-Control", cache_control)
                 if etag is not None:
                     self.send_header("ETag", etag)
+                if content_encoding is not None:
+                    self.send_header("Content-Encoding", content_encoding)
+                if vary is not None:
+                    self.send_header("Vary", vary)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
@@ -1610,13 +1873,22 @@ class HttpApiServer:
                 self,
                 status: HTTPStatus,
                 body: dict[str, Any],
+                *,
+                cache_control: str = "no-store",
+                etag: str | None = None,
             ) -> None:
+                if etag is not None and self._matches_etag(etag):
+                    self._not_modified(etag, cache_control)
+                    return
                 raw = json.dumps(
                     body,
                     ensure_ascii=False,
                     separators=(",", ":"),
                 ).encode()
-                self._headers(status, "application/json; charset=utf-8", len(raw))
+                self._headers(
+                    status, "application/json; charset=utf-8", len(raw),
+                    cache_control=cache_control, etag=etag,
+                )
                 self.wfile.write(raw)
 
             def _error(
@@ -1635,10 +1907,14 @@ class HttpApiServer:
                     {"error": {"code": code, "message": message}},
                 )
 
-            def _not_modified(self, etag: str, cache_control: str) -> None:
+            def _not_modified(
+                self, etag: str, cache_control: str, vary: str | None = None,
+            ) -> None:
                 self.send_response(HTTPStatus.NOT_MODIFIED)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", cache_control)
+                if vary is not None:
+                    self.send_header("Vary", vary)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -1717,6 +1993,8 @@ class HttpApiServer:
                 cache_control: str = "no-store",
                 etag: str | None = None,
                 expected_record: ImageRecord | None = None,
+                content_encoding: str | None = None,
+                vary: str | None = None,
             ) -> None:
                 try:
                     if (
@@ -1724,7 +2002,7 @@ class HttpApiServer:
                         and etag is not None
                         and self._matches_etag(etag)
                     ):
-                        self._not_modified(etag, cache_control)
+                        self._not_modified(etag, cache_control, vary)
                         return
                     with path.open("rb") as fh:
                         stat = os.fstat(fh.fileno())
@@ -1739,7 +2017,7 @@ class HttpApiServer:
                                 "image revision changed before it was opened"
                             )
                         if etag is not None and self._matches_etag(etag):
-                            self._not_modified(etag, cache_control)
+                            self._not_modified(etag, cache_control, vary)
                             return
                         self._headers(
                             HTTPStatus.OK,
@@ -1748,6 +2026,8 @@ class HttpApiServer:
                             cache_control=cache_control,
                             disposition=disposition,
                             etag=etag,
+                            content_encoding=content_encoding,
+                            vary=vary,
                         )
                         if self.command != "HEAD":
                             shutil.copyfileobj(fh, self.wfile)
@@ -1793,9 +2073,55 @@ class HttpApiServer:
                 content_type = UI_CONTENT_TYPES.get(candidate.suffix.lower())
                 if content_type is None:
                     return False
+                original_stat = candidate.stat()
+                encodings: dict[str, float] = {}
+                for item in self.headers.get("Accept-Encoding", "").split(","):
+                    coding, *parameters = item.strip().lower().split(";")
+                    coding = coding.strip()
+                    if not coding:
+                        continue
+                    quality = 1.0
+                    for parameter in parameters:
+                        name, separator, value = parameter.strip().partition("=")
+                        if name.strip() == "q" and separator:
+                            try:
+                                quality = float(value)
+                            except ValueError:
+                                quality = 0.0
+                    encodings[coding] = quality if 0 <= quality <= 1 else 0.0
+                identity_quality = encodings.get(
+                    "identity", 0.0 if encodings.get("*") == 0 else 0.001,
+                )
+                choices = [(identity_quality, 0, candidate, None)]
+                for preference, coding, suffix in ((1, "gzip", ".gz"), (2, "br", ".br")):
+                    quality = encodings.get(coding, encodings.get("*", 0.0))
+                    compressed = candidate.with_name(candidate.name + suffix)
+                    if (
+                        quality > 0 and compressed.is_file()
+                        and not compressed.is_symlink()
+                        and compressed.stat().st_mtime_ns >= original_stat.st_mtime_ns
+                    ):
+                        choices.append((quality, preference, compressed, coding))
+                quality, _preference, representation, coding = max(choices)
+                if quality <= 0:
+                    self._error(
+                        HTTPStatus.NOT_ACCEPTABLE, "not_acceptable",
+                        "no acceptable asset encoding is available",
+                    )
+                    return True
+                representation_stat = representation.stat()
                 self._file(
-                    candidate,
+                    representation,
                     content_type,
+                    content_encoding=coding,
+                    vary="Accept-Encoding",
+                    etag=(
+                        f'"asset-{representation_stat.st_dev:x}-'
+                        f'{representation_stat.st_ino:x}-'
+                        f'{representation_stat.st_mtime_ns:x}-'
+                        f'{representation_stat.st_ctime_ns:x}-'
+                        f'{representation_stat.st_size:x}-{coding or "identity"}"'
+                    ),
                     cache_control=(
                         "public, max-age=31536000, immutable"
                         if relative.parts[0] == "assets"
@@ -2199,9 +2525,14 @@ class HttpApiServer:
                                 raise InvalidImageRequest(
                                     "generation-data does not accept query parameters"
                                 )
+                            record = catalog.get(image_id)
                             self._json(
                                 HTTPStatus.OK,
-                                catalog.generation_data(image_id),
+                                catalog.generation_data(
+                                    image_id, expected_revision=record.revision,
+                                ),
+                                cache_control="private, no-cache",
+                                etag=f'"generation-{image_id}-{record.revision}"',
                             )
                             return
                     self._error(

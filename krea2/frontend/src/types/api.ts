@@ -84,10 +84,10 @@ export interface EffectiveJob {
     negative_guidance_strength: number;
     negative_guidance_steps: number;
     cfg: number;
-    sampler: string;
-    scheduler: string;
+    sampler: Sampler;
+    scheduler: Scheduler;
     anatomy_review: boolean;
-    loras?: LoraSelection[];
+    loras: LoraSelection[];
   };
   output: {
     subdir: string;
@@ -143,15 +143,15 @@ export interface GenerationDefaults {
     negative_guidance_strength: number;
     negative_guidance_steps: number;
     cfg: number;
-    sampler: string;
-    scheduler: string;
+    sampler: Sampler;
+    scheduler: Scheduler;
     anatomy_review: boolean;
-    loras?: LoraSelection[];
+    loras: LoraSelection[];
   };
   output: {
     subdir: string;
   };
-  options?: ComposerOptions;
+  options: ComposerOptions;
 }
 
 export interface GenerationTemplateSettings {

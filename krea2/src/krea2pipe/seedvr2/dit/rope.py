@@ -46,8 +46,18 @@ class RotaryEmbeddingBase(nn.Module):
         return self.rope.get_axial_freqs(*dims)
 
     def _apply(self, fn, recurse=True):
-        self.get_axial_freqs.cache_clear()
-        return super()._apply(fn, recurse=recurse)
+        def buffer_state():
+            return tuple(
+                (name, id(buffer), None if buffer.is_inference() else buffer._version)
+                for name, buffer in self.named_buffers()
+            )
+
+        before = buffer_state()
+        try:
+            return super()._apply(fn, recurse=recurse)
+        finally:
+            if before != buffer_state():
+                self.get_axial_freqs.cache_clear()
 
 
 class RotaryEmbedding3d(RotaryEmbeddingBase):

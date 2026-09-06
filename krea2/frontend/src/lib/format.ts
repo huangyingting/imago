@@ -1,3 +1,10 @@
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+let relativeFormatter: Intl.RelativeTimeFormat | undefined;
+const RELATIVE_RANGES: Array<[number, Intl.RelativeTimeFormatUnit]> = [
+  [60, "second"], [60, "minute"], [24, "hour"], [7, "day"],
+  [4.345, "week"], [12, "month"], [Number.POSITIVE_INFINITY, "year"],
+];
+
 export function formatDate(
   value: string | null | undefined,
   options: Intl.DateTimeFormatOptions = {},
@@ -9,11 +16,19 @@ export function formatDate(
   if (Number.isNaN(date.getTime())) {
     return "—";
   }
-  return new Intl.DateTimeFormat(undefined, {
+  const settings: Intl.DateTimeFormatOptions = {
     dateStyle: "medium",
     timeStyle: "short",
     ...options,
-  }).format(date);
+  };
+  const key = JSON.stringify(Object.entries(settings).sort(([a], [b]) => a.localeCompare(b)));
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(undefined, settings);
+    if (dateFormatters.size >= 32) dateFormatters.delete(dateFormatters.keys().next().value!);
+    dateFormatters.set(key, formatter);
+  }
+  return formatter.format(date);
 }
 
 export function formatRelativeTime(value: string): string {
@@ -23,20 +38,11 @@ export function formatRelativeTime(value: string): string {
     return "Unknown time";
   }
 
-  const formatter = new Intl.RelativeTimeFormat(undefined, {
+  const formatter = relativeFormatter ??= new Intl.RelativeTimeFormat(undefined, {
     numeric: "auto",
   });
-  const ranges: Array<[number, Intl.RelativeTimeFormatUnit]> = [
-    [60, "second"],
-    [60, "minute"],
-    [24, "hour"],
-    [7, "day"],
-    [4.345, "week"],
-    [12, "month"],
-    [Number.POSITIVE_INFINITY, "year"],
-  ];
   let amount = deltaSeconds;
-  for (const [divisor, unit] of ranges) {
+  for (const [divisor, unit] of RELATIVE_RANGES) {
     if (Math.abs(amount) < divisor) {
       return formatter.format(Math.round(amount), unit);
     }

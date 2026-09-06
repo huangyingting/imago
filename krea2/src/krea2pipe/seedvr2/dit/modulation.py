@@ -71,7 +71,9 @@ class AdaSingle(nn.Module):
         emb = rearrange(emb, "b (d l g) -> b d l g", l=len(self.layers), g=3)[..., idx, :]
         emb = expand_dims(emb, 1, hid.ndim + 1)
 
-        if hid_len is not None:
+        if hid_len is not None and emb.shape[0] != hid_len.numel():
+            raise ValueError("modulation embedding batch must match sequence lengths")
+        if hid_len is not None and emb.shape[0] != 1:
             emb = cache(
                 f"emb_repeat_{idx}_{branch_tag}",
                 lambda: slice_inputs(

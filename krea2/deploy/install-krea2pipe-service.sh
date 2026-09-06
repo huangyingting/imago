@@ -13,6 +13,10 @@ SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"
 DEPLOY_MARKER="${APP_HOME}/.krea2pipe-deploying"
 SUBMITTED_QUEUE_NAME=".krea2pipe-submitted-job-queue.sqlite3"
 LEGACY_SUBMITTED_QUEUE_NAME="submitted-jobs.sqlite3"
+QUEUE_NAMES=(
+    "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"
+    ".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"
+)
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
@@ -163,8 +167,8 @@ print(path.resolve())' \
         "${APP_HOME}"
 }
 
-backup_submitted_job_queue() {
-    local backup_dir="${DEPLOY_BACKUP}/submitted-job-state"
+backup_queue_state() {
+    local backup_dir="${DEPLOY_BACKUP}/queue-state"
     local temporary_dir="${backup_dir}.tmp"
     local database
     local name
@@ -173,7 +177,7 @@ backup_submitted_job_queue() {
     state_dir="$(resolve_state_dir)"
     install -d "${temporary_dir}"
     printf '%s\n' "${state_dir}" >"${temporary_dir}/state-dir"
-    for name in "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"; do
+    for name in "${QUEUE_NAMES[@]}"; do
         database="${state_dir}/${name}"
         [[ -f "${database}" ]] || continue
         runuser -u "${SERVICE_USER}" -- env \
@@ -188,7 +192,7 @@ try:
         "PRAGMA wal_checkpoint(TRUNCATE)"
     ).fetchone()
     if busy:
-        raise SystemExit(f"submitted-job queue is busy: {sys.argv[1]}")
+        raise SystemExit(f"queue is busy: {sys.argv[1]}")
 finally:
     database.close()' \
             "${database}"
@@ -197,8 +201,8 @@ finally:
     mv "${temporary_dir}" "${backup_dir}"
 }
 
-restore_submitted_job_queue() {
-    local backup_dir="${DEPLOY_BACKUP}/submitted-job-state"
+restore_queue_state() {
+    local backup_dir="${DEPLOY_BACKUP}/queue-state"
     local database
     local name
     local state_dir
@@ -210,12 +214,12 @@ restore_submitted_job_queue() {
         install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
             "${state_dir}" || return 1
     fi
-    for name in "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"; do
+    for name in "${QUEUE_NAMES[@]}"; do
         [[ -f "${backup_dir}/${name}" ]] || continue
         temporary="${state_dir}/.${name}.rollback.$$"
         cp -a "${backup_dir}/${name}" "${temporary}" || return 1
     done
-    for name in "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"; do
+    for name in "${QUEUE_NAMES[@]}"; do
         database="${state_dir}/${name}"
         rm -f "${database}" "${database}-wal" "${database}-shm" || return 1
         if [[ -f "${backup_dir}/${name}" ]]; then
@@ -252,7 +256,7 @@ rollback_deployment() {
         if [[ -f "${DEPLOY_BACKUP}/service-unit" ]]; then
             cp -a "${DEPLOY_BACKUP}/service-unit" "${UNIT_PATH}"
         fi
-        if ! restore_submitted_job_queue; then
+        if ! restore_queue_state; then
             rm -f "${DEPLOY_MARKER}"
             cleanup_deploy_backup
             printf 'Error: %s Queue rollback failed; service remains stopped.\n' \
@@ -442,6 +446,7 @@ runuser -u "${SERVICE_USER}" -- test -x "${MODEL_ROOT}" || fail \
 install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${APP_HOME}" \
     "${APP_HOME}/bin" \
+    "${APP_HOME}/.cache" \
     "${APP_HOME}/.cache/uv"
 install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${APP_HOME}/state"
@@ -527,7 +532,7 @@ if systemctl is-active --quiet "${SERVICE_NAME}-retry.service"; then
     systemctl stop "${SERVICE_NAME}-retry.service"
 fi
 if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
-    backup_submitted_job_queue
+    backup_queue_state
 fi
 
 install -m 0644 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
@@ -537,8 +542,8 @@ install -m 0644 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${SOURCE_ROOT}/uv.lock" \
     "${APP_HOME}/"
 install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" "${APP_HOME}/src"
-rsync -a --delete "${SOURCE_ROOT}/src/" "${APP_HOME}/src/"
-chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"
+rsync -a --delete --chown="${SERVICE_USER}:${SERVICE_GROUP}" \
+    "${SOURCE_ROOT}/src/" "${APP_HOME}/src/"
 
 if [[ ! -e "${CONFIG_PATH}" ]]; then
     install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \

@@ -28,7 +28,7 @@ MARLIN_INPUT_DTYPES = COMPUTE_DTYPES
 MARLIN_MIN_THREAD_K = 128
 MARLIN_MIN_THREAD_N = 64
 MARLIN_MAX_PARALLEL = 16
-WEIGHT_ONLY_FP8_BACKENDS = ("auto", "marlin", "convert")
+WEIGHT_ONLY_FP8_BACKENDS = ("auto", "native", "marlin", "convert")
 
 
 @lru_cache(maxsize=1)

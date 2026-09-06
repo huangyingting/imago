@@ -1,8 +1,7 @@
-/* Krea2 Studio — "aurora studio" theme.
-   Cool graphite neutrals lit by a fixed violet/cyan gradient field, soft
-   squircle surfaces, pill controls, and a violet-to-fuchsia accent ramp.
-   Typography: Inter Variable (display + UI) with Space Mono for micro labels.
-   Both subsets are vendored locally; no external requests are ever made. */
+/* Krea2 Studio — an image lab in paper, graphite, and deep green.
+   Flat work surfaces and fine rules keep the content in focus. Inter handles
+   the interface; Space Mono is reserved for measurements and small indices.
+   Both fonts are vendored locally. */
 
 @font-face {
   font-family: "Inter Variable";
@@ -56,142 +55,129 @@
     "Segoe UI", sans-serif;
   --font-mono: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --gutter: clamp(18px, 3vw, 44px);
-  --topbar-h: 62px;
-  --main-pad: clamp(18px, 2.6vw, 32px);
+  --gutter: clamp(16px, 2.8vw, 40px);
+  --topbar-h: 64px;
+  --main-pad: clamp(16px, 2vw, 28px);
   --page: 1200px;
   --page-wide: 1560px;
 
-  --radius-xs: 8px;
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 26px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
 
-  --step-1: 0.72rem;
+  --step-0: 0.6875rem;
+  --step-1: 0.75rem;
   --step-2: 0.8rem;
   --step-3: 0.875rem;
   --step-4: 0.95rem;
+  --step-5: 1.125rem;
+  --step-6: 1.375rem;
 
   --ease: cubic-bezier(0.22, 0.72, 0.24, 1);
+  --fast: 0.16s ease;
+  --faint: var(--muted);
 
   color-scheme: light;
-  --paper: #f3f4f9;
-  --paper-sunk: #e9ebf3;
-  --surface: #ffffff;
-  --surface-2: #f5f6fb;
-  --surface-3: #edeff7;
-  --ink: #0c0e1a;
-  --ink-soft: #3b4058;
-  --muted: #6a7089;
-  --line: #e5e7f1;
-  --line-strong: #cfd3e2;
-  --accent: #6d34e0;
-  --accent-ink: #5726c4;
-  --accent-fill: #7c3aed;
-  --accent-grad: linear-gradient(135deg, #7c3aed 0%, #c026d3 100%);
+  --paper: #f6f5f1;
+  --paper-sunk: #e9e9e2;
+  --surface: #fdfdfb;
+  --surface-2: #eeeee8;
+  --surface-3: #e4e6de;
+  --ink: #202b27;
+  --ink-soft: #46534c;
+  --muted: #69746c;
+  --line: #dedfd6;
+  --line-strong: #c5cabf;
+  --accent: #216653;
+  --accent-ink: #184e40;
+  --accent-fill: #216653;
+  --accent-grad: linear-gradient(110deg, #286e59, #1d5b4c);
   --accent-contrast: #ffffff;
-  --accent-soft: rgba(124, 58, 237, 0.1);
-  --accent-line: rgba(124, 58, 237, 0.3);
-  --hot: #e11d48;
-  --hot-soft: rgba(225, 29, 72, 0.12);
-  --teal: #0f9d8a;
-  --teal-soft: rgba(15, 157, 138, 0.13);
-  --amber: #b26b00;
-  --amber-soft: rgba(178, 107, 0, 0.14);
-  --mat: #0c0e1a;
-  --bloom-1: rgba(124, 58, 237, 0.16);
-  --bloom-2: rgba(34, 211, 238, 0.14);
-  --bloom-3: rgba(192, 38, 211, 0.1);
-  --sheen: rgba(255, 255, 255, 0.7);
-  --glow: 0 12px 30px -14px rgba(124, 58, 237, 0.65);
-  --shadow-card: 0 1px 2px rgba(12, 14, 26, 0.05),
-    0 18px 40px -30px rgba(12, 14, 26, 0.45);
-  --shadow-pop: 0 30px 70px -32px rgba(12, 14, 26, 0.5);
-  --scrim: rgba(10, 10, 20, 0.6);
-  --tip-bg: #16182a;
-  --tip-line: #2a2d44;
-  --tip-ink: #f4f5fb;
+  --accent-soft: rgba(33, 102, 83, 0.08);
+  --accent-line: rgba(33, 102, 83, 0.3);
+  --hot: #b83d39;
+  --hot-soft: rgba(184, 61, 57, 0.09);
+  --teal: #267258;
+  --teal-soft: rgba(38, 114, 88, 0.1);
+  --amber: #8a5d19;
+  --amber-soft: rgba(166, 118, 34, 0.12);
+  --mat: #19201c;
+  --sheen: transparent;
+  --glow: none;
+  --shadow-card: none;
+  --shadow-pop: 0 12px 36px -16px rgba(28, 38, 29, 0.3);
+  --scrim: rgba(17, 25, 21, 0.6);
+  --tip-bg: #253b31;
+  --tip-line: #405c4c;
+  --tip-ink: #f6f7f1;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0a0b12;
-  --paper-sunk: #06070d;
-  --surface: #12131d;
-  --surface-2: #181a26;
-  --surface-3: #20222f;
-  --ink: #f2f3fa;
-  --ink-soft: #c9ccdd;
-  --muted: #8c92a8;
-  --line: #232637;
-  --line-strong: #343850;
-  --accent: #b498ff;
-  --accent-ink: #c9b6ff;
-  --accent-fill: #8b5cf6;
-  --accent-grad: linear-gradient(135deg, #8b5cf6 0%, #d946ef 100%);
+  --paper: #151c19;
+  --paper-sunk: #0e1411;
+  --surface: #1b2420;
+  --surface-2: #212c26;
+  --surface-3: #2c3930;
+  --ink: #e9eee5;
+  --ink-soft: #b8c5b8;
+  --muted: #94a394;
+  --line: #303c32;
+  --line-strong: #4c5b4c;
+  --accent: #9fceb0;
+  --accent-ink: #b8dec5;
+  --accent-fill: #387c62;
+  --accent-grad: linear-gradient(110deg, #36795f, #2d6b54);
   --accent-contrast: #ffffff;
-  --accent-soft: rgba(139, 92, 246, 0.18);
-  --accent-line: rgba(139, 92, 246, 0.42);
-  --hot: #fb7185;
-  --hot-soft: rgba(251, 113, 133, 0.16);
-  --teal: #2dd4bf;
-  --teal-soft: rgba(45, 212, 191, 0.15);
-  --amber: #fbbf24;
-  --amber-soft: rgba(251, 191, 36, 0.16);
-  --mat: #05060a;
-  --bloom-1: rgba(139, 92, 246, 0.24);
-  --bloom-2: rgba(34, 211, 238, 0.16);
-  --bloom-3: rgba(217, 70, 239, 0.16);
-  --sheen: rgba(255, 255, 255, 0.06);
-  --glow: 0 14px 34px -14px rgba(139, 92, 246, 0.7);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45),
-    0 20px 40px -30px rgba(0, 0, 0, 0.95);
-  --shadow-pop: 0 34px 80px -34px rgba(0, 0, 0, 0.95);
-  --scrim: rgba(4, 4, 10, 0.76);
-  --tip-bg: #262a3d;
-  --tip-line: #3a3f57;
-  --tip-ink: #f4f5fb;
+  --accent-soft: rgba(159, 206, 176, 0.09);
+  --accent-line: rgba(159, 206, 176, 0.3);
+  --hot: #ee9991;
+  --hot-soft: rgba(238, 153, 145, 0.1);
+  --teal: #a3cfb5;
+  --teal-soft: rgba(163, 207, 181, 0.1);
+  --amber: #e6c284;
+  --amber-soft: rgba(230, 194, 132, 0.1);
+  --mat: #0b120e;
+  --shadow-pop: 0 12px 36px -16px rgba(0, 0, 0, 0.6);
+  --scrim: rgba(4, 12, 8, 0.76);
+  --tip-bg: #334d3d;
+  --tip-line: #53735e;
+  --tip-ink: #f6f7f1;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #0a0b12;
-    --paper-sunk: #06070d;
-    --surface: #12131d;
-    --surface-2: #181a26;
-    --surface-3: #20222f;
-    --ink: #f2f3fa;
-    --ink-soft: #c9ccdd;
-    --muted: #8c92a8;
-    --line: #232637;
-    --line-strong: #343850;
-    --accent: #b498ff;
-    --accent-ink: #c9b6ff;
-    --accent-fill: #8b5cf6;
-    --accent-grad: linear-gradient(135deg, #8b5cf6 0%, #d946ef 100%);
+    --paper: #151c19;
+    --paper-sunk: #0e1411;
+    --surface: #1b2420;
+    --surface-2: #212c26;
+    --surface-3: #2c3930;
+    --ink: #e9eee5;
+    --ink-soft: #b8c5b8;
+    --muted: #94a394;
+    --line: #303c32;
+    --line-strong: #4c5b4c;
+    --accent: #9fceb0;
+    --accent-ink: #b8dec5;
+    --accent-fill: #387c62;
+    --accent-grad: linear-gradient(110deg, #36795f, #2d6b54);
     --accent-contrast: #ffffff;
-    --accent-soft: rgba(139, 92, 246, 0.18);
-    --accent-line: rgba(139, 92, 246, 0.42);
-    --hot: #fb7185;
-    --hot-soft: rgba(251, 113, 133, 0.16);
-    --teal: #2dd4bf;
-    --teal-soft: rgba(45, 212, 191, 0.15);
-    --amber: #fbbf24;
-    --amber-soft: rgba(251, 191, 36, 0.16);
-    --mat: #05060a;
-    --bloom-1: rgba(139, 92, 246, 0.24);
-    --bloom-2: rgba(34, 211, 238, 0.16);
-    --bloom-3: rgba(217, 70, 239, 0.16);
-    --sheen: rgba(255, 255, 255, 0.06);
-    --glow: 0 14px 34px -14px rgba(139, 92, 246, 0.7);
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45),
-      0 20px 40px -30px rgba(0, 0, 0, 0.95);
-    --shadow-pop: 0 34px 80px -34px rgba(0, 0, 0, 0.95);
-    --scrim: rgba(4, 4, 10, 0.76);
-    --tip-bg: #262a3d;
-    --tip-line: #3a3f57;
-    --tip-ink: #f4f5fb;
+    --accent-soft: rgba(159, 206, 176, 0.09);
+    --accent-line: rgba(159, 206, 176, 0.3);
+    --hot: #ee9991;
+    --hot-soft: rgba(238, 153, 145, 0.1);
+    --teal: #a3cfb5;
+    --teal-soft: rgba(163, 207, 181, 0.1);
+    --amber: #e6c284;
+    --amber-soft: rgba(230, 194, 132, 0.1);
+    --mat: #0b120e;
+    --shadow-pop: 0 12px 36px -16px rgba(0, 0, 0, 0.6);
+    --scrim: rgba(4, 12, 8, 0.76);
+    --tip-bg: #334d3d;
+    --tip-line: #53735e;
+    --tip-ink: #f6f7f1;
   }
 }
 
@@ -205,6 +191,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 112px;
+  scroll-padding-bottom: 24px;
 }
 
 body {
@@ -219,23 +207,6 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-}
-
-/* Ambient light field: three soft blooms pinned to the viewport so scrolling
-   never drags a gradient seam across the page. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: radial-gradient(
-      58% 44% at 12% -6%,
-      var(--bloom-1),
-      transparent 68%
-    ),
-    radial-gradient(46% 38% at 92% 4%, var(--bloom-2), transparent 70%),
-    radial-gradient(52% 42% at 68% 102%, var(--bloom-3), transparent 72%);
 }
 
 body.modal-open {
@@ -254,9 +225,10 @@ h4 {
 }
 
 h1 {
-  font-size: clamp(2.1rem, 1.4rem + 2.4vw, 3.1rem);
-  letter-spacing: -0.042em;
-  line-height: 1.02;
+  font-size: clamp(1.6rem, 1.2rem + 1.2vw, 2.15rem);
+  font-weight: 570;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
 }
 
 h2 {
@@ -311,18 +283,17 @@ textarea {
   margin: 0;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
+  font-size: 0.625rem;
+  font-weight: 400;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .eyebrow::before {
   content: "";
-  width: 22px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--accent-grad);
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
   flex: none;
 }
 
@@ -346,11 +317,8 @@ textarea {
 
 .panel {
   position: relative;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-card), inset 0 1px 0 var(--sheen);
-  backdrop-filter: blur(16px);
+  background: transparent;
+  border-block: 1px solid var(--line);
 }
 
 /* ------------------------------------------------------------------- shell */
@@ -367,19 +335,18 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  background: var(--paper);
   border-bottom: 1px solid var(--line);
-  backdrop-filter: blur(20px) saturate(1.4);
 }
 
 .topbar__inner {
   display: flex;
   align-items: center;
-  gap: 14px;
-  max-width: var(--page-wide);
-  min-height: var(--topbar-h);
+  gap: 28px;
+  max-width: calc(var(--page-wide) + var(--gutter) * 2);
+  min-height: calc(var(--topbar-h) - 1px);
   margin: 0 auto;
-  padding: 10px var(--gutter);
+  padding: 0 var(--gutter);
 }
 
 .brand {
@@ -395,10 +362,9 @@ textarea {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 12px;
-  background: var(--accent-grad);
-  box-shadow: var(--glow);
-  color: #fff;
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--paper);
   flex: none;
 }
 
@@ -423,11 +389,8 @@ textarea {
 
 .topnav {
   display: flex;
-  gap: 3px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  gap: 20px;
+  align-self: stretch;
   flex: none;
 }
 
@@ -435,10 +398,11 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 15px;
+  padding: 0 2px;
   background: none;
   border: 0;
-  border-radius: 999px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   color: var(--muted);
   font-size: var(--step-2);
   font-weight: 600;
@@ -452,8 +416,7 @@ textarea {
 }
 
 .topnav__item.is-active {
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
+  border-bottom-color: var(--accent);
   color: var(--accent);
 }
 
@@ -464,7 +427,7 @@ textarea {
   height: 34px;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-xs);
   color: var(--ink-soft);
   cursor: pointer;
   flex: none;
@@ -503,7 +466,7 @@ textarea {
 .view {
   display: flex;
   flex-direction: column;
-  gap: clamp(22px, 2.6vw, 34px);
+  gap: 20px;
   max-width: var(--page);
   margin: 0 auto;
 }
@@ -574,9 +537,6 @@ textarea {
   gap: 9px;
   margin-left: auto;
   padding: 6px 12px 6px 11px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
   flex: none;
 }
 
@@ -686,7 +646,7 @@ textarea {
   padding: 0 14px;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   color: var(--ink);
   font-size: var(--step-2);
   font-weight: 600;
@@ -740,13 +700,7 @@ textarea {
 }
 
 .status--ready .status__dot::after {
-  content: "";
-  position: absolute;
-  inset: -5px;
-  border-radius: 50%;
-  border: 1px solid var(--teal);
-  opacity: 0.45;
-  animation: pulse 2.4s var(--ease) infinite;
+  content: none;
 }
 
 .status--busy .status__dot {
@@ -906,7 +860,7 @@ textarea {
   gap: 9px;
   padding: 10px 17px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   font-size: var(--step-3);
   font-weight: 620;
   letter-spacing: -0.01em;
@@ -1007,7 +961,7 @@ textarea {
   height: 38px;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   color: var(--ink-soft);
   cursor: pointer;
   flex: none;
@@ -1027,7 +981,7 @@ textarea {
 }
 
 .icon-button.is-active {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: var(--accent-contrast);
 }
@@ -1040,6 +994,7 @@ textarea {
 /* ------------------------------------------------------------------ fields */
 
 .field {
+  position: relative;
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -1128,12 +1083,20 @@ textarea {
   letter-spacing: -0.005em;
 }
 
-.field__label-row span {
+.field__label-row > span:not(.field__label) {
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 0.58rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.field__label {
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+}
+
+.field__label-row label {
+  font-weight: 550;
 }
 
 .field__label-action {
@@ -1164,8 +1127,8 @@ textarea {
 .field textarea,
 .prompt-input textarea {
   width: 100%;
-  padding: 11px 14px;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  padding: 8px 10px;
+  background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   font-size: var(--step-3);
@@ -1215,8 +1178,8 @@ textarea {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 11px 14px;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  padding: 8px 10px;
+  background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   font-size: var(--step-3);
@@ -1249,6 +1212,11 @@ textarea {
   border-color: var(--accent);
 }
 
+.select__trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .select__trigger:focus-visible {
   outline: none;
   border-color: var(--accent-fill);
@@ -1259,6 +1227,29 @@ textarea {
   color: var(--muted);
 }
 
+.select[data-compact] .select__trigger {
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: var(--step-2);
+}
+
+.select__menu[data-compact] .select__option {
+  min-height: 34px;
+  padding: 7px 9px;
+  font-size: var(--step-2);
+}
+
+.select__menu[data-compact] .select__option small {
+  font-size: var(--step-0);
+  font-family: var(--font-sans);
+  flex: none;
+  white-space: nowrap;
+}
+
+.select__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 /* Framings are shown as a proportional rectangle instead of a word, so the
    shape of the render is legible at a glance. Inline styles would be dropped
@@ -1366,11 +1357,10 @@ textarea {
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-pop);
-  backdrop-filter: blur(16px);
   animation: select-in 0.14s var(--ease) backwards;
 }
 
@@ -1606,21 +1596,20 @@ textarea {
 /* ------------------------------------------------------------ create view */
 
 .create-view {
-  max-width: 1240px;
+  position: relative;
+  max-width: var(--page-wide);
   margin-inline: auto;
   width: 100%;
-  /* The composer is meant to sit inside one screen: it owns the viewport
-     height that is left over once the top bar and the page gutters are gone,
-     and only the settings rail scrolls. */
+  /* The prompt and its action share a column; the inspector uses the full row. */
   height: calc(100dvh - var(--topbar-h) - var(--main-pad) * 2);
-  min-height: 540px;
+  min-height: 440px;
 }
 
 .composer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(316px, 27vw, 404px);
+  grid-template-columns: minmax(0, 1fr) clamp(360px, 32vw, 440px);
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 16px;
+  gap: 0;
   height: 100%;
   min-height: 0;
 }
@@ -1628,11 +1617,12 @@ textarea {
 .recipe-bar {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: auto minmax(220px, 1fr) auto;
+  grid-template-columns: auto minmax(160px, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .recipe-bar__identity,
@@ -1652,12 +1642,10 @@ textarea {
 .recipe-bar__mark {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 20px;
+  height: 24px;
   flex: none;
   color: var(--accent-ink);
-  background: var(--accent-soft);
-  border-radius: 10px;
 }
 
 .recipe-bar__identity > div {
@@ -1665,8 +1653,9 @@ textarea {
   gap: 1px;
 }
 
-.recipe-bar__identity strong {
+.recipe-bar__identity label {
   font-size: var(--step-2);
+  font-weight: 550;
 }
 
 .recipe-bar__identity span {
@@ -1681,7 +1670,7 @@ textarea {
 }
 
 .recipe-bar__picker .select {
-  width: min(100%, 360px);
+  width: min(100%, 320px);
 }
 
 .recipe-bar__state {
@@ -1703,8 +1692,19 @@ textarea {
 
 .recipe-bar__actions {
   justify-content: flex-end;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
+  flex-wrap: wrap;
+}
+
+.recipe-bar__actions .button--secondary {
+  background: transparent;
+  border-color: transparent;
+}
+
+.recipe-bar__actions .button--secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--line);
 }
 
 .recipe-bar__confirm {
@@ -1726,61 +1726,56 @@ textarea {
 }
 
 .recipe-bar__editor {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   display: grid;
-  grid-template-columns: auto minmax(150px, 0.75fr) minmax(200px, 1fr) auto;
-  align-items: end;
+  grid-template-columns: minmax(160px, 1fr) auto;
+  align-items: center;
   gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.recipe-bar__editor-copy {
-  display: grid;
-  align-self: center;
-  gap: 1px;
   min-width: 0;
-}
-
-.recipe-bar__editor-copy strong {
-  font-size: var(--step-1);
-}
-
-.recipe-bar__editor-copy span,
-.recipe-bar__editor-field > span {
-  color: var(--muted);
-  font-size: var(--step-0);
-}
-
-.recipe-bar__editor-copy span {
-  white-space: nowrap;
 }
 
 .recipe-bar__editor-field {
+  position: relative;
   display: grid;
   gap: 4px;
   min-width: 0;
-}
-
-.recipe-bar__editor-field em {
-  color: var(--faint);
-  font-style: normal;
 }
 
 .recipe-bar__editor-field input {
   min-width: 0;
   height: 34px;
   padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  font-size: var(--step-2);
+  width: 100%;
+}
+
+.recipe-bar__editor-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.recipe-bar__editor-field input[aria-invalid="true"] {
+  border-color: var(--hot);
+}
+
+.recipe-bar__description {
+  grid-column: 1 / -1;
 }
 
 .recipe-bar__editor-actions {
-  align-self: end;
   gap: 8px;
-  height: 34px;
+  min-height: 34px;
+}
+
+.recipe-bar__editor-actions .text-button {
+  font-size: var(--step-1);
 }
 
 .recipe-bar__editor-error {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
   color: var(--hot);
   font-size: var(--step-1);
 }
@@ -1788,36 +1783,21 @@ textarea {
 .composer__canvas {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
-  padding: clamp(18px, 2.1vw, 28px);
-}
-
-.composer__head {
-  display: grid;
-  gap: 6px;
-}
-
-.composer__head h1 {
-  font-size: clamp(1.5rem, 2.6vw, 2.2rem);
-  line-height: 1.1;
-}
-
-.composer__head h1 span {
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  min-width: 0;
+  padding: 14px clamp(22px, 3vw, 44px) 0 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .composer__remix {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: var(--radius-sm);
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid var(--accent);
+  flex: none;
   color: var(--ink);
 }
 
@@ -1833,8 +1813,7 @@ textarea {
   min-width: 0;
 }
 
-.composer__remix strong,
-.composer__remix span {
+.composer__remix strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1844,16 +1823,11 @@ textarea {
   font-size: var(--step-2);
 }
 
-.composer__remix span {
-  color: var(--muted);
-  font-size: var(--step-1);
-}
-
 .field--grow {
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
+  min-height: 230px;
 }
 
 .field--grow .prompt-input {
@@ -1867,24 +1841,155 @@ textarea {
   min-height: 0;
   height: 100%;
   resize: none;
+  padding: 16px 18px 32px;
+  font-size: 0.95rem;
+  line-height: 1.8;
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.composer .field textarea:focus,
+.composer #negative-prompt:focus,
+.composer .image-description__result textarea:focus {
+  border-color: var(--accent);
+  box-shadow: none;
+  outline: none;
+}
+
+.composer .field textarea[aria-invalid="true"],
+.composer #negative-prompt[aria-invalid="true"] {
+  border-color: var(--hot);
 }
 
 .composer__rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   padding: 0;
   overflow: hidden;
+  border-left: 1px solid var(--line);
 }
 
 .composer__rail-scroll {
   display: grid;
   align-content: start;
-  gap: 12px;
-  padding: clamp(16px, 1.8vw, 22px);
+  gap: 4px;
+  padding: 0 6px 12px 22px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  min-height: 0;
+  position: relative;
+}
+
+.composer__rail .field {
+  row-gap: 6px;
+}
+
+.composer__rail .field__label-row {
+  min-height: 20px;
+}
+
+.composer__rail .field__label-row label,
+.composer__rail .control-group legend {
+  font-size: var(--step-1);
+}
+
+.composer__rail .field input,
+.composer__rail .field textarea,
+.composer__rail .select__trigger {
+  font-size: var(--step-2);
+}
+
+.composer__rail .field.field--inline input:not([type="checkbox"]),
+.composer__rail #negative-prompt,
+.composer__rail .field.field--inline .select__trigger,
+.composer__rail .field.field--inline .field__switch {
+  min-height: 34px;
+  padding-block: 6px;
+}
+
+.composer__rail .field--inline {
+  grid-template-columns: minmax(92px, 0.7fr) minmax(0, 1fr);
+  column-gap: 12px;
+}
+
+.composer__rail .field__switch {
+  justify-content: flex-end;
+  padding-inline: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+.inspector-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 6px 12px 22px;
+  flex: none;
+}
+
+.inspector-heading h2 {
+  font-size: var(--step-2);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.settings-section {
+  border-top: 1px solid var(--line);
+}
+
+.settings-section__toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 0;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-section__toggle:hover {
+  color: var(--accent);
+}
+
+.settings-section__title {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--step-2);
+  font-weight: 550;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+.settings-section__title small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--step-0);
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.settings-section__toggle > svg {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.18s var(--ease);
+}
+
+.settings-section__toggle[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.settings-section__body {
+  padding-bottom: 16px;
 }
 
 .composer__service-note {
@@ -1906,25 +2011,66 @@ textarea {
 .essential-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 8px;
+  padding-bottom: 16px;
 }
 
 /* --------------------------------------------------------------- sliders */
 
-.slider {
+.slider,
+.field input.slider {
   width: 100%;
-  height: 22px;
+  height: 26px;
   padding: 0;
   background: none;
   border: 0;
+  appearance: none;
   accent-color: var(--accent-fill);
   cursor: pointer;
 }
 
-.slider:focus-visible {
+.field input.slider:focus {
+  background: none;
+  box-shadow: none;
+}
+
+.slider:focus-visible,
+.field input.slider:focus-visible {
   outline: 2px solid var(--accent-fill);
   outline-offset: 4px;
   border-radius: 4px;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  background: var(--line-strong);
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.slider::-moz-range-track {
+  height: 3px;
+  border-radius: 3px;
+  background: var(--line-strong);
+}
+
+.slider::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .slider__scale {
@@ -1933,10 +2079,7 @@ textarea {
   justify-content: space-between;
   gap: 8px;
   color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: var(--step-0);
 }
 
 .field__readout {
@@ -1994,7 +2137,7 @@ textarea {
 
 .lora-stack {
   display: grid;
-  gap: 9px;
+  gap: 6px;
 }
 
 .lora-stack__empty {
@@ -2005,18 +2148,15 @@ textarea {
 
 .lora-row {
   display: grid;
-  gap: 3px;
-  padding: 9px 11px 5px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  grid-template-columns: minmax(0, 1fr) 80px auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--line);
 }
 
 .lora-row__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  display: contents;
 }
 
 .lora-row__name {
@@ -2025,7 +2165,7 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--step-2);
+  font-size: var(--step-1);
   font-weight: 560;
 }
 
@@ -2038,24 +2178,43 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.lora-row .icon-button {
+  width: 28px;
+  height: 28px;
+}
+
+.lora-row .slider {
+  height: 26px;
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.lora-row__strength {
+  grid-column: 3;
+}
+
+.lora-row .icon-button {
+  grid-row: 1;
+  grid-column: 4;
+}
+
 /* --------------------------------------------------- grouped settings */
 
 .control-group {
   display: grid;
   gap: 4px;
   margin: 0;
-  padding: 10px 12px 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .control-group legend {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 0 6px;
-  margin-inline-start: -6px;
+  padding: 0;
   color: var(--ink);
   font-size: var(--step-2);
   font-weight: 640;
@@ -2071,68 +2230,21 @@ textarea {
   padding-top: 8px;
 }
 
-/* No card around the advanced settings: its border and inset bought nothing
-   but a second alignment edge, so the whole rail now shares one. The toggle's
-   rule is the only separation the section needs. */
-.advanced {
-  display: grid;
-  gap: 0;
-  border-top: 1px solid var(--line);
-}
-
 .advanced__toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 0 10px;
+  padding: 4px 0;
   background: none;
   border: 0;
-  color: var(--ink);
-  font-size: var(--step-3);
-  font-weight: 620;
-  text-align: left;
+  color: var(--accent);
+  font-size: var(--step-1);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.advanced__toggle > span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.advanced__toggle-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  font-weight: 400;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.advanced__toggle-meta .rotate {
-  transform: rotate(180deg);
-}
-
-.advanced__toggle-meta svg {
-  transition: transform 0.2s var(--ease);
-}
-
-.advanced__panel {
-  padding: 0 0 4px;
-}
-
-/* Short numeric and select controls pair up rather than each claiming a full
-   rail row; `.field--wide` opts the long ones back out to the full width. */
 .advanced-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding-top: 10px;
+  gap: 8px;
+  padding-top: 0;
 }
 
 .composer__error-summary {
@@ -2149,36 +2261,37 @@ textarea {
 }
 
 .composer__footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding-top: 4px;
-  flex-wrap: wrap;
+  flex: none;
 }
 
-.composer__footer p {
-  color: var(--muted);
+.composer__submit {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  justify-content: space-between;
+}
+
+.composer__submit .text-button {
+  border: 0;
   font-size: var(--step-1);
-  max-width: 40ch;
+  font-weight: 500;
+}
+
+.button--generate {
+  min-width: 180px;
+  min-height: 44px;
+  padding: 10px 24px;
+  font-size: var(--step-3);
+  margin-left: auto;
 }
 
 /* ------------------------------------------------------ image description */
 
-.lightbox.image-description-layer {
-  z-index: 140;
-}
-
 .image-description {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(720px, 100%);
-  max-height: min(780px, calc(100dvh - 2 * clamp(12px, 4vw, 48px)));
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop);
+  width: 100%;
+  flex: none;
+  border-block: 1px solid var(--line);
 }
 
 .image-description__head,
@@ -2186,9 +2299,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  padding: 14px 18px;
-  background: var(--surface-2);
+  gap: 12px;
+  padding: 10px 0;
 }
 
 .image-description__head {
@@ -2204,7 +2316,7 @@ textarea {
 
 .image-description__heading h2 {
   margin-top: 2px;
-  font-size: var(--step-5);
+  font-size: var(--step-3);
 }
 
 .image-description__mark,
@@ -2228,8 +2340,7 @@ textarea {
   align-content: start;
   gap: 16px;
   min-height: 0;
-  padding: 20px;
-  overflow-y: auto;
+  padding: 12px 0;
 }
 
 .image-description__dropzone {
@@ -2237,29 +2348,23 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 310px;
-  padding: 32px;
-  background:
-    linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
-    var(--accent-grad) border-box;
-  border: 1px dashed transparent;
-  border-radius: var(--radius-md);
+  min-height: 140px;
+  padding: 16px;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
   text-align: center;
   transition: transform 0.16s var(--ease), background 0.16s var(--ease);
 }
 
 .image-description__dropzone.is-dragging {
   transform: scale(0.99);
-  background:
-    linear-gradient(var(--accent-soft), var(--accent-soft)) padding-box,
-    var(--accent-grad) border-box;
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
 .image-description__drop-icon {
-  width: 58px;
-  height: 58px;
-  margin-bottom: 15px;
-  border-radius: 18px;
+  display: none;
 }
 
 .image-description__dropzone > strong {
@@ -2273,7 +2378,13 @@ textarea {
 }
 
 .image-description__picker {
+  position: relative;
   margin-top: 20px;
+}
+
+.image-description__picker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .image-description__source {
@@ -3041,7 +3152,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 14px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
   flex: 1;
 }
@@ -3051,7 +3162,20 @@ textarea {
   align-items: center;
   gap: 10px;
   flex: none;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+}
+
+.gallery-header {
+  min-width: 0;
+}
+
+.gallery-density {
+  width: 120px;
+  flex: none;
+}
+
+.gallery-view {
+  position: relative;
 }
 
 .gallery-search {
@@ -3063,7 +3187,7 @@ textarea {
   padding: 0 10px 0 13px;
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
 }
@@ -3071,7 +3195,6 @@ textarea {
 .gallery-search:focus-within {
   background: var(--surface);
   border-color: var(--accent-fill);
-  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
 .gallery-search > svg {
@@ -3135,7 +3258,7 @@ textarea {
   padding: 3px;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
 }
 
 .segmented__option {
@@ -3145,13 +3268,11 @@ textarea {
   padding: 6px 13px;
   background: none;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-xs);
   color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: var(--font-sans);
+  font-size: var(--step-1);
+  font-weight: 550;
   cursor: pointer;
   transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
 }
@@ -3198,6 +3319,20 @@ textarea {
   content-visibility: auto;
   contain-intrinsic-size: auto var(--tile);
   animation: tile-in 0.4s var(--ease) backwards;
+}
+
+.gallery-grid--windowed {
+  overflow-anchor: none;
+}
+
+.gallery-grid--windowed .gallery-card {
+  aspect-ratio: 1;
+}
+
+.gallery-grid__space {
+  grid-column: 1 / -1;
+  height: var(--gallery-space, 0px);
+  pointer-events: none;
 }
 
 @keyframes tile-in {
@@ -4328,11 +4463,11 @@ textarea {
 
 /* Below the two-column breakpoint the composer stacks and the page — rather
    than the rail — takes over the scrolling. */
-@media (max-width: 980px), (max-height: 620px) {
+@media (max-width: 980px) {
   .create-view {
     height: auto;
     min-height: 0;
-    padding-bottom: 32px;
+    padding-bottom: 0;
   }
 
   .composer {
@@ -4342,27 +4477,36 @@ textarea {
   }
 
   .recipe-bar {
-    grid-template-columns: auto minmax(220px, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .recipe-bar__actions {
     grid-column: 1 / -1;
   }
 
-  .recipe-bar__editor {
-    grid-template-columns: minmax(150px, 0.75fr) minmax(200px, 1fr) auto;
-  }
-
-  .recipe-bar__editor-copy {
-    display: none;
+  .recipe-bar.is-editing {
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .composer__rail {
     overflow: visible;
+    border-top: 1px solid var(--line);
+    border-left: 0;
   }
 
   .composer__rail-scroll {
+    padding-inline: 0;
     overflow: visible;
+  }
+
+  .composer__canvas {
+    padding-inline: 0;
+    padding-bottom: 16px;
+    overflow: visible;
+  }
+
+  .inspector-heading {
+    padding-inline: 0;
   }
 
   .field--grow .prompt-input textarea {
@@ -4376,24 +4520,6 @@ textarea {
 }
 
 @media (max-width: 620px) {
-  .lightbox.image-description-layer {
-    padding: 0;
-  }
-
-  .image-description {
-    width: 100%;
-    height: 100dvh;
-    max-height: none;
-    border: 0;
-    border-radius: 0;
-  }
-
-  .image-description__head,
-  .image-description__body,
-  .image-description__footer {
-    padding-inline: 14px;
-  }
-
   .image-description__source {
     grid-template-columns: 76px minmax(0, 1fr);
   }
@@ -4524,8 +4650,8 @@ textarea {
 @media (max-width: 760px) {
   .topbar__inner {
     flex-wrap: wrap;
-    row-gap: 9px;
-    padding: 10px clamp(14px, 4vw, 24px);
+    gap: 8px 12px;
+    padding: 10px var(--gutter) 0;
   }
 
   .topnav {
@@ -4536,6 +4662,7 @@ textarea {
   .topnav__item {
     flex: 1;
     justify-content: center;
+    min-height: 40px;
   }
 
   .status {
@@ -4630,13 +4757,8 @@ textarea {
     flex-wrap: wrap;
   }
 
-  .composer__footer {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .composer__footer .button {
-    width: 100%;
+  .composer__submit .button {
+    flex: 1;
   }
 
   .recipe-bar {
@@ -4645,7 +4767,11 @@ textarea {
   }
 
   .recipe-bar__identity {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
   }
 
   .recipe-bar__picker,
@@ -4661,8 +4787,6 @@ textarea {
 
   .recipe-bar__actions {
     justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
 
   .recipe-bar__confirm {
@@ -4677,8 +4801,13 @@ textarea {
   }
 
   .recipe-bar__editor {
+    grid-column: 1 / -1;
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
+  }
+
+  .recipe-bar.is-editing {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .recipe-bar__editor-actions {
@@ -4700,7 +4829,51 @@ textarea {
 
   .segmented__option {
     padding: 6px 10px;
-    letter-spacing: 0.06em;
+  }
+}
+
+@media (pointer: coarse) {
+  .select[data-compact] .select__trigger,
+  .select__menu[data-compact] .select__option,
+  .composer__rail #negative-prompt,
+  .composer__rail .field.field--inline input:not([type="checkbox"]),
+  .composer__rail .field.field--inline .select__trigger,
+  .composer__rail .field.field--inline .field__switch,
+  .advanced__toggle,
+  .recipe-bar .button,
+  .labelling__actions .button,
+  .gallery-discovery .segmented__option,
+  .composer__submit .text-button,
+  .field__label-action {
+    min-height: 44px;
+  }
+
+  .lora-row .icon-button,
+  .recipe-bar__delete,
+  .gallery-discovery .icon-button,
+  .labelling__summary .field__info {
+    width: 44px;
+    height: 44px;
+  }
+
+  .composer__rail .field input.slider {
+    height: 36px;
+  }
+
+  .composer__rail .field__info {
+    min-width: 28px;
+    min-height: 28px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 760px) {
+  .composer__rail .field input:not([type="range"]):not([type="checkbox"]),
+  .composer__rail .field textarea,
+  .recipe-bar__editor-field input,
+  .gallery-search input,
+  .field--grow .prompt-input textarea,
+  .image-description__result textarea {
+    font-size: 16px;
   }
 }
 
@@ -4739,50 +4912,54 @@ textarea {
 /* Anatomy labelling ------------------------------------------------------ */
 
 .labelling {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  max-width: var(--page-wide);
+  margin-inline: auto;
 }
 
 .labelling__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 12px;
   flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
-.labelling__eyebrow {
-  margin: 0;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
+.labelling__summary,
+.labelling__confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.labelling__head h1 {
-  margin: 4px 0 6px;
-  font-size: 24px;
-}
-
-.labelling__hint {
-  margin: 0;
-  max-width: 62ch;
-  color: var(--ink-soft);
-  font-size: 14px;
-  line-height: 1.5;
+.labelling__confirm {
+  flex-wrap: wrap;
+  font-size: var(--step-1);
 }
 
 .labelling__actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
 .labelling__stats {
+  display: grid;
+  gap: 3px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--step-1);
   color: var(--ink-soft);
+}
+
+.labelling__stats span {
+  color: var(--muted);
+  font-size: var(--step-0);
 }
 
 .labelling__error {
@@ -4807,6 +4984,12 @@ textarea {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+@media (max-width: 430px) {
+  .labelling__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .labelling__cell {

@@ -20,7 +20,6 @@ from torch.nn import functional as F
 # from ..cache import Cache
 from krea2pipe.seedvr2.cache import Cache
 from krea2pipe.seedvr2.parallel import gather_heads_scatter_seq, gather_seq_scatter_heads_qkv
-from krea2pipe.seedvr2.half_precision import safe_pad_operation
 from .. import na
 from ..attention import FlashAttentionVarlen
 from ..blocks.mmdit_window_block import MMWindowAttention, MMWindowTransformerBlock
@@ -126,18 +125,19 @@ class NaSwinAttention(MMWindowAttention):
         if self.rope:
             vid_q, vid_k = self.rope(vid_q, vid_k, window_shape, cache_win)
 
+        def make_seqlens():
+            # Versioned metadata keeps the attention cache mutation-safe in inference mode.
+            with torch.inference_mode(False):
+                return F.pad(all_len_win.cumsum(0), (1, 0)).int()
+
+        cu_seqlens = cache_win("vid_seqlens", make_seqlens)
         out = self.attn(
             q=concat_win(vid_q, txt_q).bfloat16(),
             k=concat_win(vid_k, txt_k).bfloat16(),
             v=concat_win(vid_v, txt_v).bfloat16(),
-            cu_seqlens_q=cache_win(
-                "vid_seqlens_q", lambda: safe_pad_operation(all_len_win.cumsum(0), (1, 0)).int()
-            ),
-            cu_seqlens_k=cache_win(
-                "vid_seqlens_k", lambda: safe_pad_operation(all_len_win.cumsum(0), (1, 0)).int()
-            ),
-            max_seqlen_q=cache_win("vid_max_seqlen_q", lambda: all_len_win.max().item()),
-            max_seqlen_k=cache_win("vid_max_seqlen_k", lambda: all_len_win.max().item()),
+            cu_seqlens_q=cu_seqlens,
+            cu_seqlens_k=cu_seqlens,
+            cache=cache_win,
         ).type_as(vid_q)
 
         # text pooling

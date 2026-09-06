@@ -41,6 +41,15 @@ def _edge_weights(length: int, overlap: int, fade_start: bool, fade_end: bool,
     return w
 
 
+def _cached_edge_weights(cache, length, overlap, fade_start, fade_end, ramp, device, dtype):
+    key = (length, overlap, fade_start, fade_end, device, dtype)
+    if key not in cache:
+        cache[key] = _edge_weights(
+            length, overlap, fade_start, fade_end, ramp, device, dtype
+        )
+    return cache[key]
+
+
 def tiled_encode(vae, x: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
                  tile_overlap: Tuple[int, int] = (64, 64)) -> torch.Tensor:
     """Encode ``x`` (B, C, F, H, W pixels) tile by tile, blending in latent space."""
@@ -73,6 +82,7 @@ def tiled_encode(vae, x: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
 
     result = None
     count = None
+    weight_cache = {}
 
     for y_lat in range(0, lat_h_total, stride_h):
         y_lat_end = min(y_lat + lat_tile_h, lat_h_total)
@@ -100,16 +110,20 @@ def tiled_encode(vae, x: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
             eff_w = min(x_lat_end - x_lat, tile.shape[4], result.shape[4] - x_lat)
             tile = tile[:, :, : result.shape[2], :eff_h, :eff_w]
 
-            w_h = _edge_weights(eff_h, lat_ov_h, y_lat > 0, y_lat_end < lat_h_total,
-                                ramp_h, tile.device, tile.dtype).view(1, 1, 1, eff_h, 1)
-            w_w = _edge_weights(eff_w, lat_ov_w, x_lat > 0, x_lat_end < lat_w_total,
-                                ramp_w, tile.device, tile.dtype).view(1, 1, 1, 1, eff_w)
-            tile = tile * w_h * w_w
+            w_h = _cached_edge_weights(
+                weight_cache, eff_h, lat_ov_h, y_lat > 0, y_lat_end < lat_h_total,
+                ramp_h, tile.device, tile.dtype,
+            ).view(1, 1, 1, eff_h, 1)
+            w_w = _cached_edge_weights(
+                weight_cache, eff_w, lat_ov_w, x_lat > 0, x_lat_end < lat_w_total,
+                ramp_w, tile.device, tile.dtype,
+            ).view(1, 1, 1, 1, eff_w)
+            tile = (tile * w_h).mul_(w_w)
 
             result[:, :, : tile.shape[2], y_lat:y_lat + eff_h, x_lat:x_lat + eff_w] += tile
             count[:, :, :, y_lat:y_lat + eff_h, x_lat:x_lat + eff_w].addcmul_(w_h, w_w)
 
-    result.div_(count.clamp(min=1e-6))
+    result.div_(count.clamp_min_(1e-6))
     if x.shape[2] == 1:
         result = result.squeeze(2)
     return result
@@ -144,6 +158,7 @@ def tiled_decode(vae, z: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
 
     result = None
     count = None
+    weight_cache = {}
 
     for y_lat in range(0, height, stride_h):
         y_lat_end = min(y_lat + lat_tile_h, height)
@@ -167,16 +182,20 @@ def tiled_decode(vae, z: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
             x0, x1 = x_lat * scale, x_lat_end * scale
             h_out, w_out = y1 - y0, x1 - x0
 
-            w_h = _edge_weights(h_out, overlap_h, y_lat > 0, y_lat_end < height,
-                                ramp_h, tile.device, tile.dtype).view(1, 1, 1, h_out, 1)
-            w_w = _edge_weights(w_out, overlap_w, x_lat > 0, x_lat_end < width,
-                                ramp_w, tile.device, tile.dtype).view(1, 1, 1, 1, w_out)
-            tile = tile * w_h * w_w
+            w_h = _cached_edge_weights(
+                weight_cache, h_out, overlap_h, y_lat > 0, y_lat_end < height,
+                ramp_h, tile.device, tile.dtype,
+            ).view(1, 1, 1, h_out, 1)
+            w_w = _cached_edge_weights(
+                weight_cache, w_out, overlap_w, x_lat > 0, x_lat_end < width,
+                ramp_w, tile.device, tile.dtype,
+            ).view(1, 1, 1, 1, w_out)
+            tile = (tile * w_h).mul_(w_w)
 
             result[:, :, : tile.shape[2], y0:y1, x0:x1] += tile
             count[:, :, :, y0:y1, x0:x1].addcmul_(w_h, w_w)
 
-    result.div_(count.clamp(min=1e-6))
+    result.div_(count.clamp_min_(1e-6))
     if z.shape[2] == 1:
         result = result.squeeze(2)
     return result
