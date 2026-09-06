@@ -342,6 +342,40 @@ def test_apply_lora_honours_alpha():
     assert torch.allclose(linear.weight, before + (up @ down), atol=1e-6)
 
 
+@pytest.mark.parametrize("strength", [-0.75, 0.75])
+def test_apply_lokr_merges_kronecker_product(strength):
+    linear = torch.nn.Linear(6, 4, bias=False)
+    before = linear.weight.detach().clone()
+    model = torch.nn.Module()
+    model.layer = linear
+    w1 = torch.randn(2, 3)
+    w2 = torch.randn(2, 2)
+
+    patched = lora.apply_lora(model, {
+        "diffusion_model.layer.lokr_w1": w1,
+        "diffusion_model.layer.lokr_w2": w2,
+        "diffusion_model.layer.alpha": torch.tensor(99840.0),
+    }, strength=strength)
+
+    assert patched == 1
+    assert torch.allclose(
+        linear.weight,
+        before + strength * torch.kron(w1, w2),
+        atol=1e-6,
+    )
+
+
+def test_apply_lokr_rejects_wrong_target_shape():
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(4, 4, bias=False)
+
+    with pytest.raises(ValueError, match="produced shape"):
+        lora.apply_lora(model, {
+            "diffusion_model.layer.lokr_w1": torch.ones(2, 2),
+            "diffusion_model.layer.lokr_w2": torch.ones(3, 3),
+        }, strength=1.0)
+
+
 def test_apply_lora_rejects_unknown_keys():
     model = torch.nn.Module()
     model.layer = torch.nn.Linear(4, 4, bias=False)

@@ -1,4 +1,4 @@
-"""LoRA loading for compute-dtype, FP8, and INT8 inference weights.
+"""LoRA and LoKR loading for compute-dtype, FP8, and INT8 inference weights.
 
 Krea 2 LoRAs use diffusers-style keys
 (``diffusion_model.<module>.lora_A/lora_B.weight``). Without an ``alpha``
@@ -9,6 +9,10 @@ tensor, the update is::
 Compute-dtype weights merge the update in place. Packed FP8 and INT8 weights
 retain BF16/FP16 low-rank side adapters so a small LoRA delta is not
 requantized away.
+
+Full-matrix LoKR adapters use ``kron(lokr_w1, lokr_w2)``. They are merged into
+compute-dtype weights; packed bases cannot retain that update as a low-rank
+side adapter.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ def apply_lora(
     for key, value in lora.items():
         for suffix, slot in ((".lora_A.weight", "A"), (".lora_B.weight", "B"),
                              (".lora_down.weight", "A"), (".lora_up.weight", "B"),
+                             (".lokr_w1", "W1"), (".lokr_w2", "W2"),
                              (".alpha", "alpha")):
             if key.endswith(suffix):
                 base = key[: -len(suffix)]
@@ -58,18 +63,30 @@ def apply_lora(
 
     for base, tensors in pairs.items():
         name = base + ".weight"
-        if "A" not in tensors or "B" not in tensors:
+        is_lora = "A" in tensors and "B" in tensors
+        is_lokr = "W1" in tensors and "W2" in tensors
+        if not is_lora and not is_lokr:
             continue
         if name not in params:
             unmatched.append(name)
             continue
         weight = params[name]
         alpha = 1.0
-        if "alpha" in tensors:
-            alpha = float(tensors["alpha"].item()) / tensors["A"].shape[0]
+        if is_lora and "alpha" in tensors:
+            alpha = (
+                float(tensors["alpha"].item())
+                / tensors["A"].shape[0]
+            )
         from .quantization import FLOAT8_DTYPES, add_low_rank_adapter
 
-        if weight.dtype in FLOAT8_DTYPES:
+        if is_lokr and (
+            weight.dtype in FLOAT8_DTYPES or weight.dtype == torch.int8
+        ):
+            raise RuntimeError(
+                f"LoKR target {base!r} uses a packed weight; "
+                "select a BF16/FP16 diffusion model"
+            )
+        if is_lora and weight.dtype in FLOAT8_DTYPES:
             plan = getattr(model, "_fp8_load_plan", None)
             module = model.get_submodule(base)
             if plan is None or plan.backend != "marlin":
@@ -87,7 +104,7 @@ def apply_lora(
                 strength * alpha,
                 plan.dtype,
             )
-        elif weight.dtype == torch.int8:
+        elif is_lora and weight.dtype == torch.int8:
             plan = getattr(model, "_int8_load_plan", None)
             module = model.get_submodule(base)
             if plan is None or plan.backend != "kernel":
@@ -106,18 +123,35 @@ def apply_lora(
                 plan.dtype,
             )
         else:
-            mat_a = tensors["A"].to(
-                device=weight.device,
-                dtype=torch.float32,
-            )
-            mat_b = tensors["B"].to(
-                device=weight.device,
-                dtype=torch.float32,
-            )
-            delta = torch.mm(
-                mat_b.flatten(1),
-                mat_a.flatten(1),
-            ).reshape(weight.shape)
+            if is_lokr:
+                mat_w1 = tensors["W1"].to(
+                    device=weight.device,
+                    dtype=torch.float32,
+                )
+                mat_w2 = tensors["W2"].to(
+                    device=weight.device,
+                    dtype=torch.float32,
+                )
+                delta = torch.kron(mat_w1, mat_w2)
+            else:
+                mat_a = tensors["A"].to(
+                    device=weight.device,
+                    dtype=torch.float32,
+                )
+                mat_b = tensors["B"].to(
+                    device=weight.device,
+                    dtype=torch.float32,
+                )
+                delta = torch.mm(
+                    mat_b.flatten(1),
+                    mat_a.flatten(1),
+                )
+            if delta.numel() != weight.numel():
+                raise ValueError(
+                    f"Adapter target {base!r} produced shape "
+                    f"{tuple(delta.shape)} for weight {tuple(weight.shape)}"
+                )
+            delta = delta.reshape(weight.shape)
             with torch.no_grad():
                 weight.add_((strength * alpha * delta).to(weight.dtype))
         patched += 1
