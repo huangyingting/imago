@@ -47,6 +47,7 @@ MODEL_MANIFEST = (ROOT / "models.yml").read_text()
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 VM01_DEPLOY = (ROOT / "infra" / "deploy-vm01.ps1").read_text()
+VM03_DEPLOY = (ROOT / "infra" / "deploy-vm03.ps1").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
@@ -105,6 +106,30 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM01_DEPLOY)
         self.assertIn("CostControl = 'Ignore'", VM01_DEPLOY)
         self.assertIn("SecurityControl = 'Ignore'", VM01_DEPLOY)
+
+    def test_vm03_deployment_profile_pins_requested_infrastructure(self):
+        expected_values = (
+            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
+            "ResourceGroup = 'VM03'",
+            "Location = 'southeastasia'",
+            "VmName = 'VM03'",
+            "VmSize = 'Standard_NC24ads_A100_v4'",
+            "VmPriority = 'Spot'",
+            "DataDiskSizeGB = 128",
+            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
+            "AdminUsername = 'azureuser'",
+            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
+            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
+            "SshSourceAddressPrefix = '203.0.113.10/32'",
+        )
+        for expected_value in expected_values:
+            self.assertIn(expected_value, VM03_DEPLOY)
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM03_DEPLOY)
+        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM03_DEPLOY)
+        self.assertIn("Region = 'SoutheastAsia'", VM03_DEPLOY)
+        self.assertIn("Workload = 'Krea2'", VM03_DEPLOY)
+        self.assertNotIn("AvailabilityZone", VM03_DEPLOY)
+        self.assertNotIn("0.0.0.0/0", VM03_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
