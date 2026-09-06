@@ -55,9 +55,12 @@ all interfaces or add an NSG 8080 rule as a shortcut.
 The generic deployment requires an explicit IPv4 CIDR. Prefer the operator's
 current public `/32` or a controlled VPN/egress range.
 
-The checked-in VM01 profile uses `0.0.0.0/0`. That permits Internet-wide SSH
-connection attempts and should be narrowed whenever operationally possible.
-Changing the port reduces noise but is not an access-control substitute.
+The checked-in VM01 and VM03 profiles use `0.0.0.0/0`. That permits
+Internet-wide SSH connection attempts and should be narrowed whenever
+operationally possible. Both profiles disable password authentication and
+require the configured public key, but changing the port and requiring a key
+do not replace network access control. Review SSH logs and rotate the key if
+its confidentiality is uncertain.
 
 ### Public HTTP/HTTPS before Caddy configuration
 
@@ -185,7 +188,7 @@ reproducible rebuilds. For stronger assurance, introduce reviewed revision and
 lockfile fields with validation/tests rather than assuming current default
 branches are stable.
 
-## Special VM01 profile
+## Named deployment profiles
 
 `infra/deploy-vm01.ps1` contains fixed production-like values including:
 
@@ -199,6 +202,20 @@ This profile is operational policy encoded in source, not a secure generic
 default. Review subscription, capacity, key ownership, source CIDR, and tag
 semantics before every use. Narrow SSH and remove exception tags when their
 justification no longer applies.
+
+`infra/deploy-vm03.ps1` similarly encodes:
+
+- the same fixed subscription and local key paths;
+- an A100 Spot SKU in Southeast Asia;
+- regional, non-zonal placement;
+- SSH source `0.0.0.0/0`; and
+- workload/region tags.
+
+Its all-address SSH rule is an explicit operational exception. Spot eviction
+and regional capacity are separate availability risks: `Deallocate` preserves
+the VM and detached data disks but does not guarantee that Spot capacity will
+be available for restart. Review the SSH exception, key ownership, current
+capacity/quota, and recovery plan before every use.
 
 ## Logging and sensitive output
 

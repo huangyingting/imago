@@ -120,7 +120,7 @@ class RaidContractTests(unittest.TestCase):
             "AdminUsername = 'azureuser'",
             "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
             "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '203.0.113.10/32'",
+            "SshSourceAddressPrefix = '0.0.0.0/0'",
         )
         for expected_value in expected_values:
             self.assertIn(expected_value, VM03_DEPLOY)
@@ -129,7 +129,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Region = 'SoutheastAsia'", VM03_DEPLOY)
         self.assertIn("Workload = 'Krea2'", VM03_DEPLOY)
         self.assertNotIn("AvailabilityZone", VM03_DEPLOY)
-        self.assertNotIn("0.0.0.0/0", VM03_DEPLOY)
+        self.assertIn("SshSourceAddressPrefix = '0.0.0.0/0'", VM03_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
