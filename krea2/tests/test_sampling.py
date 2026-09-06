@@ -376,6 +376,31 @@ def test_apply_lokr_rejects_wrong_target_shape():
         }, strength=1.0)
 
 
+def test_adapter_merge_dtype_preserves_supported_storage_dtype(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
+
+    assert lora._merge_dtype(
+        torch.ones(1, dtype=torch.bfloat16),
+        torch.ones(1, dtype=torch.bfloat16),
+        torch.device("cuda"),
+    ) == torch.bfloat16
+    assert lora._merge_dtype(
+        torch.ones(1, dtype=torch.float16),
+        torch.ones(1, dtype=torch.float16),
+        torch.device("cuda"),
+    ) == torch.float16
+
+
+def test_adapter_merge_dtype_falls_back_for_unsupported_bf16(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: False)
+
+    assert lora._merge_dtype(
+        torch.ones(1, dtype=torch.bfloat16),
+        torch.ones(1, dtype=torch.bfloat16),
+        torch.device("cuda"),
+    ) == torch.float32
+
+
 def test_apply_lora_rejects_unknown_keys():
     model = torch.nn.Module()
     model.layer = torch.nn.Linear(4, 4, bias=False)
