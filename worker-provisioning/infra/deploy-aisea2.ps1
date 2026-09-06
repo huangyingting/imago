@@ -32,7 +32,7 @@ $deploymentParameters = @{
     }
     SshPublicKeyFile = 'C:\Tools\aiml.pub'
     SshPrivateKeyFile = 'C:\Tools\aiml.pem'
-    SshSourceAddressPrefix = '114.86.43.161/32'
+    SshSourceAddressPrefix = '0.0.0.0/0'
     SkipModelDownloads = $SkipModelDownloads
     SkipGuestConfiguration = $SkipGuestConfiguration
 }

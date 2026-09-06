@@ -156,7 +156,7 @@ capacity for `Standard_NC40ads_H100_v5`.
 - Administrator `azadmin`
 - RFC4716 public key `C:\Tools\aiml.pub` and matching private key
   `C:\Tools\aiml.pem`
-- SSH TCP 22222 restricted to `114.86.43.161/32`
+- SSH TCP 22222 allowed from all IPv4 addresses (`0.0.0.0/0`)
 - VM tags `Region=SoutheastAsia` and `Workload=Krea2`
 
 Run the profile after authenticating to tenant
@@ -166,10 +166,10 @@ Run the profile after authenticating to tenant
 .\worker-provisioning\infra\deploy-aisea2.ps1
 ```
 
-The SSH CIDR is an operational allowlist, not a permanent identity. Update it
-before redeployment if the operator's public address changes. The profile
-securely prompts for the Civitai token unless `-SkipModelDownloads` or
-`-SkipGuestConfiguration` is selected.
+The all-address SSH rule is intentionally permissive and relies on public-key
+authentication. Narrow it to a trusted public CIDR in `deploy-aisea2.ps1` when
+practical. The profile securely prompts for the Civitai token unless
+`-SkipModelDownloads` or `-SkipGuestConfiguration` is selected.
 
 For historical context only, the smoke profile validated on August 12, 2026
 used Korea Central,
