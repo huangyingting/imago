@@ -126,11 +126,11 @@ def apply_lora(
             if is_lokr:
                 mat_w1 = tensors["W1"].to(
                     device=weight.device,
-                    dtype=torch.float32,
+                    dtype=weight.dtype,
                 )
                 mat_w2 = tensors["W2"].to(
                     device=weight.device,
-                    dtype=torch.float32,
+                    dtype=weight.dtype,
                 )
                 delta = torch.kron(mat_w1, mat_w2)
             else:
