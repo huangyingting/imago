@@ -1,7 +1,8 @@
 """LoRA and LoKR loading for compute-dtype, FP8, and INT8 inference weights.
 
 Krea 2 LoRAs use diffusers-style keys
-(``diffusion_model.<module>.lora_A/lora_B.weight``). Without an ``alpha``
+(``diffusion_model.<module>.lora_A/lora_B.weight``). Their on-disk floating
+dtype is retained when the target device supports it. Without an ``alpha``
 tensor, the update is::
 
     W += strength * (B @ A)
@@ -23,10 +24,35 @@ import torch
 from safetensors.torch import load_file
 
 logger = logging.getLogger(__name__)
+_MATMUL_DTYPES = {
+    torch.float16,
+    torch.bfloat16,
+    torch.float32,
+    torch.float64,
+}
 
 
 def load_lora_file(path: str) -> dict[str, torch.Tensor]:
     return load_file(path, device="cpu")
+
+
+def _merge_dtype(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    device: torch.device,
+) -> torch.dtype:
+    dtype = torch.promote_types(left.dtype, right.dtype)
+    if dtype not in _MATMUL_DTYPES:
+        return torch.float32
+    if (
+        device.type == "cuda"
+        and dtype == torch.bfloat16
+        and not torch.cuda.is_bf16_supported()
+    ):
+        return torch.float32
+    if device.type == "cpu" and dtype == torch.float16:
+        return torch.float32
+    return dtype
 
 
 def apply_lora(
@@ -124,23 +150,33 @@ def apply_lora(
             )
         else:
             if is_lokr:
+                merge_dtype = _merge_dtype(
+                    tensors["W1"],
+                    tensors["W2"],
+                    weight.device,
+                )
                 mat_w1 = tensors["W1"].to(
                     device=weight.device,
-                    dtype=weight.dtype,
+                    dtype=merge_dtype,
                 )
                 mat_w2 = tensors["W2"].to(
                     device=weight.device,
-                    dtype=weight.dtype,
+                    dtype=merge_dtype,
                 )
                 delta = torch.kron(mat_w1, mat_w2)
             else:
+                merge_dtype = _merge_dtype(
+                    tensors["A"],
+                    tensors["B"],
+                    weight.device,
+                )
                 mat_a = tensors["A"].to(
                     device=weight.device,
-                    dtype=torch.float32,
+                    dtype=merge_dtype,
                 )
                 mat_b = tensors["B"].to(
                     device=weight.device,
-                    dtype=torch.float32,
+                    dtype=merge_dtype,
                 )
                 delta = torch.mm(
                     mat_b.flatten(1),
