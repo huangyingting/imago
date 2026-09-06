@@ -47,6 +47,7 @@ MODEL_MANIFEST = (ROOT / "models.yml").read_text()
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 AIID_DEPLOY = (ROOT / "infra" / "deploy-aiid.ps1").read_text()
+AISEA2_DEPLOY = (ROOT / "infra" / "deploy-aisea2.ps1").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
@@ -105,6 +106,30 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", AIID_DEPLOY)
         self.assertIn("CostControl = 'Ignore'", AIID_DEPLOY)
         self.assertIn("SecurityControl = 'Ignore'", AIID_DEPLOY)
+
+    def test_aisea2_deployment_profile_pins_requested_infrastructure(self):
+        expected_values = (
+            "SubscriptionId = '53ef29a8-a5e0-477c-81ca-e182a227f5fa'",
+            "ResourceGroup = 'AISEA2'",
+            "Location = 'southeastasia'",
+            "VmName = 'AISEA2'",
+            "VmSize = 'Standard_NC24ads_A100_v4'",
+            "VmPriority = 'Spot'",
+            "DataDiskSizeGB = 128",
+            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
+            "AdminUsername = 'azadmin'",
+            "SshPublicKeyFile = 'C:\\Tools\\aiml.pub'",
+            "SshPrivateKeyFile = 'C:\\Tools\\aiml.pem'",
+            "SshSourceAddressPrefix = '114.86.43.161/32'",
+        )
+        for expected_value in expected_values:
+            self.assertIn(expected_value, AISEA2_DEPLOY)
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", AISEA2_DEPLOY)
+        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", AISEA2_DEPLOY)
+        self.assertIn("Region = 'SoutheastAsia'", AISEA2_DEPLOY)
+        self.assertIn("Workload = 'Krea2'", AISEA2_DEPLOY)
+        self.assertNotIn("AvailabilityZone", AISEA2_DEPLOY)
+        self.assertNotIn("0.0.0.0/0", AISEA2_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)

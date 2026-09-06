@@ -120,6 +120,7 @@ when an asset-free guest setup is intentional.
 - Indonesia Central (`indonesiacentral`)
 - `Standard_NC40ads_H100_v5`
 - Spot priority with `Deallocate` eviction behavior
+- Regional, non-zonal deployment with no infrastructure redundancy
 - Four 128 GiB `StandardSSD_LRS` disks
 - Administrator `azadmin`
 - RFC4716 public key `C:\Tools\aiml.pub` and matching private key
@@ -140,6 +141,35 @@ for the Civitai token unless `-SkipModelDownloads` or
 Before running it, authenticate Azure CLI to a tenant in which the configured
 subscription is visible and confirm that Indonesia Central has both quota and
 capacity for `Standard_NC40ads_H100_v5`.
+
+### AISEA2 deployment profile
+
+`infra/deploy-aisea2.ps1` contains the fixed Southeast Asia A100 worker values:
+
+- Subscription `53ef29a8-a5e0-477c-81ca-e182a227f5fa`
+- Resource group and VM name `AISEA2`
+- Southeast Asia (`southeastasia`)
+- `Standard_NC24ads_A100_v4`
+- Spot priority with `Deallocate` eviction behavior
+- Regional, non-zonal deployment with no infrastructure redundancy
+- Four 128 GiB `StandardSSD_LRS` disks
+- Administrator `azadmin`
+- RFC4716 public key `C:\Tools\aiml.pub` and matching private key
+  `C:\Tools\aiml.pem`
+- SSH TCP 22222 restricted to `114.86.43.161/32`
+- VM tags `Region=SoutheastAsia` and `Workload=Krea2`
+
+Run the profile after authenticating to tenant
+`952b8271-3fdc-4bb4-8ee9-37ffdd25d73e`:
+
+```powershell
+.\worker-provisioning\infra\deploy-aisea2.ps1
+```
+
+The SSH CIDR is an operational allowlist, not a permanent identity. Update it
+before redeployment if the operator's public address changes. The profile
+securely prompts for the Civitai token unless `-SkipModelDownloads` or
+`-SkipGuestConfiguration` is selected.
 
 For historical context only, the smoke profile validated on August 12, 2026
 used Korea Central,
