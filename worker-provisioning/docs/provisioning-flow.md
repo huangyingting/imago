@@ -193,7 +193,9 @@ A final `pip check` rejects dependency conflicts.
 Skipped only when `model_downloads_enabled` is false. The task validates schema,
 paths, sizes, hashes, authentication values, and protected controller token
 file. Each asset is revalidated, resumed through `.part`, checked, and
-atomically published. See [Manifests](manifests.md).
+atomically published. Versioned LoRA collection sidecars are copied only after
+every requested weight has passed verification, making first deployment and
+later repair runs use the same catalog. See [Manifests](manifests.md).
 
 ### 10. ComfyUI service
 
