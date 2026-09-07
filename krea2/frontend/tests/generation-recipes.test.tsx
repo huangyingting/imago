@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
+import type { GenerationDraft } from "../src/lib/generation";
 import type {
   AppliedGenerationDefaults,
   GenerationDefaults,
@@ -10,6 +11,8 @@ import { CreateView } from "../src/views/CreateView";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
+  default_recipe_id: "default",
+  prompt: "",
   params: {
     seed: 1,
     width: 2048,
@@ -90,9 +93,26 @@ const RECIPE: GenerationTemplate = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: true,
-    loras: [{ name: "grain.safetensors", strength: -0.4 }],
+    loras: [{ name: "grain.safetensors", strength: -0.4, triggers: [] }],
   },
   output: { subdir: "campaign/portraits" },
+  created_at: "2026-09-01T00:00:00Z",
+  updated_at: "2026-09-01T00:00:00Z",
+};
+
+const DEFAULT_RECIPE: GenerationTemplate = {
+  id: "default",
+  name: "Default",
+  description: "",
+  prompt: DEFAULTS.prompt,
+  params: {
+    ...DEFAULTS.params,
+    seed: "random",
+  },
+  output: {
+    subdir: DEFAULTS.output.subdir,
+    format: DEFAULTS.output.format,
+  },
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T00:00:00Z",
 };
@@ -161,22 +181,30 @@ function button(root: ParentNode, text: string) {
 }
 
 async function mount(
-  templates: GenerationTemplate[] = [RECIPE],
+  templates: GenerationTemplate[] = [DEFAULT_RECIPE, RECIPE],
   onNotify = vi.fn(),
   defaults: GenerationDefaults = DEFAULTS,
+  draft: GenerationDraft | null = null,
 ) {
+  const storedTemplates = templates.some(
+    (template) => template.id === DEFAULTS.default_recipe_id,
+  )
+    ? templates
+    : [DEFAULT_RECIPE, ...templates];
   vi.spyOn(api, "defaults").mockResolvedValue(defaults);
   if (!vi.isMockFunction(api.identityReferences)) {
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
   }
   vi.spyOn(api, "templates").mockResolvedValue({
-    templates,
-    total: templates.length,
+    templates: storedTemplates,
+    total: storedTemplates.length,
+    default_recipe_id: "default",
   });
   const harness = render(
     <CreateView
       status={null}
       statusError={null}
+      draft={draft}
       onAccepted={() => {}}
       onNotify={onNotify}
     />,
@@ -197,6 +225,19 @@ async function chooseRecipe(harness: RenderHarness) {
   await harness.act(async () => {
     [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
       .find((item) => item.textContent?.includes(RECIPE.name))
+      ?.click();
+  });
+}
+
+async function chooseDefaultRecipe(harness: RenderHarness) {
+  await harness.act(async () => {
+    harness.container
+      .querySelector<HTMLButtonElement>("#generation-recipe")
+      ?.click();
+  });
+  await harness.act(async () => {
+    [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
+      .find((item) => item.textContent?.includes("Default"))
       ?.click();
   });
 }
@@ -230,6 +271,24 @@ afterEach(() => {
 });
 
 describe("Studio generation recipes", () => {
+  it("starts on the protected Default recipe", async () => {
+    const { harness } = await mount();
+
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("Default");
+    expect(button(harness.container, "Save as")).not.toBeNull();
+    expect(
+      [...harness.container.querySelectorAll("button")].some(
+        (candidate) => candidate.textContent?.trim() === "Make default",
+      ),
+    ).toBe(false);
+    expect(
+      harness.container.querySelector('[aria-label="Delete Default"]'),
+    ).toBeNull();
+    harness.unmount();
+  });
+
   it("edits the name in the toolbar, reveals description on demand, and cancels with Escape", async () => {
     const create = vi.spyOn(api, "createTemplate");
     const { harness } = await mount([]);
@@ -305,6 +364,69 @@ describe("Studio generation recipes", () => {
       harness.container.querySelector<HTMLInputElement>(".lora-row .slider")?.value,
     ).toBe("-0.4");
     expect(harness.container.textContent).toContain("Saved");
+    harness.unmount();
+  });
+
+  it("returns to the Default API values without pinning a stale template seed", async () => {
+    const staleDefault: GenerationTemplate = {
+      ...DEFAULT_RECIPE,
+      prompt: "Stale template prompt",
+      params: {
+        ...DEFAULT_RECIPE.params,
+        seed: 4242,
+        model: "portrait.safetensors",
+      },
+    };
+    const pinnedRecipe: GenerationTemplate = {
+      ...RECIPE,
+      params: { ...RECIPE.params, seed: 777 },
+    };
+    const { harness } = await mount([staleDefault, pinnedRecipe]);
+
+    await chooseRecipe(harness);
+    await harness.act(() => {
+      button(harness.container, "Expand all").click();
+    });
+    expect(harness.container.querySelector(".seed-note")?.textContent)
+      .toContain("777");
+
+    await chooseDefaultRecipe(harness);
+
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe(DEFAULTS.prompt);
+    expect(harness.container.querySelector("#model")?.textContent)
+      .toContain("base");
+    expect(harness.container.querySelector(".seed-note")).toBeNull();
+    harness.unmount();
+  });
+
+  it("keeps a restored seed across recipes until the user clears it", async () => {
+    const { harness } = await mount(
+      undefined,
+      vi.fn(),
+      DEFAULTS,
+      {
+        values: { seed: "987654321" },
+        templateId: DEFAULTS.default_recipe_id,
+      },
+    );
+
+    await chooseRecipe(harness);
+    await chooseDefaultRecipe(harness);
+    await harness.act(() => {
+      button(harness.container, "Expand all").click();
+    });
+    expect(harness.container.querySelector(".seed-note")?.textContent)
+      .toContain("987654321");
+
+    await harness.act(() => {
+      button(harness.container, "Randomize").click();
+    });
+    await chooseRecipe(harness);
+    await chooseDefaultRecipe(harness);
+
+    expect(harness.container.querySelector(".seed-note")).toBeNull();
     harness.unmount();
   });
 
@@ -416,7 +538,7 @@ describe("Studio generation recipes", () => {
     harness.unmount();
   });
 
-  it("persists a selected alternative trigger in the recipe prompt only", async () => {
+  it("persists the raw prompt and selected trigger bucket independently", async () => {
     const create = vi.spyOn(api, "createTemplate").mockResolvedValue({
       template: { ...RECIPE, id: "voyespy-window", name: "Window scene" },
     });
@@ -439,7 +561,7 @@ describe("Studio generation recipes", () => {
     });
     await harness.act(() => {
       harness.container
-        .querySelector<HTMLButtonElement>("#lora-trigger-voyespy")
+        .querySelector<HTMLButtonElement>("#prompt-trigger-voyespy")
         ?.click();
     });
     await harness.act(() => {
@@ -460,26 +582,28 @@ describe("Studio generation recipes", () => {
     });
 
     const draft = create.mock.calls[0]?.[0];
-    expect(draft?.prompt).toBe(
-      `${WINDOWSPY_TRIGGER}, Editorial portrait`,
-    );
+    expect(draft?.prompt).toBe("Editorial portrait");
     expect(draft?.params.loras).toEqual([
-      { name: VOYESPY_PATH, strength: 1 },
+      { name: VOYESPY_PATH, strength: 1, triggers: [WINDOWSPY_TRIGGER] },
     ]);
     expect(draft?.params.loras[0]).not.toHaveProperty("trigger");
     harness.unmount();
   });
 
-  it("restores a recipe's alternative trigger from its compiled prompt", async () => {
+  it("restores a recipe's prompt and alternative trigger bucket separately", async () => {
     const persisted: GenerationTemplate = {
       ...RECIPE,
       id: "voyespy-window",
       name: "Window scene",
-      prompt: `${WINDOWSPY_TRIGGER}, Editorial portrait`,
+      prompt: "Editorial portrait",
       params: {
         ...DEFAULTS.params,
         seed: "random",
-        loras: [{ name: VOYESPY_PATH, strength: 1 }],
+        loras: [{
+          name: VOYESPY_PATH,
+          strength: 1,
+          triggers: [WINDOWSPY_TRIGGER],
+        }],
       },
     };
     const { harness } = await mount(
@@ -502,9 +626,9 @@ describe("Studio generation recipes", () => {
 
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
-    ).toBe(persisted.prompt);
+    ).toBe("Editorial portrait");
     expect(
-      harness.container.querySelector("#lora-trigger-voyespy")?.textContent,
+      harness.container.querySelector("#prompt-trigger-voyespy")?.textContent,
     ).toContain("windowspy");
     harness.unmount();
   });
@@ -544,7 +668,8 @@ describe("Studio generation recipes", () => {
   it("makes the current settings durable only after confirmation", async () => {
     const apply = vi.spyOn(api, "applyDefaults").mockResolvedValue({
       ...DEFAULTS,
-      backup: "/data/krea2/krea2pipe.toml.bak.test",
+      prompt: RECIPE.prompt,
+      params: { ...RECIPE.params, seed: DEFAULTS.params.seed },
     });
     const { harness } = await mount();
 
@@ -563,6 +688,7 @@ describe("Studio generation recipes", () => {
 
     expect(apply).toHaveBeenCalledWith(
       expect.objectContaining({
+        prompt: RECIPE.prompt,
         params: expect.objectContaining({
           width: 1376,
           model: "portrait.safetensors",
@@ -585,7 +711,7 @@ describe("Studio generation recipes", () => {
         ...RECIPE.output,
         format: RECIPE.output.format ?? DEFAULTS.output.format,
       },
-      backup: "/data/krea2/krea2pipe.toml.bak.recipe",
+      prompt: RECIPE.prompt,
     };
     const apply = vi.spyOn(api, "applyDefaults").mockResolvedValue(
       appliedDefaults,

@@ -349,7 +349,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 3
+        assert restored["schema_version"] == 4
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "seedvr2-blend",
@@ -363,6 +363,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         )
         assert restored["prompt"]["expansion"]["system_prompt_source"] is None
         assert restored["prompt"]["positive"] == "portable prompt"
+        assert restored["prompt"]["user"] == "portable prompt"
         assert restored["prompt"]["expansion"]["theme"] == "future city"
         assert restored["prompt"]["expansion"]["index"] == 7
         assert restored["prompt"]["expansion"]["seed"] == 108
@@ -370,6 +371,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         assert restored["models"]["loras"][1] == {
             "name": "style-b.safetensors",
             "strength": 0.7,
+            "triggers": [],
         }
         assert restored["base"]["seed"] == 101
         assert restored["base"]["scheduler"] == "simple"
@@ -433,7 +435,51 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
                 "conradlocke-identity-edit__v1.2.0.safetensors"
             ),
             "strength": 1.0,
+            "triggers": [],
         }
+    ]
+
+
+def test_generation_manifest_records_raw_and_effective_lora_prompts():
+    from krea2pipe.workflow import (
+        LoraTriggerBucket,
+        WorkflowConfig,
+        assemble_effective_prompt,
+    )
+
+    cfg = WorkflowConfig(
+        prompt="  an untouched user phrase, alpha  ",
+        loras=[
+            ("first.safetensors", 0.4),
+            ("second.safetensors", 0.7),
+        ],
+        lora_trigger_buckets=(
+            LoraTriggerBucket("first.safetensors", ("alpha", "shared")),
+            LoraTriggerBucket("second.safetensors", ("shared", "beta")),
+        ),
+    )
+    effective = assemble_effective_prompt(
+        cfg.resolve_user_prompt(),
+        cfg.resolve_lora_trigger_buckets(),
+    )
+
+    manifest = metadata.build_generation_manifest(cfg, effective, 512, 512)
+
+    assert manifest["prompt"]["positive"] == (
+        "alpha, shared, beta, an untouched user phrase, alpha"
+    )
+    assert manifest["prompt"]["user"] == "an untouched user phrase, alpha"
+    assert manifest["models"]["loras"] == [
+        {
+            "name": "first.safetensors",
+            "strength": 0.4,
+            "triggers": ["alpha", "shared"],
+        },
+        {
+            "name": "second.safetensors",
+            "strength": 0.7,
+            "triggers": ["shared", "beta"],
+        },
     ]
 
 

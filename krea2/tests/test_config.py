@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ import krea2pipe.cli as cli
 from krea2pipe import config as config_module
 from krea2pipe.cli import config_from_args, main, parse_args
 from krea2pipe.profiles import PROFILE_MANAGED_KEYS
+from krea2pipe.templates import GenerationTemplateStore
 
 
 _PROFILE_METADATA = {
@@ -84,6 +86,67 @@ def test_toml_config_supplies_service_options(tmp_path):
     assert args.job_output_dir == "/data/job-output"
     assert args.reconcile_interval == 30
     assert args.steps == 6
+
+
+def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        'prompt-mode = "source"\n'
+        'sources = ["/data/prompts"]\n'
+        'state-dir = "/data/state"\n'
+        'output-dir = "/data/output"\n'
+        'job-output-dir = "/data/job-output"\n'
+        'subdir = "source/%hostname"\n'
+        'extension = "png"\n'
+        "seed = 42\n"
+        "width = 1024\n"
+        "height = 1536\n"
+        "steps = 10\n"
+        'sampler = "euler"\n'
+        "run-tiled-redraw = false\n"
+        "tiled-redraw-seed = 43\n"
+        "seedvr2-seed = 44\n"
+    )
+    parser = cli.build_config_parser()
+
+    removed = config_module.prune_recipe_generation_settings(
+        file,
+        config_module.config_options(parser),
+        "stable-default",
+    )
+    parsed = tomllib.loads(file.read_text())
+
+    assert {
+        "seed",
+        "width",
+        "height",
+        "steps",
+        "sampler",
+        "tiled-redraw-seed",
+        "seedvr2-seed",
+    } <= set(removed)
+    assert parsed["default-recipe-id"] == "stable-default"
+    assert parsed["prompt-mode"] == "source"
+    assert parsed["sources"] == ["/data/prompts"]
+    assert parsed["state-dir"] == "/data/state"
+    assert parsed["output-dir"] == "/data/output"
+    assert parsed["job-output-dir"] == "/data/job-output"
+    assert parsed["subdir"] == "source/%hostname"
+    assert parsed["extension"] == "png"
+    assert "seed" not in parsed
+    assert "pipeline-overrides" not in parsed
+    assert config_from_args(
+        parse_args(["--config", str(file)])
+    ).default_recipe_id == "stable-default"
+
+
+def test_toml_rejects_an_invalid_default_recipe_id(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(file, 'default-recipe-id = "../default"\n')
+
+    with pytest.raises(SystemExit, match="default-recipe-id is invalid"):
+        config_from_args(parse_args(["--config", str(file)]))
 
 
 def test_one_shot_prompt_keeps_toml_generation_settings(tmp_path):
@@ -249,6 +312,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert generated["pipeline-profile"] == "seedvr2-blend"
     assert generated["profile-revision"] == 1
     assert generated["identity-edit"] is False
+    assert generated["default-recipe-id"] == "default"
     assert generated["batch-size"] == 1
     for managed in (
         "aspect-ratio",
@@ -268,9 +332,9 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
         assert managed not in generated
     assert generated["log-level"] == "INFO"
     assert "log-file = " in file.read_text()
-    assert generated["seed"] == "random"
-    assert generated["tiled-redraw-seed"] == "random"
-    assert generated["seedvr2-seed"] == "random"
+    assert "seed" not in generated
+    assert "tiled-redraw-seed" not in generated
+    assert "seedvr2-seed" not in generated
     assert generated["prompt-mode"] == "source"
     from krea2pipe.prompting import EXPANSION_SYSTEM_PROMPT
 
@@ -1006,6 +1070,58 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
     ) & cli.MAX_SEEDVR2
 
 
+def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
+    tmp_path,
+    monkeypatch,
+):
+    from krea2pipe import batch
+    from krea2pipe.workflow import WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text("source-owned prompt\n")
+    bootstrap = WorkflowConfig(
+        prompt="saved default prompt",
+        state_dir=str(tmp_path / "state"),
+        output_dir=str(tmp_path / "source-output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        subdir="source-layout",
+        extension="png",
+        seed=42,
+        steps=10,
+        sampler_name="euler",
+        loras=[("portrait.safetensors", 0.7)],
+    )
+    store = GenerationTemplateStore(
+        bootstrap.state_dir,
+        initial_config=bootstrap,
+    )
+    store.initialize(bootstrap)
+    operational = replace(bootstrap, prompt=None, seed=999, steps=6)
+    resolved = store.resolve_default(operational)
+    assert resolved.seed == 42
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+    )
+
+    with batch.SourceQueue(source, resolved.state_dir) as queue:
+        queue.reconcile()
+        assert cli._render_pending(resolved, queue) == 1
+
+    assert rendered[0].prompt == "source-owned prompt"
+    assert rendered[0].seed != 999
+    assert rendered[0].steps == 10
+    assert rendered[0].sampler_name == "euler"
+    assert rendered[0].resolve_lora_entries() == [
+        ("portrait.safetensors", 0.7, ()),
+    ]
+    assert rendered[0].output_dir == str(tmp_path / "source-output")
+    assert rendered[0].subdir == "source-layout"
+    assert rendered[0].extension == "png"
+
+
 def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
     from krea2pipe import batch
     from krea2pipe.http_api import RuntimeStatus
@@ -1102,6 +1218,49 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
     assert rendered[-1].seedvr2.seed == 302
 
 
+def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
+    from krea2pipe.workflow import WorkflowConfig
+
+    bootstrap = WorkflowConfig(
+        prompt="saved default prompt",
+        state_dir=str(tmp_path / "state"),
+        output_dir=str(tmp_path / "source-output"),
+        seed=77,
+        steps=10,
+        sampler_name="euler",
+    )
+    store = GenerationTemplateStore(
+        bootstrap.state_dir,
+        initial_config=bootstrap,
+    )
+    store.initialize(bootstrap)
+    resolved = store.resolve_default(
+        replace(bootstrap, prompt=None, seed=999, steps=6)
+    )
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "expand_theme",
+        lambda cfg, _theme, _seed: (
+            "expanded theme prompt"
+            if cfg.seed == 77 and cfg.steps == 10
+            else pytest.fail("theme expansion did not use Default recipe")
+        ),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+    )
+
+    assert cli._render_theme(resolved, "quiet forest", 1) == 1
+    assert rendered[0].prompt == "expanded theme prompt"
+    assert rendered[0].seed == 77
+    assert rendered[0].steps == 10
+    assert rendered[0].sampler_name == "euler"
+    assert rendered[0].output_dir == str(tmp_path / "source-output")
+
+
 def test_prompt_mode_selects_source_and_ignores_theme_settings(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
@@ -1150,6 +1309,100 @@ def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
 
     assert main(["--config", str(file), "--prompt", "  a fox  "]) == 0
     assert [cfg.prompt for cfg in rendered] == ["a fox"]
+
+
+def test_direct_generation_reuses_bootstrapped_default_recipe(tmp_path, monkeypatch):
+    file = tmp_path / "krea2pipe.toml"
+    state = tmp_path / "state"
+    _write_config(
+        file,
+        f'state-dir = "{state}"\n'
+        f'output-dir = "{tmp_path / "output"}"\n'
+        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        "seed = 42\n"
+        "width = 1024\n"
+        "height = 1536\n"
+        "steps = 10\n"
+    )
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+    )
+
+    assert main(["--config", str(file), "--prompt", "first prompt"]) == 0
+    first_toml = tomllib.loads(file.read_text())
+    assert first_toml["default-recipe-id"] == "default"
+    assert "seed" not in first_toml
+    assert "pipeline-overrides" not in first_toml
+
+    assert main(["--config", str(file), "--apply-profile", "fast"]) == 0
+    assert main(["--config", str(file), "--prompt", "second prompt"]) == 0
+
+    assert [(cfg.prompt, cfg.seed, cfg.steps, cfg.width, cfg.height) for cfg in rendered] == [
+        ("first prompt", 42, 10, 1024, 1536),
+        ("second prompt", 42, 10, 1024, 1536),
+    ]
+    assert GenerationTemplateStore(state).get_default().prompt == "first prompt"
+
+
+def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypatch):
+    file = tmp_path / "krea2pipe.toml"
+    state = tmp_path / "state"
+    _write_config(
+        file,
+        f'state-dir = "{state}"\n'
+        f'output-dir = "{tmp_path / "output"}"\n'
+        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        'seed = "random"\n',
+    )
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+    )
+
+    assert main(["--config", str(file), "--prompt", "random prompt"]) == 0
+
+    assert len(rendered) == 1
+    assert isinstance(rendered[0].seed, int)
+    assert (
+        GenerationTemplateStore(state).get_default().settings["params"]["seed"]
+        == "random"
+    )
+    assert "seed" not in tomllib.loads(file.read_text())
+
+
+def test_default_recipe_bootstrap_rejects_absolute_model_without_pruning(
+    tmp_path,
+    monkeypatch,
+):
+    file = tmp_path / "krea2pipe.toml"
+    state = tmp_path / "state"
+    _write_config(
+        file,
+        f'state-dir = "{state}"\n'
+        f'output-dir = "{tmp_path / "output"}"\n'
+        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        'dit-model = "/models/custom/model.safetensors"\n',
+    )
+    original = file.read_bytes()
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda _cfg: pytest.fail("unsafe model migration reached rendering"),
+    )
+
+    with pytest.raises(
+        SystemExit,
+        match="cannot bootstrap Default from an absolute dit-model",
+    ):
+        main(["--config", str(file), "--prompt", "absolute model"])
+
+    assert file.read_bytes() == original
+    assert not (state / "generation-templates.json").exists()
 
 
 def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):
@@ -1406,7 +1659,8 @@ def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):
     _write_config(
         file,
         'loras = [\n'
-        '  { name = "first.safetensors", strength = 0.4 },\n'
+        '  { name = "first.safetensors", strength = 0.4, '
+        'triggers = ["alpha", "shared"] },\n'
         '  { name = "second.safetensors", strength = 0.75 },\n'
         ']\n'
         'tiled-redraw-sampler = "euler_ancestral"\n'
@@ -1418,6 +1672,10 @@ def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):
     assert cfg.resolve_loras() == [
         ("first.safetensors", 0.4),
         ("second.safetensors", 0.75),
+    ]
+    assert cfg.resolve_lora_entries() == [
+        ("first.safetensors", 0.4, ("alpha", "shared")),
+        ("second.safetensors", 0.75, ()),
     ]
     assert cfg.tiled_redraw_sampler_name == "euler_ancestral"
     assert cfg.tiled_redraw_scheduler == "sgm_uniform"
@@ -1489,7 +1747,7 @@ def test_public_cli_rejects_lora_overrides():
 def test_toml_rejects_malformed_lora(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(file, 'loras = [{ name = "missing-strength.safetensors" }]\n')
-    with pytest.raises(SystemExit, match="expected only 'name' and 'strength'"):
+    with pytest.raises(SystemExit, match="expected 'name', 'strength'"):
         config_from_args(parse_args(["--config", str(file)]))
 
 

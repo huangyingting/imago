@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from io import BytesIO
 import json
 import zipfile
@@ -1451,7 +1452,7 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
         assert job["effective"]["params"]["sampler"] == "euler"
         assert job["effective"]["params"]["scheduler"] == "simple"
         assert job["effective"]["params"]["loras"] == [
-            {"name": config.edit_lora_name, "strength": 1.0}
+            {"name": config.edit_lora_name, "strength": 1.0, "triggers": []}
         ]
 
         render = jobs.get(job["id"]).render_config(config)
@@ -1486,13 +1487,19 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert code == HTTPStatus.OK
         assert content_type == "application/json"
         payload = json.loads(body)
+        assert payload["default_recipe_id"] == "default"
+        assert payload["prompt"] == ""
         assert payload["params"]["width"] == 1024
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
         assert payload["params"]["sampler"] == "er_sde"
         assert payload["params"]["loras"] == [
-            {"name": "portrait-style.safetensors", "strength": 0.5}
+            {
+                "name": "portrait-style.safetensors",
+                "strength": 0.5,
+                "triggers": [],
+            }
         ]
         assert payload["output"] == {
             "subdir": "",
@@ -1535,8 +1542,16 @@ def _template_payload(name: str = "Portrait") -> dict:
             "scheduler": "simple",
             "anatomy_review": True,
             "loras": [
-                {"name": "grain.safetensors", "strength": 0.4},
-                {"name": "detail.safetensors", "strength": -0.25},
+                {
+                    "name": "grain.safetensors",
+                    "strength": 0.4,
+                    "triggers": [],
+                },
+                {
+                    "name": "detail.safetensors",
+                    "strength": -0.25,
+                    "triggers": [],
+                },
             ],
         },
         "output": {"subdir": "portraits", "format": "webp"},
@@ -1577,7 +1592,35 @@ def test_http_api_crud_for_generation_templates(tmp_path):
 
         code, _content_type, body = _request(base, "/v1/templates")
         assert code == HTTPStatus.OK
-        assert json.loads(body)["templates"] == [created]
+        listed = json.loads(body)
+        assert listed["default_recipe_id"] == "default"
+        assert listed["templates"][1] == created
+        assert listed["templates"][0]["id"] == "default"
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates/default",
+            method="PUT",
+            data=json.dumps(_template_payload("Renamed Default")).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"] == {
+            "code": "protected_template",
+            "message": (
+                "the Default recipe must be updated through /v1/defaults"
+            ),
+        }
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates/default",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"] == {
+            "code": "protected_template",
+            "message": "the Default recipe cannot be deleted",
+        }
 
         updated_payload = _template_payload("Portrait · Warm")
         updated_payload["params"]["steps"] = 11
@@ -1602,9 +1645,12 @@ def test_http_api_crud_for_generation_templates(tmp_path):
             method="DELETE",
         )
         assert code == HTTPStatus.NO_CONTENT
-        assert json.loads(_request(base, "/v1/templates")[2])["total"] == 0
+        remaining = json.loads(_request(base, "/v1/templates")[2])
+        assert remaining["total"] == 1
+        assert [item["id"] for item in remaining["templates"]] == ["default"]
 
     assert store.path.is_file()
+    assert json.loads(store.path.read_text())["version"] == 3
 
 
 def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
@@ -1685,6 +1731,33 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "unsupported sampler" in json.loads(body)["error"]["message"]
 
+        invalid = _template_payload("Duplicate triggers")
+        invalid["params"]["loras"][0]["triggers"] = ["grain", " grain "]
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "duplicate trigger" in json.loads(body)["error"]["message"]
+
+        invalid = _template_payload("Oversized effective prompt")
+        invalid["prompt"] = "x" * (32_768 - len("grain, ") + 1)
+        invalid["params"]["loras"][0]["triggers"] = ["grain"]
+        code, _content_type, body = _request(
+            base,
+            "/v1/templates",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "effective prompt must be at most 32768" in (
+            json.loads(body)["error"]["message"]
+        )
+
 
 def test_generation_template_store_fails_closed_on_corrupt_state(tmp_path):
     state_dir = tmp_path / "state"
@@ -1700,6 +1773,106 @@ def test_generation_template_store_fails_closed_on_corrupt_state(tmp_path):
     assert path.read_text() == original
 
 
+def test_generation_template_store_bootstraps_one_stable_default(tmp_path):
+    config = WorkflowConfig(
+        default_recipe_id="studio-default",
+        prompt="  saved opening prompt  ",
+        seed=42,
+        width=1024,
+        height=1536,
+        steps=20,
+        loras=[("portrait.safetensors", 0.6)],
+    )
+    store = GenerationTemplateStore(
+        tmp_path / "state",
+        default_recipe_id=config.default_recipe_id,
+        initial_config=config,
+    )
+
+    assert store.initialize(config) is True
+    default = store.get_default()
+    assert default.template_id == "studio-default"
+    assert default.name == "Default"
+    assert default.description == ""
+    assert default.prompt == "saved opening prompt"
+    assert default.settings["params"]["seed"] == 42
+    assert default.settings["params"]["width"] == 1024
+    assert default.settings["params"]["steps"] == 20
+    assert default.settings["params"]["loras"] == [
+        {
+            "name": "portrait.safetensors",
+            "strength": 0.6,
+            "triggers": [],
+        }
+    ]
+
+    reopened = GenerationTemplateStore(
+        tmp_path / "state",
+        default_recipe_id="studio-default",
+        initial_config=replace(config, seed=999, steps=12),
+    )
+    assert reopened.initialize(replace(config, seed=999)) is False
+    assert reopened.get_default() == default
+    resolved = reopened.resolve_default(replace(config, seed=999, steps=12))
+    assert resolved.seed == 42
+    assert resolved.steps == config.steps
+
+
+def test_generation_template_store_upgrades_only_an_empty_v1_store(tmp_path):
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    path = state_dir / "generation-templates.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "updated_at": "2026-09-01T00:00:00Z",
+                "templates": [],
+            }
+        )
+    )
+    config = WorkflowConfig(prompt="bootstrapped", seed=42, steps=20)
+    store = GenerationTemplateStore(state_dir, initial_config=config)
+
+    assert store.initialize(config) is True
+    assert store.get_default().prompt == "bootstrapped"
+    persisted = json.loads(path.read_text())
+    assert persisted["version"] == 3
+    assert [template["id"] for template in persisted["templates"]] == [
+        "default"
+    ]
+
+
+def test_generation_template_store_rejects_missing_configured_default(tmp_path):
+    state = tmp_path / "state"
+    first = GenerationTemplateStore(state)
+    first.get_default()
+
+    with pytest.raises(OSError, match="configured default recipe 'other' is missing"):
+        GenerationTemplateStore(
+            state,
+            default_recipe_id="other",
+        ).get_default()
+
+
+def test_generation_template_store_reopens_owned_trigger_buckets(tmp_path):
+    payload = _template_payload()
+    payload["params"]["loras"][0]["triggers"] = [
+        "fine grain",
+        "editorial",
+    ]
+    state = tmp_path / "state"
+
+    created = GenerationTemplateStore(state).create(payload)
+    reopened = GenerationTemplateStore(state).list()
+
+    assert reopened[1] == created
+    assert reopened[1].as_json()["params"]["loras"][0]["triggers"] == [
+        "fine grain",
+        "editorial",
+    ]
+
+
 def test_generation_template_store_requires_version_and_stable_metadata(
     tmp_path,
 ):
@@ -1708,13 +1881,17 @@ def test_generation_template_store_requires_version_and_stable_metadata(
     path = state_dir / "generation-templates.json"
     payload = _template_payload()
     path.write_text(
-        json.dumps({"version": 1, "templates": [payload]}),
+        json.dumps({"version": 3, "templates": [payload]}),
     )
 
     with pytest.raises(OSError, match="stored template is missing"):
         GenerationTemplateStore(state_dir).list()
 
     path.write_text(json.dumps({"version": 2, "templates": []}))
+    with pytest.raises(OSError, match="unsupported version"):
+        GenerationTemplateStore(state_dir).list()
+
+    path.write_text(json.dumps({"version": 1, "templates": [payload]}))
     with pytest.raises(OSError, match="unsupported version"):
         GenerationTemplateStore(state_dir).list()
 
@@ -1756,10 +1933,10 @@ def test_generation_template_store_keeps_memory_when_write_fails(
     with pytest.raises(OSError, match="disk full"):
         store.create(_template_payload("Second"))
 
-    assert store.list() == [original]
+    assert store.list()[1:] == [original]
 
 
-def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
+def test_http_api_persists_defaults_without_rewriting_toml(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config_file = tmp_path / "krea2pipe.toml"
@@ -1787,6 +1964,8 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
     ):
         host, port = server.address
         base = f"http://{host}:{port}"
+        bootstrapped_config = config_file.read_bytes()
+        default_created_at = server.templates.get_default().created_at
         payload = _template_payload()
         code, _content_type, body = _request(
             base,
@@ -1794,6 +1973,7 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
             method="PUT",
             data=json.dumps(
                 {
+                    "prompt": "Default editorial portrait",
                     "params": payload["params"],
                     "output": payload["output"],
                 }
@@ -1807,8 +1987,11 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
         assert response["params"]["steps"] == 10
         assert response["params"]["anatomy_review"] is True
         assert response["params"]["loras"] == payload["params"]["loras"]
+        assert response["params"]["seed"] == "random"
+        assert response["default_recipe_id"] == "default"
+        assert response["prompt"] == "Default editorial portrait"
         assert response["output"]["format"] == "webp"
-        assert Path(response["backup"]).is_file()
+        assert "backup" not in response
 
         defaults = json.loads(_request(base, "/v1/defaults")[2])
         assert defaults["params"] == response["params"]
@@ -1820,21 +2003,156 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.ACCEPTED
-        effective = json.loads(body)["job"]["effective"]["params"]
+        submitted_job = json.loads(body)["job"]
+        effective = submitted_job["effective"]["params"]
         assert effective["steps"] == 10
         assert effective["width"] == 1376
         assert effective["anatomy_review"] is True
         assert effective["loras"] == payload["params"]["loras"]
+        assert submitted_job["request"]["output"] == {
+            "subdir": "portraits",
+            "format": "webp",
+        }
 
-    written = tomllib.loads(config_file.read_text())
-    overrides = written["pipeline-overrides"]
-    assert overrides["width"] == 1376
-    assert overrides["height"] == 2048
-    assert overrides["steps"] == 10
-    assert overrides["dit-model"] == payload["params"]["model"]
-    assert overrides["loras"] == payload["params"]["loras"]
-    assert written["seed"] == "random"
-    assert written["extension"] == "webp"
+        replacement = _template_payload()
+        replacement["params"]["steps"] = 11
+        replacement["output"] = {"subdir": "new-default", "format": "png"}
+        assert _request(
+            base,
+            "/v1/defaults",
+            method="PUT",
+            data=json.dumps(
+                {
+                    "prompt": "New default prompt",
+                    "params": replacement["params"],
+                    "output": replacement["output"],
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )[0] == HTTPStatus.OK
+        frozen = jobs.get(submitted_job["id"]).render_config(config)
+        assert frozen.steps == 10
+        assert frozen.subdir == "portraits"
+        assert frozen.extension == "webp"
+
+    assert config_file.read_bytes() == bootstrapped_config
+    reopened = GenerationTemplateStore(tmp_path / "state")
+    default = reopened.get_default()
+    assert default.template_id == "default"
+    assert default.name == "Default"
+    assert default.created_at == default_created_at
+    assert default.prompt == "New default prompt"
+    assert default.settings["params"]["width"] == 1376
+    assert default.settings["params"]["steps"] == 11
+    assert default.settings["params"]["seed"] == "random"
+    assert default.settings["output"] == {
+        "subdir": "new-default",
+        "format": "png",
+    }
+    restarted_config = WorkflowConfig(
+        output_dir=str(tmp_path / "restarted-output"),
+        job_output_dir=str(tmp_path / "restarted-jobs"),
+        steps=6,
+        width=512,
+        height=512,
+    )
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        ImageCatalog(
+            restarted_config.output_dir,
+            tmp_path / "restarted-catalog",
+            restarted_config.job_output_dir,
+        ),
+        RuntimeStatus("source"),
+        job_config=restarted_config,
+        templates=reopened,
+    ) as restarted:
+        host, port = restarted.address
+        restored_defaults = json.loads(
+            _request(f"http://{host}:{port}", "/v1/defaults")[2]
+        )
+    assert restored_defaults["prompt"] == "New default prompt"
+    assert restored_defaults["params"]["steps"] == 11
+    assert restarted_config.steps == 11
+    assert restarted_config.width == 1376
+
+
+def test_http_api_updates_defaults_without_a_writable_config(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    payload = _template_payload()
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        job_config=config,
+    ) as server:
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}",
+            "/v1/defaults",
+            method="PUT",
+            data=json.dumps(
+                {
+                    "prompt": "Stored without TOML",
+                    "params": payload["params"],
+                    "output": payload["output"],
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert code == HTTPStatus.OK
+    response = json.loads(body)
+    assert response["prompt"] == "Stored without TOML"
+    assert response["default_recipe_id"] == "default"
+
+
+def test_http_api_rejects_null_default_output_format_without_persisting(
+    tmp_path,
+):
+    state = tmp_path / "state"
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    payload = _template_payload()
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        ImageCatalog(config.output_dir, state, config.job_output_dir),
+        RuntimeStatus("source"),
+        job_config=config,
+    ) as server:
+        store_path = state / "generation-templates.json"
+        original = store_path.read_bytes()
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}",
+            "/v1/defaults",
+            method="PUT",
+            data=json.dumps(
+                {
+                    "prompt": "Must not persist",
+                    "params": payload["params"],
+                    "output": {"subdir": "", "format": None},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert code == HTTPStatus.BAD_REQUEST
+    assert "output.format must be" in json.loads(body)["error"]["message"]
+    assert store_path.read_bytes() == original
+    assert GenerationTemplateStore(state).get_default().prompt != "Must not persist"
 
 
 def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
@@ -2032,7 +2350,11 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
                     "prompt": "a quiet street",
                     "params": {
                         "loras": [
-                            {"name": "grain.safetensors", "strength": strength}
+                            {
+                                "name": "grain.safetensors",
+                                "strength": strength,
+                                "triggers": [],
+                            }
                         ]
                     },
                 }
@@ -2043,10 +2365,18 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
         assert code == HTTPStatus.ACCEPTED
         job = json.loads(body)["job"]
         assert job["request"]["params"]["loras"] == [
-            {"name": "grain.safetensors", "strength": strength}
+            {
+                "name": "grain.safetensors",
+                "strength": strength,
+                "triggers": [],
+            }
         ]
         assert job["effective"]["params"]["loras"] == [
-            {"name": "grain.safetensors", "strength": strength}
+            {
+                "name": "grain.safetensors",
+                "strength": strength,
+                "triggers": [],
+            }
         ]
 
         code, _content_type, body = _request(
@@ -2056,7 +2386,15 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
             data=json.dumps(
                 {
                     "prompt": "a quiet street",
-                    "params": {"loras": [{"name": "../escape", "strength": 1}]},
+                    "params": {
+                        "loras": [
+                            {
+                                "name": "../escape",
+                                "strength": 1,
+                                "triggers": [],
+                            }
+                        ]
+                    },
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},

@@ -72,7 +72,7 @@ turned off.
 | `translations` | Optional locale map. Collection translations may localize `label`, `category`, `description`, and inherited `guidance`; item translations may additionally localize slider endpoint labels. |
 | `items` | Must contain exactly one entry for every enabled manifest item. |
 | `id` | Must match the corresponding manifest item id. |
-| `trigger_policy` | Optional `required_one` or `optional`. `required_one` makes Studio inject one selected literal trigger into the submitted prompt. |
+| `trigger_policy` | Optional `required_one` or `optional`. `required_one` requires exactly one selected literal in that LoRA's trigger bucket; `optional` permits an explicit ordered subset. |
 | `trigger_words` | Optional ordered array. Use `[]` when the exact release explicitly has no trigger. Do not invent one. |
 | `guidance` | Optional concise numerical effect suitable for a Studio tooltip, including negative/positive direction and zero behavior where applicable. Longer provenance, conflict, and audit notes belong in Markdown documentation. |
 | `source.url` | HTTPS URL for the exact upstream release or file. |
@@ -80,7 +80,11 @@ turned off.
 | `source.original_filename` | Optional upstream filename, without directory components. |
 
 Trigger strings are model tokens or complete trained phrases and are never
-translated. Their labels and usage explanation may be localized.
+translated. Their labels and usage explanation may be localized. Studio keeps
+each enabled LoRA's bucket above the prompt without modifying user-authored
+text. The service validates every literal against the published item, freezes
+the buckets in the job snapshot, and prepends their stable, exact-deduplicated
+union only when text conditioning is encoded.
 
 Malformed or incomplete metadata invalidates its collection rather than
 silently publishing partial or mismatched hints.

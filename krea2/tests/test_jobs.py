@@ -16,12 +16,13 @@ from krea2pipe.jobs import (
     JobNotCancellableError,
     JobNotFoundError,
     JobEnhancement,
+    JobLora,
     JobParameters,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
 from krea2pipe.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
-from krea2pipe.workflow import WorkflowConfig
+from krea2pipe.workflow import LoraTriggerBucket, WorkflowConfig
 
 
 def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):
@@ -556,6 +557,29 @@ def test_submitted_job_normalizes_legacy_skipped_enhancements(tmp_path):
     assert render.run_blend is False
 
 
+def test_submitted_job_rejects_removed_schema_four(tmp_path):
+    state = tmp_path / "state"
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit("obsolete schema")
+        row = queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()
+        request = json.loads(row["request_json"])
+        request["schema_version"] = 4
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                (json.dumps(request), submitted.job_id),
+            )
+
+        with pytest.raises(
+            jobs_module.SubmittedJobSchemaError,
+            match="unsupported submitted-job request schema 4",
+        ):
+            queue.get(submitted.job_id)
+
+
 @pytest.mark.parametrize(
     ("payload", "message"),
     [
@@ -1020,45 +1044,142 @@ def test_job_parameters_carry_a_lora_stack():
                 {
                     "name": "girlslike/film grain.safetensors",
                     "strength": 1.0,
+                    "triggers": ["film grain", "editorial"],
                 },
-                {"name": "skin detail.safetensors", "strength": -0.25},
+                {
+                    "name": "skin detail.safetensors",
+                    "strength": -0.25,
+                    "triggers": [],
+                },
             ]
         }
     )
 
     assert params.loras == (
-        ("girlslike/film grain.safetensors", 1.0),
-        ("skin detail.safetensors", -0.25),
+        JobLora(
+            "girlslike/film grain.safetensors",
+            1.0,
+            ("film grain", "editorial"),
+        ),
+        JobLora("skin detail.safetensors", -0.25, ()),
     )
     assert params.as_json() == {
         "loras": [
             {
                 "name": "girlslike/film grain.safetensors",
                 "strength": 1.0,
+                "triggers": ["film grain", "editorial"],
             },
-            {"name": "skin detail.safetensors", "strength": -0.25},
+            {
+                "name": "skin detail.safetensors",
+                "strength": -0.25,
+                "triggers": [],
+            },
         ]
     }
 
 
+def _write_trigger_collection(model_root, policy="required_one"):
+    collection = model_root / "loras" / "characters"
+    collection.mkdir(parents=True)
+    filename = "portrait-character__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / ".krea2-collection.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "portraits",
+                "label": "Portraits",
+                "kind": "character",
+                "selection": "single",
+                "description": "Portrait adapters.",
+                "items": [
+                    {
+                        "id": "portrait",
+                        "label": "Portrait",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "A portrait adapter.",
+                        "default_strength": 1,
+                        "min_strength": 0,
+                        "max_strength": 1.5,
+                        "step": 0.05,
+                    }
+                ],
+            }
+        )
+    )
+    (collection / ".krea2-metadata.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "portraits",
+                "items": [
+                    {
+                        "id": "portrait",
+                        "trigger_policy": policy,
+                        "trigger_words": ["alice", "alicia"],
+                    }
+                ],
+            }
+        )
+    )
+    return "characters/portrait-character__v1.0.0.safetensors"
+
+
 def test_job_parameters_round_trip_a_lora_stack():
     original = JobParameters.from_json(
-        {"loras": [{"name": "a.safetensors", "strength": 1.0}]}
+        {
+            "loras": [
+                {"name": "a.safetensors", "strength": 1.0, "triggers": []}
+            ]
+        }
     )
 
     assert JobParameters.from_json(original.as_json()) == original
+
+
+@pytest.mark.parametrize(
+    ("triggers", "message"),
+    [
+        ("alice", "triggers must be an array"),
+        (["  "], "must not be empty"),
+        (["alice", " alice "], "contains duplicate trigger"),
+        (["x" * 32_769], "must be at most 32768 characters"),
+    ],
+)
+def test_job_parameters_reject_invalid_trigger_buckets(triggers, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobParameters.from_json(
+            {
+                "loras": [
+                    {
+                        "name": "portrait.safetensors",
+                        "strength": 1,
+                        "triggers": triggers,
+                    }
+                ]
+            }
+        )
 
 
 def test_job_parameters_apply_a_lora_stack_in_listed_order():
     base = WorkflowConfig(job_output_dir="/tmp/jobs")
 
     cfg = JobParameters(
-        loras=(("a.safetensors", 0.4), ("b.safetensors", 0.9))
+        loras=(
+            JobLora("a.safetensors", 0.4, ("first",)),
+            JobLora("b.safetensors", 0.9, ("second",)),
+        )
     ).apply(base, "p", "")
 
     assert cfg.resolve_loras() == [
         ("a.safetensors", 0.4),
         ("b.safetensors", 0.9),
+    ]
+    assert cfg.resolve_lora_entries() == [
+        ("a.safetensors", 0.4, ("first",)),
+        ("b.safetensors", 0.9, ("second",)),
     ]
 
 
@@ -1079,22 +1200,237 @@ def test_an_absent_lora_stack_inherits_the_service_adapters():
     assert cfg.resolve_loras() == base.resolve_loras()
 
 
+def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root)
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="requires exactly one"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {"name": name, "strength": 1, "triggers": []}
+                        ]
+                    },
+                },
+                base,
+            )
+        with pytest.raises(InvalidJobRequest, match="is not published"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {
+                                "name": name,
+                                "strength": 1,
+                                "triggers": ["unknown"],
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
+        with pytest.raises(
+            InvalidJobRequest,
+            match="has no published trigger metadata",
+        ):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {
+                                "name": "plain.safetensors",
+                                "strength": 1,
+                                "triggers": ["plain"],
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
+        accepted = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {"name": name, "strength": 1, "triggers": ["alicia"]}
+                    ]
+                },
+            },
+            base,
+        )
+
+    assert accepted.parameters.loras == (
+        JobLora(name, 1.0, ("alicia",)),
+    )
+
+
+def test_job_acceptance_allows_ordered_optional_trigger_choices(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root, policy="optional")
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        empty = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {"name": name, "strength": 1, "triggers": []}
+                    ]
+                },
+            },
+            base,
+        )
+        multiple = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {
+                            "name": name,
+                            "strength": 1,
+                            "triggers": ["alicia", "alice"],
+                        }
+                    ]
+                },
+            },
+            base,
+        )
+
+    assert empty.render_config(base).resolve_lora_entries() == [
+        (name, 1.0, ()),
+    ]
+    assert multiple.render_config(base).resolve_lora_entries() == [
+        (name, 1.0, ("alicia", "alice")),
+    ]
+
+
+def test_job_rejects_an_oversized_assembled_effective_prompt(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root)
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+    prompt = "x" * (jobs_module.MAX_PROMPT_CHARS - len("alice, ") + 1)
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(
+            InvalidJobRequest,
+            match="effective prompt must be at most 32768 characters",
+        ):
+            queue.submit(
+                {
+                    "prompt": prompt,
+                    "params": {
+                        "loras": [
+                            {
+                                "name": name,
+                                "strength": 1,
+                                "triggers": ["alice"],
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
+
+
+def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root)
+    state = tmp_path / "state"
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+    request = {
+        "prompt": "portrait",
+        "params": {
+            "loras": [
+                {"name": name, "strength": 0.8, "triggers": ["alice"]}
+            ]
+        },
+    }
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(request, base)
+        stored = json.loads(
+            queue._db.execute(
+                "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+                (submitted.job_id,),
+            ).fetchone()["request_json"]
+        )
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 5
+        assert stored["params"]["loras"] == request["params"]["loras"]
+        first = queue.claim_next()
+        assert first is not None
+        first_config = first.render_config(base)
+        assert queue.recover_running() == 1
+
+    (model_root / "loras" / "characters" / ".krea2-metadata.json").unlink()
+    with SubmittedJobQueue(state) as queue:
+        reopened = queue.get(submitted.job_id)
+        retried = queue.claim_next()
+
+    assert reopened.as_json()["request"]["params"]["loras"] == (
+        request["params"]["loras"]
+    )
+    assert retried is not None
+    assert retried.attempts == 2
+    assert retried.render_config(base).resolve_lora_entries() == (
+        first_config.resolve_lora_entries()
+    )
+
+
 @pytest.mark.parametrize(
     ("stack", "message"),
     [
         ("film.safetensors", "must be an array"),
-        ([{"name": "a.safetensors"}], "requires a name and a strength"),
+        (
+            [{"name": "a.safetensors", "strength": 1}],
+            "requires a name, strength, and triggers",
+        ),
         (["a.safetensors"], r"loras\[0\] must be a JSON object"),
         (
-            [{"name": "a.safetensors", "strength": 1, "clip": 1}],
+            [
+                {
+                    "name": "a.safetensors",
+                    "strength": 1,
+                    "triggers": [],
+                    "clip": 1,
+                }
+            ],
             "unknown params.loras",
         ),
         (
-            [{"name": "../escape.safetensors", "strength": 1}],
+            [{"name": "../escape.safetensors", "strength": 1, "triggers": []}],
             "must be a model ID, not a path",
         ),
         (
-            [{"name": "girlslike/../escape.safetensors", "strength": 1}],
+            [
+                {
+                    "name": "girlslike/../escape.safetensors",
+                    "strength": 1,
+                    "triggers": [],
+                }
+            ],
             "must be a model ID, not a path",
         ),
         (
@@ -1102,27 +1438,35 @@ def test_an_absent_lora_stack_inherits_the_service_adapters():
                 {
                     "name": "characters/girlslike/person.safetensors",
                     "strength": 1,
+                    "triggers": [],
                 }
             ],
             "must be a model ID, not a path",
         ),
         (
-            [{"name": "a.safetensors", "strength": "strong"}],
+            [{"name": "a.safetensors", "strength": "strong", "triggers": []}],
             "must be a finite number",
         ),
         (
-            [{"name": "a.safetensors", "strength": 10.01}],
+            [{"name": "a.safetensors", "strength": 10.01, "triggers": []}],
             "strength must be between",
         ),
         (
             [
-                {"name": "a.safetensors", "strength": 1},
-                {"name": "a.safetensors", "strength": 0.5},
+                {"name": "a.safetensors", "strength": 1, "triggers": []},
+                {"name": "a.safetensors", "strength": 0.5, "triggers": []},
             ],
             "listed more than once",
         ),
         (
-            [{"name": f"{index}.safetensors", "strength": 1} for index in range(17)],
+            [
+                {
+                    "name": f"{index}.safetensors",
+                    "strength": 1,
+                    "triggers": [],
+                }
+                for index in range(17)
+            ],
             "at most 16 adapters",
         ),
     ],
@@ -1134,7 +1478,7 @@ def test_job_parameters_reject_an_invalid_lora_stack(stack, message):
 
 def test_job_parameters_accept_the_maximum_lora_stack():
     stack = [
-        {"name": f"{index}.safetensors", "strength": 1}
+        {"name": f"{index}.safetensors", "strength": 1, "triggers": []}
         for index in range(16)
     ]
 
@@ -1147,5 +1491,5 @@ def test_effective_job_parameters_report_the_resolved_lora_stack():
     )
 
     assert JobParameters.effective_json(cfg)["loras"] == [
-        {"name": "kept.safetensors", "strength": 0.7}
+        {"name": "kept.safetensors", "strength": 0.7, "triggers": []}
     ]

@@ -303,7 +303,8 @@ function compatibleLoras(value: unknown): LoraSelection[] | null {
         isRecord(entry) &&
         typeof entry.name === "string" &&
         typeof entry.strength === "number" &&
-        (entry.trigger === undefined || typeof entry.trigger === "string"),
+        Array.isArray(entry.triggers) &&
+        entry.triggers.every((trigger) => typeof trigger === "string"),
     )
   ) {
     return null;
@@ -325,7 +326,11 @@ export function generationRemixFromMetadata(
   const base = isRecord(data.base) ? data.base : null;
   const models = isRecord(data.models) ? data.models : null;
   const positive =
-    typeof prompt?.positive === "string" ? prompt.positive.trim() : "";
+    typeof prompt?.user === "string"
+      ? prompt.user.trim()
+      : typeof prompt?.positive === "string"
+        ? prompt.positive.trim()
+        : "";
   if (!positive || positive.length > MAX_PROMPT_LENGTH) {
     return null;
   }
@@ -777,17 +782,24 @@ function validateLoras(
         `${MAX_LORA_STRENGTH}.`;
       return null;
     }
-    if (
-      entry.trigger !== undefined &&
-      (!entry.trigger.trim() || entry.trigger.length > MAX_PROMPT_LENGTH)
-    ) {
-      errors.loras = "Use a valid LoRA prompt trigger.";
-      return null;
+    const triggers = new Set<string>();
+    for (const trigger of entry.triggers) {
+      const normalized = trigger.trim();
+      if (!normalized || trigger.length > MAX_PROMPT_LENGTH) {
+        errors.loras = "Use valid LoRA prompt triggers.";
+        return null;
+      }
+      if (triggers.has(normalized)) {
+        errors.loras = `${name} contains a duplicate prompt trigger.`;
+        return null;
+      }
+      triggers.add(normalized);
     }
   }
   return stack.map((entry) => ({
     name: entry.name.trim(),
     strength: entry.strength,
+    triggers: entry.triggers.map((trigger) => trigger.trim()),
   }));
 }
 

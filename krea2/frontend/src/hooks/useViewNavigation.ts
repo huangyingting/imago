@@ -5,7 +5,6 @@ import type { ViewId } from "../types/api";
 const STORAGE_KEY = "krea2-studio:view";
 const VIEWS = new Set<ViewId>([
   "studio",
-  "face-transfer",
   "gallery",
   "label",
 ]);

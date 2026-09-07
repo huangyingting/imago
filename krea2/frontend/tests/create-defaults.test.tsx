@@ -48,6 +48,8 @@ const OPTIONS: ComposerOptions = {
 };
 
 const DEFAULTS: GenerationDefaults = {
+  default_recipe_id: "default",
+  prompt: "",
   params: {
     seed: 12_345,
     width: 2048,
@@ -61,7 +63,7 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: false,
-    loras: [{ name: "grain.safetensors", strength: 0.5 }],
+    loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
   output: {
     subdir: "",
@@ -130,7 +132,11 @@ describe("CreateView defaults", () => {
     const defaults = vi.spyOn(api, "defaults")
       .mockImplementationOnce(() => new Promise((resolve) => { resolveDefaults = resolve; }))
       .mockResolvedValue(DEFAULTS);
-    const templates = vi.spyOn(api, "templates").mockResolvedValue({ templates: [], total: 0 });
+    const templates =     vi.spyOn(api, "templates").mockResolvedValue({
+      templates: [],
+      total: 0,
+      default_recipe_id: "default",
+    });
     const notify = vi.fn();
     const accepted = vi.fn();
     const rendered = vi.fn();
@@ -409,7 +415,7 @@ describe("CreateView defaults", () => {
           seed: "18446744073709551615",
           negativePrompt: "",
           sampler: "er_sde",
-          loras: [{ name: "skin.safetensors", strength: -0.75 }],
+          loras: [{ name: "skin.safetensors", strength: -0.75, triggers: [] }],
         },
       },
       handled,

@@ -2,7 +2,6 @@ import {
   ClipboardCheck,
   Images,
   Moon,
-  ScanFace,
   Sparkles,
   Sun,
 } from "lucide-react";
@@ -31,7 +30,6 @@ interface NavigationItem {
 
 const NAVIGATION: NavigationItem[] = [
   { id: "studio", label: "Studio", icon: Sparkles },
-  { id: "face-transfer", label: "Face transfer", icon: ScanFace },
   { id: "gallery", label: "Gallery", icon: Images },
   { id: "label", label: "Label", icon: ClipboardCheck },
 ];

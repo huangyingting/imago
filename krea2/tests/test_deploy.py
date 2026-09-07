@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -54,6 +56,7 @@ def test_service_installer_provisions_requested_paths():
     assert '"${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md"' in script
     assert "backup_queue_state" in script
     assert "restore_queue_state" in script
+    assert 'GENERATION_TEMPLATES_NAME="generation-templates.json"' in script
     assert '".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"' in script
     assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
     assert 'KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
@@ -68,9 +71,33 @@ def test_service_installer_provisions_requested_paths():
         deploy_stop,
     )
     assert deploy_stop < backup_call < source_install
+    backup_state = script[
+        script.index("backup_queue_state()") : script.index(
+            "restore_queue_state()"
+        )
+    ]
+    restore_state = script[
+        script.index("restore_queue_state()") : script.index(
+            "rollback_deployment()"
+        )
+    ]
+    assert '"${state_dir}/${GENERATION_TEMPLATES_NAME}"' in backup_state
+    assert '"${temporary_dir}/${GENERATION_TEMPLATES_NAME}"' in backup_state
+    assert 'rm -f "${state_dir}/${templates}"' in restore_state
+    template_restore = (
+        'mv -f \\\n'
+        '            "${template_temporary}" \\\n'
+        '            "${state_dir}/${templates}"'
+    )
+    assert template_restore in restore_state
+    assert restore_state.index(
+        'rm -f "${state_dir}/${templates}"'
+    ) < restore_state.index(template_restore)
     assert "install -d -m 2770" in script
     assert '"${APP_HOME}/state"' in script
     assert '"${APP_HOME}/job-output"' in script
+    assert '"${APP_HOME}/probe-output"' in script
+    assert "Probe output directory:" in script
     assert "set_config_value" not in script
     assert "--pipeline PROFILE" in script
     assert "--upgrade-profile" in script
@@ -94,6 +121,77 @@ def test_service_installer_provisions_requested_paths():
     assert 'install -m 0644 <(render_unit) "${UNIT_PATH}"' in script
     assert 'sources = ["/data/krea2/prompts/**/*.txt"]' in script
     assert "systemctl enable --now" in script
+
+
+def test_queue_state_rollback_restores_template_store_and_database(tmp_path):
+    script = INSTALLER.read_text()
+    state_functions = script[: script.index("rollback_deployment()")]
+    harness = state_functions + r'''
+STATE_DIR="$1"
+DEPLOY_BACKUP="$2"
+APP_HOME="$3"
+QUEUE_NAMES=("queue.sqlite3")
+GENERATION_TEMPLATES_NAME="generation-templates.json"
+SERVICE_USER="$(id -un)"
+SERVICE_GROUP="$(id -gn)"
+
+resolve_state_dir() {
+    printf '%s\n' "${STATE_DIR}"
+}
+
+runuser() {
+    while [[ "$#" -gt 0 && "$1" != "--" ]]; do
+        shift
+    done
+    shift
+    "$@"
+}
+
+backup_queue_state
+printf 'mutated queue' >"${STATE_DIR}/queue.sqlite3"
+printf 'new templates' >"${STATE_DIR}/${GENERATION_TEMPLATES_NAME}"
+restore_queue_state
+'''
+
+    for had_template in (False, True):
+        case_root = tmp_path / ("present" if had_template else "absent")
+        state_dir = case_root / "state"
+        backup_dir = case_root / "backup"
+        app_home = case_root / "app"
+        state_dir.mkdir(parents=True)
+        backup_dir.mkdir()
+        python_path = app_home / ".venv" / "bin" / "python"
+        python_path.parent.mkdir(parents=True)
+        python_path.symlink_to(sys.executable)
+        queue_path = state_dir / "queue.sqlite3"
+        with sqlite3.connect(queue_path) as database:
+            database.execute("CREATE TABLE marker (value TEXT)")
+            database.execute("INSERT INTO marker VALUES ('before')")
+        template_path = state_dir / "generation-templates.json"
+        if had_template:
+            template_path.write_text("previous templates")
+
+        subprocess.run(
+            [
+                "bash",
+                "-c",
+                harness,
+                "queue-state-rollback-test",
+                str(state_dir),
+                str(backup_dir),
+                str(app_home),
+            ],
+            check=True,
+        )
+
+        with sqlite3.connect(queue_path) as database:
+            assert database.execute("SELECT value FROM marker").fetchone() == (
+                "before",
+            )
+        if had_template:
+            assert template_path.read_text() == "previous templates"
+        else:
+            assert not template_path.exists()
 
 
 def test_generated_systemd_unit_has_one_restart_path():

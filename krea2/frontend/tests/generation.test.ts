@@ -91,7 +91,7 @@ describe("validateGenerationForm", () => {
   it.each([-MAX_LORA_STRENGTH, -0.65, 0, MAX_LORA_STRENGTH])(
     "accepts a signed LoRA strength of %s",
     (strength) => {
-      const loras = [{ name: "grain.safetensors", strength }];
+      const loras = [{ name: "grain.safetensors", strength, triggers: [] }];
       const result = validateGenerationForm({
         ...COMPLETE_FORM,
         prompt: "A quiet street",
@@ -108,17 +108,51 @@ describe("validateGenerationForm", () => {
       const result = validateGenerationForm({
         ...COMPLETE_FORM,
         prompt: "A quiet street",
-        loras: [{ name: "grain.safetensors", strength }],
+        loras: [{ name: "grain.safetensors", strength, triggers: [] }],
       });
       expect(result.errors.loras).toContain("between -10 and 10");
       expect(result.payload).toBeNull();
     },
   );
 
+  it("preserves ordered per-LoRA trigger buckets", () => {
+    const loras = [{
+      name: "styles/concept.safetensors",
+      strength: 1,
+      triggers: ["first trigger", "second trigger"],
+    }];
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras,
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.prompt).toBe("A quiet street");
+    expect(result.payload?.params?.loras).toEqual(loras);
+  });
+
+  it.each([
+    ["empty", [""]],
+    ["duplicate", ["same", "same"]],
+  ])("rejects an %s LoRA trigger bucket", (_label, triggers) => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras: [{ name: "styles/concept.safetensors", strength: 1, triggers }],
+    });
+
+    expect(result.errors.loras).toContain(
+      _label === "empty" ? "valid" : "duplicate",
+    );
+    expect(result.payload).toBeNull();
+  });
+
   it("accepts 16 LoRAs and rejects a seventeenth", () => {
     const stack = Array.from({ length: MAX_LORAS }, (_, index) => ({
       name: `${index}.safetensors`,
       strength: 1,
+      triggers: [],
     }));
     const accepted = validateGenerationForm({
       ...COMPLETE_FORM,
@@ -130,7 +164,7 @@ describe("validateGenerationForm", () => {
       prompt: "A quiet street",
       loras: [
         ...stack,
-        { name: `${MAX_LORAS}.safetensors`, strength: 1 },
+        { name: `${MAX_LORAS}.safetensors`, strength: 1, triggers: [] },
       ],
     });
 
@@ -193,7 +227,7 @@ describe("validateGenerationForm", () => {
       negativeGuidanceSteps: "5",
       anatomyReview: true,
       outputSubdir: "editorial/dusk",
-      loras: [{ name: "grain.safetensors", strength: 0.65 }],
+      loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
     });
 
     expect(result.errors).toEqual({});
@@ -212,7 +246,7 @@ describe("validateGenerationForm", () => {
         negative_guidance_strength: 0.35,
         negative_guidance_steps: 5,
         anatomy_review: true,
-        loras: [{ name: "grain.safetensors", strength: 0.65 }],
+        loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
       },
       enhancement: EXPECTED_ENHANCEMENT,
       output: {
@@ -377,9 +411,23 @@ describe("identity job reuse", () => {
 });
 
 describe("generationRemixFromMetadata", () => {
+  it("prefers the raw user prompt over the rendered trigger-prefixed prompt", () => {
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: {
+          user: "A quiet street",
+          positive: "Leejieun, A quiet street",
+        },
+      },
+      "source.jpg",
+    );
+
+    expect(remix?.values.prompt).toBe("A quiet street");
+  });
+
   it.each([
     { loras: [] },
-    { loras: [{ name: "grain.safetensors", strength: -0.75 }] },
+    { loras: [{ name: "grain.safetensors", strength: -0.75, triggers: [] }] },
   ])("restores an explicit LoRA stack from image metadata: $loras", ({ loras }) => {
     const remix = generationRemixFromMetadata(
       { prompt: { positive: "A quiet street" }, models: { loras } },
@@ -532,7 +580,7 @@ describe("generationRemixFromJob", () => {
 
   it.each([
     { loras: [] },
-    { loras: [{ name: "grain.safetensors", strength: -0.75 }] },
+    { loras: [{ name: "grain.safetensors", strength: -0.75, triggers: [] }] },
   ])("restores an explicit LoRA stack: $loras", ({ loras }) => {
     const job: Job = {
       id: "abc12345",

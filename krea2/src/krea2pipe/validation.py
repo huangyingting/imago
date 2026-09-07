@@ -109,6 +109,16 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         if value is not None:
             _string(value, option)
+    if (
+        not isinstance(cfg.default_recipe_id, str)
+        or not cfg.default_recipe_id
+        or not cfg.default_recipe_id.isascii()
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in cfg.default_recipe_id
+        )
+    ):
+        raise ValueError("default-recipe-id is invalid")
     if cfg.prompt is not None:
         _string(cfg.prompt, "prompt", allow_empty=True)
     _string(cfg.negative_prompt, "negative-prompt", allow_empty=True)
@@ -133,6 +143,48 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(f"LoRA {index} must be a (name, strength) pair")
         _string(item[0], f"LoRA {index} name")
         _number(item[1], f"LoRA {index} strength")
+    if not isinstance(cfg.lora_trigger_buckets, tuple):
+        raise ValueError("LoRA trigger buckets must be an immutable tuple")
+    lora_names = {item[0] for item in cfg.loras}
+    bucket_names: set[str] = set()
+    for index, bucket in enumerate(cfg.lora_trigger_buckets, start=1):
+        name = getattr(bucket, "name", None)
+        triggers = getattr(bucket, "triggers", None)
+        _string(name, f"LoRA trigger bucket {index} name")
+        if name not in lora_names:
+            raise ValueError(
+                f"LoRA trigger bucket {index} does not own a configured LoRA"
+            )
+        if name in bucket_names:
+            raise ValueError(
+                f"LoRA trigger bucket {index} duplicates LoRA {name!r}"
+            )
+        bucket_names.add(name)
+        if not isinstance(triggers, tuple):
+            raise ValueError(
+                f"LoRA trigger bucket {index} triggers must be an immutable tuple"
+            )
+        seen_triggers: set[str] = set()
+        for trigger_index, trigger in enumerate(triggers, start=1):
+            _string(
+                trigger,
+                f"LoRA trigger bucket {index} trigger {trigger_index}",
+            )
+            if trigger != trigger.strip():
+                raise ValueError(
+                    f"LoRA trigger bucket {index} trigger {trigger_index} "
+                    "must be trimmed"
+                )
+            if len(trigger) > 32_768:
+                raise ValueError(
+                    f"LoRA trigger bucket {index} trigger {trigger_index} "
+                    "must be at most 32768 characters"
+                )
+            if trigger in seen_triggers:
+                raise ValueError(
+                    f"LoRA trigger bucket {index} contains duplicate triggers"
+                )
+            seen_triggers.add(trigger)
     for option, value in (
         ("batch-size", cfg.batch_size),
         ("steps", cfg.steps),
