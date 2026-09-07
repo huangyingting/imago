@@ -124,8 +124,8 @@ Every verdict is recorded in the saved image's generation manifest under
 one written to the manifest and the A1111 parameter string.
 
 Jobs submitted over the HTTP API can override the switch per job with the
-`anatomy_review` parameter, and Krea2 Studio exposes it under **Sampling &
-output** in the configuration inspector.
+`anatomy_review` parameter, and Krea2 Studio exposes it under **Delivery &
+safety** in the configuration inspector.
 
 #### Labelled defect set
 
@@ -955,10 +955,10 @@ outside the configured `sources` patterns are inactive until they return.
 
 SQLite uses WAL with `synchronous=NORMAL`, so status commits do not fsync every
 image. Process crashes remain transactional; an abrupt power loss may replay a
-recent prompt rather than incorrectly skipping unfinished work. Keep
-`state-dir` persistent. `output-dir` and `job-output-dir` contain images only
-and may be removed while the service is idle without losing queue completion
-state.
+recent prompt rather than incorrectly skipping unfinished work. Keep `state-dir` persistent. `output-dir` and `job-output-dir` contain
+catalogued images only, while `/data/krea2/probe-output` contains uncatalogued
+probe evidence. Any image root may be removed while the service is idle
+without losing queue completion state.
 
 Normal `sources` entries include files and leading-`!` entries exclude them.
 Patterns support Git-style `*`, `**`, `?`, and character classes such as
@@ -1121,7 +1121,12 @@ service-mode = true
 api-host = "127.0.0.1"
 api-port = 8787
 job-output-dir = "/data/krea2/job-output"
+default-recipe-id = "default"
 ```
+
+Probe and benchmark tools write their evidence below
+`/data/krea2/probe-output`. This third root is intentionally not a configured
+catalog root, so probe images never appear in Gallery or Label.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -1129,6 +1134,7 @@ job-output-dir = "/data/krea2/job-output"
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
 | `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
+| `default-recipe-id` | `"default"` | Stable id of the protected recipe that supplies generation defaults to Studio, submitted jobs, and source/theme rendering. |
 
 There is intentionally no authentication or TLS. Loopback-only binding is
 therefore mandatory; use operating-system access controls or an authenticated
@@ -1145,8 +1151,10 @@ for building the anatomy defect set described above. Studio reads
 have applied, so the form shows real numbers instead of "Default" placeholders,
 and a reset link restores the published defaults after an edit. The workspace
 organizes its right-side inspector as Framing & upscale, Model, Sampling,
-Style, Image, Character, Human controls, and Delivery & safety. Base steps are
-part of Sampling rather than a separate inspector section. Framing & upscale
+Style, Image, Character, Human controls, Negative prompt, and Delivery &
+safety. Base steps and CFG are part of Sampling, while negative text and its
+negative-guidance strength and lead steps have their own section immediately
+before Delivery & safety. Framing & upscale
 contains only the ratio, versioned pipeline preset, calculated final size, and
 conditional blend status. Stage parameters, precision, memory, and fallback
 choices remain service-managed. The workspace
@@ -1155,8 +1163,9 @@ and reloads within the browser tab; this draft is kept in session storage,
 not on the server or shared across tabs. Edits stay local to the composer and
 storage writes are debounced for 400 ms, with pending changes flushed on
 navigation, unmount, and page hide. Only explicit edits override newly
-loaded service defaults. Negative text also appears in the collapsed guidance
-summary, and job remixes restore negative prompts and their guidance settings.
+loaded service defaults. The collapsed Negative prompt summary reports whether
+text and negative guidance are active without exposing the prompt itself, and
+job remixes restore both.
 The defaults response also carries an `options` block describing what this deployment can
 actually offer, so the composer only presents choices the service can honour:
 framings, diffusion checkpoints, semantic LoRA collections, enhancement presets, conventional
@@ -1171,23 +1180,25 @@ Human and Image controls by default, and provides per-category switches to
 reveal all controls or unlock full extreme ranges. Suggested slider segments
 are green and unlocked outer segments are amber. Active uncommon controls
 remain visible. All visual styles, including entries marked sensitive in
-metadata, share the same Style picker; trigger and guidance behavior remains
-item-specific.
+metadata, share the same Style picker. Each enabled LoRA owns an ordered
+trigger bucket shown above the prompt: required alternatives select exactly
+one, optional triggers are explicit toggles, and removing a LoRA removes only
+its bucket. The user's prompt is never rewritten; validated buckets are
+prepended only when the render is encoded.
 Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
-Face transfer is a separate top-level workspace rather than a Studio setting.
-It has independent session draft state and uses the retained Identity Edit
-pipeline without exposing its internal adapter. Identity job remixes return to
-Face transfer, while ordinary remixes return to Studio. The workflow accepts
-one required subject image and an optional scene image. PNG, JPEG, and WebP
-uploads are validated, EXIF-oriented, alpha-composited over white, converted to
-metadata-free RGB PNG, and reduced to a 2048 px maximum side before being
-content-addressed under `state-dir/identity-references`. The prepared preview is
-returned to the API client. The 24 most recently uploaded references are
-available through the API as cached 128 px WebP thumbnails for reuse as either
-the subject or optional scene.
+Identity Edit remains available through the service API and profile tooling,
+but it is not exposed as a separate top-level web workspace. Historical
+Identity Edit job remixes return to Studio with their compatible generation
+settings and omit the identity references. The API accepts one required subject
+image and an optional scene image. PNG, JPEG, and WebP uploads are validated,
+EXIF-oriented, alpha-composited over white, converted to metadata-free RGB PNG,
+and reduced to a 2048 px maximum side before being content-addressed under
+`state-dir/identity-references`. The prepared preview is returned to API
+clients. The 24 most recently uploaded references are available through the API
+as cached 128 px WebP thumbnails.
 Only the opaque reference id enters the public job request;
 the immutable queue snapshot resolves it into the existing `WorkflowConfig`, so a
 queued edit survives a browser close or service restart without accepting a raw
@@ -1261,7 +1272,7 @@ composer almost always wants; a remix that carries an exact seed says so in a
 small status strip with a **Randomize** action, so reproducibility stays
 available without occupying the rail. Independently collapsible, framed sections separate **Framing & upscale**,
 **Model**, **Sampling**, **Style**, **Image**, **Character**,
-**Human controls**, and **Delivery & safety**.
+**Human controls**, **Negative prompt**, and **Delivery & safety**.
 Each section shows its current values in a compact summary; **Expand all** and
 **Collapse all** support detailed editing.
 Closing a section never discards its settings, and validation reopens the
@@ -1270,8 +1281,9 @@ dropdown of the checkpoints actually present under `diffusion_models`, the
 **LoRA stack** blends any number of installed adapters together with an
 independent strength slider each, spanning **-10 to 10** in 0.05 increments.
 Negative strengths reverse the adapter contribution; recipes, defaults, and
-image or job remixes preserve the signed values. The negative prompt is grouped with the
-CFG and guidance settings that only matter alongside it. Its editor is a
+image or job remixes preserve the signed values. CFG stays with Sampling,
+while the negative prompt and negative-guidance controls share their own
+section. Its editor is a
 single-line text box with no resize handle; existing or pasted line-separated
 concepts appear with comma separators. An untouched empty field shows
 `Artifacts, text, blur` in full and fills it as editable text on first focus,
@@ -1307,13 +1319,12 @@ without changing the canvas. Failed saves keep the entered name and description.
 Saving or cancelling returns focus to **Save as**.
 **Update** appears only after a selected recipe has changed; delete and
 **Make default** both use inline confirmation rather than surprise actions.
-The latter atomically writes the validated generation parameters to
-`[pipeline-overrides]` in the active TOML, creates a timestamped sibling
-backup, and updates the live `WorkflowConfig`, so the next submitted job or
-source render uses the new settings without a restart. Prompts and submitted
-job output folders remain recipe-level: a prompt is deliberately CLI-only in
-the service config, and rewriting the source/theme output layout would be an
-unrelated side effect. Recipes themselves live in
+The protected **Default** recipe cannot be renamed or deleted. **Make default**
+atomically copies the current validated prompt and generation settings into
+that record, so the next submitted job or source/theme render uses them without
+rewriting TOML or restarting the service. TOML retains operational settings and
+the stable `default-recipe-id`; source paths, state, device/API settings, and
+source/theme output layout never become recipe data. Recipes themselves live in
 `state-dir/generation-templates.json`, written via a sibling temporary file,
 because they are user data rather than service topology.
 
@@ -1469,7 +1480,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
 | `model` | Existing model ID under `diffusion_models`, not a path |
-| `loras` | Array of at most 8 `{"name", "strength"}` objects; each name an existing model ID under `loras` and not a path, no duplicates, strength finite with magnitude at most 10; an empty array disables every inherited adapter |
+| `loras` | Ordered array of at most 16 `{"name", "strength", "triggers"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger; `optional` accepts an explicit subset. An empty array disables every inherited adapter. |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
@@ -1487,6 +1498,9 @@ continue to use `output-dir`. `output.subdir` is optional, relative, limited to
 1,024 characters, and cannot contain hidden components, `..`, or escape the
 configured job root. The two configured roots must be distinct and
 non-overlapping; neither may contain the other.
+
+Probe and benchmark scripts use `/data/krea2/probe-output`, outside both
+configured roots, so their evidence is never indexed as user output.
 
 Submitted prompts and state are stored in
 `state-dir/.krea2pipe-submitted-job-queue.sqlite3`. On restart, a job that was
@@ -1510,7 +1524,7 @@ source watcher remains persistent.
 Deployment stops the old service and checkpoints both source and submitted-job
 SQLite queues before replacing code. While the new service is undergoing its health
 check, `POST /v1/jobs` returns HTTP 503 so rollback cannot discard a newly
-accepted schema-3 request. A failed health check restores both queues together
+accepted schema-5 request. A failed health check restores both queues together
 with the previous code and configuration before restarting the old service.
 Installation sets ownership only on installed files and required directories;
 it does not recursively traverse the output library, thumbnail cache, or venv.
@@ -1521,12 +1535,12 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Effective base and enhancement settings, plus deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints; HTTP 404 when no job config is loaded |
-| `PUT /v1/defaults` | Atomically replace the UI-managed base and enhancement settings in the active TOML, create a timestamped backup, and update the live defaults for subsequent renders |
-| `GET /v1/templates` | List named generation recipes stored under the state directory |
+| `GET /v1/defaults` | Return the protected Default recipe plus deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
+| `PUT /v1/defaults` | Atomically replace the protected Default recipe and update live defaults for subsequent submitted and source/theme renders without rewriting TOML |
+| `GET /v1/templates` | List recipes and the stable `default_recipe_id` under the state directory |
 | `POST /v1/templates` | Save a named recipe containing an optional prompt and a complete validated generation setup |
-| `PUT /v1/templates/{id}` | Replace a recipe while retaining its stable id and creation timestamp |
-| `DELETE /v1/templates/{id}` | Delete a named recipe |
+| `PUT /v1/templates/{id}` | Replace a non-default recipe while retaining its stable id and creation timestamp |
+| `DELETE /v1/templates/{id}` | Delete a named non-default recipe; the Default recipe is protected |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
@@ -1747,10 +1761,13 @@ the result into SeedVR2. Set `blend-refiner-model = ""` to skip refinement or
 The saver supports PNG, JPG/JPEG, and WebP. Every final image and optional
 intermediate contains two forms of metadata:
 
-- An A1111-compatible `parameters` record with the prompt, negative prompt,
+- An A1111-compatible `parameters` record with the effective rendered prompt,
+  negative prompt,
   steps, sampler, CFG, seed, base size, and diffusion model.
 - A versioned `krea2pipe.generation` JSON manifest with all pixel-affecting
-  settings and profile provenance: model identifiers and LoRAs, resolved seeds, base dimensions,
+  settings and profile provenance: `prompt.user` retains the user-authored
+  prompt, `prompt.positive` records the effective trigger-prefixed prompt, each
+  LoRA records its owned trigger bucket, plus model identifiers, resolved seeds, base dimensions,
   sampler and scheduler, tiled redraw, ColorMatch, SeedVR2, blend, dtype, batch index,
   image stage, output dimensions, and software versions.
 

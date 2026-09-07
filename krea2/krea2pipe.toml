@@ -21,6 +21,7 @@
 #   - Source queue: STATE_DIR/.krea2pipe-source-queue.sqlite3.
 #   - Submitted-job queue: STATE_DIR/.krea2pipe-submitted-job-queue.sqlite3.
 #   - Theme progress: STATE_DIR/.krea2pipe-theme-progress.json.
+#   - Generation recipes: STATE_DIR/generation-templates.json.
 #   - Process lock: STATE_DIR/.krea2pipe.lock.
 #   - Thumbnail cache: STATE_DIR/thumbnails/.
 #   - WAL NORMAL avoids per-image fsync; abrupt power loss may replay work.
@@ -156,6 +157,8 @@ seedvr2-seed = "random"
 # parameters.
 # Source/theme images use output-dir; submitted jobs use job-output-dir.
 # The two output roots must be separate and neither may contain the other.
+# Probe and benchmark tools write to /data/krea2/probe-output, which is kept
+# outside both catalogued roots so their evidence never appears in Studio.
 # Relative state and output paths resolve from the process working directory, not
 # from the TOML file location.
 #
@@ -163,6 +166,10 @@ seedvr2-seed = "random"
 # progress, and process lock; keep it separate from disposable image output; relative
 # paths resolve from the working directory
 state-dir = "state"
+# Stable id of the protected recipe that supplies generation defaults. On first
+# initialization, the service seeds it from the base settings in this file and then
+# keeps recipe-owned values in state-dir rather than TOML.
+default-recipe-id = "default"
 # Source and theme image output root; it must not equal, contain, or be contained by
 # job-output-dir; relative paths resolve from the working directory
 output-dir = "output"

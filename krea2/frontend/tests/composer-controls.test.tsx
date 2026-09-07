@@ -146,6 +146,8 @@ const OPTIONS: ComposerOptions = {
 };
 
 const DEFAULTS: GenerationDefaults = {
+  default_recipe_id: "default",
+  prompt: "",
   params: {
     seed: 12_345,
     width: 2048,
@@ -159,7 +161,7 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: false,
-    loras: [{ name: "grain.safetensors", strength: 0.5 }],
+    loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
   enhancement: ENHANCEMENT,
   output: {
@@ -173,7 +175,6 @@ const DEFAULTS: GenerationDefaults = {
 async function mount(
   defaults: GenerationDefaults = DEFAULTS,
   expand = true,
-  mode: "generation" | "face-transfer" = "generation",
   locale: Locale | null = "en-US",
   withShell = false,
 ) {
@@ -183,7 +184,6 @@ async function mount(
   }
   const view = (
     <CreateView
-      mode={mode}
       status={null}
       statusError={null}
       onAccepted={() => {}}
@@ -321,41 +321,6 @@ describe("Composer feature exposure", () => {
     harness.unmount();
   });
 
-  it("exposes Identity Edit only in the dedicated Face transfer workflow", async () => {
-    const references = vi.spyOn(api, "identityReferences")
-      .mockResolvedValue({ references: [] });
-    const harness = await mount(DEFAULTS, true, "face-transfer");
-
-    expect(harness.container.querySelector("#settings-identity-heading")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-character-heading")).toBeNull();
-    expect(harness.container.querySelector("#settings-style-heading")).toBeNull();
-    expect(harness.container.querySelector("#identity-subject")).not.toBeNull();
-    expect(harness.container.querySelector("#sampler"))
-      .toHaveProperty("disabled", true);
-    expect(harness.container.querySelector(".button--generate")?.textContent)
-      .toContain("Transfer face");
-    expect(references).toHaveBeenCalledTimes(1);
-    harness.unmount();
-  });
-
-  it("localizes the Face transfer composer inline without opening a modal", async () => {
-    const harness = await mount(
-      DEFAULTS,
-      true,
-      "face-transfer",
-      "zh-CN",
-    );
-
-    expect(harness.container.querySelector(".button--generate")?.textContent)
-      .toContain("开始换脸");
-    expect(
-      harness.container.querySelector("#settings-identity-heading")?.textContent,
-    ).toContain("参考图");
-    expect(harness.container.textContent).toContain("主体");
-    expect(harness.container.textContent).toContain("场景／构图");
-    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
-    harness.unmount();
-  });
 });
 
 describe("Composer LoRA stack", () => {
@@ -416,7 +381,7 @@ describe("Composer LoRA stack", () => {
           }],
         }],
       },
-    }, true, "generation", null, true);
+    }, true, null, true);
 
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(harness.container.querySelector(".button--generate")?.textContent)
@@ -641,14 +606,12 @@ describe("Composer LoRA stack", () => {
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
-      { name: character, strength: 1 },
-      { name: control, strength: 0.6 },
-      { name: imageControl, strength: 1 },
-      { name: style, strength: 0.5 },
+      { name: character, strength: 1, triggers: ["Leejieun"] },
+      { name: control, strength: 0.6, triggers: [] },
+      { name: imageControl, strength: 1, triggers: [] },
+      { name: style, strength: 0.5, triggers: [] },
     ]);
-    expect(submit.mock.calls[0]?.[0]?.prompt).toBe(
-      "Leejieun, a quiet street",
-    );
+    expect(submit.mock.calls[0]?.[0]?.prompt).toBe("a quiet street");
     expect(harness.container.textContent).not.toContain(
       "girlslike-iu__v1.0.0",
     );
@@ -657,9 +620,9 @@ describe("Composer LoRA stack", () => {
     });
     await promptAndSubmit(harness);
     expect(submit.mock.calls[1]?.[0]?.params?.loras).toEqual([
-      { name: character, strength: 1 },
-      { name: imageControl, strength: 1 },
-      { name: style, strength: 0.5 },
+      { name: character, strength: 1, triggers: ["Leejieun"] },
+      { name: imageControl, strength: 1, triggers: [] },
+      { name: style, strength: 0.5, triggers: [] },
     ]);
     harness.unmount();
   });
@@ -719,10 +682,12 @@ describe("Composer LoRA stack", () => {
           name:
             "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
           strength: 1,
+          triggers: [],
         }, {
           name:
             "image-controls/loraholic-brightness__v1.0.0.safetensors",
           strength: 0.5,
+          triggers: [],
         }],
       },
       options: {
@@ -927,7 +892,7 @@ describe("Composer LoRA stack", () => {
     harness.unmount();
   });
 
-  it("injects the selected required concept trigger into the prompt", async () => {
+  it("keeps the selected required concept in its LoRA trigger bucket", async () => {
     const path = "styles/krea2-voyespy__v1.0.0.safetensors";
     const downblouse =
       "downblouse, long hair, cleavage, breasts, ultra high angle, distracted";
@@ -978,28 +943,28 @@ describe("Composer LoRA stack", () => {
           },
         ],
       },
-    }, true, "generation", "zh-CN");
+    }, true, "zh-CN");
 
     await openMenu(harness, "style-add");
     await chooseOption(harness, "窥视风格");
     expect(
-      harness.container.querySelector("#lora-trigger-voyespy"),
+      harness.container.querySelector("#prompt-trigger-voyespy"),
     ).not.toBeNull();
-    await openMenu(harness, "lora-trigger-voyespy");
+    await openMenu(harness, "prompt-trigger-voyespy");
     await chooseOption(harness, "windowspy");
     await promptAndSubmit(harness);
 
-    expect(submit.mock.calls[0]?.[0]?.prompt).toBe(
-      `${windowspy}, a quiet street`,
-    );
-    expect(submit.mock.calls[0]?.[0]?.prompt).not.toContain(downblouse);
+    expect(submit.mock.calls[0]?.[0]?.prompt).toBe("a quiet street");
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe("a quiet street");
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
-      { name: path, strength: 1 },
+      { name: path, strength: 1, triggers: [windowspy] },
     ]);
     harness.unmount();
   });
 
-  it("does not mistake trigger substrings or case variants for exact triggers", async () => {
+  it("never inspects or mutates user-authored text while using trigger buckets", async () => {
     const path = "characters/girlslike-iu__v1.0.0.safetensors";
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -1007,7 +972,7 @@ describe("Composer LoRA stack", () => {
       ...DEFAULTS,
       params: {
         ...DEFAULTS.params,
-        loras: [{ name: path, strength: 1 }],
+        loras: [{ name: path, strength: 1, triggers: ["Leejieun"] }],
       },
       options: {
         ...DEFAULTS.options,
@@ -1055,8 +1020,72 @@ describe("Composer LoRA stack", () => {
     });
 
     expect(submit.mock.calls[0]?.[0]?.prompt).toBe(
-      "Leejieun, fooLeejieunbar, leejieun, a quiet street",
+      "fooLeejieunbar, leejieun, a quiet street",
     );
+    expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
+      { name: path, strength: 1, triggers: ["Leejieun"] },
+    ]);
+    harness.unmount();
+  });
+
+  it("toggles optional triggers inside the owning LoRA bucket", async () => {
+    const path = "styles/grain-concept.safetensors";
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, loras: [] },
+      options: {
+        ...DEFAULTS.options,
+        loras: [path],
+        lora_collections: [{
+          schema: 1,
+          id: "styles",
+          label: "Styles",
+          kind: "style",
+          selection: "multiple",
+          description: "Visual styles",
+          items: [{
+            id: "grain",
+            label: "Grain texture",
+            path,
+            version: "1.0.0",
+            description: "Optional grain concept",
+            default_strength: 1,
+            min_strength: 0,
+            max_strength: 1.5,
+            step: 0.05,
+            sensitive: false,
+            compatibility: { base_models: ["krea2"] },
+            trigger_policy: "optional",
+            trigger_words: ["filmgrain"],
+          }],
+        }],
+      },
+    });
+
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Grain texture");
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-label="Enable filmgrain"]',
+    );
+    expect(trigger?.getAttribute("aria-pressed")).toBe("false");
+    await harness.act(() => trigger?.click());
+    expect(trigger?.getAttribute("aria-pressed")).toBe("true");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      prompt: "a quiet street",
+      params: {
+        loras: [{ name: path, strength: 1, triggers: ["filmgrain"] }],
+      },
+    });
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Remove Grain texture"]')
+        ?.click();
+    });
+    expect(harness.container.querySelector(".prompt-trigger-bucket")).toBeNull();
     harness.unmount();
   });
 
@@ -1065,7 +1094,7 @@ describe("Composer LoRA stack", () => {
     async (strength) => {
       const submit = vi.spyOn(api, "submitJob")
         .mockResolvedValue({ job: {} } as never);
-      const loras = [{ name: "grain.safetensors", strength }];
+      const loras = [{ name: "grain.safetensors", strength, triggers: [] }];
       const harness = await mount({
         ...DEFAULTS,
         params: { ...DEFAULTS.params, loras },
@@ -1102,7 +1131,7 @@ describe("Composer LoRA stack", () => {
     }
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
-      { name: "grain.safetensors", strength: -0.65 },
+      { name: "grain.safetensors", strength: -0.65, triggers: [] },
     ]);
     harness.unmount();
   });
@@ -1165,8 +1194,8 @@ describe("Composer LoRA stack", () => {
     expect(harness.container.querySelector("#style-add")).toBeNull();
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
-      { name: "grain.safetensors", strength: 0.5 },
-      { name: "skin.safetensors", strength: 0.5 },
+      { name: "grain.safetensors", strength: 0.5, triggers: [] },
+      { name: "skin.safetensors", strength: 0.5, triggers: [] },
     ]);
     harness.unmount();
   });
@@ -1182,7 +1211,7 @@ describe("Composer LoRA stack", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     const payload = submit.mock.calls[0]?.[0];
     expect(payload?.params?.loras).toEqual([
-      { name: "grain.safetensors", strength: 0.5 },
+      { name: "grain.safetensors", strength: 0.5, triggers: [] },
     ]);
     // The seed is never offered, so every job explicitly draws a fresh one.
     expect(payload?.params?.seed).toBe("random");
@@ -1307,6 +1336,7 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#model")).toBeNull();
     expect(harness.container.querySelector("#negative-prompt")).toBeNull();
     expect(harness.container.querySelector("#settings-sampling-content")?.hasAttribute("hidden")).toBe(true);
+    expect(harness.container.querySelector("#settings-negative-content")?.hasAttribute("hidden")).toBe(true);
     expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
       .toContain("8 steps");
     expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
@@ -1340,6 +1370,22 @@ describe("Configuration sections", () => {
     expect(submit.mock.calls[0]?.[0]?.output?.subdir).toBe("");
     expect(harness.container.querySelectorAll('.settings-section__toggle[aria-expanded="true"]'))
       .toHaveLength(0);
+    harness.unmount();
+  });
+
+  it("does not offer a no-op settings reset for a prompt-only edit", async () => {
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "#prompt",
+    );
+
+    await harness.act(() => {
+      if (prompt) setNativeValue(prompt, "A changed prompt");
+    });
+
+    expect(
+      harness.container.querySelector(".composer__submit .text-button"),
+    ).toBeNull();
     harness.unmount();
   });
 
@@ -1486,6 +1532,7 @@ describe("Composer rail density", () => {
       "Model",
       "Sampling",
       "Style",
+      "Negative prompt",
       "Delivery & safety",
     ]);
     expect(
@@ -1510,14 +1557,17 @@ describe("Composer rail density", () => {
   it("names the guidance fields without repeating their legend", async () => {
     const harness = await mount();
 
-    const group = harness.container.querySelector(
-      "#settings-sampling-content fieldset.control-group",
+    const negative = harness.container.querySelector(
+      "#settings-negative-content",
     );
-    const labels = [...(group?.querySelectorAll("label") ?? [])].map(
+    const labels = [...(negative?.querySelectorAll("label") ?? [])].map(
       (node) => node.textContent,
     );
 
-    expect(labels).toEqual(["Prompt", "CFG", "Strength", "Lead steps"]);
+    expect(labels).toEqual(["Prompt", "Strength", "Lead steps"]);
+    expect(
+      harness.container.querySelector("#settings-sampling-content #cfg"),
+    ).not.toBeNull();
     harness.unmount();
   });
 });
@@ -1614,24 +1664,24 @@ describe("Composer negative prompt group", () => {
     harness.unmount();
   });
 
-  it("keeps the negative prompt and its guidance in one group", async () => {
+  it("keeps the negative prompt and guidance in their own section", async () => {
     const harness = await mount();
 
     const group = harness.container.querySelector(
-      "#settings-sampling-content fieldset.control-group",
+      "#settings-negative-content",
     );
 
-    expect(group?.querySelector("legend")?.textContent).toBe(
-      "Negative prompt",
-    );
     for (const id of [
       "negative-prompt",
-      "cfg",
       "negative-guidance-strength",
       "negative-guidance-steps",
     ]) {
       expect(group?.querySelector(`#${id}`), id).not.toBeNull();
     }
+    expect(group?.querySelector("#cfg")).toBeNull();
+    expect(
+      harness.container.querySelector("#settings-sampling-content #cfg"),
+    ).not.toBeNull();
     harness.unmount();
   });
 });

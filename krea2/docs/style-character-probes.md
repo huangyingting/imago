@@ -5,10 +5,10 @@ against `moodyKrea2Mix_v50BF16.safetensors`. Generated evidence is retained
 outside the source tree:
 
 ```text
-/data/krea2/job-output/style-probes-v1/
-/data/krea2/job-output/lora-overlap-probes-v1/
-/data/krea2/job-output/girlslike-lokr-probes-v1/
-/data/krea2/job-output/voyespy-trigger-probes-v1/
+/data/krea2/probe-output/style-probes-v1/
+/data/krea2/probe-output/lora-overlap-probes-v1/
+/data/krea2/probe-output/girlslike-lokr-probes-v1/
+/data/krea2/probe-output/voyespy-trigger-probes-v1/
 ```
 
 Each case loads one adapter, renders all comparison panels with one prompt and

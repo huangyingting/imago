@@ -6,8 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "krea2-studio-draft-v4";
-export const FACE_TRANSFER_DRAFT_KEY = "krea2-face-transfer-draft-v1";
+export const STUDIO_DRAFT_KEY = "krea2-studio-draft-v5";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -68,7 +67,9 @@ function isDraft(value: unknown): value is GenerationDraft {
           typeof lora === "object" && lora !== null &&
           "name" in lora && typeof lora.name === "string" &&
           "strength" in lora && typeof lora.strength === "number" &&
-          Number.isFinite(lora.strength),
+          Number.isFinite(lora.strength) &&
+          "triggers" in lora && Array.isArray(lora.triggers) &&
+          lora.triggers.every((trigger: unknown) => typeof trigger === "string"),
         )
       );
     }

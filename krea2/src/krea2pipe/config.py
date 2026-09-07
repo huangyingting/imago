@@ -52,18 +52,17 @@ from .profiles import (
 
 __all__ = [
     "AppliedProfile",
-    "AppliedGenerationDefaults",
-    "apply_generation_defaults",
     "apply_pipeline_profile",
     "config_options",
     "load_config",
     "migrate_service_config",
+    "prune_recipe_generation_settings",
     "render_config_template",
     "render_effective_config",
     "write_config_template",
 ]
 
-_GENERATION_DEFAULT_KEYS = {
+_RECIPE_PARAMETER_KEYS = {
     "seed": "seed",
     "width": "width",
     "height": "height",
@@ -78,6 +77,37 @@ _GENERATION_DEFAULT_KEYS = {
     "anatomy_review": "anatomy-review",
     "loras": "loras",
 }
+_RECIPE_OWNED_CONFIG_KEYS = frozenset(
+    {
+        *_RECIPE_PARAMETER_KEYS.values(),
+        "aspect-ratio",
+        "megapixels",
+        "multiple-of",
+        "run-tiled-redraw",
+        "upscale-model",
+        "tiled-redraw-upscale-by",
+        "tiled-redraw-seed",
+        "tiled-redraw-steps",
+        "tiled-redraw-sampler",
+        "tiled-redraw-scheduler",
+        "tiled-redraw-denoise",
+        "tiled-redraw-traversal",
+        "run-color-match",
+        "color-match-method",
+        "color-match-strength",
+        "run-seedvr2",
+        "seedvr2-model",
+        "seedvr2-resolution",
+        "seedvr2-max-resolution",
+        "seedvr2-color-correction",
+        "seedvr2-seed",
+        "run-blend",
+        "blend-upscale-model",
+        "blend-refiner-model",
+        "blend-factor",
+        "blend-mode",
+    }
+)
 
 _TEMPLATE_SKIP = {
     "help",
@@ -93,7 +123,12 @@ _TEMPLATE_SKIP = {
     "disable_identity_edit",
     "keep_pipeline_overrides",
 }
-_TEMPLATE_HIDE: set[str] = set()
+_TEMPLATE_HIDE: set[str] = {
+    "seed",
+    "tiled_redraw_seed",
+    "seedvr2_seed",
+    "anatomy_review",
+}
 _TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
@@ -116,6 +151,7 @@ _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "config_schema": CONFIG_SCHEMA,
     "pipeline_profile": DEFAULT_PROFILE,
     "profile_revision": DEFAULT_PROFILE_REVISION,
+    "default_recipe_id": "default",
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
@@ -597,14 +633,6 @@ class AppliedProfile:
     removed_pipeline_keys: tuple[str, ...]
 
 
-@dataclass(frozen=True)
-class AppliedGenerationDefaults:
-    """Result of atomically replacing the UI-managed generation defaults."""
-
-    path: Path
-    backup: Path
-
-
 def _render_mapping(
     values: dict[str, Any],
     overrides: dict[str, Any] | None = None,
@@ -621,60 +649,37 @@ def _render_mapping(
     return "\n".join(lines) + "\n"
 
 
-def apply_generation_defaults(
+def prune_recipe_generation_settings(
     path: str | os.PathLike[str],
     valid: dict[str, str],
-    params: dict[str, Any],
-    enhancement: dict[str, Any] | None = None,
-    extension: str | None = None,
-) -> AppliedGenerationDefaults:
-    """Atomically replace the UI-managed generation defaults in one TOML.
+    default_recipe_id: str = "default",
+) -> tuple[str, ...]:
+    """Remove recipe-owned generation values from an operational TOML."""
 
-    Named recipes are intentionally not stored here: unlike the service
-    configuration they may contain prompts, and ``prompt`` is CLI-only by
-    design. Only the recipe's validated generation parameters become durable
-    defaults.
-    """
-    unknown = set(params) - _GENERATION_DEFAULT_KEYS.keys()
-    if unknown:
-        raise ValueError(
-            f"unknown generation default: {sorted(unknown)[0]}"
-        )
     file = Path(path).expanduser()
     raw = _read(file)
     overrides = raw.pop("pipeline-overrides", {})
     if not isinstance(overrides, dict):
         raise ValueError("pipeline-overrides must be a table")
-
-    managed_keys = set(_GENERATION_DEFAULT_KEYS.values())
-    for key in managed_keys:
+    removed = tuple(
+        sorted(
+            key
+            for key in _RECIPE_OWNED_CONFIG_KEYS
+            if key in raw or key in overrides
+        )
+    )
+    added_reference = "default-recipe-id" not in raw
+    if not removed and not added_reference:
+        return ()
+    for key in removed:
         raw.pop(key, None)
         overrides.pop(key, None)
-    for api_key, value in params.items():
-        key = _GENERATION_DEFAULT_KEYS[api_key]
-        target = overrides if key in PROFILE_MANAGED_KEYS else raw
-        target[key] = value
-    if extension is not None:
-        if extension not in {"png", "jpg", "jpeg", "webp"}:
-            raise ValueError("extension must be png, jpg, jpeg, or webp")
-        overrides.pop("extension", None)
-        raw["extension"] = extension
-    if enhancement is not None:
-        unknown_enhancement = set(enhancement) - PROFILE_MANAGED_KEYS
-        if unknown_enhancement:
-            raise ValueError(
-                "unknown enhancement default: "
-                f"{sorted(unknown_enhancement)[0]}"
-            )
-        for key, value in enhancement.items():
-            overrides[key] = value
-
-    rendered = _render_mapping(raw, overrides)
-    file.parent.mkdir(parents=True, exist_ok=True)
+    raw["default-recipe-id"] = default_recipe_id
+    rendered = _render_mapping(raw, overrides or None)
     mode = file.stat().st_mode
     fd, temporary_name = tempfile.mkstemp(
         prefix=f".{file.stem}.",
-        suffix=".defaults.tmp.toml",
+        suffix=".recipe-prune.tmp.toml",
         dir=file.parent,
     )
     temporary = Path(temporary_name)
@@ -685,14 +690,14 @@ def apply_generation_defaults(
             os.fsync(handle.fileno())
         os.chmod(temporary, mode)
         load_config(str(temporary), valid)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = file.with_name(f"{file.name}.bak.{stamp}")
-        shutil.copy2(file, backup)
         os.replace(temporary, file)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
-    return AppliedGenerationDefaults(path=file, backup=backup)
+    return (
+        *removed,
+        *((f"default-recipe-id={default_recipe_id}",) if added_reference else ()),
+    )
 
 
 def apply_pipeline_profile(

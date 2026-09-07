@@ -2,10 +2,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
-import {
-  FACE_TRANSFER_DRAFT_KEY,
-  STUDIO_DRAFT_KEY,
-} from "../src/hooks/useStudioDraft";
+import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
 import { api } from "../src/lib/api";
 import type {
   GenerationDefaults,
@@ -36,6 +33,8 @@ const COUNTS: JobCounts = {
 };
 
 const DEFAULTS: GenerationDefaults = {
+  default_recipe_id: "default",
+  prompt: "",
   params: {
     seed: 1,
     width: 2048,
@@ -131,7 +130,6 @@ class SilentEventSource {
 
 beforeEach(() => {
   window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
-  window.sessionStorage.removeItem(FACE_TRANSFER_DRAFT_KEY);
   SilentEventSource.instances = [];
   Element.prototype.scrollTo ??= () => {};
   vi.stubGlobal("EventSource", SilentEventSource);
@@ -147,7 +145,6 @@ beforeEach(() => {
 
 afterEach(() => {
   window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
-  window.sessionStorage.removeItem(FACE_TRANSFER_DRAFT_KEY);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "#studio");
@@ -204,7 +201,7 @@ describe("studio shell", () => {
     harness.unmount();
   });
 
-  it("routes an identity job remix to Face transfer", async () => {
+  it("routes an identity job remix to Studio without its references", async () => {
     const referenceId = "0123456789abcdef0123456789abcdef";
     const job: Job = {
       id: "fedcba9876543210",
@@ -238,12 +235,14 @@ describe("studio shell", () => {
       overlay().querySelector<HTMLButtonElement>(".job-row__actions .button")?.click();
     });
 
-    expect(window.location.hash).toBe("#face-transfer");
+    expect(window.location.hash).toBe("#studio");
     expect(
       harness.container.querySelector('[aria-label="Face transfer settings"]'),
-    ).not.toBeNull();
-    expect(harness.container.querySelector(".identity-reference__preview")?.textContent)
-      .toContain("Prepared reference");
+    ).toBeNull();
+    expect(harness.container.querySelector(".identity-reference__preview"))
+      .toBeNull();
+    expect(harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value)
+      .toBe("A portrait in soft light");
     harness.unmount();
   });
 
@@ -272,8 +271,8 @@ describe("studio shell", () => {
           .find((button) => button.textContent === view)?.click();
       });
     }
-    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
-      .toContain("text, watermark, blurry");
+    expect(harness.container.querySelector("#settings-negative-heading")?.textContent)
+      .toContain("Prompt set");
     harness.unmount();
     harness = await mount();
     await harness.act(() => {
@@ -292,27 +291,9 @@ describe("studio shell", () => {
     const html = renderToString(<App />);
 
     expect(html).toContain(">Studio<");
-    expect(html).toContain(">Face transfer<");
+    expect(html).not.toContain(">Face transfer<");
     expect(html).toContain(">Gallery<");
     expect(html).not.toContain('aria-current="page">Queue');
-  });
-
-  it("opens Face transfer as its own task-focused workspace", async () => {
-    const harness = await mount();
-
-    await harness.act(() => {
-      [...harness.container.querySelectorAll<HTMLButtonElement>(
-        ".topnav__item",
-      )].find((button) => button.textContent === "Face transfer")?.click();
-    });
-
-    expect(
-      harness.container.querySelector('[aria-label="Face transfer settings"]'),
-    ).not.toBeNull();
-    expect(harness.container.querySelector("#identity-subject")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-style")).toBeNull();
-    expect(window.location.hash).toBe("#face-transfer");
-    harness.unmount();
   });
 
   it("keeps navigation, health, and the queue handle in one top bar", () => {

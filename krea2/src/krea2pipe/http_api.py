@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from . import blend, color_match, sampling
-from .config import apply_generation_defaults
+from .config import prune_recipe_generation_settings
 from .events import (
     Event,
     EventHub,
@@ -78,8 +78,8 @@ from .resolution import aspect_ratio_presets, resolve_dimensions
 from .templates import (
     GenerationTemplateStore,
     InvalidTemplateRequest,
+    ProtectedTemplateError,
     TemplateNotFoundError,
-    normalize_settings,
 )
 from .validation import identity_edit_models_available
 
@@ -238,14 +238,6 @@ UI_CONTENT_TYPES = {
     ".webmanifest": "application/manifest+json",
     ".woff2": "font/woff2",
 }
-
-
-def _composer_output(cfg: WorkflowConfig) -> dict[str, str]:
-    return {
-        "subdir": "",
-        "format": "jpg" if cfg.extension == "jpeg" else cfg.extension,
-        "root": str(Path(cfg.job_output_dir).expanduser().resolve()),
-    }
 
 
 class ImageNotFoundError(FileNotFoundError):
@@ -1705,7 +1697,13 @@ class HttpApiServer:
             )
         )
         self.templates = templates or GenerationTemplateStore(
-            catalog.thumbnail_root.parent
+            catalog.thumbnail_root.parent,
+            default_recipe_id=(
+                job_config.default_recipe_id
+                if job_config is not None
+                else "default"
+            ),
+            initial_config=job_config,
         )
         self.config_path = (
             Path(config_path).expanduser()
@@ -1716,6 +1714,21 @@ class HttpApiServer:
         self._defaults_lock = threading.RLock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
+            self.templates.initialize(
+                self.job_config,
+                self.job_config.default_recipe_id,
+            )
+            resolved = self.templates.resolve_default(
+                self.job_config,
+                prompt=self.job_config.prompt,
+            )
+            self._replace_live_generation_config(resolved)
+            if self.config_path is not None and self.config_valid:
+                prune_recipe_generation_settings(
+                    self.config_path,
+                    self.config_valid,
+                    self.job_config.default_recipe_id,
+                )
         configured_marker = (
             os.environ.get(DEPLOYMENT_MARKER_ENV)
             if deployment_marker is None
@@ -1808,7 +1821,7 @@ class HttpApiServer:
                 logger.debug("job counts unavailable for event", exc_info=True)
         self.events.publish("jobs", payload)
 
-    def _apply_generation_defaults(
+    def _replace_default_recipe(
         self,
         value: object,
     ) -> dict[str, Any]:
@@ -1816,91 +1829,86 @@ class HttpApiServer:
             raise InvalidTemplateRequest(
                 "generation defaults require a configured service"
             )
-        if self.config_path is None or not self.config_valid:
-            raise InvalidTemplateRequest(
-                "this service cannot write its configuration"
-            )
-        settings, runtime_params, runtime_enhancement = normalize_settings(
-            value,
-            self.job_config,
-        )
-        output_format = settings["output"].get("format")
         with self._defaults_lock:
-            resolved = runtime_params.apply(
+            template = self.templates.replace_default(
+                value,
                 self.job_config,
-                prompt="generation defaults",
-                output_subdir="",
             )
-            if output_format is not None:
-                resolved = replace(resolved, extension=output_format)
-            if runtime_enhancement is not None:
-                resolved = runtime_enhancement.apply(
-                    resolved,
-                    validate_resources=True,
-                )
-            applied = apply_generation_defaults(
-                self.config_path,
-                self.config_valid,
-                settings["params"],
-                (
-                    runtime_enhancement.as_profile_values()
-                    if runtime_enhancement is not None
-                    else None
-                ),
-                extension=output_format,
+            resolved = self.templates.resolve_default(
+                self.job_config,
+                prompt=template.prompt,
             )
-            for name in (
-                "seed",
-                "width",
-                "height",
-                "steps",
-                "negative_prompt",
-                "negative_guidance_strength",
-                "negative_guidance_steps",
-                "cfg",
-                "scheduler",
-                "anatomy_review",
-                "loras",
-            ):
-                setattr(self.job_config, name, getattr(resolved, name))
-            self.job_config.dit_model_name = resolved.dit_model_name
-            self.job_config.sampler_name = resolved.sampler_name
-            for name in (
-                "enhancement_preset",
-                "enhancement_revision",
-                "upscale_model_name",
-                "tiled_redraw_upscale_by",
-                "tiled_redraw_steps",
-                "tiled_redraw_sampler_name",
-                "tiled_redraw_scheduler",
-                "tiled_redraw_denoise",
-                "tiled_redraw_traversal",
-                "run_tiled_redraw",
-                "run_color_match",
-                "color_match_method",
-                "color_match_strength",
-                "run_seedvr2",
-                "run_blend",
-                "blend_upscale_model_name",
-                "blend_refiner_model_name",
-                "blend_factor",
-                "blend_mode",
-            ):
-                setattr(self.job_config, name, getattr(resolved, name))
-            self.job_config.seedvr2 = resolved.seedvr2
-            self.job_config.extension = resolved.extension
-            normal_config = self.job_config.without_identity_references()
-            return {
-                "params": JobParameters.effective_json(normal_config),
-                "enhancement": JobEnhancement.from_config(
-                    normal_config
-                ).as_json(),
-                # Submitted-job folders are recipe-specific and deliberately
-                # do not rewrite source/theme output layout in the service TOML.
-                "output": _composer_output(normal_config),
-                "options": _composer_options(self.job_config),
-                "backup": str(applied.backup),
-            }
+            self._replace_live_generation_config(resolved)
+            return self._generation_defaults_payload()
+
+    def _replace_live_generation_config(
+        self,
+        resolved: WorkflowConfig,
+    ) -> None:
+        if self.job_config is None:
+            raise InvalidTemplateRequest(
+                "generation defaults require a configured service"
+            )
+        for name in (
+            "prompt",
+            "seed",
+            "width",
+            "height",
+            "steps",
+            "dit_model_name",
+            "negative_prompt",
+            "negative_guidance_strength",
+            "negative_guidance_steps",
+            "cfg",
+            "sampler_name",
+            "scheduler",
+            "anatomy_review",
+            "loras",
+            "lora_trigger_buckets",
+            "enhancement_preset",
+            "enhancement_revision",
+            "upscale_model_name",
+            "tiled_redraw_upscale_by",
+            "tiled_redraw_steps",
+            "tiled_redraw_sampler_name",
+            "tiled_redraw_scheduler",
+            "tiled_redraw_denoise",
+            "tiled_redraw_traversal",
+            "tiled_redraw_seed",
+            "run_tiled_redraw",
+            "run_color_match",
+            "color_match_method",
+            "color_match_strength",
+            "run_seedvr2",
+            "run_blend",
+            "blend_upscale_model_name",
+            "blend_refiner_model_name",
+            "blend_factor",
+            "blend_mode",
+        ):
+            setattr(self.job_config, name, getattr(resolved, name))
+        self.job_config.seedvr2 = resolved.seedvr2
+
+    def _generation_defaults_payload(self) -> dict[str, Any]:
+        if self.job_config is None:
+            raise InvalidTemplateRequest(
+                "generation defaults require a configured service"
+            )
+        default = self.templates.get_default()
+        output = self.templates.default_output()
+        output["root"] = str(
+            Path(self.job_config.job_output_dir).expanduser().resolve()
+        )
+        payload = {
+            "default_recipe_id": self.templates.default_recipe_id,
+            "prompt": default.prompt,
+            "params": deepcopy(default.settings["params"]),
+            "output": output,
+            "options": _composer_options(self.job_config),
+        }
+        if "enhancement" in default.settings:
+            payload["enhancement"] = deepcopy(default.settings["enhancement"])
+        return payload
 
     def _backfill_thumbnails(self) -> None:
         try:
@@ -2367,19 +2375,7 @@ class HttpApiServer:
                             )
                             return
                         with api._defaults_lock:
-                            normal_config = (
-                                job_config.without_identity_references()
-                            )
-                            payload = {
-                                "params": JobParameters.effective_json(
-                                    normal_config
-                                ),
-                                "enhancement": JobEnhancement.from_config(
-                                    normal_config
-                                ).as_json(),
-                                "output": _composer_output(normal_config),
-                                "options": _composer_options(job_config),
-                            }
+                            payload = api._generation_defaults_payload()
                         self._json(HTTPStatus.OK, payload)
                         return
                     if target.path == "/v1/templates":
@@ -2924,6 +2920,13 @@ class HttpApiServer:
                 ):
                     try:
                         templates.delete(parts[2])
+                    except ProtectedTemplateError as exc:
+                        self._error(
+                            HTTPStatus.CONFLICT,
+                            "protected_template",
+                            str(exc),
+                        )
+                        return
                     except TemplateNotFoundError:
                         self._error(
                             HTTPStatus.NOT_FOUND,
@@ -3291,16 +3294,28 @@ class HttpApiServer:
                         raise InvalidJobRequest(
                             "request body must be a JSON object"
                         )
-                    # A defaults update mutates the shared WorkflowConfig only
-                    # after the TOML replacement succeeds. Snapshot a job
-                    # under the same lock so it sees either complete set.
+                    # Default recipe replacement and submitted-job snapshots
+                    # share one lock, so a job sees either complete recipe.
                     with api._defaults_lock:
+                        default_output = (
+                            templates.default_output()
+                            if job_config is not None
+                            else None
+                        )
                         job = submitted_jobs.submit(
                             payload,
                             job_config,
                             (
                                 identity_references.resolve
                                 if identity_references is not None
+                                else None
+                            ),
+                            (
+                                (
+                                    default_output.get("subdir", ""),
+                                    default_output.get("format"),
+                                )
+                                if default_output is not None
                                 else None
                             ),
                         )
@@ -3414,10 +3429,16 @@ class HttpApiServer:
                     if is_defaults:
                         self._json(
                             HTTPStatus.OK,
-                            api._apply_generation_defaults(payload),
+                            api._replace_default_recipe(payload),
                         )
                         return
                     template = templates.update(parts[2], payload)
+                except ProtectedTemplateError as exc:
+                    self._error(
+                        HTTPStatus.CONFLICT,
+                        "protected_template",
+                        str(exc),
+                    )
                 except TemplateNotFoundError:
                     self._error(
                         HTTPStatus.NOT_FOUND,

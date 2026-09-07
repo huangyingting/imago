@@ -83,6 +83,13 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Choose one required prompt trigger": "请选择一个必需的提示词触发短语",
   "Optional trigger": "可选触发短语",
   "Optional triggers": "可选触发短语",
+  "Automatic LoRA triggers": "自动 LoRA 触发词",
+  "These prefixes are added only when you generate. Your prompt stays unchanged.":
+    "这些前缀只在生成时添加；你输入的提示词保持不变。",
+  "Required trigger": "必需触发词",
+  "Available triggers": "可选触发词",
+  "Enable {trigger}": "启用触发词 {trigger}",
+  "Disable {trigger}": "停用触发词 {trigger}",
   "Trigger: {trigger}": "触发短语：{trigger}",
   "Concept trigger required": "需要选择概念触发短语",
   "Uncategorized adapter.": "未分类的适配器。",
@@ -101,8 +108,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "{name} was removed.": "已移除 {name}。",
   "Could not delete recipe": "无法删除配方",
   "Generation defaults updated": "生成默认设置已更新",
-  "New jobs and source renders now use these settings. A TOML backup was created.":
-    "新任务和来源渲染将使用这些设置，并已创建 TOML 备份。",
+  "New jobs and source renders now use the Default recipe.":
+    "新任务和来源渲染现在会使用 Default 配方。",
   "Could not update defaults": "无法更新默认设置",
   "Wait for the reference images to finish preparing.":
     "请等待参考图处理完成。",
@@ -149,6 +156,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Loading guidance": "正在加载引导设置",
   "Negative guidance {strength}": "负向引导 {strength}",
   "Negative guidance off": "负向引导已关闭",
+  "Prompt set": "已设置提示词",
+  "No negative prompt": "无负向提示词",
   "Review on": "审查已开启",
   "Review off": "审查已关闭",
   "Subject ready": "主体已就绪",
@@ -224,6 +233,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Add a style": "添加风格",
   "Add a style…": "添加风格…",
   References: "参考图",
+  "Identity Edit": "身份编辑",
   "Choose a clear subject face and optionally a scene. References stay on this machine and use the dedicated identity pipeline.":
     "请选择一张主体面部清晰的图像，并可选添加场景图。参考图仅保存在本机，并使用专用身份流程。",
   "Recent references could not be loaded:": "无法加载最近参考图：",
@@ -359,7 +369,6 @@ function localizedImageError(
 }
 
 interface CreateViewProps {
-  mode?: "generation" | "face-transfer";
   status: ServiceStatus | null;
   statusError: unknown;
   draft?: GenerationDraft | null;
@@ -517,6 +526,7 @@ function formFromDefaults(
   const params = defaults.params;
   return {
     ...current,
+    prompt: defaults.prompt,
     width: String(params.width),
     height: String(params.height),
     // The slider cannot represent a service default outside its band, so the
@@ -570,6 +580,7 @@ function formFromTemplate(
 
 const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
 const SHOW_TECHNICAL_ENHANCEMENT_SETTINGS = false;
+const SHOW_IDENTITY_EDIT_IN_STUDIO = false;
 const SETTINGS_GROUPS = [
   "upscale",
   "model",
@@ -579,6 +590,7 @@ const SETTINGS_GROUPS = [
   "character",
   "human",
   "identity",
+  "negative",
   "delivery",
   "blend",
 ] as const;
@@ -591,15 +603,12 @@ const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
   image: ["loras"],
   style: ["loras"],
   identity: [],
-  sampling: [
-    "steps",
-    "sampler",
-    "scheduler",
+  negative: [
     "negativePrompt",
-    "cfg",
     "negativeGuidanceStrength",
     "negativeGuidanceSteps",
   ],
+  sampling: ["steps", "sampler", "scheduler", "cfg"],
   delivery: ["anatomyReview", "outputSubdir", "outputFormat"],
   upscale: [
     "dimensions",
@@ -741,72 +750,10 @@ function loraMetadataHint(
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
-function promptTriggerRange(
-  prompt: string,
-  trigger: string,
-): { start: number; end: number } | null {
-  let offset = 0;
-  while (offset <= prompt.length - trigger.length) {
-    const start = prompt.indexOf(trigger, offset);
-    if (start < 0) return null;
-    const before = prompt.slice(0, start);
-    const after = prompt.slice(start + trigger.length);
-    const startsSegment = before.trim() === "" || /,\s*$/.test(before);
-    const endsSegment = after.trim() === "" || /^\s*,/.test(after);
-    if (startsSegment && endsSegment) {
-      return { start, end: start + trigger.length };
-    }
-    offset = start + 1;
-  }
-  return null;
-}
-
-function promptContainsTrigger(prompt: string, trigger: string): boolean {
-  return promptTriggerRange(prompt, trigger) !== null;
-}
-
-function selectedPromptTrigger(
-  item: LoraCollectionItem,
-  prompt: string,
-): string | undefined {
-  return item.trigger_words?.find((trigger) =>
-    promptContainsTrigger(prompt, trigger),
-  );
-}
-
-function addPromptTrigger(prompt: string, trigger: string): string {
-  if (promptContainsTrigger(prompt, trigger)) return prompt;
-  return [trigger, prompt.trim()].filter(Boolean).join(", ");
-}
-
-function removePromptTrigger(prompt: string, trigger: string): string {
-  const range = promptTriggerRange(prompt, trigger);
-  if (!range) return prompt;
-  const before = prompt.slice(0, range.start).replace(/(?:,\s*)$/, "");
-  const after = prompt.slice(range.end).replace(/^(?:\s*,\s*)/, "");
-  return [before.trim(), after.trim()].filter(Boolean).join(", ");
-}
-
-function compilePromptTriggers(
-  prompt: string,
-  stack: LoraSelection[],
-  itemsByPath: Map<string, LoraCollectionItem>,
-): string {
-  return stack.reduce((current, entry) => {
-    const item = itemsByPath.get(entry.name);
-    if (
-      item?.trigger_policy !== "required_one" ||
-      !item.trigger_words?.length
-    ) {
-      return current;
-    }
-    return addPromptTrigger(
-      current,
-      (entry.trigger && item.trigger_words.includes(entry.trigger)
-        ? entry.trigger
-        : selectedPromptTrigger(item, current)) ?? item.trigger_words[0],
-    );
-  }, prompt);
+function initialLoraTriggers(item: LoraCollectionItem): string[] {
+  return item.trigger_policy === "required_one" && item.trigger_words?.[0]
+    ? [item.trigger_words[0]]
+    : [];
 }
 
 const LORA_CATEGORY_ORDER = [
@@ -1108,7 +1055,6 @@ function styleOptionHint(
 }
 
 function CreateViewComponent({
-  mode = "generation",
   status,
   statusError,
   draft = null,
@@ -1128,6 +1074,11 @@ function CreateViewComponent({
   const initialRemixRef = useRef(remix);
   const initialRemix = initialRemixRef.current;
   const initialOverrides = initialRemix?.values ?? draft?.values ?? {};
+  const restoredSeedRef = useRef(
+    initialOverrides.seed && initialOverrides.seed !== "random"
+      ? initialOverrides.seed
+      : null,
+  );
   const overridesRef = useRef<Partial<GenerationFormValues>>({
     ...initialOverrides,
     ...(initialOverrides.loras
@@ -1138,8 +1089,14 @@ function CreateViewComponent({
     ...INITIAL_GENERATION_FORM,
     ...overridesRef.current,
   }));
-  const initialIdentityEnabled = mode === "face-transfer";
-  const identityEnabled = initialIdentityEnabled;
+  const [identityEnabled, setIdentityEnabled] = useState(
+    () =>
+      SHOW_IDENTITY_EDIT_IN_STUDIO &&
+      Boolean(
+        draft?.identityEnabled ||
+          initialRemix?.identity?.subject,
+      ),
+  );
   const [identityInputs, setIdentityInputs] = useState<{
     subject: IdentityInputState;
     scene: IdentityInputState;
@@ -1167,6 +1124,7 @@ function CreateViewComponent({
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
   const [templates, setTemplates] = useState<GenerationTemplate[]>([]);
+  const [defaultRecipeId, setDefaultRecipeId] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState(
     initialRemix ? "" : (draft?.templateId ?? ""),
   );
@@ -1184,9 +1142,7 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? SETTINGS_GROUPS
-          : mode === "face-transfer"
-            ? ["identity", "model"]
-            : ["upscale"],
+          : ["upscale"],
       ),
   );
   const [attempted, setAttempted] = useState(false);
@@ -1311,68 +1267,38 @@ function CreateViewComponent({
         setConfigurationError(null);
         setDefaults(response);
         setOptions(response.options);
-        if (
-          initialIdentityEnabled &&
-          !response.options.identity_edit.available
-        ) {
-          setConfigurationError(
-            c(
-              "Face transfer is unavailable because its local models are not ready.",
-            ),
-          );
+        setDefaultRecipeId(response.default_recipe_id);
+        if (!initialRemix && !draft) {
+          setSelectedTemplateId(response.default_recipe_id);
         }
         setValues((current) => {
-          const next = {
+          return {
             ...formFromDefaults(current, response),
             ...overridesRef.current,
           };
-          const framed =
-            initialIdentityEnabled && response.options.identity_edit.available
-              ? remapFraming(
-                  next,
-                  response.options.sizes,
-                  response.options.identity_edit.sizes,
-                )
-              : next;
-          if (!initialIdentityEnabled || !framed.tiledRedrawEnabled) {
-            return framed;
-          }
-          const compatible = response.options.enhancement?.presets.find(
-            (preset) => preset.id === "seedvr2-blend",
-          );
-          return compatible
-            ? {
-                ...framed,
-                ...generationFormFromEnhancement(compatible.settings),
-              }
-            : {
-                ...framed,
-                enhancementPreset: "custom",
-                enhancementRevision: "",
-                tiledRedrawEnabled: false,
-                colorMatchEnabled: false,
-              };
         });
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
           setConfigurationError(
             c("Could not load {surface} configuration: {error}", {
-              surface: c(mode === "face-transfer" ? "Face transfer" : "Studio"),
+              surface: c("Studio"),
               error: errorMessage(error),
             }),
           );
         }
       });
     return () => controller.abort();
-  }, [mode, c]);
+  }, [c]);
 
   useEffect(() => {
-    if (mode !== "generation") return;
     const controller = new AbortController();
     api
       .templates(controller.signal)
-      .then((response) => setTemplates(response.templates))
+      .then((response) => {
+        setTemplates(response.templates);
+        setDefaultRecipeId(response.default_recipe_id);
+      })
       .catch((error) => {
         if (!controller.signal.aborted) {
           onNotify({
@@ -1384,7 +1310,7 @@ function CreateViewComponent({
         }
       });
     return () => controller.abort();
-  }, [mode, onNotify, c]);
+  }, [onNotify, c]);
 
   useEffect(() => {
     if (
@@ -1787,44 +1713,23 @@ function CreateViewComponent({
   const unusedStyles = styleItems.filter(
     (item) => !stack.some((entry) => entry.name === item.path),
   );
+  const triggerBuckets = stack.flatMap((entry) => {
+    const item = semanticItemsByPath.get(entry.name);
+    return item?.trigger_words?.length ? [{ entry, item }] : [];
+  });
   const controlGroups = groupLoraItems(controlItems, locale);
   const imageControlGroups = groupLoraItems(imageControlItems, locale);
 
-  const setRequiredPromptTrigger = (
-    item: LoraCollectionItem | undefined,
-    nextTrigger?: string,
-  ) => {
-    if (item?.trigger_policy !== "required_one") return;
-    let prompt = values.prompt;
-    const currentTrigger = selectedPromptTrigger(item, prompt);
-    if (currentTrigger && currentTrigger !== nextTrigger) {
-      prompt = removePromptTrigger(prompt, currentTrigger);
-    }
-    if (nextTrigger) {
-      prompt = addPromptTrigger(prompt, nextTrigger);
-    }
-    if (prompt !== values.prompt) setField("prompt", prompt);
+  const setLoraTriggers = (path: string, triggers: string[]) => {
+    setLoras((current) =>
+      current.map((entry) =>
+        entry.name === path ? { ...entry, triggers } : entry,
+      ),
+    );
   };
 
   const setCharacter = (path: string) => {
     const selected = characterItems.find((item) => item.path === path);
-    const previous = selectedCharacter
-      ? semanticItemsByPath.get(selectedCharacter.name)
-      : undefined;
-    let prompt = values.prompt;
-    if (previous?.trigger_policy === "required_one") {
-      const previousTrigger = selectedPromptTrigger(previous, prompt);
-      if (previousTrigger) {
-        prompt = removePromptTrigger(prompt, previousTrigger);
-      }
-    }
-    if (
-      selected?.trigger_policy === "required_one" &&
-      selected.trigger_words?.[0]
-    ) {
-      prompt = addPromptTrigger(prompt, selected.trigger_words[0]);
-    }
-    if (prompt !== values.prompt) setField("prompt", prompt);
     setLoras((current) => {
       const withoutCharacters = current.filter(
         (entry) => !characterPaths.has(entry.name),
@@ -1834,10 +1739,7 @@ function CreateViewComponent({
             {
               name: selected.path,
               strength: selected.default_strength,
-              ...(selected.trigger_policy === "required_one" &&
-              selected.trigger_words?.[0]
-                ? { trigger: selected.trigger_words[0] }
-                : {}),
+              triggers: initialLoraTriggers(selected),
             },
             ...withoutCharacters,
           ]
@@ -1846,14 +1748,6 @@ function CreateViewComponent({
   };
 
   const setSemanticStrength = (item: LoraCollectionItem, strength: number) => {
-    if (strength === 0) {
-      setRequiredPromptTrigger(item);
-    } else if (item.trigger_words?.[0]) {
-      setRequiredPromptTrigger(
-        item,
-        selectedPromptTrigger(item, values.prompt) ?? item.trigger_words[0],
-      );
-    }
     setLoras((current) => {
       const index = current.findIndex((entry) => entry.name === item.path);
       if (strength === 0) {
@@ -1880,9 +1774,7 @@ function CreateViewComponent({
         {
           name: item.path,
           strength,
-          ...(item.trigger_policy === "required_one" && item.trigger_words?.[0]
-            ? { trigger: item.trigger_words[0] }
-            : {}),
+          triggers: initialLoraTriggers(item),
         },
         ...current.slice(insertion),
       ];
@@ -1895,7 +1787,11 @@ function CreateViewComponent({
     }
     overridesRef.current = { prompt: values.prompt, seed: values.seed };
     setValues((current) => {
-      const next = formFromDefaults(current, defaults);
+      const next = {
+        ...formFromDefaults(current, defaults),
+        prompt: current.prompt,
+        seed: current.seed,
+      };
       const framed = identityEnabled
         ? remapFraming(next, standardSizes, identitySizes)
         : next;
@@ -1924,7 +1820,12 @@ function CreateViewComponent({
   const selectedTemplate =
     templates.find((template) => template.id === selectedTemplateId) ?? null;
   const selectedTemplateForm = selectedTemplate
-    ? formFromTemplate(INITIAL_GENERATION_FORM, selectedTemplate)
+    ? selectedTemplate.id === defaultRecipeId && defaults
+      ? {
+          ...formFromDefaults(INITIAL_GENERATION_FORM, defaults),
+          seed: restoredSeedRef.current ?? "random",
+        }
+      : formFromTemplate(INITIAL_GENERATION_FORM, selectedTemplate)
     : null;
   const templateDirty =
     selectedTemplateForm !== null &&
@@ -1948,18 +1849,10 @@ function CreateViewComponent({
       revealSettingsErrors();
       return null;
     }
-    // Backend recipe/default settings intentionally omit the composer's
-    // trigger selector. Persist the compiled literal in the recipe prompt so
-    // a multi-trigger choice round-trips without widening the API schema.
-    const prompt = compilePromptTriggers(
-      values.prompt,
-      values.loras,
-      semanticItemsByPath,
-    ).trim();
     return {
       name,
       description,
-      prompt,
+      prompt: values.prompt.trim(),
       ...settingsValidation.settings,
     };
   };
@@ -1973,7 +1866,13 @@ function CreateViewComponent({
     if (!template) {
       return;
     }
-    const templateValues = formFromTemplate(values, template);
+    const templateValues =
+      template.id === defaultRecipeId && defaults
+        ? {
+            ...formFromDefaults(values, defaults),
+            seed: restoredSeedRef.current ?? "random",
+          }
+        : formFromTemplate(values, template);
     let next = identityEnabled
       ? remapFraming(templateValues, standardSizes, identitySizes)
       : templateValues;
@@ -2089,7 +1988,10 @@ function CreateViewComponent({
   };
 
   const deleteTemplate = async () => {
-    if (!selectedTemplate) {
+    if (
+      !selectedTemplate ||
+      selectedTemplate.id === defaultRecipeId
+    ) {
       return;
     }
     setTemplateBusy(true);
@@ -2126,15 +2028,36 @@ function CreateViewComponent({
     }
     setTemplateBusy(true);
     try {
-      const response = await api.applyDefaults(settingsValidation.settings);
+      const response = await api.applyDefaults({
+        prompt: values.prompt.trim(),
+        ...settingsValidation.settings,
+      });
       setDefaults(response);
       setOptions(response.options);
+      setTemplates((current) =>
+        current.map((template) =>
+          template.id === response.default_recipe_id
+            ? {
+                ...template,
+                prompt: response.prompt,
+                params: response.params,
+                enhancement: response.enhancement,
+                output: {
+                  subdir: response.output.subdir,
+                  format: response.output.format,
+                },
+              }
+            : template,
+        ),
+      );
+      setDefaultRecipeId(response.default_recipe_id);
+      setSelectedTemplateId(response.default_recipe_id);
       setConfirmingTemplateAction(null);
       onNotify({
         tone: "success",
         title: c("Generation defaults updated"),
         description: c(
-          "New jobs and source renders now use these settings. A TOML backup was created.",
+          "New jobs and source renders now use the Default recipe.",
         ),
       });
     } catch (error) {
@@ -2152,17 +2075,7 @@ function CreateViewComponent({
     event.preventDefault();
     setAttempted(true);
     setSubmitError(null);
-    const nextValidation = validateGenerationForm(
-      {
-        ...generationValues,
-        prompt: compilePromptTriggers(
-          generationValues.prompt,
-          generationValues.loras,
-          semanticItemsByPath,
-        ),
-      },
-      locale,
-    );
+    const nextValidation = validateGenerationForm(generationValues, locale);
     if (!nextValidation.payload) {
       revealInvalidSettings(nextValidation.errors);
       window.requestAnimationFrame(() => {
@@ -2291,7 +2204,11 @@ function CreateViewComponent({
   const pinnedSeed =
     values.seed && values.seed !== "random" ? values.seed : null;
   const defaultForm = defaults
-    ? formFromDefaults(generationValues, defaults)
+    ? {
+        ...formFromDefaults(generationValues, defaults),
+        prompt: generationValues.prompt,
+        seed: generationValues.seed,
+      }
     : null;
   const modeDefaults =
     defaultForm && identityEnabled
@@ -2359,15 +2276,13 @@ function CreateViewComponent({
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = SETTINGS_GROUPS.filter((group) => {
     if (group === "blend") return false;
-    if (mode === "face-transfer") {
-      return (
-        group !== "character" &&
-        group !== "human" &&
-        group !== "image" &&
-        group !== "style"
-      );
+    if (group === "identity") return SHOW_IDENTITY_EDIT_IN_STUDIO;
+    if (
+      identityEnabled &&
+      ["character", "human", "image", "style"].includes(group)
+    ) {
+      return false;
     }
-    if (group === "identity") return false;
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return controlItems.length > 0;
     if (group === "image") return imageControlItems.length > 0;
@@ -2392,20 +2307,17 @@ function CreateViewComponent({
 
   return (
     <div className="view create-view">
-      <h1 className="sr-only">
-        {c(mode === "face-transfer" ? "Face transfer" : "Studio")}
-      </h1>
+      <h1 className="sr-only">{c("Studio")}</h1>
       <form
         className="composer"
         onSubmit={handleSubmit}
         noValidate
         ref={formRef}
       >
-        {mode === "generation" && (
-          <section
-            className={`recipe-bar${templateEditorOpen ? " is-editing" : ""}`}
-            aria-label={c("Generation recipes")}
-          >
+        <section
+          className={`recipe-bar${templateEditorOpen ? " is-editing" : ""}`}
+          aria-label={c("Generation recipes")}
+        >
             <div className="recipe-bar__identity">
               <span className="recipe-bar__mark">
                 <BookmarkPlus size={17} aria-hidden="true" />
@@ -2498,7 +2410,11 @@ function CreateViewComponent({
                         <button
                           type="button"
                           className="button button--secondary button--small"
-                          onClick={updateTemplate}
+                          onClick={
+                            selectedTemplate.id === defaultRecipeId
+                              ? applyAsDefaults
+                              : updateTemplate
+                          }
                           disabled={templateBusy || !templateDirty}
                         >
                           <Save size={15} aria-hidden="true" />
@@ -2532,16 +2448,21 @@ function CreateViewComponent({
                         <BookmarkPlus size={15} aria-hidden="true" />
                         {c("Save as")}
                       </button>
-                      <button
-                        type="button"
-                        className="button button--secondary button--small"
-                        onClick={() => setConfirmingTemplateAction("defaults")}
-                        disabled={templateBusy}
-                      >
-                        <Check size={15} aria-hidden="true" />
-                        {c("Make default")}
-                      </button>
-                      {selectedTemplate && (
+                      {selectedTemplate?.id !== defaultRecipeId && (
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={() =>
+                            setConfirmingTemplateAction("defaults")
+                          }
+                          disabled={templateBusy}
+                        >
+                          <Check size={15} aria-hidden="true" />
+                          {c("Make default")}
+                        </button>
+                      )}
+                      {selectedTemplate &&
+                        selectedTemplate.id !== defaultRecipeId && (
                         <button
                           type="button"
                           className="icon-button recipe-bar__delete"
@@ -2553,7 +2474,7 @@ function CreateViewComponent({
                         >
                           <Trash2 size={16} aria-hidden="true" />
                         </button>
-                      )}
+                        )}
                     </>
                   )}
                 </div>
@@ -2664,8 +2585,7 @@ function CreateViewComponent({
                 )}
               </div>
             )}
-          </section>
-        )}
+        </section>
 
         <section className="composer__canvas">
           {initialRemix && (
@@ -2738,6 +2658,91 @@ function CreateViewComponent({
               </button>
             }
           >
+            {triggerBuckets.length > 0 && (
+              <div
+                className="prompt-trigger-buckets"
+                aria-label={c("Automatic LoRA triggers")}
+              >
+                <div className="prompt-trigger-buckets__intro">
+                  <strong>{c("Automatic LoRA triggers")}</strong>
+                  <span>
+                    {c(
+                      "These prefixes are added only when you generate. Your prompt stays unchanged.",
+                    )}
+                  </span>
+                </div>
+                {triggerBuckets.map(({ entry, item }) => {
+                  const available = item.trigger_words ?? [];
+                  const active = entry.triggers.filter((trigger) =>
+                    available.includes(trigger),
+                  );
+                  return (
+                    <div className="prompt-trigger-bucket" key={entry.name}>
+                      <span className="prompt-trigger-bucket__label">
+                        {item.label}
+                      </span>
+                      {item.trigger_policy === "required_one" ? (
+                        available.length === 1 ? (
+                          <code>{available[0]}</code>
+                        ) : (
+                          <Select
+                            id={`prompt-trigger-${item.id}`}
+                            compact
+                            ariaLabel={c("Prompt concept for {label}", {
+                              label: item.label,
+                            })}
+                            value={active[0] ?? ""}
+                            onChange={(trigger) =>
+                              setLoraTriggers(entry.name, [trigger])
+                            }
+                            options={available.map((trigger) => ({
+                              value: trigger,
+                              label: trigger.split(",", 1)[0],
+                              hint: trigger,
+                            }))}
+                          />
+                        )
+                      ) : (
+                        <div className="prompt-trigger-bucket__options">
+                          {available.map((trigger) => {
+                            const enabled = active.includes(trigger);
+                            return (
+                              <button
+                                key={trigger}
+                                type="button"
+                                className="prompt-trigger-chip"
+                                aria-pressed={enabled}
+                                aria-label={c(
+                                  enabled
+                                    ? "Disable {trigger}"
+                                    : "Enable {trigger}",
+                                  { trigger },
+                                )}
+                                onClick={() =>
+                                  setLoraTriggers(
+                                    entry.name,
+                                    enabled
+                                      ? entry.triggers.filter(
+                                          (candidate) => candidate !== trigger,
+                                        )
+                                      : [...entry.triggers, trigger],
+                                  )
+                                }
+                              >
+                                {enabled && (
+                                  <Check size={12} aria-hidden="true" />
+                                )}
+                                {trigger}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div className="prompt-input">
               <textarea
                 id="prompt"
@@ -2749,15 +2754,9 @@ function CreateViewComponent({
                 onBlur={() => {
                   if (values.prompt.trim()) touch("prompt");
                 }}
-                placeholder={
-                  mode === "face-transfer"
-                    ? c(
-                        "Describe the portrait, clothing, lighting, and scene...",
-                      )
-                    : c(
-                        "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...",
-                      )
-                }
+                placeholder={c(
+                  "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...",
+                )}
                 aria-invalid={Boolean(promptError)}
                 aria-describedby={controlDescription("prompt", promptError)}
                 autoFocus
@@ -2807,8 +2806,7 @@ function CreateViewComponent({
                   submitting ||
                   identityBusy ||
                   defaults === null ||
-                  (mode === "face-transfer" &&
-                    !options?.identity_edit.available)
+                  (identityEnabled && !options?.identity_edit.available)
                 }
               >
                 {submitting ? (
@@ -2816,11 +2814,7 @@ function CreateViewComponent({
                 ) : (
                   <Sparkles size={17} aria-hidden="true" />
                 )}
-                {submitting
-                  ? c("Submitting…")
-                  : mode === "face-transfer"
-                    ? c("Transfer face")
-                    : c("Generate")}
+                {submitting ? c("Submitting…") : c("Generate")}
               </button>
             </div>
           </footer>
@@ -2828,22 +2822,12 @@ function CreateViewComponent({
 
         <aside
           className="composer__rail"
-          aria-label={
-            mode === "face-transfer"
-              ? c("Face transfer settings")
-              : c("Generation settings")
-          }
+          aria-label={c("Generation settings")}
         >
           <div className="inspector-heading">
             <div>
-              <span>
-                {c(mode === "face-transfer" ? "Face transfer" : "Studio")}
-              </span>
-              <h2>
-                {mode === "face-transfer"
-                  ? c("Transfer setup")
-                  : c("Generation setup")}
-              </h2>
+              <span>{c("Studio")}</span>
+              <h2>{c("Generation setup")}</h2>
             </div>
             <button
               type="button"
@@ -3375,8 +3359,7 @@ function CreateViewComponent({
                 </div>
               </SettingsSection>
 
-              {mode === "generation" && (
-                <SettingsSection
+              <SettingsSection
                   id="settings-style"
                   title={c("Style")}
                   summary={styleSummary}
@@ -3413,17 +3396,6 @@ function CreateViewComponent({
                         {styleStack.map((entry) => {
                           const item = semanticItemsByPath.get(entry.name);
                           const metadataHint = item?.guidance;
-                          const requiredTriggers =
-                            item?.trigger_policy === "required_one"
-                              ? (item.trigger_words ?? [])
-                              : [];
-                          const activeTrigger = item
-                            ? ((entry.trigger &&
-                              requiredTriggers.includes(entry.trigger)
-                                ? entry.trigger
-                                : selectedPromptTrigger(item, values.prompt)) ??
-                              requiredTriggers[0])
-                            : undefined;
                           return (
                             <div className="lora-row" key={entry.name}>
                               <div className="lora-row__head">
@@ -3465,56 +3437,19 @@ function CreateViewComponent({
                                     aria-label={c("Remove {label}", {
                                       label: item?.label ?? entry.name,
                                     })}
-                                    onClick={() => {
-                                      setRequiredPromptTrigger(item);
+                                    onClick={() =>
                                       setLoras((current) =>
                                         current.filter(
                                           (candidate) =>
                                             candidate.name !== entry.name,
                                         ),
-                                      );
-                                    }}
+                                      )
+                                    }
                                   >
                                     <X size={15} aria-hidden="true" />
                                   </button>
                                 </Tooltip>
                               </div>
-                              {item && requiredTriggers.length === 1 && (
-                                <p className="lora-row__trigger">
-                                  {c("Automatic prompt trigger:")}{" "}
-                                  <code>{requiredTriggers[0]}</code>
-                                </p>
-                              )}
-                              {item && requiredTriggers.length > 1 && (
-                                <div className="lora-row__trigger-select">
-                                  <span>{c("Prompt concept")}</span>
-                                  <Select
-                                    id={`lora-trigger-${item.id}`}
-                                    compact
-                                    ariaLabel={c("Prompt concept for {label}", {
-                                      label: item.label,
-                                    })}
-                                    value={activeTrigger ?? ""}
-                                    onChange={(trigger) => {
-                                      setRequiredPromptTrigger(item, trigger);
-                                      setLoras((current) =>
-                                        current.map((candidate) =>
-                                          candidate.name === entry.name
-                                            ? { ...candidate, trigger }
-                                            : candidate,
-                                        ),
-                                      );
-                                    }}
-                                    options={requiredTriggers.map(
-                                      (trigger) => ({
-                                        value: trigger,
-                                        label: trigger.split(",", 1)[0],
-                                        hint: trigger,
-                                      }),
-                                    )}
-                                  />
-                                </div>
-                              )}
                               <input
                                 className="slider"
                                 type="range"
@@ -3552,24 +3487,12 @@ function CreateViewComponent({
                                   (item) => item.path === path,
                                 );
                                 if (selected) {
-                                  if (selected.trigger_words?.[0]) {
-                                    setRequiredPromptTrigger(
-                                      selected,
-                                      selected.trigger_words[0],
-                                    );
-                                  }
                                   setLoras((current) => [
                                     ...current,
                                     {
                                       name: selected.path,
                                       strength: selected.default_strength,
-                                      ...(selected.trigger_policy ===
-                                        "required_one" &&
-                                      selected.trigger_words?.[0]
-                                        ? {
-                                            trigger: selected.trigger_words[0],
-                                          }
-                                        : {}),
+                                      triggers: initialLoraTriggers(selected),
                                     },
                                   ]);
                                 }
@@ -3585,9 +3508,8 @@ function CreateViewComponent({
                     </Field>
                   </div>
                 </SettingsSection>
-              )}
 
-              {mode === "generation" && characterItems.length > 0 && (
+              {characterItems.length > 0 && (
                 <SettingsSection
                   id="settings-character"
                   title={c("Character")}
@@ -3626,7 +3548,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {mode === "generation" && controlItems.length > 0 && (
+              {controlItems.length > 0 && (
                 <SettingsSection
                   id="settings-human"
                   title={c("Human controls")}
@@ -3645,7 +3567,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {mode === "generation" && imageControlItems.length > 0 && (
+              {imageControlItems.length > 0 && (
                 <SettingsSection
                   id="settings-image"
                   title={c("Image")}
@@ -3664,20 +3586,44 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {mode === "face-transfer" && (
+              {SHOW_IDENTITY_EDIT_IN_STUDIO && (
                 <SettingsSection
                   id="settings-identity"
-                  title={c("References")}
+                  title={c("Identity Edit")}
                   summary={
-                    identityInputs.subject.reference
-                      ? c("Subject ready")
-                      : c("Subject required")
+                    identityEnabled
+                      ? identityInputs.subject.reference
+                        ? c("Subject ready")
+                        : c("Subject required")
+                      : c("Off")
                   }
                   open={openSettings.has("identity")}
                   onToggle={() => toggleSettings("identity")}
                 >
                   <div className="advanced-grid">
-                    {options?.identity_edit.available ? (
+                    <Field
+                      id="identity-enabled"
+                      label={c("Identity Edit")}
+                      inline
+                      className="field--wide"
+                    >
+                      <label
+                        className="field__switch"
+                        htmlFor="identity-enabled"
+                      >
+                        <input
+                          id="identity-enabled"
+                          type="checkbox"
+                          checked={identityEnabled}
+                          disabled={!options?.identity_edit.available}
+                          onChange={(event) =>
+                            setIdentityEnabled(event.target.checked)
+                          }
+                        />
+                        <span>{c(identityEnabled ? "On" : "Off")}</span>
+                      </label>
+                    </Field>
+                    {identityEnabled && options?.identity_edit.available ? (
                       <div className="identity-inputs field--wide">
                         <p>
                           {c(
@@ -3731,13 +3677,13 @@ function CreateViewComponent({
                           onClear={() => clearIdentityFile("scene")}
                         />
                       </div>
-                    ) : (
+                    ) : identityEnabled ? (
                       <p className="identity-inputs__error field--wide">
                         {c(
                           "The required local face-transfer models are unavailable.",
                         )}
                       </p>
-                    )}
+                    ) : null}
                   </div>
                 </SettingsSection>
               )}
@@ -3745,7 +3691,7 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-sampling"
                 title={c("Sampling")}
-                summary={`${c("{count} steps", { count: stepsValue })} · ${values.negativePrompt.trim() ? `${values.negativePrompt.trim()} · ` : ""}CFG ${values.cfg || c("loading")} · ${guidanceSummary}`}
+                summary={`${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}
                 open={openSettings.has("sampling")}
                 onToggle={() => toggleSettings("sampling")}
               >
@@ -3785,6 +3731,31 @@ function CreateViewComponent({
                         value: scheduler,
                         label: scheduler,
                       }))}
+                    />
+                  </Field>
+                  <Field
+                    id="cfg"
+                    label="CFG"
+                    inline
+                    error={displayedError("cfg")}
+                    hint={c("Must be 1 when negative guidance is enabled.")}
+                  >
+                    <input
+                      id="cfg"
+                      type="number"
+                      inputMode="decimal"
+                      min="0.01"
+                      step="0.1"
+                      value={values.cfg}
+                      onChange={(event) => setField("cfg", event.target.value)}
+                      onBlur={() => touch("cfg")}
+                      placeholder={c("Required")}
+                      aria-invalid={Boolean(displayedError("cfg"))}
+                      aria-describedby={controlDescription(
+                        "cfg",
+                        displayedError("cfg"),
+                        c("Must be 1 when negative guidance is enabled."),
+                      )}
                     />
                   </Field>
                 </div>
@@ -3827,30 +3798,24 @@ function CreateViewComponent({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setField("seed", "random")}
+                      onClick={() => {
+                        restoredSeedRef.current = null;
+                        setField("seed", "random");
+                      }}
                     >
                       {c("Randomize")}
                     </button>
                   </p>
                 )}
-                <fieldset className="control-group field--wide">
-                  <legend>
-                    {c("Negative prompt")}
-                    <Tooltip
-                      label={c(
-                        "What to steer away from, and how hard. The prompt is only applied when CFG is above 1 or negative guidance has a strength.",
-                      )}
-                      placement="top"
-                    >
-                      <button
-                        type="button"
-                        className="field__info"
-                        aria-label={c("About negative prompting")}
-                      >
-                        <Info size={13} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
-                  </legend>
+              </SettingsSection>
+
+              <SettingsSection
+                id="settings-negative"
+                title={c("Negative prompt")}
+                summary={`${c(values.negativePrompt.trim() ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`}
+                open={openSettings.has("negative")}
+                onToggle={() => toggleSettings("negative")}
+              >
                   <div className="advanced-grid">
                     <Field
                       id="negative-prompt"
@@ -3874,34 +3839,6 @@ function CreateViewComponent({
                         aria-describedby={controlDescription(
                           "negative-prompt",
                           displayedError("negativePrompt"),
-                        )}
-                      />
-                    </Field>
-
-                    <Field
-                      id="cfg"
-                      label="CFG"
-                      inline
-                      error={displayedError("cfg")}
-                      hint={c("Must be 1 when negative guidance is enabled.")}
-                    >
-                      <input
-                        id="cfg"
-                        type="number"
-                        inputMode="decimal"
-                        min="0.01"
-                        step="0.1"
-                        value={values.cfg}
-                        onChange={(event) =>
-                          setField("cfg", event.target.value)
-                        }
-                        onBlur={() => touch("cfg")}
-                        placeholder={c("Required")}
-                        aria-invalid={Boolean(displayedError("cfg"))}
-                        aria-describedby={controlDescription(
-                          "cfg",
-                          displayedError("cfg"),
-                          c("Must be 1 when negative guidance is enabled."),
                         )}
                       />
                     </Field>
@@ -3979,7 +3916,6 @@ function CreateViewComponent({
                       />
                     </Field>
                   </div>
-                </fieldset>
               </SettingsSection>
 
               <SettingsSection
@@ -4195,7 +4131,6 @@ function serviceWarningVisible(status: ServiceStatus | null): boolean {
 export const CreateView = memo(
   CreateViewComponent,
   (previous, next) =>
-    previous.mode === next.mode &&
     serviceWarningVisible(previous.status) ===
       serviceWarningVisible(next.status) &&
     Boolean(previous.statusError) === Boolean(next.statusError) &&

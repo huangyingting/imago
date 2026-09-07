@@ -22,13 +22,13 @@ describe("Studio draft storage", () => {
     const draft = {
       templateId: "saved-recipe",
       values: {
-        prompt: `${trigger}, A quiet street`,
+        prompt: "A quiet street",
         negativePrompt: "",
         cfg: "",
         loras: [{
           name: "styles/krea2-voyespy__v1.0.0.safetensors",
           strength: -0.75,
-          trigger,
+          triggers: [trigger],
         }],
       },
     };
