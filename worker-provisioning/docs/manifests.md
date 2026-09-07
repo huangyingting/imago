@@ -78,7 +78,8 @@ unvalidated ad hoc field.
 
 ### Schema
 
-The supported format is version 1 with separate model and LoRA lists:
+The supported format is version 1 with separate model, LoRA, and LoRA catalog
+file lists:
 
 ```yaml
 model_manifest_version: 1
@@ -92,6 +93,10 @@ comfyui_model_assets:
     authentication: civitai  # optional
 comfyui_lora_assets:
   - ...
+comfyui_lora_catalog_files:
+  - name: Human-readable catalog file
+    source: lora-catalog/collection/.krea2-collection.json
+    destination: loras/collection/.krea2-collection.json
 ```
 
 Every asset requires:
@@ -108,9 +113,15 @@ Every asset requires:
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-Current inventory contains 11 model assets and one LoRA. Together they require
-92,171,605,084 bytes (about 85.8 GiB), excluding `.part` files, Git checkouts,
-virtual environments, caches, and application output.
+Current inventory contains 11 model assets and four LoRAs. Together they
+require 92,857,371,804 bytes (about 86.5 GiB), excluding `.part` files, Git
+checkouts, virtual environments, caches, and application output.
+
+LoRA catalog files are small, versioned deployment assets. Their source and
+destination must remain relative, traversal-free paths under `lora-catalog/`
+and `loras/`, respectively. Provisioning installs them only after all binary
+assets have passed size and SHA-256 verification, so Krea2 never observes a
+new collection that points at incomplete first-deploy downloads.
 
 ### Authentication contract
 
@@ -175,7 +186,8 @@ way to claim a production worker is complete.
 6. Update expected entries/counts and total storage documentation.
 7. Test a fresh download and an interrupted `.part` resume.
 8. Test existing-valid reuse and existing-invalid replacement.
-9. Start ComfyUI and the consuming node/pipeline to verify semantic
+9. Add or update the collection sidecars when the LoRA is user-selectable.
+10. Start ComfyUI and the consuming node/pipeline to verify semantic
    compatibility; checksum correctness does not prove the file is the right
    model for the application.
 

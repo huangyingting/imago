@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "independent-characters",
+  "label": "Characters",
+  "kind": "character",
+  "selection": "single",
+  "description": "Probe-verified independent character adapters, with one active character at a time.",
+  "items": [
+    {
+      "id": "nana-ming-zhu",
+      "label": "Nana: Ming Zhu",
+      "path": "nana-ming-zhu__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Character adapter for Nana: Ming Zhu.",
+      "default_strength": 0.85,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "zixuan-golden-magnolia",
+      "label": "Zixuan: Golden Magnolia",
+      "path": "zixuan-golden-magnolia__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Character adapter for Zixuan: Golden Magnolia.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "bss-mila",
+      "label": "BSS Mila",
+      "path": "bss-mila__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Character adapter for BSS Mila.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    }
+  ],
+  "category": "Characters"
+}

@@ -106,8 +106,9 @@ Nana: Ming Zhu (0.85), Zixuan: Golden Magnolia (1.0), and BSS Mila (1.0).
 The probe varies seed, angle, expression, framing, clothing, setting, and light
 while preserving a shared no-character base for each scenario. Metadata records
 each exact source version, full SHA-256, trigger requirements, and probe-tested
-strength. BSS Mila is restricted to non-commercial use, requires credit, and
-does not permit derivatives.
+strength. Their `independent-characters` collection and weights are installed
+automatically by worker provisioning. BSS Mila is restricted to non-commercial
+use, requires credit, and does not permit derivatives.
 
 ### Human controls
 
