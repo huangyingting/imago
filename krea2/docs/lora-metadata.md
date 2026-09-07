@@ -100,12 +100,14 @@ by full SHA-256. Every character has one required name trigger in
 uses 1.0 in showcase images, and warns that values above 2.0 can visibly
 distort faces.
 
-Two independent character adapters from Civitai are also enabled after a
+Three independent character adapters from Civitai are also enabled after a
 matched ten-scenario identity probe with Atmospheric photography at 0.5:
-Nana: Ming Zhu (0.85) and Zixuan: Golden Magnolia (1.0). The probe varies
-seed, angle, expression, framing, clothing, setting, and light while preserving
-a shared no-character base for each scenario. Metadata records each exact
-source version, full SHA-256, trigger requirements, and probe-tested strength.
+Nana: Ming Zhu (0.85), Zixuan: Golden Magnolia (1.0), and BSS Mila (1.0).
+The probe varies seed, angle, expression, framing, clothing, setting, and light
+while preserving a shared no-character base for each scenario. Metadata records
+each exact source version, full SHA-256, trigger requirements, and probe-tested
+strength. BSS Mila is restricted to non-commercial use, requires credit, and
+does not permit derivatives.
 
 ### Human controls
 
