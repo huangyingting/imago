@@ -1317,16 +1317,17 @@ output folder. **Save as** replaces the recipe toolbar with an inline name
 field; description is available on demand, Enter saves, and Escape cancels
 without changing the canvas. Failed saves keep the entered name and description.
 Saving or cancelling returns focus to **Save as**.
-**Update** appears only after a selected recipe has changed; delete and
-**Make default** both use inline confirmation rather than surprise actions.
-The protected **Default** recipe cannot be renamed or deleted. **Make default**
-atomically copies the current validated prompt and generation settings into
-that record, so the next submitted job or source/theme render uses them without
-rewriting TOML or restarting the service. TOML retains operational settings and
-the stable `default-recipe-id`; source paths, state, device/API settings, and
-source/theme output layout never become recipe data. Recipes themselves live in
-`state-dir/generation-templates.json`, written via a sibling temporary file,
-because they are user data rather than service topology.
+**Update** appears only after a selected recipe has changed; delete and **Use as
+starter** both use inline confirmation rather than surprise actions. The
+built-in **Starter** recipe is the editable starting point for new work: its
+identity cannot be renamed or deleted, but its complete settings can be updated.
+**Use as starter** atomically copies the current validated prompt and generation
+settings into that record, so the next submitted job or source/theme render uses
+them without rewriting TOML or restarting the service. TOML retains operational
+settings and the stable internal `default-recipe-id`; source paths, state,
+device/API settings, and source/theme output layout never become recipe data.
+Recipes themselves live in `state-dir/generation-templates.json`, written via a
+sibling temporary file, because they are user data rather than service topology.
 
 Gallery and Label start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
@@ -1535,12 +1536,12 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Return the protected Default recipe plus deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
-| `PUT /v1/defaults` | Atomically replace the protected Default recipe and update live defaults for subsequent submitted and source/theme renders without rewriting TOML |
+| `GET /v1/defaults` | Return the built-in startup recipe plus deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
+| `PUT /v1/defaults` | Atomically replace the built-in startup recipe and update live defaults for subsequent submitted and source/theme renders without rewriting TOML |
 | `GET /v1/templates` | List recipes and the stable `default_recipe_id` under the state directory |
 | `POST /v1/templates` | Save a named recipe containing an optional prompt and a complete validated generation setup |
 | `PUT /v1/templates/{id}` | Replace a non-default recipe while retaining its stable id and creation timestamp |
-| `DELETE /v1/templates/{id}` | Delete a named non-default recipe; the Default recipe is protected |
+| `DELETE /v1/templates/{id}` | Delete a named non-default recipe; the built-in startup recipe is protected |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
