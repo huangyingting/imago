@@ -1,5 +1,6 @@
 """Regression checks for the Azure worker RAID contract."""
 
+import json
 from pathlib import Path
 import unittest
 
@@ -44,6 +45,18 @@ MODEL_DOWNLOAD_TASKS = (
     ROOT / "ansible" / "tasks" / "download-model.yml"
 ).read_text()
 MODEL_MANIFEST = (ROOT / "models.yml").read_text()
+INDEPENDENT_CHARACTER_COLLECTION_PATH = (
+    ROOT
+    / "lora-catalog"
+    / "independent-characters"
+    / ".krea2-collection.json"
+)
+INDEPENDENT_CHARACTER_METADATA_PATH = (
+    ROOT
+    / "lora-catalog"
+    / "independent-characters"
+    / ".krea2-metadata.json"
+)
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 AIID_DEPLOY = (ROOT / "infra" / "deploy-aiid.ps1").read_text()
@@ -542,7 +555,13 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/4xNomosWebPhoto_RealPLKSR.pth",
             "upscale_models/1xSkinContrast-High-SuperUltraCompact.pth",
             "upscale_models/4x-ClearRealityV1.pth",
-            "loras/atmospheric photography.safetensors",
+            "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+            "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
+            (
+                "loras/independent-characters/"
+                "zixuan-golden-magnolia__v1.0.0.safetensors"
+            ),
+            "loras/independent-characters/bss-mila__v1.0.0.safetensors",
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
@@ -553,13 +572,69 @@ class RaidContractTests(unittest.TestCase):
             "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 12)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 12)
+        self.assertIn("models/3207721?fileId=3089269", MODEL_MANIFEST)
+        self.assertIn("models/3204122?fileId=3085557", MODEL_MANIFEST)
+        self.assertIn("models/3087625?fileId=2967472", MODEL_MANIFEST)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 15)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 15)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
             'loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"',
             MODEL_TASKS,
+        )
+
+    def test_independent_character_catalog_is_installed_after_weights(self):
+        collection = json.loads(INDEPENDENT_CHARACTER_COLLECTION_PATH.read_text())
+        metadata = json.loads(INDEPENDENT_CHARACTER_METADATA_PATH.read_text())
+        expected_ids = {
+            "nana-ming-zhu",
+            "zixuan-golden-magnolia",
+            "bss-mila",
+        }
+
+        self.assertEqual(collection["id"], "independent-characters")
+        self.assertEqual(metadata["collection"], "independent-characters")
+        self.assertEqual(collection["kind"], "character")
+        self.assertEqual(collection["selection"], "single")
+        self.assertEqual(
+            {item["id"] for item in collection["items"]},
+            expected_ids,
+        )
+        self.assertEqual(
+            {item["id"] for item in metadata["items"]},
+            expected_ids,
+        )
+        for item in collection["items"]:
+            destination = f"loras/independent-characters/{item['path']}"
+            self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
+            source = next(
+                source
+                for source in metadata["items"]
+                if source["id"] == item["id"]
+            )
+            self.assertIn(source["source"]["sha256"], MODEL_MANIFEST)
+
+        mila = next(item for item in metadata["items"] if item["id"] == "bss-mila")
+        self.assertIn("Non-commercial use only", mila["guidance"])
+        self.assertIn("credit is required", mila["guidance"])
+        self.assertIn("derivatives are not allowed", mila["guidance"])
+        self.assertIn("comfyui_lora_catalog_files is sequence", MODEL_TASKS)
+        self.assertIn(
+            "Install verified LoRA catalog files",
+            MODEL_TASKS,
+        )
+        self.assertLess(
+            MODEL_TASKS.index("Install pinned ComfyUI model assets"),
+            MODEL_TASKS.index("Install verified LoRA catalog files"),
+        )
+        self.assertIn(
+            "lora-catalog/independent-characters/.krea2-collection.json",
+            MODEL_MANIFEST,
+        )
+        self.assertIn(
+            "lora-catalog/independent-characters/.krea2-metadata.json",
+            MODEL_MANIFEST,
         )
 
     def test_model_downloads_are_resumable_verified_and_atomic(self):

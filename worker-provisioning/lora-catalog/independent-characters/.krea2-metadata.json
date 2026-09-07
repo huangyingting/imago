@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "collection": "independent-characters",
+  "items": [
+    {
+      "id": "nana-ming-zhu",
+      "trigger_words": [
+        "asian female"
+      ],
+      "guidance": "Use strength 0.85; identity was probe-verified with Atmospheric 0.5.",
+      "source": {
+        "url": "https://civitai.com/models/2770536?modelVersionId=3207721",
+        "sha256": "cb7bc7b41a7cd2037f9e9cacf561f9082e8a9cd891342b962ece58378ded7dd3",
+        "original_filename": "Krea_ 2_Nana_epoch_9.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Nana：明珠",
+          "description": "Nana：明珠角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 0.85；已搭配氛围摄影 0.5 完成身份一致性测试。"
+        }
+      }
+    },
+    {
+      "id": "zixuan-golden-magnolia",
+      "trigger_words": [
+        "zixuan",
+        "asian female",
+        "adult chinese female"
+      ],
+      "guidance": "Use strength 1.0; identity was probe-verified with Atmospheric 0.5.",
+      "source": {
+        "url": "https://civitai.com/models/2838715?modelVersionId=3204122",
+        "sha256": "93d18e47605c699baaa3a3d48512e7c22a0739bc31561344cc7b76cbad60c6ea",
+        "original_filename": "Krea_2_Zixuan (子萱).safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "子萱：金玉兰",
+          "description": "子萱：金玉兰角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0；已搭配氛围摄影 0.5 完成身份一致性测试。"
+        }
+      }
+    },
+    {
+      "id": "bss-mila",
+      "trigger_words": [
+        "1oandve"
+      ],
+      "guidance": "Use strength 1.0. Non-commercial use only; credit is required and derivatives are not allowed.",
+      "source": {
+        "url": "https://civitai.com/models/2745079?modelVersionId=3087625",
+        "sha256": "b9045836e216930d5a9192b0f4464c09852c8a239db929d5a0250f420b8c8e7e",
+        "original_filename": "C5467432VFW0Y7ENRAK07R8CD0.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "BSS Mila",
+          "description": "BSS Mila 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0。仅限非商业使用，必须署名，禁止衍生。"
+        }
+      }
+    }
+  ],
+  "translations": {
+    "zh-CN": {
+      "label": "角色",
+      "category": "角色",
+      "description": "经一致性测试的独立具名角色适配器，每次启用一个角色。"
+    }
+  }
+}

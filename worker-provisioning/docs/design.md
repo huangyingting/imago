@@ -201,11 +201,12 @@ recovery behavior.
 8. Git updates do not force-reset local changes.
 9. ComfyUI listens only on loopback; public 8080 is not opened.
 10. Caddy cannot start until an operator supplies a Caddyfile.
-11. Krea2Pipe's application-owned installer is the final imported task.
-12. A newly installed NVIDIA driver is verified only after reboot; a deferred
+11. LoRA collection sidecars are published only after their weights verify.
+12. Krea2Pipe's application-owned installer is the final imported task.
+13. A newly installed NVIDIA driver is verified only after reboot; a deferred
     reboot ends the play before storage/application work continues.
-13. SSH port 22 is disabled and port 22222 is verified during first boot.
-14. Data disks detach rather than delete when the VM is removed.
+14. SSH port 22 is disabled and port 22222 is verified during first boot.
+15. Data disks detach rather than delete when the VM is removed.
 
 ## Non-goals
 

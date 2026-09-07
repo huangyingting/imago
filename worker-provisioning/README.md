@@ -11,7 +11,8 @@ It stays separate from the application and monitor so each has one owner:
   installer runs as the final provisioning step.
 - `custom-nodes.yml` records custom-node repository URLs and destination names.
 - `models.yml` records model URLs, destinations, exact sizes, and SHA-256
-  checksums. Model binaries do not belong in Git.
+  checksums. Versioned LoRA sidecars live under `lora-catalog/`; model binaries
+  do not belong in Git.
 
 Bicep creates only Azure resources and the minimum first-boot SSH bootstrap.
 All normal guest packages and applications belong in Ansible. The template
@@ -241,15 +242,16 @@ The playbook also installs:
   repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-- Twelve pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
+- Fifteen pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
   Krea 2 Turbo BF16 in `diffusion_models`, the Qwen image VAE in `vae`, Qwen3-VL
   4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
   image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
-  and FP16 VAE files in `SEEDVR2`. The Atmospheric Photography Krea 2 LoRA is
-  stored as `/data/ComfyUI/models/loras/atmospheric photography.safetensors`.
-  Together they require 92,171,605,084 bytes (about 85.8 GiB), excluding
-  temporary and application files. The SeedVR2 files are ready for the current
-  `ComfyUI-SeedVR2_VideoUpscaler` checkout.
+  and FP16 VAE files in `SEEDVR2`. Atmospheric Photography is installed under
+  `loras/styles`; Nana: Ming Zhu, Zixuan: Golden Magnolia, and BSS Mila are
+  installed with their versioned collection sidecars under
+  `loras/independent-characters`. Together they require 92,857,371,804 bytes
+  (about 86.5 GiB), excluding temporary and application files. The SeedVR2
+  files are ready for the current `ComfyUI-SeedVR2_VideoUpscaler` checkout.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
 Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
