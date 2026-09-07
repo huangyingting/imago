@@ -210,7 +210,7 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--default-recipe-id",
         default=d.default_recipe_id,
-        help="stable ID of the protected Default generation recipe",
+        help="stable internal ID of the immutable Original generation recipe",
     )
     g.add_argument("--identity-edit", action="store_true",
                    help="enable the Identity Edit layer; requires edit-subject-image")
@@ -1579,7 +1579,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 except (InvalidTemplateRequest, OSError, ValueError) as exc:
                     raise SystemExit(
-                        f"default recipe unavailable: {exc}"
+                        f"startup recipe unavailable: {exc}"
                     ) from exc
             submitted_jobs: jobs.SubmittedJobQueue | None = None
             if runtime is not None:

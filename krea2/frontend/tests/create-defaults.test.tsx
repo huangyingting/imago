@@ -49,6 +49,7 @@ const OPTIONS: ComposerOptions = {
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
+  original_recipe_id: "default",
   prompt: "",
   params: {
     seed: 12_345,
@@ -136,6 +137,7 @@ describe("CreateView defaults", () => {
       templates: [],
       total: 0,
       default_recipe_id: "default",
+      original_recipe_id: "default",
     });
     const notify = vi.fn();
     const accepted = vi.fn();

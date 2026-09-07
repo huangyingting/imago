@@ -34,6 +34,7 @@ const COUNTS: JobCounts = {
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
+  original_recipe_id: "default",
   prompt: "",
   params: {
     seed: 1,
