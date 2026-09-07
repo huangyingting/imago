@@ -107,9 +107,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Recipe deleted": "配方已删除",
   "{name} was removed.": "已移除 {name}。",
   "Could not delete recipe": "无法删除配方",
-  "Generation defaults updated": "生成默认设置已更新",
-  "New jobs and source renders now use the Default recipe.":
-    "新任务和来源渲染现在会使用 Default 配方。",
+  "Starter recipe updated": "起始配方已更新",
+  "New jobs and source renders now use the Starter recipe.":
+    "新任务和来源渲染现在会使用起始配方。",
   "Could not update defaults": "无法更新默认设置",
   "Wait for the reference images to finish preparing.":
     "请等待参考图处理完成。",
@@ -171,6 +171,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Recipe: "配方",
   "Choose recipe": "选择配方",
   "Saved recipe": "已保存配方",
+  Starter: "起始配方",
   Modified: "已修改",
   Temporary: "临时配置",
   Revert: "恢复",
@@ -182,7 +183,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Update: "更新",
   "Save as": "另存为",
   "{name} copy": "{name} 副本",
-  "Make default": "设为默认",
+  "Use as starter": "设为起始配方",
   "Delete {name}": "删除 {name}",
   "Save recipe": "保存配方",
   "Recipe name": "配方名称",
@@ -1820,6 +1821,8 @@ function CreateViewComponent({
 
   const selectedTemplate =
     templates.find((template) => template.id === selectedTemplateId) ?? null;
+  const templateDisplayName = (template: GenerationTemplate) =>
+    template.id === defaultRecipeId ? c("Starter") : template.name;
   const selectedTemplateForm = selectedTemplate
     ? selectedTemplate.id === defaultRecipeId && defaults
       ? {
@@ -2056,9 +2059,9 @@ function CreateViewComponent({
       setConfirmingTemplateAction(null);
       onNotify({
         tone: "success",
-        title: c("Generation defaults updated"),
+        title: c("Starter recipe updated"),
         description: c(
-          "New jobs and source renders now use the Default recipe.",
+          "New jobs and source renders now use the Starter recipe.",
         ),
       });
     } catch (error) {
@@ -2345,7 +2348,7 @@ function CreateViewComponent({
                     placeholder={c("Choose recipe")}
                     options={templates.map((template) => ({
                       value: template.id,
-                      label: template.name,
+                      label: templateDisplayName(template),
                       hint: template.description || c("Saved recipe"),
                     }))}
                   />
@@ -2440,7 +2443,8 @@ function CreateViewComponent({
                           setTemplateName(
                             selectedTemplate
                               ? c("{name} copy", {
-                                  name: selectedTemplate.name.slice(0, 75),
+                                  name: templateDisplayName(selectedTemplate)
+                                    .slice(0, 75),
                                 })
                               : "",
                           );
@@ -2468,7 +2472,7 @@ function CreateViewComponent({
                           disabled={templateBusy}
                         >
                           <Check size={15} aria-hidden="true" />
-                          {c("Make default")}
+                          {c("Use as starter")}
                         </button>
                       )}
                       {selectedTemplate &&
