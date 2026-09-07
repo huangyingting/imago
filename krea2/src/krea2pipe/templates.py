@@ -14,10 +14,12 @@ from typing import Any
 
 from .jobs import (
     InvalidJobRequest,
+    JobEnhancement,
     JobParameters,
-    normalize_output_subdir,
+    normalize_job_output,
 )
 from .sampling import SAMPLERS, SCHEDULERS
+from .workflow import WorkflowConfig
 
 MAX_TEMPLATES = 100
 MAX_TEMPLATE_NAME = 80
@@ -77,16 +79,23 @@ def _text(
 
 def _output(value: object) -> dict[str, str]:
     try:
-        return {"subdir": normalize_output_subdir(value)}
+        subdir, output_format = normalize_job_output(value)
     except InvalidJobRequest as exc:
         raise InvalidTemplateRequest(str(exc)) from exc
+    output = {"subdir": subdir}
+    if output_format is not None:
+        output["format"] = output_format
+    return output
 
 
-def normalize_settings(value: object) -> tuple[dict[str, Any], JobParameters]:
+def normalize_settings(
+    value: object,
+    base_config: WorkflowConfig | None = None,
+) -> tuple[dict[str, Any], JobParameters, JobEnhancement | None]:
     """Validate settings while retaining the useful ``random`` seed token."""
     if not isinstance(value, dict):
         raise InvalidTemplateRequest("settings must be a JSON object")
-    unknown = set(value) - {"params", "output"}
+    unknown = set(value) - {"params", "enhancement", "output"}
     if unknown:
         raise InvalidTemplateRequest(
             f"unknown settings field: {sorted(unknown)[0]}"
@@ -147,13 +156,26 @@ def normalize_settings(value: object) -> tuple[dict[str, Any], JobParameters]:
         runtime = JobParameters.from_json({**normalized, "seed": "random"})
     else:
         runtime = parsed
-    return (
-        {
-            "params": normalized,
-            "output": _output(value.get("output")),
-        },
-        runtime,
-    )
+    enhancement = None
+    if value.get("enhancement") is not None:
+        try:
+            enhancement = JobEnhancement.from_json(
+                value["enhancement"],
+                base_config or WorkflowConfig(),
+            )
+            enhancement.apply(
+                base_config or WorkflowConfig(),
+                validate_resources=False,
+            )
+        except InvalidJobRequest as exc:
+            raise InvalidTemplateRequest(str(exc)) from exc
+    settings = {
+        "params": normalized,
+        "output": _output(value.get("output")),
+    }
+    if enhancement is not None:
+        settings["enhancement"] = enhancement.as_json()
+    return settings, runtime, enhancement
 
 
 @dataclass(frozen=True)
@@ -290,6 +312,7 @@ class GenerationTemplateStore:
             "description",
             "prompt",
             "params",
+            "enhancement",
             "output",
             "created_at",
             "updated_at",
@@ -329,9 +352,10 @@ class GenerationTemplateStore:
             MAX_TEMPLATE_PROMPT,
             allow_empty=True,
         )
-        settings, _runtime = normalize_settings(
+        settings, _runtime, _enhancement = normalize_settings(
             {
                 "params": value.get("params"),
+                "enhancement": value.get("enhancement"),
                 "output": value.get("output"),
             }
         )

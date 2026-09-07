@@ -14,6 +14,8 @@ import type {
   ImageDescriptionResponse,
   ImagesResponse,
   ImageResponse,
+  IdentityReferenceResponse,
+  IdentityReferencesResponse,
   JobResponse,
   LabelBatchResponse,
   LabelSaveResponse,
@@ -23,6 +25,7 @@ import type {
   JobSubmission,
   ServiceStatus,
 } from "../types/api";
+import { translate } from "../i18n";
 
 interface ApiErrorPayload {
   error?: {
@@ -75,14 +78,17 @@ export function parseApiError(
   return new ApiError(message, { status, code, payload });
 }
 
-export function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown, locale = "en-US"): string {
   if (error instanceof ApiError) {
     return error.message;
   }
   if (error instanceof Error && error.message) {
     return error.message;
   }
-  return "Something went wrong. Please try again.";
+  return translate(
+    locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US",
+    "Something went wrong. Please try again.",
+  );
 }
 
 function preserveLargeSeedIntegers(text: string): string {
@@ -315,6 +321,24 @@ export const api = {
       body: serializeJobSubmission(payload),
       signal,
     });
+  },
+
+  uploadIdentityReference(
+    image: Blob,
+    signal?: AbortSignal,
+  ): Promise<IdentityReferenceResponse> {
+    return requestJson("/v1/identity-references", {
+      method: "POST",
+      headers: { "Content-Type": image.type },
+      body: image,
+      signal,
+    });
+  },
+
+  identityReferences(
+    signal?: AbortSignal,
+  ): Promise<IdentityReferencesResponse> {
+    return requestJson("/v1/identity-references", { signal });
   },
 
   jobs(

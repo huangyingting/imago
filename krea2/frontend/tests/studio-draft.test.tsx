@@ -17,13 +17,19 @@ afterEach(() => {
 describe("Studio draft storage", () => {
   it("restores incomplete edits, explicit empty negatives, and signed adapters", () => {
     const notify = vi.fn();
+    const trigger =
+      "windowspy, spy shot, a woman undressing, window frame, at night/day";
     const draft = {
       templateId: "saved-recipe",
       values: {
-        prompt: "A quiet street",
+        prompt: `${trigger}, A quiet street`,
         negativePrompt: "",
         cfg: "",
-        loras: [{ name: "grain.safetensors", strength: -0.75 }],
+        loras: [{
+          name: "styles/krea2-voyespy__v1.0.0.safetensors",
+          strength: -0.75,
+          trigger,
+        }],
       },
     };
     const first = renderHook(() => useStudioDraft(notify));

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
-from safetensors import safe_open
+from safetensors import SafetensorError, safe_open
 
 from . import (
     blend,
@@ -26,7 +26,6 @@ from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .profiles import CONFIG_SCHEMA
-from .quantization import parse_quantized_checkpoint
 from .seedvr2 import FP8_BACKENDS
 
 if TYPE_CHECKING:
@@ -291,6 +290,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tiled redraw is not supported in identity edit mode"
         )
+    if cfg.run_color_match and not cfg.run_tiled_redraw:
+        raise ValueError("ColorMatch requires tiled redraw")
+    if cfg.run_blend and not cfg.run_seedvr2:
+        raise ValueError("blend requires SeedVR2")
     if not 0 <= cfg.seed <= (1 << 64) - 1:
         raise ValueError("seed must be an unsigned 64-bit integer")
     for index, (name, strength) in enumerate(cfg.resolve_loras(), start=1):
@@ -427,21 +430,48 @@ def _validate_edit_vision_weights(text_encoder: Path) -> None:
             raise ValueError(
                 "identity edit requires a Qwen3-VL checkpoint with vision weights"
             )
-        visual_state = {
-            key: checkpoint.get_tensor(key)
+        quantized = any(
+            key.endswith(".comfy_quant")
+            or checkpoint.get_slice(key).get_dtype().startswith("F8")
             for key in visual_keys
-        }
-
-    visual_checkpoint = parse_quantized_checkpoint(
-        visual_state,
-        label="Qwen vision tower",
-        allow_mixed=True,
-    )
-    if visual_checkpoint.kind != "compute":
+        )
+    if quantized:
         raise ValueError(
             "grounded editing currently requires compute-dtype Qwen "
             "vision weights"
         )
+
+
+def validate_identity_edit_models(cfg: WorkflowConfig) -> None:
+    """Validate the deployment resources required before queuing an edit."""
+    _required_model(
+        cfg,
+        "loras",
+        cfg.edit_lora_name,
+        "Identity Edit adapter",
+    )
+    text_encoder = _required_model(
+        cfg,
+        "text_encoders",
+        cfg.text_encoder_model_name,
+        "text encoder",
+    )
+    _validate_edit_vision_weights(text_encoder)
+
+
+def identity_edit_models_available(cfg: WorkflowConfig) -> bool:
+    """Return whether this deployment can execute Identity Edit jobs."""
+    try:
+        validate_identity_edit_models(cfg)
+    except (
+        FileNotFoundError,
+        PermissionError,
+        OSError,
+        SafetensorError,
+        ValueError,
+    ):
+        return False
+    return True
 
 
 def validate_models(cfg: WorkflowConfig) -> None:
@@ -489,12 +519,24 @@ def validate_models(cfg: WorkflowConfig) -> None:
                 "edit subject boost mask",
             )
         _validate_edit_vision_weights(text_encoder)
+    validate_enhancement_models(cfg)
+
+
+def validate_enhancement_models(cfg: WorkflowConfig) -> None:
+    """Ensure every resource referenced by enabled enhancement stages exists."""
     if cfg.run_tiled_redraw:
         _required_model(
-            cfg, "upscale_models", cfg.upscale_model_name, "tiled redraw upscale model"
+            cfg,
+            "upscale_models",
+            cfg.upscale_model_name,
+            "tiled redraw upscale model",
         )
     if cfg.run_seedvr2:
-        _required_seedvr2_model(cfg, cfg.seedvr2.dit_model, "SeedVR2 checkpoint")
+        _required_seedvr2_model(
+            cfg,
+            cfg.seedvr2.dit_model,
+            "SeedVR2 checkpoint",
+        )
         _required_seedvr2_model(cfg, cfg.seedvr2.vae_model, "SeedVR2 VAE")
         if not cfg.seedvr2.config_path().is_file():
             raise FileNotFoundError(
@@ -503,7 +545,7 @@ def validate_models(cfg: WorkflowConfig) -> None:
         from .seedvr2.runner import resolve_embeddings
 
         resolve_embeddings(cfg.seedvr2)
-    if cfg.run_blend and cfg.run_seedvr2:
+    if cfg.run_blend:
         _required_model(
             cfg,
             "upscale_models",

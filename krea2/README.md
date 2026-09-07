@@ -258,13 +258,103 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | Optional scaled-E4M3 Qwen3-VL-4B encoder |
 | `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
-| `loras/atmospheric photography.safetensors` | Default LoRA (strength 0.5) |
-| `loras/krea2_identity_edit_v1_2.safetensors` | Optional identity-edit adapter |
+| `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
+| `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
 | `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
+
+LoRA files use
+`<publisher>-<adapter>__vMAJOR.MINOR.PATCH.safetensors`: lowercase ASCII
+kebab-case identifies the publisher and adapter, and a complete semantic
+version makes upgrades explicit and sortable. Versioned files directly under
+`loras/` are public. Subdirectories are private by default and only enter the
+Studio selector when that directory contains a `.krea2-public` marker.
+Directories beginning with `.` or `_` are always private, even if a marker is
+present. Public collection directories are exactly one level below `loras/`; nested
+directories are never scanned. The installed layout uses
+`characters/`, `human-controls/`, `image-controls/`, and `styles/`, while
+`_internal/` holds service-owned adapters. The two-level display taxonomy is
+declared by collection and item categories in the sibling manifest rather
+than additional folders. Publisher identity stays in the filename (`girlslike-*`,
+`loraholic-*`) rather than creating another directory layer. Moving a file into
+a public directory does not make its tensor layout compatible.
+
+A non-reserved directory can also publish a semantic
+`.krea2-collection.json` manifest. Schema 1 identifies the collection as
+`style`, `character`, or `control`, fixes its selection behavior, and gives
+each versioned local file a stable id, human label, description, compatible
+base-model metadata, strength range, and optional subcategory. The
+collection-level `category` defines the top category; each item's `category`
+defines its subcategory. Control
+items additionally define the labels at both ends of their slider, optional
+recommended bounds within the full range, and whether they are visible by
+default. Missing recommended bounds use the full range, and missing
+`default_visible` uses `true` for compatibility. Disabled items remain
+documented in the manifest but are omitted from the API. The service validates
+each manifest
+against the files on disk and publishes valid entries through
+`options.lora_collections`; `options.loras` remains the flattened compatibility
+list used by older clients.
+
+```json
+{
+  "schema": 1,
+  "id": "portrait-controls",
+  "label": "Human controls",
+  "category": "Human controls",
+  "kind": "control",
+  "selection": "sliders",
+  "description": "Optional portrait controls.",
+  "items": [{
+    "id": "hair-length",
+    "label": "Hair length",
+    "path": "publisher-hair-length__v1.0.0.safetensors",
+    "version": "1.0.0",
+    "description": "Adjust apparent hair length.",
+    "category": "Global",
+    "default_strength": 0,
+    "min_strength": -2.5,
+    "max_strength": 2.5,
+    "recommended_min_strength": -1.5,
+    "recommended_max_strength": 1.5,
+    "step": 0.1,
+    "default_visible": true,
+    "low_label": "Shorter",
+    "high_label": "Longer",
+    "compatibility": { "base_models": ["krea2"] }
+  }]
+}
+```
+
+Optional prompt metadata lives in a separate `.krea2-metadata.json` sidecar,
+not in application code or the operational manifest. Its item ids must exactly
+match the enabled manifest items. The service validates and merges trigger
+words, UI guidance, and source identity into `options.lora_collections`.
+
+```json
+{
+  "schema": 1,
+  "collection": "portrait-controls",
+  "guidance": "Optional guidance inherited by every item.",
+  "items": [{
+    "id": "hair-length",
+    "trigger_words": [],
+    "guidance": "Negative values: Shorter; positive values: Longer; 0: off.",
+    "source": {
+      "url": "https://example.test/model-version",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "original_filename": "publisher-hair-length.safetensors"
+    }
+  }]
+}
+```
+
+The format and current public collection audit are documented in
+[LoRA metadata](docs/lora-metadata.md). Detailed Loraholic provenance remains
+in [Loraholic controls](docs/loraholic-controls.md).
 
 ---
 
@@ -632,7 +722,7 @@ use RoPE frame 1 (and optional frame 2), while the noisy target remains frame 0.
 
 ```toml
 config-schema = 3
-pipeline-profile = "identity-seedvr2-blend"
+pipeline-profile = "balanced"
 profile-revision = 1
 identity-edit = true
 edit-subject-image = "/data/krea2/faces/subject.jpg"
@@ -640,22 +730,22 @@ edit-subject-image = "/data/krea2/faces/subject.jpg"
 # edit-subject-boost-mask = "/data/krea2/faces/subject-mask.png"
 ```
 
-The first-class Identity Edit profile composes the enhancement path without tiled redraw
-with an internal Identity Edit layer. It selects Euler/simple, disables
+Identity Edit is an independent conditioning layer over a compatible service
+bundle. It selects Euler/simple, disables
 unrelated style LoRAs, and applies the v1.2 adapter with fit geometry, 512 px
 grounding, and neutral reference boost. Apply it atomically with:
 
 ```bash
 krea2pipe --config FILE \
-  --apply-profile identity-seedvr2-blend \
+  --apply-profile balanced \
   --identity-reference /data/krea2/faces/reference.jpg
 ```
 
 `--identity-reference`, `--enable-identity-edit`, and
-`--disable-identity-edit` are profile-management shortcuts: they switch between
-`seedvr2-blend` and `identity-seedvr2-blend` while retaining the configured
-reference path when disabling. Schema 3 and the canonical `edit-subject-*` and
-`edit-scene-*` controls are required; retired configuration names are rejected.
+`--disable-identity-edit` are profile-management shortcuts. Identity can be
+enabled on `fast` or `balanced` while retaining the configured reference path
+when disabled; tiled-redraw bundles are rejected. The
+`identity-seedvr2-blend` name remains a schema-3 compatibility alias.
 
 In two-reference mode, `edit-scene-image` is optional and
 `edit-subject-image` remains required. The runtime orders the scene first and
@@ -955,7 +1045,7 @@ sudo deploy/install-krea2pipe-service.sh --pipeline seedvr2-blend
 sudo deploy/install-krea2pipe-service.sh \
   --pipeline identity-seedvr2-blend \
   --identity-reference /data/krea2/faces/reference.jpg
-sudo deploy/install-krea2pipe-service.sh --pipeline tiled-redraw-seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh --pipeline maximum-detail
 sudo deploy/install-krea2pipe-service.sh --upgrade-profile
 ```
 
@@ -1054,6 +1144,12 @@ for building the anatomy defect set described above. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
 have applied, so the form shows real numbers instead of "Default" placeholders,
 and a reset link restores the published defaults after an edit. The workspace
+organizes its right-side inspector as Framing & upscale, Model, Sampling,
+Style, Image, Character, Human controls, and Delivery & safety. Base steps are
+part of Sampling rather than a separate inspector section. Framing & upscale
+contains only the ratio, versioned pipeline preset, calculated final size, and
+conditional blend status. Stage parameters, precision, memory, and fallback
+choices remain service-managed. The workspace
 retains unsaved prompt and configuration edits through navigation
 and reloads within the browser tab; this draft is kept in session storage,
 not on the server or shared across tabs. Edits stay local to the composer and
@@ -1063,8 +1159,56 @@ loaded service defaults. Negative text also appears in the collapsed guidance
 summary, and job remixes restore negative prompts and their guidance settings.
 The defaults response also carries an `options` block describing what this deployment can
 actually offer, so the composer only presents choices the service can honour:
-the framing menu, the installed diffusion checkpoints, and the installed
-LoRAs are all read from the running service rather than hard-coded. Composing and watching share one
+framings, diffusion checkpoints, semantic LoRA collections, enhancement presets, conventional
+upscalers, and SeedVR2 checkpoints are all read from the running service rather
+than hard-coded. Studio compiles one named GirlsLike character, optional
+Loraholic character-control sliders, and an ordered visual-style stack into the
+existing `params.loras` job field. Character adapters start at their manifest
+default of strength 1. Human controls are separate from named Character
+selection. A control at zero is absent from the job rather than a no-op
+adapter. Studio groups controls by their manifest category, shows common
+Human and Image controls by default, and provides per-category switches to
+reveal all controls or unlock full extreme ranges. Suggested slider segments
+are green and unlocked outer segments are amber. Active uncommon controls
+remain visible. All visual styles, including entries marked sensitive in
+metadata, share the same Style picker; trigger and guidance behavior remains
+item-specific.
+Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
+The configured job output root and subfolder remain service-managed and are not
+shown in Studio. Saving Studio defaults also persists the selected image format.
+
+Face transfer is a separate top-level workspace rather than a Studio setting.
+It has independent session draft state and uses the retained Identity Edit
+pipeline without exposing its internal adapter. Identity job remixes return to
+Face transfer, while ordinary remixes return to Studio. The workflow accepts
+one required subject image and an optional scene image. PNG, JPEG, and WebP
+uploads are validated, EXIF-oriented, alpha-composited over white, converted to
+metadata-free RGB PNG, and reduced to a 2048 px maximum side before being
+content-addressed under `state-dir/identity-references`. The prepared preview is
+returned to the API client. The 24 most recently uploaded references are
+available through the API as cached 128 px WebP thumbnails for reuse as either
+the subject or optional scene.
+Only the opaque reference id enters the public job request;
+the immutable queue snapshot resolves it into the existing `WorkflowConfig`, so a
+queued edit survives a browser close or service restart without accepting a raw
+server path. Duplicate prepared images share one stored file.
+
+Identity framing choices use a 1408 px maximum side and stay below the edit
+model's 2 MP base limit. The same queue, worker, model cache, sampler, output
+writer, SeedVR2, and blend pipeline are used; enabling the option only composes
+the packaged v1.2 Identity Edit layer into that configuration. It selects
+Euler/simple, neutral reference strength, no style LoRAs, and a pipeline preset
+without tiled redraw automatically. The normal checkpoint, prompt guidance,
+SeedVR2, Blend, and delivery behavior
+remain available. Retry preserves the original
+reference ids; recipes intentionally store creative settings rather than
+personal reference images.
+
+The optional scene is a composition and environment reference, not a second
+identity input. It can compete with an incompatible generation prompt, so omit
+it when the prompt defines a different setting or layout.
+
+Composing and watching share one
 page: a single sticky top bar carries navigation together with service state,
 the current stage, and background lane progress drawn as a hairline along its
 bottom edge, and its Queue button opens a right-side drawer with the source or
@@ -1091,16 +1235,23 @@ both columns and allow the page to scroll when needed. Text editors use a
 single border that changes color on focus, without an additional outline.
 Size is chosen as a framing rather
 than as pixels: a **Framing** dropdown lists every aspect ratio the service
-publishes with its exact pixel size. Each entry leads with a rectangle drawn to
-that ratio, so the shape of the render reads before the numbers do; the
-descriptive name ("Widescreen", "Portrait Photo") is dropped entirely because
-the glyph already says it, leaving an option that is a glyph, a ratio and a
-pixel size in three aligned columns. Because a dropdown mounted in the narrow
+publishes without exposing its internal base dimensions. Each entry leads with
+a rectangle drawn to that ratio, so the shape of the render reads before any
+technical settings do; descriptive names ("Widescreen", "Portrait Photo") are
+dropped because the glyph already communicates the shape. Because a dropdown mounted in the narrow
 settings rail would otherwise truncate its own options, every menu measures its
 content and grows past its trigger, hanging from the trigger's right edge when
-it would otherwise run off screen. Every framing keeps its longest side
-at exactly 2048 px with the short side snapped to a multiple of 32, so
-switching framing changes the composition without changing the render budget.
+it would otherwise run off screen. The selected pipeline preset owns the base
+render budget. **Tiled redraw** and **Maximum detail** both use the source
+workflow's 1.5 MP base, 2× tiled redraw, and ColorMatch front half. **Maximum
+detail** continues through SeedVR2 with a 4096 long-edge cap and the active
+Nomos blend at factor 0.4; the bypassed SkinContrast branch from the source
+workflow is not reproduced. Studio shows the calculated final output dimensions
+directly below the ratio and preset while keeping base pixels, stage toggles,
+models, factors, and other enhancement parameters internal.
+When the selected preset includes the final blend, a compact read-only blend
+row appears in the same **Framing & upscale** section; presets without that
+stage omit the row entirely.
 There are no manual width and height fields; a remix carrying a size this
 deployment no longer offers gets its own **Custom** entry rather than leaving
 the control looking unset. **Steps** is a
@@ -1108,15 +1259,16 @@ slider over the 6-12 band this pipeline is tuned for, defaulting to 8. There is
 no seed field at all, because a fresh random seed is what an interactive
 composer almost always wants; a remix that carries an exact seed says so in a
 small status strip with a **Randomize** action, so reproducibility stays
-available without occupying the rail. Independently collapsible
-sections organize complex setups into **Model & adapters**, **Prompt guidance**,
-and **Sampling & output**. Each section shows its current values in a compact
-summary; **Expand all** and **Collapse all** support detailed editing.
+available without occupying the rail. Independently collapsible, framed sections separate **Framing & upscale**,
+**Model**, **Sampling**, **Style**, **Image**, **Character**,
+**Human controls**, and **Delivery & safety**.
+Each section shows its current values in a compact summary; **Expand all** and
+**Collapse all** support detailed editing.
 Closing a section never discards its settings, and validation reopens the
 affected section and focuses its invalid control. The model is a
 dropdown of the checkpoints actually present under `diffusion_models`, the
 **LoRA stack** blends any number of installed adapters together with an
-independent strength slider each, spanning **-4 to 4** in 0.05 increments.
+independent strength slider each, spanning **-10 to 10** in 0.05 increments.
 Negative strengths reverse the adapter contribution; recipes, defaults, and
 image or job remixes preserve the signed values. The negative prompt is grouped with the
 CFG and guidance settings that only matter alongside it. Its editor is a
@@ -1317,12 +1469,12 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
 | `model` | Existing model ID under `diffusion_models`, not a path |
-| `loras` | Array of at most 8 `{"name", "strength"}` objects; each name an existing model ID under `loras` and not a path, no duplicates, strength finite with magnitude at most 4; an empty array disables every inherited adapter |
+| `loras` | Array of at most 8 `{"name", "strength"}` objects; each name an existing model ID under `loras` and not a path, no duplicates, strength finite with magnitude at most 10; an empty array disables every inherited adapter |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
-| `sampler` | `er_sde`, `euler`, or `euler_ancestral` |
+| `sampler` | `er_sde`, `euler`, `euler_ancestral`, or `heunpp2` |
 | `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
 | `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
 
@@ -1358,7 +1510,7 @@ source watcher remains persistent.
 Deployment stops the old service and checkpoints both source and submitted-job
 SQLite queues before replacing code. While the new service is undergoing its health
 check, `POST /v1/jobs` returns HTTP 503 so rollback cannot discard a newly
-accepted schema-2 request. A failed health check restores both queues together
+accepted schema-3 request. A failed health check restores both queues together
 with the previous code and configuration before restarting the old service.
 Installation sets ownership only on installed files and required directories;
 it does not recursively traverse the output library, thumbnail cache, or venv.
@@ -1369,13 +1521,13 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Effective generation parameters the service applies when a request omits them, plus an `options` block listing the aspect-ratio framings, installed diffusion checkpoints, and installed LoRAs this deployment can offer; HTTP 404 when no job config is loaded |
-| `PUT /v1/defaults` | Atomically replace the UI-managed generation settings in the active TOML, create a timestamped backup, and update the live defaults for subsequent renders |
+| `GET /v1/defaults` | Effective base and enhancement settings, plus deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints; HTTP 404 when no job config is loaded |
+| `PUT /v1/defaults` | Atomically replace the UI-managed base and enhancement settings in the active TOML, create a timestamped backup, and update the live defaults for subsequent renders |
 | `GET /v1/templates` | List named generation recipes stored under the state directory |
 | `POST /v1/templates` | Save a named recipe containing an optional prompt and a complete validated generation setup |
 | `PUT /v1/templates/{id}` | Replace a recipe while retaining its stable id and creation timestamp |
 | `DELETE /v1/templates/{id}` | Delete a named recipe |
-| `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
+| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |
@@ -1383,6 +1535,10 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=job&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `job` or `source`, and `favorite=true` narrows to saved images |
 | `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
 | `POST /v1/images/describe` | Describe one raw PNG, JPEG, or WebP upload with resident Qwen3-VL-4B; returns an editable generation prompt and image dimensions |
+| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP Identity Edit input; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
+| `GET /v1/identity-references` | Return up to 24 most recently uploaded prepared references for Studio's inline subject/scene picker |
+| `GET /v1/identity-references/{id}` | Return one prepared local Identity Edit reference by opaque id |
+| `GET /v1/identity-references/{id}/thumbnail` | Return a cached 128 px WebP picker thumbnail for one prepared reference |
 | `POST /v1/images/delete` | Delete up to 500 catalog images by id; returns `deleted`, `missing`, and `failed` identifiers |
 | `POST /v1/images/archive` | Stream up to 500 catalog images back as one ZIP grouped by origin; HTTP 413 above 1 GiB |
 | `GET /v1/images/{id}?rev=REVISION` | Download the original image; catalog responses supply the current versioned URL |
@@ -1403,6 +1559,18 @@ curl http://127.0.0.1:8787/v1/defaults
 curl -N http://127.0.0.1:8787/v1/events
 curl -H 'Content-Type: image/png' --data-binary @reference.png \
   http://127.0.0.1:8787/v1/images/describe
+IDENTITY_ID="$(
+  curl -sS -H 'Content-Type: image/jpeg' --data-binary @subject.jpg \
+    http://127.0.0.1:8787/v1/identity-references |
+  python -c 'import json,sys; print(json.load(sys.stdin)["reference"]["id"])'
+)"
+curl -X POST http://127.0.0.1:8787/v1/jobs \
+  -H 'Content-Type: application/json' \
+  --data "{
+    \"prompt\":\"Create a photo of this person at a night market\",
+    \"identity\":{\"subject\":\"$IDENTITY_ID\"},
+    \"params\":{\"width\":1408,\"height\":1408}
+  }"
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
@@ -1503,17 +1671,32 @@ from the file.
 Configuration schema 3 and all three profile header fields are mandatory;
 implicit schema-1 flat files are rejected.
 
-Krea2Pipe provides three profiles:
+Krea2Pipe composes versioned base profiles with five enhancement presets:
 
-| Profile | Pipeline |
+| Enhancement preset | Fixed pipeline |
 | --- | --- |
-| `seedvr2-blend@1` (default) | 2048-class base, SeedVR2 4096, blend 0.4 |
-| `identity-seedvr2-blend@1` | Identity Edit base, SeedVR2 4096, blend 0.4 |
-| `tiled-redraw-seedvr2-blend@1` | 2048-class base, 2x tiled redraw, SeedVR2 4096, blend 0.4 |
+| `base-only@1` | Base render only |
+| `seedvr2@1` | Base → SeedVR2 |
+| `seedvr2-blend@1` | Base → SeedVR2 → Blend |
+| `tiled-redraw@2` | 1.5 MP base → 2× tiled redraw → ColorMatch |
+| `tiled-redraw-seedvr2-blend@2` | 1.5 MP base → 2× tiled redraw → ColorMatch → SeedVR2 4096 → Blend 0.4 |
 
-Identity edit and tiled redraw are not currently composable, so there is no
-combined profile. The default profile avoids the slower tiled-redraw and
-ColorMatch stages:
+Three small service bundles select a base profile and a default enhancement
+preset:
+
+| Service profile | Enhancement |
+| --- | --- |
+| `fast@1` | `base-only@1` |
+| `balanced@1` | `seedvr2-blend@1` |
+| `maximum-detail@3` | `tiled-redraw-seedvr2-blend@2` |
+
+The older `seedvr2-blend`, `identity-seedvr2-blend`, and
+`tiled-redraw-seedvr2-blend` service-profile names remain supported as
+schema-3 compatibility aliases. Historical revisions remain addressable for
+exact replay; new interactive jobs use the 1.5 MP source-workflow path in
+`maximum-detail@3`.
+Identity Edit is a separate overlay and cannot be combined with tiled redraw.
+The deployed compatibility default remains:
 
 ```toml
 config-schema = 3
@@ -1527,7 +1710,7 @@ existing file. `--upgrade-profile` prints the packaged-setting diff, explicitly
 moves the pin to the newest revision, and retains `[pipeline-overrides]`;
 applying a named profile uses its latest revision and clears old overrides unless
 `--keep-pipeline-overrides` is supplied. Effective precedence is packaged
-profile (including the composed Identity Edit layer), then
+service bundle, then the optional Identity Edit layer, then
 `[pipeline-overrides]`, then operational settings. Inspect before generation
 with:
 

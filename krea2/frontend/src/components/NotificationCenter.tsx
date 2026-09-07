@@ -11,6 +11,7 @@ import type {
   NotificationRecord,
   NotificationTone,
 } from "../hooks/useNotifications";
+import { useI18n } from "../i18n";
 
 interface NotificationCenterProps {
   notifications: NotificationRecord[];
@@ -32,11 +33,12 @@ function NotificationCenterComponent({
   onPause,
   onResume,
 }: NotificationCenterProps) {
+  const { t } = useI18n();
   return (
     <div
       className="notification-stack"
       role="region"
-      aria-label="Notifications"
+      aria-label={t("Notifications")}
       aria-live="polite"
     >
       {notifications.map((notice) => {
@@ -93,7 +95,7 @@ function NotificationCenterComponent({
                 event.stopPropagation();
                 onDismiss(notice.id);
               }}
-              aria-label="Dismiss notification"
+              aria-label={t("Dismiss notification")}
             >
               <X size={15} aria-hidden="true" />
             </button>

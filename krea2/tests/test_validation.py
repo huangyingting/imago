@@ -180,6 +180,17 @@ def test_edit_settings_require_subject_image_and_supported_stages():
         )
 
 
+def test_enhancement_stage_dependencies_are_explicit():
+    with pytest.raises(ValueError, match="ColorMatch requires tiled redraw"):
+        validation.validate_settings(
+            WorkflowConfig(run_tiled_redraw=False, run_color_match=True)
+        )
+    with pytest.raises(ValueError, match="blend requires SeedVR2"):
+        validation.validate_settings(
+            WorkflowConfig(run_seedvr2=False, run_blend=True)
+        )
+
+
 def test_settings_reject_config_schema_v1():
     with pytest.raises(ValueError, match="config-schema must be 3"):
         validation.validate_settings(WorkflowConfig(config_schema=1))

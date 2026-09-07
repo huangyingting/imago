@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../i18n";
 
 /** Keep in sync with the `.select__menu` max-height in the stylesheet. */
 const MENU_MAX_HEIGHT = 250;
@@ -46,13 +47,14 @@ export function Select({
   value,
   options,
   onChange,
-  placeholder = "Select",
+  placeholder,
   describedBy,
   invalid = false,
   compact = false,
   disabled = false,
   ariaLabel,
 }: SelectProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -272,7 +274,7 @@ export function Select({
         <span
           className={`select__current ${selected ? "" : "select__placeholder"}`.trim()}
         >
-          {selected ? selected.label : placeholder}
+          {selected ? selected.label : (placeholder ?? t("Select"))}
         </span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>

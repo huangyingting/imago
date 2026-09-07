@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
 import type {
+  AppliedGenerationDefaults,
   GenerationDefaults,
   GenerationTemplate,
 } from "../src/types/api";
@@ -24,7 +25,11 @@ const DEFAULTS: GenerationDefaults = {
     anatomy_review: false,
     loras: [],
   },
-  output: { subdir: "" },
+  output: {
+    subdir: "",
+    format: "jpg",
+    root: "/data/krea2/jobs",
+  },
   options: {
     sizes: [
       {
@@ -44,6 +49,26 @@ const DEFAULTS: GenerationDefaults = {
     ],
     models: ["base.safetensors", "portrait.safetensors"],
     loras: ["grain.safetensors"],
+    identity_edit: {
+      available: true,
+      sizes: [
+        {
+          ratio: "1:1",
+          label: "Square",
+          width: 1408,
+          height: 1408,
+          orientation: "square",
+        },
+        {
+          ratio: "2:3",
+          label: "Portrait",
+          width: 928,
+          height: 1408,
+          orientation: "portrait",
+        },
+      ],
+      max_upload_bytes: 20 * 1024 * 1024,
+    },
   },
 };
 
@@ -72,6 +97,47 @@ const RECIPE: GenerationTemplate = {
   updated_at: "2026-09-01T00:00:00Z",
 };
 
+const VOYESPY_PATH = "styles/krea2-voyespy__v1.0.0.safetensors";
+const DOWNBLOUSE_TRIGGER =
+  "downblouse, long hair, cleavage, breasts, ultra high angle, distracted";
+const WINDOWSPY_TRIGGER =
+  "windowspy, spy shot, a woman undressing, window frame, at night/day";
+
+function multiTriggerDefaults(): GenerationDefaults {
+  return {
+    ...DEFAULTS,
+    params: { ...DEFAULTS.params, loras: [] },
+    options: {
+      ...DEFAULTS.options,
+      loras: [VOYESPY_PATH],
+      lora_collections: [{
+        schema: 1,
+        id: "styles",
+        label: "Styles",
+        kind: "style",
+        selection: "multiple",
+        description: "Visual styles",
+        items: [{
+          id: "voyespy",
+          label: "Voyespy",
+          path: VOYESPY_PATH,
+          version: "1.0.0",
+          description: "Concept adapter",
+          category: "Photography",
+          default_strength: 1,
+          min_strength: 0,
+          max_strength: 1.5,
+          step: 0.05,
+          sensitive: false,
+          compatibility: { base_models: ["krea2"] },
+          trigger_policy: "required_one",
+          trigger_words: [DOWNBLOUSE_TRIGGER, WINDOWSPY_TRIGGER],
+        }],
+      }],
+    },
+  };
+}
+
 function setNativeValue(
   node: HTMLInputElement | HTMLTextAreaElement,
   value: string,
@@ -97,8 +163,12 @@ function button(root: ParentNode, text: string) {
 async function mount(
   templates: GenerationTemplate[] = [RECIPE],
   onNotify = vi.fn(),
+  defaults: GenerationDefaults = DEFAULTS,
 ) {
-  vi.spyOn(api, "defaults").mockResolvedValue(DEFAULTS);
+  vi.spyOn(api, "defaults").mockResolvedValue(defaults);
+  if (!vi.isMockFunction(api.identityReferences)) {
+    vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
+  }
   vi.spyOn(api, "templates").mockResolvedValue({
     templates,
     total: templates.length,
@@ -127,6 +197,30 @@ async function chooseRecipe(harness: RenderHarness) {
   await harness.act(async () => {
     [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
       .find((item) => item.textContent?.includes(RECIPE.name))
+      ?.click();
+  });
+}
+
+async function openSection(harness: RenderHarness, id: string) {
+  const toggle = harness.container.querySelector<HTMLButtonElement>(
+    `#${id}-heading button`,
+  );
+  if (toggle?.getAttribute("aria-expanded") === "false") {
+    await harness.act(() => toggle.click());
+  }
+}
+
+async function chooseSelectOption(
+  harness: RenderHarness,
+  id: string,
+  text: string,
+) {
+  await harness.act(() => {
+    harness.container.querySelector<HTMLButtonElement>(`#${id}`)?.click();
+  });
+  await harness.act(() => {
+    [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
+      .find((item) => item.textContent?.includes(text))
       ?.click();
   });
 }
@@ -204,15 +298,75 @@ describe("Studio generation recipes", () => {
     expect(harness.container.querySelector("#model")?.textContent).toContain(
       "portrait",
     );
-    expect(
-      harness.container.querySelector<HTMLInputElement>("#output-subdir")
-        ?.value,
-    ).toBe("campaign/portraits");
+    expect(harness.container.querySelector("#output-subdir")).toBeNull();
+    expect(harness.container.textContent).not.toContain("campaign/portraits");
     expect(harness.container.textContent).toContain("grain");
     expect(
       harness.container.querySelector<HTMLInputElement>(".lora-row .slider")?.value,
     ).toBe("-0.4");
     expect(harness.container.textContent).toContain("Saved");
+    harness.unmount();
+  });
+
+  it("keeps recipe framing and restores the standard default on reset", async () => {
+    const { harness } = await mount();
+
+    await chooseRecipe(harness);
+    await openSection(harness, "settings-upscale");
+    expect(harness.container.querySelector("#size-preset")?.textContent)
+      .toContain("2:3");
+
+    await harness.act(() => {
+      button(harness.container, "Reset settings").click();
+    });
+    expect(harness.container.querySelector("#size-preset")?.textContent)
+      .toContain("1:1");
+    harness.unmount();
+  });
+
+  it("saves the effective recipe settings", async () => {
+    const update = vi.spyOn(api, "updateTemplate").mockResolvedValue({
+      template: {
+        ...RECIPE,
+        output: { ...RECIPE.output, format: "webp" },
+      },
+    });
+    const { harness } = await mount();
+    await chooseRecipe(harness);
+    await openSection(harness, "settings-delivery");
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#output-format")
+        ?.click();
+    });
+    await harness.act(() => {
+      [...overlay().querySelectorAll<HTMLElement>(".select__option")]
+        .find((item) => item.textContent === "WEBP")
+        ?.click();
+    });
+    await harness.act(async () => {
+      button(harness.container, "Update").click();
+      await Promise.resolve();
+    });
+
+    expect(update).toHaveBeenCalledWith(
+      RECIPE.id,
+      expect.objectContaining({
+        params: expect.objectContaining({
+          width: 1376,
+          height: 2048,
+          sampler: "euler",
+          scheduler: "simple",
+          loras: RECIPE.params.loras,
+        }),
+        output: {
+          subdir: RECIPE.output.subdir,
+          format: "webp",
+        },
+      }),
+    );
+    expect(harness.container.textContent).toContain("Saved");
+    expect(harness.container.textContent).not.toContain("Modified");
     harness.unmount();
   });
 
@@ -262,19 +416,111 @@ describe("Studio generation recipes", () => {
     harness.unmount();
   });
 
+  it("persists a selected alternative trigger in the recipe prompt only", async () => {
+    const create = vi.spyOn(api, "createTemplate").mockResolvedValue({
+      template: { ...RECIPE, id: "voyespy-window", name: "Window scene" },
+    });
+    const { harness } = await mount([], vi.fn(), multiTriggerDefaults());
+
+    await harness.act(() => {
+      button(harness.container, "Expand all").click();
+      setNativeValue(
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
+        "Editorial portrait",
+      );
+    });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>("#style-add")?.click();
+    });
+    await harness.act(() => {
+      [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
+        .find((item) => item.textContent?.includes("Voyespy"))
+        ?.click();
+    });
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#lora-trigger-voyespy")
+        ?.click();
+    });
+    await harness.act(() => {
+      [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
+        .find((item) => item.textContent?.includes("windowspy"))
+        ?.click();
+      button(harness.container, "Save as").click();
+    });
+    const name = harness.container.querySelector<HTMLInputElement>(
+      "#recipe-name",
+    )!;
+    await harness.act(async () => {
+      setNativeValue(name, "Window scene");
+      name.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+      await Promise.resolve();
+    });
+
+    const draft = create.mock.calls[0]?.[0];
+    expect(draft?.prompt).toBe(
+      `${WINDOWSPY_TRIGGER}, Editorial portrait`,
+    );
+    expect(draft?.params.loras).toEqual([
+      { name: VOYESPY_PATH, strength: 1 },
+    ]);
+    expect(draft?.params.loras[0]).not.toHaveProperty("trigger");
+    harness.unmount();
+  });
+
+  it("restores a recipe's alternative trigger from its compiled prompt", async () => {
+    const persisted: GenerationTemplate = {
+      ...RECIPE,
+      id: "voyespy-window",
+      name: "Window scene",
+      prompt: `${WINDOWSPY_TRIGGER}, Editorial portrait`,
+      params: {
+        ...DEFAULTS.params,
+        seed: "random",
+        loras: [{ name: VOYESPY_PATH, strength: 1 }],
+      },
+    };
+    const { harness } = await mount(
+      [persisted],
+      vi.fn(),
+      multiTriggerDefaults(),
+    );
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#generation-recipe")
+        ?.click();
+    });
+    await harness.act(() => {
+      [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
+        .find((item) => item.textContent?.includes(persisted.name))
+        ?.click();
+      button(harness.container, "Expand all").click();
+    });
+
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe(persisted.prompt);
+    expect(
+      harness.container.querySelector("#lora-trigger-voyespy")?.textContent,
+    ).toContain("windowspy");
+    harness.unmount();
+  });
+
   it("updates a modified recipe without asking for its name again", async () => {
     const update = vi.spyOn(api, "updateTemplate").mockResolvedValue({
-      template: { ...RECIPE, params: { ...RECIPE.params, steps: 11 } },
+      template: {
+        ...RECIPE,
+        output: { ...RECIPE.output, format: "webp" },
+      },
     });
     const { harness } = await mount();
     await chooseRecipe(harness);
+    await openSection(harness, "settings-delivery");
 
-    await harness.act(async () => {
-      setNativeValue(
-        harness.container.querySelector<HTMLInputElement>("#steps")!,
-        "11",
-      );
-    });
+    await chooseSelectOption(harness, "output-format", "WEBP");
     expect(harness.container.textContent).toContain("Modified");
     await harness.act(async () => {
       button(harness.container, "Update").click();
@@ -285,7 +531,11 @@ describe("Studio generation recipes", () => {
       RECIPE.id,
       expect.objectContaining({
         name: RECIPE.name,
-        params: expect.objectContaining({ steps: 11, loras: RECIPE.params.loras }),
+        params: expect.objectContaining({ loras: RECIPE.params.loras }),
+        output: expect.objectContaining({
+          subdir: RECIPE.output.subdir,
+          format: "webp",
+        }),
       }),
     );
     harness.unmount();
@@ -320,6 +570,48 @@ describe("Studio generation recipes", () => {
         }),
       }),
     );
+    harness.unmount();
+  });
+
+  it("clears the defaults dirty state after saving effective settings", async () => {
+    const appliedDefaults: AppliedGenerationDefaults = {
+      ...DEFAULTS,
+      params: {
+        ...RECIPE.params,
+        seed: DEFAULTS.params.seed,
+      },
+      output: {
+        ...DEFAULTS.output,
+        ...RECIPE.output,
+        format: RECIPE.output.format ?? DEFAULTS.output.format,
+      },
+      backup: "/data/krea2/krea2pipe.toml.bak.recipe",
+    };
+    const apply = vi.spyOn(api, "applyDefaults").mockResolvedValue(
+      appliedDefaults,
+    );
+    const { harness } = await mount();
+    await chooseRecipe(harness);
+    await harness.act(() => {
+      button(harness.container, "Make default").click();
+    });
+    await harness.act(async () => {
+      button(harness.container, "Apply").click();
+      await Promise.resolve();
+    });
+
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({
+          width: 1376,
+          height: 2048,
+          sampler: "euler",
+          scheduler: "simple",
+          loras: RECIPE.params.loras,
+        }),
+      }),
+    );
+    expect(harness.container.textContent).not.toContain("Reset settings");
     harness.unmount();
   });
 
