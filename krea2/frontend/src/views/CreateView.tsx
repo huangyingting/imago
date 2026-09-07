@@ -169,10 +169,11 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Face transfer": "换脸",
   "Generation recipes": "生成配方",
   Recipe: "配方",
-  "Custom settings": "自定义设置",
+  "Choose recipe": "选择配方",
   "Saved recipe": "已保存配方",
   Modified: "已修改",
-  Saved: "已保存",
+  Temporary: "临时配置",
+  Revert: "恢复",
   "Delete {name}?": "删除 {name}？",
   Delete: "删除",
   Cancel: "取消",
@@ -2341,23 +2342,21 @@ function CreateViewComponent({
                     disabled={templateBusy}
                     value={selectedTemplateId}
                     onChange={selectTemplate}
-                    placeholder={c("Custom settings")}
-                    options={[
-                      { value: "", label: c("Custom settings") },
-                      ...templates.map((template) => ({
-                        value: template.id,
-                        label: template.name,
-                        hint: template.description || c("Saved recipe"),
-                      })),
-                    ]}
+                    placeholder={c("Choose recipe")}
+                    options={templates.map((template) => ({
+                      value: template.id,
+                      label: template.name,
+                      hint: template.description || c("Saved recipe"),
+                    }))}
                   />
-                  {selectedTemplate && (
+                  {(templateDirty || !selectedTemplate) && (
                     <span
                       className={`recipe-bar__state ${
-                        templateDirty ? "is-dirty" : ""
+                        templateDirty ? "is-dirty" : "is-temporary"
                       }`}
+                      role="status"
                     >
-                      {c(templateDirty ? "Modified" : "Saved")}
+                      {c(templateDirty ? "Modified" : "Temporary")}
                     </span>
                   )}
                 </div>
@@ -2407,19 +2406,30 @@ function CreateViewComponent({
                   ) : (
                     <>
                       {selectedTemplate && templateDirty && (
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={
-                            selectedTemplate.id === defaultRecipeId
-                              ? applyAsDefaults
-                              : updateTemplate
-                          }
-                          disabled={templateBusy || !templateDirty}
-                        >
-                          <Save size={15} aria-hidden="true" />
-                          {c("Update")}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="button button--secondary button--small"
+                            onClick={() => selectTemplate(selectedTemplate.id)}
+                            disabled={templateBusy}
+                          >
+                            <RotateCcw size={15} aria-hidden="true" />
+                            {c("Revert")}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button--secondary button--small"
+                            onClick={
+                              selectedTemplate.id === defaultRecipeId
+                                ? applyAsDefaults
+                                : updateTemplate
+                            }
+                            disabled={templateBusy}
+                          >
+                            <Save size={15} aria-hidden="true" />
+                            {c("Update")}
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
