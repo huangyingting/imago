@@ -298,6 +298,7 @@ export interface IdentityReferencesResponse {
 
 export interface GenerationDefaults {
   default_recipe_id: string;
+  original_recipe_id: string;
   prompt: string;
   params: {
     seed: number | string;
@@ -352,10 +353,6 @@ export interface GenerationTemplateDraft extends GenerationTemplateSettings {
   prompt: string;
 }
 
-export interface DefaultRecipeDraft extends GenerationTemplateSettings {
-  prompt: string;
-}
-
 export interface GenerationTemplate
   extends Omit<GenerationTemplateDraft, "params" | "enhancement"> {
   id: string;
@@ -371,6 +368,7 @@ export interface GenerationTemplatesResponse {
   templates: GenerationTemplate[];
   total: number;
   default_recipe_id: string;
+  original_recipe_id: string;
 }
 
 export interface GenerationTemplateResponse {

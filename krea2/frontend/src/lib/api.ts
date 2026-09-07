@@ -1,6 +1,5 @@
 import type {
   AppliedGenerationDefaults,
-  DefaultRecipeDraft,
   BulkDeleteResponse,
   ClearedJobsResponse,
   FavoriteResponse,
@@ -263,14 +262,14 @@ export const api = {
     return requestJson("/v1/defaults", { signal });
   },
 
-  applyDefaults(
-    settings: DefaultRecipeDraft,
+  setDefaultRecipe(
+    templateId: string,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
     return requestJson("/v1/defaults", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: serializeExactJson(settings),
+      body: serializeExactJson({ template_id: templateId }),
       signal,
     });
   },
