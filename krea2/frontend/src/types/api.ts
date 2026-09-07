@@ -1,4 +1,4 @@
-export type ViewId = "studio" | "face-transfer" | "gallery" | "label";
+export type ViewId = "studio" | "gallery" | "label";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed";
 
@@ -35,7 +35,7 @@ export type OutputFormat = "png" | "jpg" | "webp";
 export interface LoraSelection {
   name: string;
   strength: number;
-  trigger?: string;
+  triggers: string[];
 }
 
 export type LoraCollectionKind = "style" | "character" | "control";
@@ -297,8 +297,10 @@ export interface IdentityReferencesResponse {
 }
 
 export interface GenerationDefaults {
+  default_recipe_id: string;
+  prompt: string;
   params: {
-    seed: number;
+    seed: number | string;
     width: number;
     height: number;
     steps: number;
@@ -350,6 +352,10 @@ export interface GenerationTemplateDraft extends GenerationTemplateSettings {
   prompt: string;
 }
 
+export interface DefaultRecipeDraft extends GenerationTemplateSettings {
+  prompt: string;
+}
+
 export interface GenerationTemplate
   extends Omit<GenerationTemplateDraft, "params" | "enhancement"> {
   id: string;
@@ -364,15 +370,14 @@ export interface GenerationTemplate
 export interface GenerationTemplatesResponse {
   templates: GenerationTemplate[];
   total: number;
+  default_recipe_id: string;
 }
 
 export interface GenerationTemplateResponse {
   template: GenerationTemplate;
 }
 
-export interface AppliedGenerationDefaults extends GenerationDefaults {
-  backup: string;
-}
+export type AppliedGenerationDefaults = GenerationDefaults;
 
 export interface JobResponse {
   job: Job;

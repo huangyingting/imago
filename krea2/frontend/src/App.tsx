@@ -8,10 +8,7 @@ import { StatusBar } from "./components/StatusBar";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
-import {
-  FACE_TRANSFER_DRAFT_KEY,
-  useStudioDraft,
-} from "./hooks/useStudioDraft";
+import { useStudioDraft } from "./hooks/useStudioDraft";
 import { useViewNavigation } from "./hooks/useViewNavigation";
 import { useI18n } from "./i18n";
 import { api } from "./lib/api";
@@ -54,16 +51,10 @@ export default function App() {
     saveDraft: saveStudioDraft,
     flushDraft: flushStudioDraft,
   } = useStudioDraft(notify);
-  const {
-    draft: faceTransferDraft,
-    saveDraft: saveFaceTransferDraft,
-    flushDraft: flushFaceTransferDraft,
-  } = useStudioDraft(notify, FACE_TRANSFER_DRAFT_KEY);
   const setView = useCallback((next: Parameters<typeof navigate>[0]) => {
     flushStudioDraft();
-    flushFaceTransferDraft();
     navigate(next);
-  }, [flushFaceTransferDraft, flushStudioDraft, navigate]);
+  }, [flushStudioDraft, navigate]);
   const [acceptedJobs, setAcceptedJobs] = useState<Job[]>([]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
@@ -150,10 +141,11 @@ export default function App() {
     (remix: GenerationRemix) => {
       studioRemixSequence.current += 1;
       setStudioRemix({
-        ...remix,
+        source: remix.source,
+        values: remix.values,
         token: studioRemixSequence.current,
       });
-      setView(remix.identity ? "face-transfer" : "studio");
+      setView("studio");
     },
     [setView],
   );
@@ -325,21 +317,6 @@ export default function App() {
           draft={studioDraft}
           onDraftChange={saveStudioDraft}
           onDraftFlush={flushStudioDraft}
-          status={status}
-          statusError={statusError}
-          remix={studioRemix}
-          onRemixHandled={handleRemixHandled}
-          onAccepted={handleAccepted}
-          onNotify={notify}
-        />
-      )}
-      {view === "face-transfer" && (
-        <CreateView
-          key={studioRemixSequence.current}
-          mode="face-transfer"
-          draft={faceTransferDraft}
-          onDraftChange={saveFaceTransferDraft}
-          onDraftFlush={flushFaceTransferDraft}
           status={status}
           statusError={statusError}
           remix={studioRemix}

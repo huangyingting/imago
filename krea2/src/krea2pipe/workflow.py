@@ -54,6 +54,7 @@ from .validation import preflight
 logger = logging.getLogger(__name__)
 
 #: Prompt used when no direct prompt or batch source is given.
+MAX_PROMPT_LENGTH = 32_768
 DEFAULT_PROMPT = (
     "A moody cinematic portrait of a red fox in a misty pine forest at dawn, "
     "volumetric god rays, shallow depth of field, 85mm lens, rich film grain"
@@ -61,6 +62,39 @@ DEFAULT_PROMPT = (
 DEFAULT_EDIT_PROMPT_PREFIX = (
     "Use only the reference person's facial identity for the main female character"
 )
+
+
+@dataclass(frozen=True)
+class LoraTriggerBucket:
+    """Ordered automatic prompt triggers owned by one LoRA."""
+
+    name: str
+    triggers: tuple[str, ...] = ()
+
+
+def assemble_effective_prompt(
+    user_prompt: str,
+    buckets: tuple[LoraTriggerBucket, ...],
+) -> str:
+    """Prepend stable-deduplicated automatic triggers to the user prompt."""
+
+    prompt = user_prompt.strip()
+    seen: set[str] = set()
+    triggers: list[str] = []
+    for bucket in buckets:
+        for trigger in bucket.triggers:
+            if trigger not in seen:
+                seen.add(trigger)
+                triggers.append(trigger)
+    parts = [*triggers]
+    if prompt:
+        parts.append(prompt)
+    effective = ", ".join(parts)
+    if len(effective) > MAX_PROMPT_LENGTH:
+        raise ValueError(
+            f"effective prompt must be at most {MAX_PROMPT_LENGTH} characters"
+        )
+    return effective
 
 
 @dataclass
@@ -73,6 +107,7 @@ class WorkflowConfig:
     profile_revision: int = DEFAULT_PROFILE_REVISION
     enhancement_preset: str = DEFAULT_ENHANCEMENT_PRESET
     enhancement_revision: int = 1
+    default_recipe_id: str = "default"
 
     # --- prompt ---
     prompt: Optional[str] = None
@@ -95,6 +130,7 @@ class WorkflowConfig:
             ),
         ]
     )
+    lora_trigger_buckets: tuple[LoraTriggerBucket, ...] = ()
     upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
     blend_refiner_model_name: str | None = (
@@ -202,8 +238,12 @@ class WorkflowConfig:
     fp8_backend: str = "auto"
     int8_backend: str = "auto"
 
-    def resolve_prompt(self) -> str:
-        prompt = self.prompt if self.prompt is not None else DEFAULT_PROMPT
+    def resolve_user_prompt(self) -> str:
+        return (
+            self.prompt if self.prompt is not None else DEFAULT_PROMPT
+        ).strip()
+
+    def apply_edit_prompt_prefix(self, prompt: str) -> str:
         prefix = self.edit_prompt_prefix.strip()
         if (
             not self.edit_enabled
@@ -213,6 +253,22 @@ class WorkflowConfig:
             return prompt
         separator = "" if prefix.endswith((".", "!", "?", ":", ";")) else "."
         return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
+
+    def resolve_prompt(self) -> str:
+        return self.apply_edit_prompt_prefix(self.resolve_user_prompt())
+
+    def resolve_effective_prompt(self) -> str:
+        effective = assemble_effective_prompt(
+            self.resolve_user_prompt(),
+            self.resolve_lora_trigger_buckets(),
+        )
+        effective = self.apply_edit_prompt_prefix(effective)
+        if len(effective) > MAX_PROMPT_LENGTH:
+            raise ValueError(
+                f"effective prompt must be at most "
+                f"{MAX_PROMPT_LENGTH} characters"
+            )
+        return effective
 
     def resolve_size(self) -> tuple[int, int]:
         if self.width and self.height:
@@ -240,6 +296,29 @@ class WorkflowConfig:
             )
         return resolved
 
+    def resolve_lora_trigger_buckets(self) -> tuple[LoraTriggerBucket, ...]:
+        by_name = {
+            bucket.name: bucket
+            for bucket in self.lora_trigger_buckets
+        }
+        return tuple(
+            by_name.get(name, LoraTriggerBucket(name))
+            for name, _strength in self.resolve_loras()
+            if name != self.edit_lora_name
+        )
+
+    def resolve_lora_entries(
+        self,
+    ) -> list[tuple[str, float, tuple[str, ...]]]:
+        buckets = {
+            bucket.name: bucket.triggers
+            for bucket in self.resolve_lora_trigger_buckets()
+        }
+        return [
+            (name, strength, buckets.get(name, ()))
+            for name, strength in self.resolve_loras()
+        ]
+
     @property
     def edit_enabled(self) -> bool:
         return self.edit_subject_image is not None
@@ -257,6 +336,7 @@ class WorkflowConfig:
             sampler_name=edit["sampler"],
             scheduler=edit["scheduler"],
             loras=[],
+            lora_trigger_buckets=(),
             edit_subject_image=os.fspath(subject),
             edit_scene_image=os.fspath(scene) if scene is not None else None,
         )
@@ -708,9 +788,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     timings: dict[str, float] = {}
     stages: dict[str, Tensor] = {}
 
-    prompt = cfg.resolve_prompt()
     width, height = cfg.resolve_size()
-    say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
     say(f"base resolution: {width}x{height}")
 
     pipe = _cached_pipeline(cfg)
@@ -743,6 +821,8 @@ def _run_workflow(config: WorkflowConfig | None = None,
         else _prefetch(lambda: pipe.dit)
     )
 
+    prompt = cfg.resolve_effective_prompt()
+    say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
     say("[1/6] encoding prompt")
     with _stage(timings, "text_encode", cfg, width, height):
         negative_branch_required = bool(

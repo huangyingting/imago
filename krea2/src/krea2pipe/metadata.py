@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 3
-READABLE_SCHEMA_VERSIONS = frozenset({2, SCHEMA_VERSION})
+SCHEMA_VERSION = 4
+READABLE_SCHEMA_VERSIONS = frozenset({2, 3, SCHEMA_VERSION})
 PNG_KEY = "krea2pipe"
 
 
@@ -67,6 +67,7 @@ def build_generation_manifest(
         edit_system_prompt = IDENTITY_EDIT_SYSTEM_PROMPT
     prompt_metadata: dict[str, Any] = {
         "positive": prompt,
+        "user": cfg.resolve_user_prompt(),
         "negative": cfg.negative_prompt,
     }
     if rendered_prompt is not None and rendered_prompt != prompt:
@@ -105,8 +106,12 @@ def build_generation_manifest(
             "text_encoder": _model_id(cfg.text_encoder_model_name),
             "vae": _model_id(cfg.vae_name),
             "loras": [
-                {"name": _model_id(name), "strength": strength}
-                for name, strength in cfg.resolve_loras()
+                {
+                    "name": _model_id(name),
+                    "strength": strength,
+                    "triggers": list(triggers),
+                }
+                for name, strength, triggers in cfg.resolve_lora_entries()
             ],
             "tiled_redraw_upscaler": _model_id(cfg.upscale_model_name),
             "blend_upscaler": _model_id(cfg.blend_upscale_model_name),

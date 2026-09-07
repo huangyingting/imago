@@ -197,7 +197,7 @@ Validation is split so inexpensive errors fail first:
 | Settings | types, ranges, choices, incompatible combinations |
 | Models | enabled-stage checkpoint presence, readability, checkpoint structure |
 | Device | CUDA/device capability and requested dtype/backend constraints |
-| Output | writable state/source-output/job-output directories and service port |
+| Output | writable state/source-output/job-output/probe-output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
 with tiled redraw, and exact width/height must be supplied together as multiples of
@@ -213,6 +213,7 @@ eight.
 | `.krea2pipe-source-queue.sqlite3` | Source file index and completion | SQLite WAL |
 | `.krea2pipe-submitted-job-queue.sqlite3` | Submitted prompt jobs and results | SQLite WAL |
 | `.krea2pipe-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
+| `generation-templates.json` | Protected Default recipe and named creative recipes | Atomic replace |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
 Source/theme and submitted-job images use separate configured roots. Both are
@@ -391,8 +392,9 @@ The supplied installer targets a Debian/Ubuntu systemd host:
   krea2pipe.toml         preserved installation config
   state/                 queue and API state
   prompts/               default source root
-  output/                generated images
+  output/                source/theme images
   job-output/            submitted-job images
+  probe-output/          uncatalogued probe and benchmark evidence
 
 /usr/local/libexec/krea2pipe-service
 /etc/systemd/system/krea2pipe.service

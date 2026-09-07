@@ -1558,6 +1558,96 @@ textarea {
   pointer-events: none;
 }
 
+.prompt-trigger-buckets {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--amber-soft) 72%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--amber) 24%, var(--line));
+  border-radius: var(--radius-md);
+}
+
+.prompt-trigger-buckets__intro {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.prompt-trigger-buckets__intro strong {
+  color: var(--amber);
+  font-size: var(--step-1);
+  font-weight: 650;
+}
+
+.prompt-trigger-buckets__intro span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  text-align: right;
+}
+
+.prompt-trigger-bucket {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.28fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.prompt-trigger-bucket__label {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--step-1);
+  font-weight: 560;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.prompt-trigger-bucket code,
+.prompt-trigger-chip {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+.prompt-trigger-bucket code {
+  overflow: hidden;
+  padding: 5px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.prompt-trigger-bucket__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.prompt-trigger-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 27px;
+  padding: 4px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.prompt-trigger-chip[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
 .input-suffix,
 .input-action {
   position: relative;

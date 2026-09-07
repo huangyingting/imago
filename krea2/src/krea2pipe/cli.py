@@ -26,6 +26,7 @@ from .config import (
     apply_pipeline_profile,
     config_options,
     load_config,
+    prune_recipe_generation_settings,
     render_effective_config,
     write_config_template,
 )
@@ -44,9 +45,11 @@ from .profiles import (
     resolve_profile,
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
+from .templates import GenerationTemplateStore, InvalidTemplateRequest
 from .validation import DeviceConfigurationError, validate_settings
 from .workflow import (
     AnatomyReviewRejected,
+    LoraTriggerBucket,
     PipelineOutOfMemoryError,
     WorkflowConfig,
     describe_image,
@@ -95,22 +98,28 @@ def _resolve_seed(value: object, option: str, max_seed: int = MAX_SEED) -> int:
     return parsed
 
 
-def _parse_loras(value: object) -> list[tuple[str, float]] | None:
+def _parse_lora_config(
+    value: object,
+) -> tuple[list[tuple[str, float]], tuple[LoraTriggerBucket, ...]] | None:
     if value is None:
         return None
     if not isinstance(value, list):
         raise SystemExit("loras: expected an array of { name, strength } entries")
     result: list[tuple[str, float]] = []
+    buckets: list[LoraTriggerBucket] = []
     for index, item in enumerate(value, start=1):
         if isinstance(item, dict):
-            extra = set(item) - {"name", "strength"}
+            extra = set(item) - {"name", "strength", "triggers"}
             if extra or "name" not in item or "strength" not in item:
                 raise SystemExit(
-                    f"loras[{index}]: expected only 'name' and 'strength'"
+                    f"loras[{index}]: expected 'name', 'strength', and "
+                    "optional 'triggers'"
                 )
             name, strength = item["name"], item["strength"]
+            raw_triggers = item.get("triggers", [])
         elif isinstance(item, (list, tuple)) and len(item) == 2:
             name, strength = item
+            raw_triggers = []
         else:
             raise SystemExit(f"loras[{index}]: expected {{ name, strength }}")
         if not isinstance(name, str) or not name.strip():
@@ -123,8 +132,36 @@ def _parse_loras(value: object) -> list[tuple[str, float]] | None:
             raise SystemExit(f"loras[{index}].strength: expected a number") from exc
         if not math.isfinite(numeric_strength):
             raise SystemExit(f"loras[{index}].strength: expected a finite number")
+        if not isinstance(raw_triggers, list):
+            raise SystemExit(f"loras[{index}].triggers: expected an array")
+        triggers: list[str] = []
+        seen: set[str] = set()
+        for trigger_index, raw_trigger in enumerate(raw_triggers, start=1):
+            if not isinstance(raw_trigger, str) or not raw_trigger.strip():
+                raise SystemExit(
+                    f"loras[{index}].triggers[{trigger_index}]: expected a "
+                    "non-empty string"
+                )
+            trigger = raw_trigger.strip()
+            if len(trigger) > jobs.MAX_PROMPT_CHARS:
+                raise SystemExit(
+                    f"loras[{index}].triggers[{trigger_index}]: must be at "
+                    f"most {jobs.MAX_PROMPT_CHARS} characters"
+                )
+            if trigger in seen:
+                raise SystemExit(
+                    f"loras[{index}].triggers: duplicate trigger {trigger!r}"
+                )
+            seen.add(trigger)
+            triggers.append(trigger)
         result.append((name, numeric_strength))
-    return result
+        buckets.append(LoraTriggerBucket(name, tuple(triggers)))
+    return result, tuple(buckets)
+
+
+def _parse_loras(value: object) -> list[tuple[str, float]] | None:
+    parsed = _parse_lora_config(value)
+    return parsed[0] if parsed is not None else None
 
 
 class _AppendLoRA(argparse.Action):
@@ -170,6 +207,11 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="versioned packaged profile controlling pixel-affecting settings")
     g.add_argument("--profile-revision", type=int, default=d.profile_revision,
                    help="pinned packaged profile revision")
+    g.add_argument(
+        "--default-recipe-id",
+        default=d.default_recipe_id,
+        help="stable ID of the protected Default generation recipe",
+    )
     g.add_argument("--identity-edit", action="store_true",
                    help="enable the Identity Edit layer; requires edit-subject-image")
 
@@ -585,9 +627,12 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         model_root = loaders.normalize_model_root(args.model_root)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
-    loras = _parse_loras(args.loras)
-    if loras is None:
+    parsed_loras = _parse_lora_config(args.loras)
+    if parsed_loras is None:
         loras = list(defaults.loras)
+        lora_trigger_buckets = defaults.lora_trigger_buckets
+    else:
+        loras, lora_trigger_buckets = parsed_loras
     sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
     scheduler = _require_choice(args.scheduler, sampling.SCHEDULERS, "scheduler")
     tiled_redraw_sampler = _require_choice(
@@ -620,6 +665,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         profile_revision=args.profile_revision,
         enhancement_preset=profile.enhancement_preset,
         enhancement_revision=profile.enhancement_revision,
+        default_recipe_id=args.default_recipe_id,
         prompt=args.prompt,
         negative_prompt=args.negative_prompt,
         theme_system_prompt=args.theme_system_prompt,
@@ -630,6 +676,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,
+        lora_trigger_buckets=lora_trigger_buckets,
         upscale_model_name=args.upscale_model_name,
         blend_upscale_model_name=args.blend_upscale_model_name,
         blend_refiner_model_name=args.blend_refiner_model_name or None,
@@ -1481,6 +1528,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None
     cfg = config_from_args(args)
+    templates: GenerationTemplateStore | None = None
     if not args.reset_status and mode == "source" and not cfg.save:
         raise SystemExit("batch mode requires saving so completed lines can be resumed safely")
     if not args.reset_status and mode == "theme" and not cfg.save:
@@ -1508,6 +1556,31 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with ExitStack() as stack:
             stack.enter_context(lock)
+            if not args.reset_status:
+                templates = GenerationTemplateStore(
+                    cfg.state_dir,
+                    default_recipe_id=cfg.default_recipe_id,
+                    initial_config=cfg,
+                )
+                try:
+                    templates.initialize(
+                        cfg,
+                        cfg.default_recipe_id,
+                        bootstrap_seed=args.seed,
+                    )
+                    cfg = templates.resolve_default(
+                        cfg,
+                        prompt=cfg.prompt if mode == "prompt" else None,
+                    )
+                    prune_recipe_generation_settings(
+                        args.config,
+                        config_options(build_config_parser()),
+                        cfg.default_recipe_id,
+                    )
+                except (InvalidTemplateRequest, OSError, ValueError) as exc:
+                    raise SystemExit(
+                        f"default recipe unavailable: {exc}"
+                    ) from exc
             submitted_jobs: jobs.SubmittedJobQueue | None = None
             if runtime is not None:
                 submitted_jobs = stack.enter_context(
@@ -1537,6 +1610,7 @@ def main(argv: list[str] | None = None) -> int:
                             data,
                             content_type,
                         ),
+                        templates=templates,
                         config_path=args.config,
                         config_valid=config_options(build_config_parser()),
                     )

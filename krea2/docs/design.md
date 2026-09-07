@@ -247,7 +247,8 @@ opening an image renders the cached 512 px frame immediately and fetches a
 full-resolution view or download.
 
 The catalog treats both `output-dir` and `job-output-dir` as untrusted mutable
-storage:
+storage. Probe and benchmark evidence lives in the separate
+`/data/krea2/probe-output` root and is intentionally outside the catalog:
 
 - symlinks, hidden files, incomplete files, and unsupported formats are
   excluded;

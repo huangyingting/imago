@@ -34,6 +34,92 @@ def test_edit_prompt_prefix_is_applied_once_and_is_edit_only():
     )
 
 
+def test_effective_prompt_preserves_bucket_order_and_user_text():
+    buckets = (
+        workflow.LoraTriggerBucket("first.safetensors", ("alpha", "shared")),
+        workflow.LoraTriggerBucket("second.safetensors", ("shared", "beta")),
+    )
+
+    assert workflow.assemble_effective_prompt(
+        "  shared, user-authored alpha  ",
+        buckets,
+    ) == "alpha, shared, beta, shared, user-authored alpha"
+
+
+def test_effective_prompt_limit_includes_trigger_separators():
+    bucket = (
+        workflow.LoraTriggerBucket("style.safetensors", ("a",)),
+    )
+    at_limit = "x" * (workflow.MAX_PROMPT_LENGTH - len("a, "))
+
+    assert len(workflow.assemble_effective_prompt(at_limit, bucket)) == (
+        workflow.MAX_PROMPT_LENGTH
+    )
+    with pytest.raises(ValueError, match="effective prompt must be at most"):
+        workflow.assemble_effective_prompt(f"{at_limit}x", bucket)
+
+
+def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
+    encoded = []
+    progress = []
+
+    class Pipeline:
+        dit = object()
+
+        def encode_prompt(self, prompt):
+            encoded.append(prompt)
+            return torch.zeros(1)
+
+        @staticmethod
+        def empty_latent(width, height, batch_size):
+            return torch.zeros(batch_size, 16, height // 8, width // 8)
+
+        @staticmethod
+        def sample(*_args, **_kwargs):
+            return torch.zeros(1, 16, 4, 4)
+
+        @staticmethod
+        def vae_decode(_samples):
+            return torch.zeros(1, 32, 32, 3)
+
+    monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: Pipeline())
+    cfg = workflow.WorkflowConfig(
+        prompt="  a shared phrase in the user prompt  ",
+        width=32,
+        height=32,
+        loras=[
+            ("first.safetensors", 0.5),
+            ("second.safetensors", 0.7),
+        ],
+        lora_trigger_buckets=(
+            workflow.LoraTriggerBucket(
+                "first.safetensors",
+                ("alpha", "shared"),
+            ),
+            workflow.LoraTriggerBucket(
+                "second.safetensors",
+                ("shared", "beta"),
+            ),
+        ),
+        save=False,
+        run_tiled_redraw=False,
+        run_color_match=False,
+        run_seedvr2=False,
+        run_blend=False,
+        device="cpu",
+        dtype=torch.float32,
+    )
+
+    result = workflow.run_workflow(cfg, progress.append)
+
+    effective = "alpha, shared, beta, a shared phrase in the user prompt"
+    assert encoded == [effective]
+    assert result.prompt == effective
+    assert f"prompt: {effective}" in progress
+
+
 def test_prefetch_retains_and_reraises_worker_exception():
     error = RuntimeError("prefetch failed")
     calls = 0

@@ -13,6 +13,7 @@ SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"
 DEPLOY_MARKER="${APP_HOME}/.krea2pipe-deploying"
 SUBMITTED_QUEUE_NAME=".krea2pipe-submitted-job-queue.sqlite3"
 LEGACY_SUBMITTED_QUEUE_NAME="submitted-jobs.sqlite3"
+GENERATION_TEMPLATES_NAME="generation-templates.json"
 QUEUE_NAMES=(
     "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"
     ".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"
@@ -198,6 +199,11 @@ finally:
             "${database}"
         cp -a "${database}" "${temporary_dir}/${name}"
     done
+    if [[ -f "${state_dir}/${GENERATION_TEMPLATES_NAME}" ]]; then
+        cp -a \
+            "${state_dir}/${GENERATION_TEMPLATES_NAME}" \
+            "${temporary_dir}/${GENERATION_TEMPLATES_NAME}"
+    fi
     mv "${temporary_dir}" "${backup_dir}"
 }
 
@@ -206,7 +212,9 @@ restore_queue_state() {
     local database
     local name
     local state_dir
+    local template_temporary
     local temporary
+    local templates="${GENERATION_TEMPLATES_NAME}"
 
     [[ -f "${backup_dir}/state-dir" ]] || return 0
     state_dir="$(cat "${backup_dir}/state-dir")"
@@ -219,6 +227,12 @@ restore_queue_state() {
         temporary="${state_dir}/.${name}.rollback.$$"
         cp -a "${backup_dir}/${name}" "${temporary}" || return 1
     done
+    template_temporary="${state_dir}/.${templates}.rollback.$$"
+    if [[ -f "${backup_dir}/${templates}" ]]; then
+        cp -a \
+            "${backup_dir}/${templates}" \
+            "${template_temporary}" || return 1
+    fi
     for name in "${QUEUE_NAMES[@]}"; do
         database="${state_dir}/${name}"
         rm -f "${database}" "${database}-wal" "${database}-shm" || return 1
@@ -227,6 +241,12 @@ restore_queue_state() {
             mv -f "${temporary}" "${database}" || return 1
         fi
     done
+    rm -f "${state_dir}/${templates}" || return 1
+    if [[ -f "${backup_dir}/${templates}" ]]; then
+        mv -f \
+            "${template_temporary}" \
+            "${state_dir}/${templates}" || return 1
+    fi
 }
 
 rollback_deployment() {
@@ -454,7 +474,8 @@ install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${APP_HOME}/prompts"
 install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${APP_HOME}/output" \
-    "${APP_HOME}/job-output"
+    "${APP_HOME}/job-output" \
+    "${APP_HOME}/probe-output"
 
 if [[ -n "${UV_SOURCE}" ]]; then
     if [[ "${UV_SOURCE}" != "${APP_HOME}/bin/uv" ]]; then
@@ -660,3 +681,4 @@ printf 'State directory: %s\n' "${APP_HOME}/state"
 printf 'Prompt directory: %s\n' "${APP_HOME}/prompts"
 printf 'Output directory: %s\n' "${APP_HOME}/output"
 printf 'Job output directory: %s\n' "${APP_HOME}/job-output"
+printf 'Probe output directory: %s\n' "${APP_HOME}/probe-output"

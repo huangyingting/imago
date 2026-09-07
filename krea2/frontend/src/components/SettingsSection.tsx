@@ -10,8 +10,9 @@ const SECTION_ORDER: Record<string, number> = {
   "settings-character": 5,
   "settings-human": 6,
   "settings-identity": 7,
-  "settings-delivery": 8,
-  "settings-blend": 9,
+  "settings-negative": 8,
+  "settings-delivery": 9,
+  "settings-blend": 10,
 };
 
 interface SettingsSectionProps {

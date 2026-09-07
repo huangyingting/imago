@@ -36,7 +36,11 @@ from .validation import (
     validate_identity_edit_models,
     validate_settings,
 )
-from .workflow import WorkflowConfig
+from .workflow import (
+    MAX_PROMPT_LENGTH,
+    LoraTriggerBucket,
+    WorkflowConfig,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +49,7 @@ SUBMITTED_JOB_QUEUE_DATABASE_NAME = (
 )
 _LEGACY_SUBMITTED_JOB_QUEUE_DATABASE_NAMES = ("submitted-jobs.sqlite3",)
 JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
-MAX_PROMPT_CHARS = 32_768
+MAX_PROMPT_CHARS = MAX_PROMPT_LENGTH
 MAX_ERROR_CHARS = 4_000
 MAX_JOB_DIMENSION = 4_096
 MAX_JOB_PIXELS = 16_777_216
@@ -54,7 +58,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 4
+JOB_REQUEST_SCHEMA_VERSION = 5
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -156,28 +160,44 @@ def _model_id(
     return model
 
 
-def _loras(value: object) -> tuple[tuple[str, float], ...]:
+@dataclass(frozen=True)
+class JobLora:
+    """One submitted LoRA and its ordered automatic prompt triggers."""
+
+    name: str
+    strength: float
+    triggers: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "strength": self.strength,
+            "triggers": list(self.triggers),
+        }
+
+
+def _loras(value: object) -> tuple[JobLora, ...]:
     if not isinstance(value, list):
         raise InvalidJobRequest("params.loras must be an array")
     if len(value) > MAX_JOB_LORAS:
         raise InvalidJobRequest(
             f"params.loras must hold at most {MAX_JOB_LORAS} adapters"
         )
-    stack: list[tuple[str, float]] = []
+    stack: list[JobLora] = []
     seen: set[str] = set()
     for index, item in enumerate(value):
         if not isinstance(item, dict):
             raise InvalidJobRequest(
                 f"params.loras[{index}] must be a JSON object"
             )
-        unknown = set(item) - {"name", "strength"}
+        unknown = set(item) - {"name", "strength", "triggers"}
         if unknown:
             raise InvalidJobRequest(
                 f"unknown params.loras[{index}] field: {sorted(unknown)[0]}"
             )
-        if "name" not in item or "strength" not in item:
+        if not {"name", "strength", "triggers"} <= set(item):
             raise InvalidJobRequest(
-                f"params.loras[{index}] requires a name and a strength"
+                f"params.loras[{index}] requires a name, strength, and triggers"
             )
         name = _model_id(
             item["name"],
@@ -197,8 +217,68 @@ def _loras(value: object) -> tuple[tuple[str, float], ...]:
                 f"params.loras[{index}].strength must be between "
                 f"-{MAX_JOB_LORA_STRENGTH} and {MAX_JOB_LORA_STRENGTH}"
             )
-        stack.append((name, strength))
+        raw_triggers = item["triggers"]
+        if not isinstance(raw_triggers, list):
+            raise InvalidJobRequest(
+                f"params.loras[{index}].triggers must be an array"
+            )
+        triggers: list[str] = []
+        seen_triggers: set[str] = set()
+        for trigger_index, raw_trigger in enumerate(raw_triggers):
+            trigger = _text(
+                raw_trigger,
+                f"params.loras[{index}].triggers[{trigger_index}]",
+            )
+            if len(trigger) > MAX_PROMPT_CHARS:
+                raise InvalidJobRequest(
+                    f"params.loras[{index}].triggers[{trigger_index}] must be "
+                    f"at most {MAX_PROMPT_CHARS} characters"
+                )
+            if trigger in seen_triggers:
+                raise InvalidJobRequest(
+                    f"params.loras[{index}].triggers contains duplicate "
+                    f"trigger {trigger!r}"
+                )
+            seen_triggers.add(trigger)
+            triggers.append(trigger)
+        stack.append(JobLora(name, strength, tuple(triggers)))
     return tuple(stack)
+
+
+def validate_lora_trigger_policy(cfg: WorkflowConfig) -> None:
+    """Validate frozen trigger choices against the currently published catalog."""
+
+    published = {
+        item["path"]: item
+        for collection in loaders.available_lora_collections(cfg.model_root)
+        for item in collection["items"]
+    }
+    buckets = {
+        bucket.name: bucket.triggers
+        for bucket in cfg.lora_trigger_buckets
+    }
+    for name, _strength in cfg.loras:
+        triggers = buckets.get(name, ())
+        item = published.get(name)
+        trigger_words = item.get("trigger_words") if item is not None else None
+        if triggers and not trigger_words:
+            raise InvalidJobRequest(
+                f"params.loras trigger selection for {name!r} has no "
+                "published trigger metadata"
+            )
+        if trigger_words:
+            allowed = set(trigger_words)
+            for trigger in triggers:
+                if trigger not in allowed:
+                    raise InvalidJobRequest(
+                        f"params.loras trigger {trigger!r} is not published "
+                        f"for {name!r}"
+                    )
+        policy = item.get("trigger_policy", "optional") if item else "optional"
+        if policy == "required_one" and len(triggers) != 1:
+            raise InvalidJobRequest(
+                f"params.loras entry {name!r} requires exactly one trigger"
+            )
 
 
 def normalize_job_output(value: object) -> tuple[str, str | None]:
@@ -819,7 +899,7 @@ class JobParameters:
     sampler: str | None = None
     scheduler: str | None = None
     anatomy_review: bool | None = None
-    loras: tuple[tuple[str, float], ...] | None = None
+    loras: tuple[JobLora, ...] | None = None
 
     @classmethod
     def from_json(cls, value: object) -> JobParameters:
@@ -937,8 +1017,8 @@ class JobParameters:
         }
         if self.loras is not None:
             payload["loras"] = [
-                {"name": name, "strength": strength}
-                for name, strength in self.loras
+                lora.as_json()
+                for lora in self.loras
             ]
         return payload
 
@@ -948,15 +1028,32 @@ class JobParameters:
         prompt: str,
         output_subdir: str,
     ) -> WorkflowConfig:
-        base = base.without_identity_references()
+        cfg = self.apply_recipe(
+            base.without_identity_references(),
+            prompt,
+            validate_model=True,
+        )
+        return replace(
+            cfg,
+            output_dir=base.job_output_dir,
+            subdir=output_subdir,
+            service_mode=False,
+        )
+
+    def apply_recipe(
+        self,
+        base: WorkflowConfig,
+        prompt: str,
+        *,
+        validate_model: bool = False,
+    ) -> WorkflowConfig:
+        """Overlay recipe-owned generation settings without changing runtime IO."""
+
         updates: dict[str, Any] = {
             "prompt": prompt,
             "prompt_theme": None,
             "prompt_index": None,
             "prompt_seed": None,
-            "output_dir": base.job_output_dir,
-            "subdir": output_subdir,
-            "service_mode": False,
         }
         for name in (
             "seed",
@@ -979,13 +1076,20 @@ class JobParameters:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
             # validate_settings already proves every listed adapter exists.
-            updates["loras"] = [list(entry) for entry in self.loras]
+            updates["loras"] = [
+                [entry.name, entry.strength]
+                for entry in self.loras
+            ]
+            updates["lora_trigger_buckets"] = tuple(
+                LoraTriggerBucket(entry.name, entry.triggers)
+                for entry in self.loras
+            )
         cfg = replace(base, **updates)
         try:
             validate_settings(cfg)
         except ValueError as exc:
             raise InvalidJobRequest(str(exc)) from exc
-        if self.model is not None:
+        if validate_model and self.model is not None:
             try:
                 loaders.require_model(
                     "diffusion_models",
@@ -1017,8 +1121,12 @@ class JobParameters:
             "scheduler": cfg.scheduler,
             "anatomy_review": cfg.anatomy_review,
             "loras": [
-                {"name": name, "strength": strength}
-                for name, strength in cfg.resolve_loras()
+                {
+                    "name": name,
+                    "strength": strength,
+                    "triggers": list(triggers),
+                }
+                for name, strength, triggers in cfg.resolve_lora_entries()
             ],
         }
 
@@ -1122,6 +1230,30 @@ def _restore_config(
             values["loras"] = [
                 tuple(item) for item in values["loras"]
             ]
+        raw_buckets = values.get("lora_trigger_buckets", [])
+        if not isinstance(raw_buckets, (list, tuple)):
+            raise ValueError("LoRA trigger buckets must be an array")
+        buckets: list[LoraTriggerBucket] = []
+        for index, item in enumerate(raw_buckets):
+            if not isinstance(item, dict) or set(item) != {"name", "triggers"}:
+                raise ValueError(
+                    f"LoRA trigger bucket {index + 1} is invalid"
+                )
+            name = item["name"]
+            triggers = item["triggers"]
+            if not isinstance(name, str) or not isinstance(
+                triggers,
+                (list, tuple),
+            ):
+                raise ValueError(
+                    f"LoRA trigger bucket {index + 1} is invalid"
+                )
+            if not all(isinstance(trigger, str) for trigger in triggers):
+                raise ValueError(
+                    f"LoRA trigger bucket {index + 1} is invalid"
+                )
+            buckets.append(LoraTriggerBucket(name, tuple(triggers)))
+        values["lora_trigger_buckets"] = tuple(buckets)
         defaults = WorkflowConfig()
         if legacy:
             if not values.get(
@@ -1470,6 +1602,7 @@ class SubmittedJobQueue:
         request: object,
         base_config: WorkflowConfig | None = None,
         identity_resolver: Callable[[str], os.PathLike] | None = None,
+        default_output: tuple[str, str | None] | None = None,
     ) -> SubmittedJob:
         payload = request if isinstance(request, dict) else {"prompt": request}
         unknown = set(payload) - {
@@ -1486,9 +1619,21 @@ class SubmittedJobQueue:
         normalized = self._normalize_prompt(payload.get("prompt"))
         parameters = JobParameters.from_json(payload.get("params"))
         identity = JobIdentityReferences.from_json(payload.get("identity"))
-        output_subdir, output_format = normalize_job_output(
-            payload.get("output")
-        )
+        raw_output = payload.get("output")
+        if default_output is not None:
+            inherited_subdir, inherited_format = default_output
+            if raw_output is None:
+                raw_output = {
+                    "subdir": inherited_subdir,
+                    "format": inherited_format,
+                }
+            elif isinstance(raw_output, dict):
+                raw_output = {
+                    "subdir": inherited_subdir,
+                    "format": inherited_format,
+                    **raw_output,
+                }
+        output_subdir, output_format = normalize_job_output(raw_output)
         config_snapshot = None
         enhancement = None
         if base_config is not None:
@@ -1510,6 +1655,7 @@ class SubmittedJobQueue:
                 render_config,
                 validate_resources=payload.get("enhancement") is not None,
             )
+            validate_lora_trigger_policy(render_config)
             if identity is not None:
                 if identity_resolver is None:
                     raise InvalidJobRequest(
@@ -1519,6 +1665,10 @@ class SubmittedJobQueue:
                     render_config,
                     identity_resolver,
                 )
+            try:
+                render_config.resolve_effective_prompt()
+            except ValueError as exc:
+                raise InvalidJobRequest(str(exc)) from exc
             config_snapshot = _snapshot_config(render_config)
         elif (
             parameters.as_json()

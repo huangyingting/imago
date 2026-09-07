@@ -1,5 +1,6 @@
 import type {
   AppliedGenerationDefaults,
+  DefaultRecipeDraft,
   BulkDeleteResponse,
   ClearedJobsResponse,
   FavoriteResponse,
@@ -8,7 +9,6 @@ import type {
   GenerationTemplateDraft,
   GenerationTemplateResponse,
   GenerationTemplatesResponse,
-  GenerationTemplateSettings,
   HealthResponse,
   ImageFilters,
   ImageDescriptionResponse,
@@ -264,7 +264,7 @@ export const api = {
   },
 
   applyDefaults(
-    settings: GenerationTemplateSettings,
+    settings: DefaultRecipeDraft,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
     return requestJson("/v1/defaults", {
