@@ -354,6 +354,8 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
             "config_schema": 3,
             "name": "seedvr2-blend",
             "revision": 1,
+            "enhancement_preset": "seedvr2-blend",
+            "enhancement_revision": 1,
         }
         assert (
             restored["prompt"]["expansion"]["system_prompt"]
@@ -426,7 +428,10 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
     }
     assert manifest["models"]["loras"] == [
         {
-            "name": "krea2_identity_edit_v1_2.safetensors",
+            "name": (
+                "_internal/"
+                "conradlocke-identity-edit__v1.2.0.safetensors"
+            ),
             "strength": 1.0,
         }
     ]
@@ -526,7 +531,11 @@ def test_workflow_defaults_match_the_json():
     assert cfg.steps == 8 and cfg.cfg == 1.0
     assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
     assert cfg.resolve_loras() == [
-        ("atmospheric photography.safetensors", 0.5)
+        (
+            "styles/"
+            "krea2-atmospheric-photography__v1.0.0.safetensors",
+            0.5,
+        )
     ]
     assert cfg.tiled_redraw_upscale_by == 2.0 and cfg.tiled_redraw_seed == 82616517812345
     assert (
@@ -584,6 +593,7 @@ def test_config_parses_workflow_defaults(tmp_path):
         "height = 512\n"
         "run-tiled-redraw = false\n"
         "run-seedvr2 = false\n"
+        "run-blend = false\n"
         "seedvr2-resolution = 1024\n"
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))

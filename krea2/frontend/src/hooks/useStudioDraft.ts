@@ -6,8 +6,32 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "krea2-studio-draft-v2";
+export const STUDIO_DRAFT_KEY = "krea2-studio-draft-v4";
+export const FACE_TRANSFER_DRAFT_KEY = "krea2-face-transfer-draft-v1";
 export const STUDIO_DRAFT_DELAY_MS = 400;
+
+function isIdentityReference(value: unknown): boolean {
+  if (value === null) return true;
+  if (
+    typeof value !== "object" ||
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    !/^[0-9a-f]{32}$/.test(value.id) ||
+    !("url" in value) ||
+    value.url !== `/v1/identity-references/${value.id}`
+  ) {
+    return false;
+  }
+  return ["width", "height", "source_width", "source_height"].every(
+    (field) =>
+      !(field in value) ||
+      (
+        typeof value[field as keyof typeof value] === "number" &&
+        Number.isInteger(value[field as keyof typeof value]) &&
+        Number(value[field as keyof typeof value]) > 0
+      ),
+  );
+}
 
 function isDraft(value: unknown): value is GenerationDraft {
   if (
@@ -15,6 +39,25 @@ function isDraft(value: unknown): value is GenerationDraft {
     !("templateId" in value) || typeof value.templateId !== "string" ||
     !("values" in value) || typeof value.values !== "object" ||
     value.values === null || Array.isArray(value.values)
+  ) {
+    return false;
+  }
+  if (
+    "identityEnabled" in value &&
+    typeof value.identityEnabled !== "boolean"
+  ) {
+    return false;
+  }
+  if (
+    "identity" in value &&
+    (
+      typeof value.identity !== "object" ||
+      value.identity === null ||
+      !("subject" in value.identity) ||
+      !("scene" in value.identity) ||
+      !isIdentityReference(value.identity.subject) ||
+      !isIdentityReference(value.identity.scene)
+    )
   ) {
     return false;
   }
@@ -35,10 +78,12 @@ function isDraft(value: unknown): value is GenerationDraft {
   });
 }
 
-function readDraft(): { draft: GenerationDraft | null; error: string | null } {
+function readDraft(
+  storageKey: string,
+): { draft: GenerationDraft | null; error: string | null } {
   if (typeof window === "undefined") return { draft: null, error: null };
   try {
-    const stored = window.sessionStorage.getItem(STUDIO_DRAFT_KEY);
+    const stored = window.sessionStorage.getItem(storageKey);
     if (stored === null) return { draft: null, error: null };
     const parsed: unknown = JSON.parse(stored);
     return isDraft(parsed)
@@ -50,8 +95,11 @@ function readDraft(): { draft: GenerationDraft | null; error: string | null } {
   }
 }
 
-export function useStudioDraft(onNotify: (input: NotificationInput) => void) {
-  const [initial] = useState(readDraft);
+export function useStudioDraft(
+  onNotify: (input: NotificationInput) => void,
+  storageKey = STUDIO_DRAFT_KEY,
+) {
+  const [initial] = useState(() => readDraft(storageKey));
   const draftRef = useRef(initial.draft);
   const dirtyRef = useRef(false);
   const timerRef = useRef<number | undefined>(undefined);
@@ -60,8 +108,8 @@ export function useStudioDraft(onNotify: (input: NotificationInput) => void) {
   const report = useCallback((description: string) => {
     if (warned.current) return;
     warned.current = true;
-    onNotify({ key: "studio:draft", tone: "error", title: "Draft storage unavailable", description });
-  }, [onNotify]);
+    onNotify({ key: `${storageKey}:draft`, tone: "error", title: "Draft storage unavailable", description });
+  }, [onNotify, storageKey]);
 
   useEffect(() => {
     if (initial.error) report(initial.error);
@@ -73,13 +121,13 @@ export function useStudioDraft(onNotify: (input: NotificationInput) => void) {
     if (!dirtyRef.current || unavailableRef.current) return;
     dirtyRef.current = false;
     try {
-      window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify(draftRef.current));
+      window.sessionStorage.setItem(storageKey, JSON.stringify(draftRef.current));
     } catch (error) {
       if (!(error instanceof DOMException)) throw error;
       unavailableRef.current = true;
       report("Edits are kept while this page is open, but cannot survive a reload.");
     }
-  }, [report]);
+  }, [report, storageKey]);
 
   const saveDraft = useCallback((next: GenerationDraft) => {
     // The composer owns immediate field state. Updating a ref avoids echoing

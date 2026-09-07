@@ -26,6 +26,12 @@ import { createPortal } from "react-dom";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
+import {
+  type MessageKey,
+  type Translate,
+  translate,
+  useI18n,
+} from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
   generationRemixFromMetadata,
@@ -73,15 +79,15 @@ function stringValue(value: unknown): string | null {
   return null;
 }
 
-function displayValue(value: unknown): string {
+function displayValue(value: unknown, locale: string, t: Translate): string {
   if (value === null || value === undefined || value === "") {
     return "—";
   }
   if (typeof value === "boolean") {
-    return value ? "On" : "Off";
+    return value ? t("On") : t("Off");
   }
   if (typeof value === "number") {
-    return value.toLocaleString("en-US");
+    return value.toLocaleString(locale);
   }
   if (typeof value === "string") {
     return value;
@@ -91,7 +97,7 @@ function displayValue(value: unknown): string {
 
 type PromptTab = "recorded" | "described";
 
-const PROMPT_TABS: Array<{ id: PromptTab; label: string }> = [
+const PROMPT_TABS: Array<{ id: PromptTab; label: MessageKey }> = [
   { id: "recorded", label: "Recorded" },
   { id: "described", label: "Described" },
 ];
@@ -108,7 +114,10 @@ function numberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function describeNegativeUse(base: Record<string, unknown> | null): {
+export function describeNegativeUse(
+  base: Record<string, unknown> | null,
+  t: Translate = (key, params) => translate("en-US", key, params),
+): {
   applied: boolean;
   detail: string;
 } {
@@ -122,24 +131,33 @@ export function describeNegativeUse(base: Record<string, unknown> | null): {
   if (guidance?.enabled === true && strength > 0 && steps > 0) {
     return {
       applied: true,
-      detail: `Negative guidance ${strength} for the first ${steps} ${
-        steps === 1 ? "step" : "steps"
-      }`,
+      detail: t(
+        steps === 1
+          ? "Negative guidance {strength} for the first {steps} step"
+          : "Negative guidance {strength} for the first {steps} steps",
+        { strength, steps },
+      ),
     };
   }
   if (cfg !== null && cfg > 1) {
-    return { applied: true, detail: `Classifier-free guidance at CFG ${cfg}` };
+    return {
+      applied: true,
+      detail: t("Classifier-free guidance at CFG {cfg}", { cfg }),
+    };
   }
   return {
     applied: false,
-    detail:
+    detail: t(
       "Stored with the image but not applied: CFG is 1 and negative guidance is off.",
+    ),
   };
 }
 
 function summarizeMetadata(
   data: GenerationData | null,
   image: ImageRecord,
+  locale: string,
+  t: Translate,
 ): MetadataSummary {
   const prompt = data && isRecord(data.prompt) ? data.prompt : null;
   const base = data && isRecord(data.base) ? data.base : null;
@@ -148,7 +166,7 @@ function summarizeMetadata(
   const seed = base?.seed;
   const width = imageData?.width ?? base?.width ?? image.width;
   const height = imageData?.height ?? base?.height ?? image.height;
-  const negative = describeNegativeUse(base);
+  const negative = describeNegativeUse(base, t);
 
   return {
     positivePrompt: stringValue(prompt?.positive),
@@ -159,21 +177,21 @@ function summarizeMetadata(
       // The header already carries the file's own dimensions, so only surface
       // the recorded render size when the two disagree (upscales, crops).
       ...(width !== image.width || height !== image.height
-        ? [{ label: "Rendered at", value: `${width} × ${height}` }]
+        ? [{ label: t("Rendered at"), value: `${width} × ${height}` }]
         : []),
       {
-        label: "Seed",
+        label: t("Seed"),
         value:
           typeof seed === "number" || typeof seed === "string"
             ? formatSeed(seed)
             : "—",
       },
-      { label: "Steps", value: displayValue(base?.steps) },
-      { label: "CFG", value: displayValue(base?.cfg) },
-      { label: "Sampler", value: displayValue(base?.sampler) },
-      { label: "Scheduler", value: displayValue(base?.scheduler) },
-      { label: "Model", value: displayValue(models?.diffusion) },
-      { label: "Stage", value: displayValue(imageData?.stage) },
+      { label: t("Steps"), value: displayValue(base?.steps, locale, t) },
+      { label: t("CFG"), value: displayValue(base?.cfg, locale, t) },
+      { label: t("Sampler"), value: displayValue(base?.sampler, locale, t) },
+      { label: t("Scheduler"), value: displayValue(base?.scheduler, locale, t) },
+      { label: t("Model"), value: displayValue(models?.diffusion, locale, t) },
+      { label: t("Stage"), value: displayValue(imageData?.stage, locale, t) },
     ],
   };
 }
@@ -191,6 +209,7 @@ export function ImageDetailDrawer({
   position,
   total,
 }: ImageDetailDrawerProps) {
+  const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataMissing, setMetadataMissing] = useState(false);
@@ -219,8 +238,8 @@ export function ImageDetailDrawer({
     disabled: deleting,
   });
   const summary = useMemo(
-    () => summarizeMetadata(metadata, image),
-    [image, metadata],
+    () => summarizeMetadata(metadata, image, locale, t),
+    [image, locale, metadata, t],
   );
   const remix = useMemo(
     () =>
@@ -252,9 +271,17 @@ export function ImageDetailDrawer({
   const copyText = (value: string, label: string) => {
     void navigator.clipboard
       ?.writeText(value)
-      .then(() => onNotify({ tone: "success", title: `${label} copied` }))
+      .then(() =>
+        onNotify({
+          tone: "success",
+          title: t("{label} copied", { label }),
+        }),
+      )
       .catch(() =>
-        onNotify({ tone: "error", title: `Could not copy the ${label.toLowerCase()}` }),
+        onNotify({
+          tone: "error",
+          title: t("Could not copy {label}", { label }),
+        }),
       );
   };
 
@@ -269,7 +296,7 @@ export function ImageDetailDrawer({
       const response = await api.describeCatalogImage(image.id);
       setDescription(response.description);
     } catch (error) {
-      setDescriptionError(errorMessage(error));
+      setDescriptionError(errorMessage(error, locale));
     } finally {
       setDescribing(false);
     }
@@ -295,7 +322,7 @@ export function ImageDetailDrawer({
           setMetadataMissing(true);
           return;
         }
-        setMetadataError(errorMessage(error));
+        setMetadataError(errorMessage(error, locale));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -391,16 +418,16 @@ export function ImageDetailDrawer({
       await api.deleteImage(image.id);
       onNotify({
         tone: "success",
-        title: "Image deleted",
-        description: "The file was removed from local storage.",
+        title: t("Image deleted"),
+        description: t("The file was removed from local storage."),
       });
       onDeleted(image);
     } catch (error) {
-      const message = errorMessage(error);
+      const message = errorMessage(error, locale);
       setDeleteError(message);
       onNotify({
         tone: "error",
-        title: "Could not delete that image",
+        title: t("Could not delete that image"),
         description: message,
       });
     } finally {
@@ -437,11 +464,14 @@ export function ImageDetailDrawer({
 
           <div className="image-detail__title">
             <h2 id="image-detail-title">
-              <Tooltip label={`${image.path} · click to copy`} placement="bottom">
+              <Tooltip
+                label={t("{path} · click to copy", { path: image.path })}
+                placement="bottom"
+              >
                 <button
                   type="button"
                   className="image-detail__path"
-                  onClick={() => copyText(image.path, "Path")}
+                  onClick={() => copyText(image.path, t("Path"))}
                 >
                   {fileName(image.path)}
                 </button>
@@ -450,17 +480,21 @@ export function ImageDetailDrawer({
             {/* One identity line: the side panel no longer repeats any of it. */}
             <p>
               <span className={`origin-badge origin-badge--${image.origin}`}>
-                {image.origin === "job" ? "Studio" : "Source"}
+                {image.origin === "job" ? t("Studio") : t("Source")}
               </span>
               <span className="image-detail__facts">
                 {image.width} × {image.height} · {image.format.toUpperCase()} ·{" "}
-                {formatBytes(image.size)} · {formatDate(image.modified_at)}
+                {formatBytes(image.size)} ·{" "}
+                {formatDate(image.modified_at, {}, locale)}
               </span>
               <Tooltip
                 label={
                   fullLoaded
-                    ? "Showing the original file"
-                    : `Showing a ${preview.width} × ${preview.height} WebP preview`
+                    ? t("Showing the original file")
+                    : t("Showing a {width} × {height} WebP preview", {
+                        width: preview.width,
+                        height: preview.height,
+                      })
                 }
                 placement="bottom"
               >
@@ -469,7 +503,7 @@ export function ImageDetailDrawer({
                     fullLoaded ? "is-full" : ""
                   }`.trim()}
                 >
-                  {fullLoaded ? "Full" : "Preview"}
+                  {fullLoaded ? t("Full") : t("Preview")}
                 </span>
               </Tooltip>
             </p>
@@ -481,16 +515,18 @@ export function ImageDetailDrawer({
                 type="button"
                 className="button button--primary button--small image-detail__remix"
                 onClick={() => onRemix(remix)}
-                aria-label="Remix in Studio"
+                aria-label={t("Remix in Studio")}
               >
                 <Sparkles size={15} aria-hidden="true" />
-                <span>Remix</span>
+                <span>{t("Remix")}</span>
               </button>
             )}
             {onToggleFavorite && (
               <Tooltip
                 label={
-                  image.favorite ? "Remove from saved" : "Save this image"
+                  image.favorite
+                    ? t("Remove from saved")
+                    : t("Save this image")
                 }
                 placement="bottom"
               >
@@ -502,7 +538,9 @@ export function ImageDetailDrawer({
                   onClick={() => onToggleFavorite(image)}
                   aria-pressed={image.favorite === true}
                   aria-label={
-                    image.favorite ? "Remove from saved" : "Save this image"
+                    image.favorite
+                      ? t("Remove from saved")
+                      : t("Save this image")
                   }
                 >
                   <Heart size={17} aria-hidden="true" />
@@ -510,7 +548,7 @@ export function ImageDetailDrawer({
               </Tooltip>
             )}
             <Tooltip
-              label="Describe this image with Qwen"
+              label={t("Describe this image with Qwen")}
               placement="bottom"
             >
               <button
@@ -518,7 +556,7 @@ export function ImageDetailDrawer({
                 className="icon-button icon-button--quiet"
                 onClick={handleDescribe}
                 disabled={describing}
-                aria-label="Describe this image"
+                aria-label={t("Describe this image")}
               >
                 {describing ? (
                   <LoaderCircle size={17} className="spin" aria-hidden="true" />
@@ -530,7 +568,9 @@ export function ImageDetailDrawer({
             <span className="image-detail__tool-divider" aria-hidden="true" />
             {offersFullResolution && !fullLoaded && (
               <Tooltip
-                label={`Load full resolution · ${formatBytes(image.size)}`}
+                label={t("Load full resolution · {size}", {
+                  size: formatBytes(image.size),
+                })}
                 placement="bottom"
               >
                 <button
@@ -538,7 +578,9 @@ export function ImageDetailDrawer({
                   className="icon-button icon-button--quiet"
                   onClick={() => setFullRequestedFor(imageRevision)}
                   disabled={fullRequested}
-                  aria-label={`Load full resolution, ${formatBytes(image.size)}`}
+                  aria-label={t("Load full resolution, {size}", {
+                    size: formatBytes(image.size),
+                  })}
                 >
                   {fullRequested ? (
                     <LoaderCircle size={17} className="spin" aria-hidden="true" />
@@ -548,34 +590,34 @@ export function ImageDetailDrawer({
                 </button>
               </Tooltip>
             )}
-            <Tooltip label="Download original" placement="bottom">
+            <Tooltip label={t("Download original")} placement="bottom">
               <a
                 className="icon-button icon-button--quiet"
                 href={image.urls.image}
                 download={fileName(image.path)}
-                aria-label="Download original"
+                aria-label={t("Download original")}
               >
                 <Download size={17} aria-hidden="true" />
               </a>
             </Tooltip>
-            <Tooltip label="Delete image" placement="bottom">
+            <Tooltip label={t("Delete image")} placement="bottom">
               <button
                 type="button"
                 className="icon-button icon-button--quiet icon-button--danger"
                 onClick={() => setConfirmingDelete(true)}
                 disabled={deleting}
-                aria-label="Delete image"
+                aria-label={t("Delete image")}
               >
                 <Trash2 size={17} aria-hidden="true" />
               </button>
             </Tooltip>
             <span className="image-detail__tool-divider" aria-hidden="true" />
-            <Tooltip label="Close (Esc)" placement="bottom">
+            <Tooltip label={t("Close (Esc)")} placement="bottom">
               <button
                 type="button"
                 className="icon-button"
                 onClick={onClose}
-                aria-label="Close image detail"
+                aria-label={t("Close image detail")}
                 ref={closeRef}
                 disabled={deleting}
               >
@@ -589,8 +631,8 @@ export function ImageDetailDrawer({
           <div className="delete-confirmation" role="alert">
             <CircleAlert size={18} aria-hidden="true" />
             <div>
-              <strong>Delete this image permanently?</strong>
-              <p>This removes the local file and cannot be undone.</p>
+              <strong>{t("Delete this image permanently?")}</strong>
+              <p>{t("This removes the local file and cannot be undone.")}</p>
               {deleteError && <p className="field__error">{deleteError}</p>}
             </div>
             <div className="delete-confirmation__actions">
@@ -603,7 +645,7 @@ export function ImageDetailDrawer({
                 }}
                 disabled={deleting}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -617,7 +659,7 @@ export function ImageDetailDrawer({
                 ) : (
                   <Trash2 size={15} aria-hidden="true" />
                 )}
-                {deleting ? "Deleting…" : "Delete permanently"}
+                {deleting ? t("Deleting…") : t("Delete permanently")}
               </button>
             </div>
           </div>
@@ -626,24 +668,24 @@ export function ImageDetailDrawer({
         <div className="image-detail__stage" {...swipe}>
           {(onPrevious || onNext) && (
             <>
-              <Tooltip label="Previous image (←)" placement="right">
+              <Tooltip label={t("Previous image (←)")} placement="right">
                 <button
                   type="button"
                   className="image-detail__step image-detail__step--prev"
                   onClick={() => onPrevious?.()}
                   disabled={!onPrevious || deleting}
-                  aria-label="Previous image"
+                  aria-label={t("Previous image")}
                 >
                   <ChevronLeft size={22} aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="Next image (→)" placement="left">
+              <Tooltip label={t("Next image (→)")} placement="left">
                 <button
                   type="button"
                   className="image-detail__step image-detail__step--next"
                   onClick={() => onNext?.()}
                   disabled={!onNext || deleting}
-                  aria-label="Next image"
+                  aria-label={t("Next image")}
                 >
                   <ChevronRight size={22} aria-hidden="true" />
                 </button>
@@ -696,14 +738,14 @@ export function ImageDetailDrawer({
         <aside className="image-detail__drawer" ref={drawerRef}>
           {/* One prompt surface with two sources, rather than two lookalike
               sections stacked on top of each other. */}
-          <section className="prompt-panel" aria-label="Prompt">
+          <section className="prompt-panel" aria-label={t("Prompt")}>
             <div className="prompt-panel__head">
-              <p className="eyebrow">Prompt</p>
+              <p className="eyebrow">{t("Prompt")}</p>
               {hasDescription && (
                 <div
                   className="segmented segmented--tight"
                   role="group"
-                  aria-label="Prompt source"
+                  aria-label={t("Prompt source")}
                 >
                   {PROMPT_TABS.map((tab) => (
                     <button
@@ -715,7 +757,7 @@ export function ImageDetailDrawer({
                       onClick={() => setPromptTab(tab.id)}
                       aria-pressed={activePromptTab === tab.id}
                     >
-                      {tab.label}
+                      {t(tab.label)}
                     </button>
                   ))}
                 </div>
@@ -726,7 +768,7 @@ export function ImageDetailDrawer({
               describing ? (
                 <p className="prompt-panel__status">
                   <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                  Qwen is reading this image. It takes about a minute.
+                  {t("Qwen is reading this image. It takes about a minute.")}
                 </p>
               ) : descriptionError ? (
                 <>
@@ -737,7 +779,7 @@ export function ImageDetailDrawer({
                       className="button button--secondary button--small"
                       onClick={handleDescribe}
                     >
-                      Try again
+                      {t("Try again")}
                     </button>
                   </div>
                 </>
@@ -748,7 +790,7 @@ export function ImageDetailDrawer({
                     value={description ?? ""}
                     onChange={(event) => setDescription(event.target.value)}
                     rows={7}
-                    aria-label="Described prompt"
+                    aria-label={t("Described prompt")}
                   />
                   <div className="prompt-panel__actions">
                     {onRemix && (
@@ -767,24 +809,24 @@ export function ImageDetailDrawer({
                         disabled={!description?.trim()}
                       >
                         <Sparkles size={15} aria-hidden="true" />
-                        Use as prompt
+                        {t("Use as prompt")}
                       </button>
                     )}
                     <button
                       type="button"
                       className="button button--secondary button--small"
-                      onClick={() => copyText(description ?? "", "Prompt")}
+                      onClick={() => copyText(description ?? "", t("Prompt"))}
                       disabled={!description?.trim()}
                     >
                       <Copy size={15} aria-hidden="true" />
-                      Copy
+                      {t("Copy")}
                     </button>
                     <button
                       type="button"
                       className="button button--secondary button--small"
                       onClick={handleDescribe}
                     >
-                      Describe again
+                      {t("Describe again")}
                     </button>
                   </div>
                 </>
@@ -794,12 +836,13 @@ export function ImageDetailDrawer({
             ) : (
               <>
                 <p className="prompt-panel__body">
-                  {summary.positivePrompt ?? "No prompt recorded with this image."}
+                  {summary.positivePrompt ??
+                    t("No prompt recorded with this image.")}
                 </p>
                 {summary.negativePrompt && (
                   <div>
                     <div className="prompt-panel__label">
-                      <small>Negative prompt</small>
+                      <small>{t("Negative prompt")}</small>
                       <span
                         className={`prompt-tag ${
                           summary.negativeApplied
@@ -807,7 +850,9 @@ export function ImageDetailDrawer({
                             : "prompt-tag--idle"
                         }`}
                       >
-                        {summary.negativeApplied ? "Applied" : "Not applied"}
+                        {summary.negativeApplied
+                          ? t("Applied")
+                          : t("Not applied")}
                       </span>
                     </div>
                     <p className="prompt-panel__note">
@@ -827,12 +872,12 @@ export function ImageDetailDrawer({
                     type="button"
                     className="button button--secondary button--small"
                     onClick={() =>
-                      copyText(summary.positivePrompt ?? "", "Prompt")
+                      copyText(summary.positivePrompt ?? "", t("Prompt"))
                     }
                     disabled={!summary.positivePrompt}
                   >
                     <Copy size={15} aria-hidden="true" />
-                    Copy
+                    {t("Copy")}
                   </button>
                   <button
                     type="button"
@@ -841,7 +886,7 @@ export function ImageDetailDrawer({
                     disabled={describing}
                   >
                     <MessageSquareText size={15} aria-hidden="true" />
-                    Describe
+                    {t("Describe")}
                   </button>
                 </div>
               </>
@@ -849,7 +894,10 @@ export function ImageDetailDrawer({
           </section>
 
           {metadataLoading ? (
-            <div className="metadata-loading" aria-label="Loading metadata">
+            <div
+              className="metadata-loading"
+              aria-label={t("Loading metadata")}
+            >
               <div className="skeleton skeleton--line skeleton--short" />
               <div className="skeleton skeleton--block" />
               <div className="skeleton skeleton--line" />
@@ -858,15 +906,17 @@ export function ImageDetailDrawer({
             <div className="metadata-empty">
               <ImageIcon size={20} aria-hidden="true" />
               <div>
-                <strong>No embedded generation data</strong>
-                <p>The image is still available to view and download.</p>
+                <strong>{t("No embedded generation data")}</strong>
+                <p>
+                  {t("The image is still available to view and download.")}
+                </p>
               </div>
             </div>
           ) : metadataError ? (
             <div className="metadata-empty metadata-empty--error">
               <CircleAlert size={20} aria-hidden="true" />
               <div>
-                <strong>Metadata unavailable</strong>
+                <strong>{t("Metadata unavailable")}</strong>
                 <p>{metadataError}</p>
               </div>
             </div>
@@ -885,7 +935,7 @@ export function ImageDetailDrawer({
                 <details className="raw-metadata">
                   <summary>
                     <FileJson2 size={16} aria-hidden="true" />
-                    Raw generation data
+                    {t("Raw generation data")}
                   </summary>
                   <pre>{JSON.stringify(metadata, null, 2)}</pre>
                 </details>

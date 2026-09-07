@@ -1,4 +1,4 @@
-export type ViewId = "studio" | "gallery" | "label";
+export type ViewId = "studio" | "face-transfer" | "gallery" | "label";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed";
 
@@ -28,12 +28,120 @@ export interface HealthResponse {
   ready: boolean;
 }
 
-export type Sampler = "er_sde" | "euler" | "euler_ancestral";
+export type Sampler = "er_sde" | "euler" | "euler_ancestral" | "heunpp2";
 export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple";
+export type OutputFormat = "png" | "jpg" | "webp";
 
 export interface LoraSelection {
   name: string;
   strength: number;
+  trigger?: string;
+}
+
+export type LoraCollectionKind = "style" | "character" | "control";
+export type LoraCollectionSelection = "single" | "multiple" | "sliders";
+
+export interface LoraCollectionItem {
+  id: string;
+  label: string;
+  native_label?: string;
+  path: string;
+  version: string;
+  description: string;
+  default_strength: number;
+  min_strength: number;
+  max_strength: number;
+  recommended_min_strength?: number;
+  recommended_max_strength?: number;
+  step: number;
+  default_visible?: boolean;
+  low_label?: string;
+  high_label?: string;
+  category?: string;
+  trigger_words?: string[];
+  trigger_policy?: "optional" | "required_one";
+  guidance?: string;
+  translations?: Record<string, LoraCollectionItemTranslation>;
+  source?: {
+    url: string;
+    sha256: string;
+    original_filename?: string;
+  };
+  sensitive: boolean;
+  compatibility: Record<string, unknown>;
+}
+
+export interface LoraCollectionItemTranslation {
+  label?: string;
+  description?: string;
+  category?: string;
+  low_label?: string;
+  high_label?: string;
+  guidance?: string;
+}
+
+export interface LoraCollection {
+  schema: 1;
+  id: string;
+  label: string;
+  category?: string;
+  kind: LoraCollectionKind;
+  selection: LoraCollectionSelection;
+  description: string;
+  translations?: Record<
+    string,
+    {
+      label?: string;
+      category?: string;
+      description?: string;
+      guidance?: string;
+    }
+  >;
+  items: LoraCollectionItem[];
+}
+
+export interface TiledRedrawSettings {
+  enabled: boolean;
+  upscale_model: string;
+  upscale_by: number;
+  steps: number;
+  sampler: string;
+  scheduler: string;
+  denoise: number;
+  traversal: string;
+  seed: number | string;
+}
+
+export interface ColorMatchSettings {
+  enabled: boolean;
+  method: string;
+  strength: number;
+}
+
+export interface SeedVR2Settings {
+  enabled: boolean;
+  model: string;
+  resolution: number;
+  max_resolution: number;
+  color_correction: string;
+  seed: number;
+}
+
+export interface BlendSettings {
+  enabled: boolean;
+  upscale_model: string;
+  refiner_model: string | null;
+  factor: number;
+  mode: string;
+}
+
+export interface EnhancementSettings {
+  preset: string;
+  revision?: number;
+  tiled_redraw: TiledRedrawSettings;
+  color_match: ColorMatchSettings;
+  seedvr2: SeedVR2Settings;
+  blend: BlendSettings;
 }
 
 export interface JobSubmitParams {
@@ -55,8 +163,14 @@ export interface JobSubmitParams {
 export interface JobSubmission {
   prompt: string;
   params?: JobSubmitParams;
+  enhancement?: EnhancementSettings;
+  identity?: {
+    subject: string;
+    scene?: string;
+  };
   output?: {
     subdir: string;
+    format?: OutputFormat;
   };
 }
 
@@ -68,8 +182,14 @@ export interface JobRequestParams
 export interface JobRequest {
   prompt: string;
   params?: JobRequestParams;
+  enhancement?: EnhancementSettings;
+  identity?: {
+    subject: string;
+    scene?: string;
+  };
   output?: {
     subdir: string;
+    format?: OutputFormat;
   };
 }
 
@@ -89,8 +209,10 @@ export interface EffectiveJob {
     anatomy_review: boolean;
     loras: LoraSelection[];
   };
+  enhancement?: EnhancementSettings;
   output: {
     subdir: string;
+    format?: OutputFormat;
   };
 }
 
@@ -130,6 +252,48 @@ export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
   loras: string[];
+  lora_collections?: LoraCollection[];
+  identity_edit: {
+    available: boolean;
+    sizes: SizePresetOption[];
+    max_upload_bytes: number;
+  };
+  enhancement?: {
+    presets: Array<{
+      id: string;
+      revision: number;
+      label: string;
+      description: string;
+      sizes?: SizePresetOption[];
+      settings: EnhancementSettings;
+    }>;
+    upscale_models: string[];
+    seedvr2_models: string[];
+    samplers: string[];
+    schedulers: string[];
+    color_match_methods: string[];
+    color_corrections: string[];
+    blend_modes: string[];
+  };
+}
+
+export interface IdentityReference {
+  id: string;
+  url: string;
+  thumbnail_url?: string;
+  width?: number;
+  height?: number;
+  source_width?: number;
+  source_height?: number;
+  resized?: boolean;
+}
+
+export interface IdentityReferenceResponse {
+  reference: IdentityReference;
+}
+
+export interface IdentityReferencesResponse {
+  references: IdentityReference[];
 }
 
 export interface GenerationDefaults {
@@ -148,8 +312,11 @@ export interface GenerationDefaults {
     anatomy_review: boolean;
     loras: LoraSelection[];
   };
+  enhancement?: EnhancementSettings;
   output: {
     subdir: string;
+    format: OutputFormat;
+    root: string;
   };
   options: ComposerOptions;
 }
@@ -170,8 +337,10 @@ export interface GenerationTemplateSettings {
     anatomy_review: boolean;
     loras: LoraSelection[];
   };
+  enhancement: EnhancementSettings;
   output: {
     subdir: string;
+    format?: OutputFormat;
   };
 }
 
@@ -182,8 +351,9 @@ export interface GenerationTemplateDraft extends GenerationTemplateSettings {
 }
 
 export interface GenerationTemplate
-  extends Omit<GenerationTemplateDraft, "params"> {
+  extends Omit<GenerationTemplateDraft, "params" | "enhancement"> {
   id: string;
+  enhancement?: EnhancementSettings;
   params: Omit<GenerationTemplateSettings["params"], "seed"> & {
     seed: number | string;
   };

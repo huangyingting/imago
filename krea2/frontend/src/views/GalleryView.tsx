@@ -24,6 +24,7 @@ import { Select } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useGalleryWindow } from "../hooks/useGalleryWindow";
+import { type MessageKey, useI18n } from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
 import type { GenerationRemix } from "../lib/generation";
 import {
@@ -73,7 +74,7 @@ interface GalleryViewProps {
 type Density = "compact" | "cozy" | "roomy";
 type GalleryOrigin = "all" | ImageOrigin;
 
-const DENSITIES: Array<{ id: Density; label: string; sizes: string }> = [
+const DENSITIES: Array<{ id: Density; label: MessageKey; sizes: string }> = [
   {
     id: "compact",
     label: "Dense",
@@ -93,7 +94,7 @@ const DENSITIES: Array<{ id: Density; label: string; sizes: string }> = [
 
 const DENSITY_KEY = "krea2-studio-density";
 const SEARCH_DEBOUNCE_MS = 250;
-const ORIGINS: Array<{ id: GalleryOrigin; label: string }> = [
+const ORIGINS: Array<{ id: GalleryOrigin; label: MessageKey }> = [
   { id: "all", label: "All" },
   { id: "job", label: "Studio" },
   { id: "source", label: "Source" },
@@ -190,6 +191,7 @@ const GalleryCard = memo(function GalleryCard({
   onSelect,
   onToggleFavorite,
 }: GalleryCardProps) {
+  const { locale, t } = useI18n();
   const favorite = image.favorite === true;
   return (
     <article
@@ -205,8 +207,10 @@ const GalleryCard = memo(function GalleryCard({
         onClick={(event) => onSelect(image.id, event.shiftKey)}
         aria-label={
           selectable
-            ? `${selected ? "Deselect" : "Select"} ${image.path}`
-            : `View details for ${image.path}`
+            ? t(selected ? "Deselect {path}" : "Select {path}", {
+                path: image.path,
+              })
+            : t("View details for {path}", { path: image.path })
         }
         aria-pressed={selectable ? selected : undefined}
       >
@@ -232,14 +236,14 @@ const GalleryCard = memo(function GalleryCard({
             </span>
           )}
           <span className={`origin-badge origin-badge--${image.origin}`}>
-            {image.origin === "job" ? "Studio" : "Source"}
+            {image.origin === "job" ? t("Studio") : t("Source")}
           </span>
           <span className="gallery-card__meta">
             <strong>{fileName(image.path)}</strong>
             <span>
               {image.width} × {image.height}
               <time dateTime={image.modified_at}>
-                {formatRelativeTime(image.modified_at)}
+                {formatRelativeTime(image.modified_at, locale)}
               </time>
             </span>
           </span>
@@ -250,7 +254,9 @@ const GalleryCard = memo(function GalleryCard({
         className={`gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
         onClick={() => onToggleFavorite(image)}
         aria-pressed={favorite}
-        aria-label={favorite ? `Unsave ${image.path}` : `Save ${image.path}`}
+        aria-label={t(favorite ? "Unsave {path}" : "Save {path}", {
+          path: image.path,
+        })}
       >
         <Heart size={15} aria-hidden="true" />
       </button>
@@ -316,6 +322,7 @@ function GalleryViewComponent({
   onRemix,
   onNotify,
 }: GalleryViewProps) {
+  const { locale, t } = useI18n();
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -511,12 +518,14 @@ function GalleryViewComponent({
           );
           onNotify({
             tone: "error",
-            title: next ? "Could not save the image" : "Could not unsave it",
-            description: errorMessage(cause),
+            title: next
+              ? t("Could not save the image")
+              : t("Could not unsave it"),
+            description: errorMessage(cause, locale),
           });
         });
     },
-    [onNotify, removeImages],
+    [onNotify, removeImages, t],
   );
 
   const replaceSelection = useCallback((ids: Iterable<string>) => {
@@ -785,15 +794,17 @@ function GalleryViewComponent({
         onNotify({
           key: `gallery:focus:${focus.token}`,
           tone: "error",
-          title: missing ? "Image no longer available" : "Could not open image",
+          title: missing
+            ? t("Image no longer available")
+            : t("Could not open image"),
           description: missing
-            ? "The generated file is no longer in local storage."
-            : errorMessage(cause),
+            ? t("The generated file is no longer in local storage.")
+            : errorMessage(cause, locale),
         });
         onFocusHandled?.(focus.token);
       });
     return () => controller.abort();
-  }, [focus, loading, onFocusHandled, onNotify, selectImage]);
+  }, [focus, loading, onFocusHandled, onNotify, selectImage, t]);
 
   const canLoadMore = Boolean(nextCursor) && !loading && !loadingMore && !error;
   const readyRef = useRef({ nextCursor, canLoadMore });
@@ -891,19 +902,24 @@ function GalleryViewComponent({
       exitSelection();
       onNotify({
         tone: response.failed.length > 0 ? "error" : "success",
-        title: `Deleted ${response.deleted.length.toLocaleString()} ${
-          response.deleted.length === 1 ? "image" : "images"
-        }`,
+        title: t(
+          response.deleted.length === 1
+            ? "Deleted {count} image"
+            : "Deleted {count} images",
+          { count: response.deleted.length.toLocaleString(locale) },
+        ),
         description:
           response.failed.length > 0
-            ? `${response.failed.length} could not be removed.`
+            ? t("{count} could not be removed.", {
+                count: response.failed.length.toLocaleString(locale),
+              })
             : undefined,
       });
     } catch (cause) {
       onNotify({
         tone: "error",
-        title: "Could not delete the selection",
-        description: errorMessage(cause),
+        title: t("Could not delete the selection"),
+        description: errorMessage(cause, locale),
       });
     } finally {
       setBulkBusy(null);
@@ -930,15 +946,18 @@ function GalleryViewComponent({
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       onNotify({
         tone: "success",
-        title: `Downloading ${ids.length.toLocaleString()} ${
-          ids.length === 1 ? "image" : "images"
-        }`,
+        title: t(
+          ids.length === 1
+            ? "Downloading {count} image"
+            : "Downloading {count} images",
+          { count: ids.length.toLocaleString(locale) },
+        ),
       });
     } catch (cause) {
       onNotify({
         tone: "error",
-        title: "Could not download the selection",
-        description: errorMessage(cause),
+        title: t("Could not download the selection"),
+        description: errorMessage(cause, locale),
       });
     } finally {
       setBulkBusy(null);
@@ -947,7 +966,7 @@ function GalleryViewComponent({
 
   return (
     <div className="view gallery-view" aria-busy={loading}>
-      <h1 className="sr-only">Gallery</h1>
+      <h1 className="sr-only">{t("Gallery")}</h1>
       <header className="gallery-header">
         <div className="gallery-discovery">
           <div className="gallery-search" role="search">
@@ -957,8 +976,8 @@ function GalleryViewComponent({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search prompts, filenames, and models"
-              aria-label="Search gallery"
+              placeholder={t("Search prompts, filenames, and models")}
+              aria-label={t("Search gallery")}
               maxLength={256}
             />
             {query && (
@@ -969,7 +988,7 @@ function GalleryViewComponent({
                   setQuery("");
                   setDebouncedQuery("");
                 }}
-                aria-label="Clear gallery search"
+                aria-label={t("Clear gallery search")}
               >
                 <X size={14} aria-hidden="true" />
               </button>
@@ -979,7 +998,7 @@ function GalleryViewComponent({
             <div
               className="segmented"
               role="group"
-              aria-label="Filter gallery by origin"
+              aria-label={t("Filter gallery by origin")}
             >
               {ORIGINS.map((option) => (
                 <button
@@ -991,15 +1010,15 @@ function GalleryViewComponent({
                   onClick={() => setOrigin(option.id)}
                   aria-pressed={origin === option.id}
                 >
-                  {option.label}
+                  {t(option.label)}
                 </button>
               ))}
             </div>
             {(total !== null || images.length > 0) && (
               <span className="count-chip">
                 {total !== null
-                  ? total.toLocaleString()
-                  : images.length.toLocaleString()}
+                  ? total.toLocaleString(locale)
+                  : images.length.toLocaleString(locale)}
                 {total === null && nextCursor ? "+" : ""}
               </span>
             )}
@@ -1007,11 +1026,11 @@ function GalleryViewComponent({
               <Select
                 id="gallery-density"
                 compact
-                ariaLabel="Gallery tile size"
+                ariaLabel={t("Gallery tile size")}
                 value={density}
                 options={DENSITIES.map((option) => ({
                   value: option.id,
-                  label: option.label,
+                  label: t(option.label),
                 }))}
                 onChange={(value) => {
                   const option = DENSITIES.find((item) => item.id === value);
@@ -1022,12 +1041,12 @@ function GalleryViewComponent({
             <Tooltip
               label={
                 favoritesOnly
-                  ? "Show the whole library"
-                  : `Show saved images${
-                      favoriteCount === null
-                        ? ""
-                        : ` (${favoriteCount.toLocaleString()})`
-                    }`
+                  ? t("Show the whole library")
+                  : favoriteCount === null
+                    ? t("Show saved images")
+                    : t("Show saved images ({count})", {
+                        count: favoriteCount.toLocaleString(locale),
+                      })
               }
               placement="bottom"
             >
@@ -1038,13 +1057,17 @@ function GalleryViewComponent({
                 }`.trim()}
                 onClick={() => setFavoritesOnly((current) => !current)}
                 aria-pressed={favoritesOnly}
-                aria-label="Show saved images only"
+                aria-label={t("Show saved images only")}
               >
                 <Heart size={17} aria-hidden="true" />
               </button>
             </Tooltip>
             <Tooltip
-              label={selectionMode ? "Leave selection mode" : "Select images"}
+              label={
+                selectionMode
+                  ? t("Leave selection mode")
+                  : t("Select images")
+              }
               placement="bottom"
             >
               <button
@@ -1055,19 +1078,21 @@ function GalleryViewComponent({
                 }
                 aria-pressed={selectionMode}
                 aria-label={
-                  selectionMode ? "Leave selection mode" : "Select images"
+                  selectionMode
+                    ? t("Leave selection mode")
+                    : t("Select images")
                 }
               >
                 <CheckSquare size={17} aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="Refresh gallery" placement="bottom">
+            <Tooltip label={t("Refresh gallery")} placement="bottom">
               <button
                 type="button"
                 className="icon-button"
                 onClick={() => void fetchPage(null, true)}
                 disabled={loading}
-                aria-label="Refresh gallery"
+                aria-label={t("Refresh gallery")}
               >
                 <RefreshCw
                   size={17}
@@ -1081,9 +1106,15 @@ function GalleryViewComponent({
       </header>
 
       {selectionMode && (
-        <div className="gallery-selection" role="group" aria-label="Selection">
+        <div
+          className="gallery-selection"
+          role="group"
+          aria-label={t("Selection")}
+        >
           <span className="gallery-selection__count">
-            {selectedIds.size.toLocaleString()} selected
+            {t("{count} selected", {
+              count: selectedIds.size.toLocaleString(locale),
+            })}
           </span>
           <button
             type="button"
@@ -1091,7 +1122,7 @@ function GalleryViewComponent({
             onClick={() => replaceSelection(images.map((image) => image.id))}
             disabled={images.length === 0}
           >
-            Select loaded
+            {t("Select loaded")}
           </button>
           <button
             type="button"
@@ -1099,13 +1130,15 @@ function GalleryViewComponent({
             onClick={() => replaceSelection([])}
             disabled={selectedIds.size === 0}
           >
-            Clear
+            {t("Clear")}
           </button>
           <span className="gallery-selection__spacer" />
           {confirmBulkDelete ? (
             <>
               <span className="gallery-selection__confirm">
-                Delete {selectedIds.size.toLocaleString()} permanently?
+                {t("Delete {count} permanently?", {
+                  count: selectedIds.size.toLocaleString(locale),
+                })}
               </span>
               <button
                 type="button"
@@ -1113,7 +1146,7 @@ function GalleryViewComponent({
                 onClick={() => setConfirmBulkDelete(false)}
                 disabled={bulkBusy !== null}
               >
-                Keep
+                {t("Keep")}
               </button>
               <button
                 type="button"
@@ -1126,7 +1159,7 @@ function GalleryViewComponent({
                 ) : (
                   <Trash2 size={14} aria-hidden="true" />
                 )}
-                Delete
+                {t("Delete")}
               </button>
             </>
           ) : (
@@ -1142,7 +1175,7 @@ function GalleryViewComponent({
                 ) : (
                   <Download size={14} aria-hidden="true" />
                 )}
-                Download
+                {t("Download")}
               </button>
               <button
                 type="button"
@@ -1151,7 +1184,7 @@ function GalleryViewComponent({
                 disabled={selectedIds.size === 0 || bulkBusy !== null}
               >
                 <Trash2 size={14} aria-hidden="true" />
-                Delete
+                {t("Delete")}
               </button>
             </>
           )}
@@ -1162,14 +1195,16 @@ function GalleryViewComponent({
         <div className="notice notice--warning">
           <CircleAlert size={17} aria-hidden="true" />
           <span>
-            The gallery may be incomplete. {errorMessage(error)}
+            {t("The gallery may be incomplete. {error}", {
+              error: errorMessage(error, locale),
+            })}
           </span>
           <button
             type="button"
             className="text-button"
             onClick={() => void fetchPage(null, true)}
           >
-            Retry
+            {t("Retry")}
           </button>
         </div>
       )}
@@ -1178,7 +1213,7 @@ function GalleryViewComponent({
         <div
           className="gallery-grid gallery-grid--loading"
           data-density={density}
-          aria-label="Loading gallery"
+          aria-label={t("Loading gallery")}
         >
           {Array.from({ length: 12 }, (_, index) => (
             <div
@@ -1190,15 +1225,16 @@ function GalleryViewComponent({
       ) : images.length > 0 ? (
         <>
           <p className="sr-only" id="gallery-keyboard-help">
-            Use arrow keys to move between images, or Home and End to reach
-            the first and last loaded images.
+            {t(
+              "Use arrow keys to move between images, or Home and End to reach the first and last loaded images.",
+            )}
           </p>
           <section
             className="gallery-grid gallery-grid--windowed"
             ref={windowing.attachGrid}
             data-density={density}
             role="list"
-            aria-label="Image gallery"
+            aria-label={t("Image gallery")}
             aria-describedby="gallery-keyboard-help"
             onKeyDown={windowing.onKeyDown}
           >
@@ -1232,12 +1268,12 @@ function GalleryViewComponent({
             {loadingMore && (
               <span className="gallery-sentinel__status">
                 <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                Loading more
+                {t("Loading more")}
               </span>
             )}
             {!loadingMore && !nextCursor && images.length > 12 && (
               <span className="gallery-sentinel__status gallery-sentinel__status--end">
-                End of library
+                {t("End of library")}
               </span>
             )}
           </div>
@@ -1247,15 +1283,15 @@ function GalleryViewComponent({
           <span className="empty-state__icon">
             <CircleAlert size={24} aria-hidden="true" />
           </span>
-          <h2>Gallery unavailable</h2>
-          <p>{errorMessage(error)}</p>
+          <h2>{t("Gallery unavailable")}</h2>
+          <p>{errorMessage(error, locale)}</p>
           <button
             type="button"
             className="button button--secondary"
             onClick={() => void fetchPage(null, true)}
           >
             <RefreshCw size={16} aria-hidden="true" />
-            Try again
+            {t("Try again")}
           </button>
         </section>
       ) : (
@@ -1265,17 +1301,17 @@ function GalleryViewComponent({
           </span>
           <h2>
             {favoritesOnly
-              ? "Nothing saved yet"
+              ? t("Nothing saved yet")
               : filtersActive
-                ? "No images match"
-                : "Your visual library starts here"}
+                ? t("No images match")
+                : t("Your visual library starts here")}
           </h2>
           <p>
             {favoritesOnly
-              ? "Use the heart on a tile to keep the frames worth returning to."
+              ? t("Use the heart on a tile to keep the frames worth returning to.")
               : filtersActive
-                ? "Try a different prompt, filename, model, or image source."
-                : "Generated and imported images will appear in this local gallery."}
+                ? t("Try a different prompt, filename, model, or image source.")
+                : t("Generated and imported images will appear in this local gallery.")}
           </p>
           {filtersActive && (
             <button
@@ -1284,7 +1320,7 @@ function GalleryViewComponent({
               onClick={clearFilters}
             >
               <X size={16} aria-hidden="true" />
-              Clear filters
+              {t("Clear filters")}
             </button>
           )}
         </section>

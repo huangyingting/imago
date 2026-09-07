@@ -21,6 +21,7 @@ import { StateBadge } from "./StateBadge";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
+import { type MessageKey, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
@@ -34,7 +35,6 @@ import {
   formatDuration,
   formatRelativeTime,
   formatSeed,
-  sentenceCase,
 } from "../lib/format";
 import type {
   Job,
@@ -68,7 +68,7 @@ const EMPTY_COUNTS: JobCounts = {
   failed: 0,
 };
 
-const FILTERS: Array<{ id: Filter; label: string }> = [
+const FILTERS: Array<{ id: Filter; label: MessageKey }> = [
   { id: "all", label: "All" },
   { id: "active", label: "Active" },
   { id: "succeeded", label: "Done" },
@@ -120,7 +120,7 @@ function jobSummary(job: Job): string {
   return prompt.length > 72 ? `${prompt.slice(0, 71)}…` : prompt;
 }
 
-function runtime(job: Job): string | null {
+function runtime(job: Job, locale: string): string | null {
   if (!job.started_at || !job.finished_at) {
     return null;
   }
@@ -128,7 +128,7 @@ function runtime(job: Job): string | null {
     (new Date(job.finished_at).getTime() -
       new Date(job.started_at).getTime()) /
     1_000;
-  return seconds >= 0 ? formatDuration(seconds) : null;
+  return seconds >= 0 ? formatDuration(seconds, locale) : null;
 }
 
 const JobRow = memo(function JobRow({
@@ -150,30 +150,44 @@ const JobRow = memo(function JobRow({
   onReuse: ((job: Job) => void) | null;
   busy: boolean;
 }) {
+  const { locale, t } = useI18n();
   const effective = job.effective?.params;
   const width = effective?.width;
   const height = effective?.height;
   const steps = effective?.steps;
   const seed = effective?.seed;
   const model = effective?.model;
+  const enhancement =
+    job.effective?.enhancement ?? job.request.enhancement;
+  const pipeline = enhancement
+    ? [
+        enhancement.tiled_redraw.enabled ? t("Tiled redraw") : null,
+        enhancement.seedvr2.enabled ? "SeedVR2" : null,
+        enhancement.blend.enabled ? t("Blend") : null,
+      ].filter(Boolean).join(" → ") || t("Base only")
+    : null;
   const subdir = job.effective?.output.subdir ?? "";
   const outputs = job.result?.paths ?? [];
-  const duration = runtime(job);
+  const duration = runtime(job, locale);
   const StateIcon = STATE_ICONS[job.state] ?? Clock3;
 
   // The row leads with what came out of the job; the prompt is detail, so it
   // only appears once the row is expanded.
   const facts = [
+    job.request.identity ? t("Identity Edit") : null,
     width && height ? `${width}×${height}` : null,
-    steps ? `${steps} steps` : null,
-    seed === undefined ? null : `seed ${formatSeed(seed)}`,
+    pipeline,
+    steps ? t("{count} steps", { count: steps }) : null,
+    seed === undefined
+      ? null
+      : t("seed {seed}", { seed: formatSeed(seed) }),
     duration,
   ].filter(Boolean) as string[];
 
   const outputLabel = outputs.length
     ? outputs.length === 1
       ? fileName(outputs[0])
-      : `${outputs.length} images · ${outputs.map(fileName).join(", ")}`
+      : `${t("{count} images", { count: outputs.length })} · ${outputs.map(fileName).join(", ")}`
     : null;
 
   const sub =
@@ -181,10 +195,10 @@ const JobRow = memo(function JobRow({
       ? job.error
       : outputLabel ??
         (job.state === "running"
-          ? "Rendering…"
+          ? t("Rendering…")
           : job.state === "queued"
-            ? "Waiting for a slot"
-            : "No output recorded");
+            ? t("Waiting for a slot")
+            : t("No output recorded"));
 
   return (
     <li className={`job-row job-row--${job.state}`}>
@@ -200,7 +214,15 @@ const JobRow = memo(function JobRow({
             className={job.state === "running" ? "spin" : undefined}
             aria-hidden="true"
           />
-          <span className="sr-only">{sentenceCase(job.state)}</span>
+          <span className="sr-only">
+            {job.state === "succeeded"
+              ? t("Succeeded")
+              : job.state === "failed"
+                ? t("Failed")
+                : job.state === "running"
+                  ? t("Generating")
+                  : t("queued")}
+          </span>
         </span>
         <span className="job-row__lead">
           <span className="job-row__facts-line">
@@ -214,7 +236,7 @@ const JobRow = memo(function JobRow({
                 </span>
               ))
             ) : (
-              <span className="job-row__fact">Details unavailable</span>
+              <span className="job-row__fact">{t("Details unavailable")}</span>
             )}
           </span>
           <span
@@ -228,9 +250,9 @@ const JobRow = memo(function JobRow({
             {sub}
           </span>
         </span>
-        <Tooltip label={formatDate(job.created_at)} placement="left">
+        <Tooltip label={formatDate(job.created_at, {}, locale)} placement="left">
           <time dateTime={job.created_at}>
-            {formatRelativeTime(job.created_at)}
+            {formatRelativeTime(job.created_at, locale)}
           </time>
         </Tooltip>
         <ChevronDown size={15} className="job-row__chevron" aria-hidden="true" />
@@ -238,33 +260,37 @@ const JobRow = memo(function JobRow({
 
       {expanded && (
         <div className="job-row__detail">
-          <p className="job-row__label">Prompt</p>
+          <p className="job-row__label">{t("Prompt")}</p>
           <p className="job-row__full">{job.request.prompt}</p>
 
           <dl className="job-specs">
             <div>
-              <dt>Size</dt>
-              <dd>{width && height ? `${width} × ${height}` : "Unavailable"}</dd>
+              <dt>{t("Size")}</dt>
+              <dd>{width && height ? `${width} × ${height}` : t("Unavailable")}</dd>
             </div>
             <div>
-              <dt>Steps</dt>
-              <dd>{steps ?? "Unavailable"}</dd>
+              <dt>{t("Steps")}</dt>
+              <dd>{steps ?? t("Unavailable")}</dd>
             </div>
             <div>
-              <dt>Seed</dt>
-              <dd>{seed === undefined ? "Unavailable" : formatSeed(seed)}</dd>
+              <dt>{t("Seed")}</dt>
+              <dd>{seed === undefined ? t("Unavailable") : formatSeed(seed)}</dd>
             </div>
             <div>
-              <dt>Model</dt>
+              <dt>{t("Model")}</dt>
               <dd>
                 {model ? (
                   <Tooltip label={model}>
                     <span>{fileName(model)}</span>
                   </Tooltip>
                 ) : (
-                  "Unavailable"
+                  t("Unavailable")
                 )}
               </dd>
+            </div>
+            <div>
+              <dt>{t("Pipeline")}</dt>
+              <dd>{pipeline ?? t("Unavailable")}</dd>
             </div>
           </dl>
 
@@ -275,10 +301,24 @@ const JobRow = memo(function JobRow({
                 <code>{job.id.slice(0, 8)}</code>
               </span>
             </Tooltip>
-            <span>Queued {formatDate(job.created_at)}</span>
-            {job.started_at && <span>Started {formatDate(job.started_at)}</span>}
+            <span>
+              {t("Queued {date}", {
+                date: formatDate(job.created_at, {}, locale),
+              })}
+            </span>
+            {job.started_at && (
+              <span>
+                {t("Started {date}", {
+                  date: formatDate(job.started_at, {}, locale),
+                })}
+              </span>
+            )}
             {job.finished_at && (
-              <span>Finished {formatDate(job.finished_at)}</span>
+              <span>
+                {t("Finished {date}", {
+                  date: formatDate(job.finished_at, {}, locale),
+                })}
+              </span>
             )}
             {subdir && (
               <Tooltip label={subdir}>
@@ -291,7 +331,7 @@ const JobRow = memo(function JobRow({
             {job.attempts > 1 && (
               <span>
                 <RotateCcw size={12} aria-hidden="true" />
-                {job.attempts} attempts
+                {t("{count} attempts", { count: job.attempts })}
               </span>
             )}
           </div>
@@ -316,7 +356,7 @@ const JobRow = memo(function JobRow({
                 className="text-button"
                 onClick={() => onOpenGallery(outputs[0])}
               >
-                Open image
+                {t("Open image")}
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>
@@ -331,7 +371,7 @@ const JobRow = memo(function JobRow({
                   onClick={() => onReuse(job)}
                 >
                   <Wand2 size={14} aria-hidden="true" />
-                  Reuse prompt
+                  {t("Reuse prompt")}
                 </button>
               )}
               {onRetry && (
@@ -342,7 +382,7 @@ const JobRow = memo(function JobRow({
                   disabled={busy}
                 >
                   <RotateCcw size={14} aria-hidden="true" />
-                  Retry
+                  {t("Retry")}
                 </button>
               )}
               {onCancel && (
@@ -353,7 +393,7 @@ const JobRow = memo(function JobRow({
                   disabled={busy}
                 >
                   <X size={14} aria-hidden="true" />
-                  Cancel
+                  {t("Cancel")}
                 </button>
               )}
             </div>
@@ -380,6 +420,7 @@ export function QueuePanel({
   onNotify,
   onAccepted,
 }: QueuePanelProps) {
+  const { locale, t } = useI18n();
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busyJob, setBusyJob] = useState<string | null>(null);
@@ -455,21 +496,21 @@ export function QueuePanel({
         onNotify?.({
           key: `job:${job.id}`,
           tone: "info",
-          title: "Job cancelled",
+          title: t("Job cancelled"),
           description: jobSummary(job),
         });
       } catch (error) {
         onNotify?.({
           tone: "error",
-          title: "Could not cancel the job",
-          description: errorMessage(error),
+          title: t("Could not cancel the job"),
+          description: errorMessage(error, locale),
         });
       } finally {
         setBusyJob(null);
         refresh();
       }
     },
-    [onNotify, refresh],
+    [locale, onNotify, refresh, t],
   );
 
   const handleRetry = useCallback(
@@ -478,8 +519,8 @@ export function QueuePanel({
       if (!submission) {
         onNotify?.({
           tone: "error",
-          title: "Could not retry the job",
-          description: "This job's request can no longer be resubmitted.",
+          title: t("Could not retry the job"),
+          description: t("This job's request can no longer be resubmitted."),
         });
         return;
       }
@@ -489,21 +530,21 @@ export function QueuePanel({
         onAccepted?.(response.job);
         onNotify?.({
           tone: "success",
-          title: "Job resubmitted",
+          title: t("Job resubmitted"),
           description: jobSummary(job),
         });
       } catch (error) {
         onNotify?.({
           tone: "error",
-          title: "Could not retry the job",
-          description: errorMessage(error),
+          title: t("Could not retry the job"),
+          description: errorMessage(error, locale),
         });
       } finally {
         setBusyJob(null);
         refresh();
       }
     },
-    [onAccepted, onNotify, refresh],
+    [locale, onAccepted, onNotify, refresh, t],
   );
 
   const handleReuse = useCallback(
@@ -512,14 +553,14 @@ export function QueuePanel({
       if (!remix) {
         onNotify?.({
           tone: "error",
-          title: "Could not reuse the prompt",
-          description: "This job has no prompt the composer can load.",
+          title: t("Could not reuse the prompt"),
+          description: t("This job has no prompt the composer can load."),
         });
         return;
       }
       onRemix?.(remix);
     },
-    [onNotify, onRemix],
+    [onNotify, onRemix, t],
   );
 
   const handleClearQueued = useCallback(async () => {
@@ -531,28 +572,31 @@ export function QueuePanel({
         tone: response.cleared > 0 ? "success" : "info",
         title:
           response.cleared > 0
-            ? `Cleared ${response.cleared.toLocaleString()} queued ${
-                response.cleared === 1 ? "job" : "jobs"
-              }`
-            : "The queue was already empty",
-        description: "Work already running was left to finish.",
+            ? t(
+                response.cleared === 1
+                  ? "Cleared {count} queued job"
+                  : "Cleared {count} queued jobs",
+                { count: response.cleared.toLocaleString(locale) },
+              )
+            : t("The queue was already empty"),
+        description: t("Work already running was left to finish."),
       });
     } catch (error) {
       onNotify?.({
         tone: "error",
-        title: "Could not clear the queue",
-        description: errorMessage(error),
+        title: t("Could not clear the queue"),
+        description: errorMessage(error, locale),
       });
     } finally {
       setClearing(false);
       refresh();
     }
-  }, [onNotify, refresh]);
+  }, [locale, onNotify, refresh, t]);
 
   return (
     <div className="queue-panel">
       <div className="queue-panel__toolbar">
-        <div className="segmented" role="group" aria-label="Filter jobs">
+        <div className="segmented" role="group" aria-label={t("Filter jobs")}>
           {FILTERS.map((option) => (
             <button
               type="button"
@@ -563,18 +607,20 @@ export function QueuePanel({
               onClick={() => setFilter(option.id)}
               aria-pressed={filter === option.id}
             >
-              {option.label}
-              <small>{filterTotal(counts, option.id).toLocaleString()}</small>
+              {t(option.label)}
+              <small>
+                {filterTotal(counts, option.id).toLocaleString(locale)}
+              </small>
             </button>
           ))}
         </div>
-        <Tooltip label="Refresh queue" placement="left">
+        <Tooltip label={t("Refresh queue")} placement="left">
           <button
             type="button"
             className="icon-button icon-button--quiet"
             onClick={polling.refresh}
             disabled={polling.refreshing}
-            aria-label="Refresh queue"
+            aria-label={t("Refresh queue")}
           >
             <RefreshCw
               size={16}
@@ -590,8 +636,12 @@ export function QueuePanel({
           {confirmClear ? (
             <>
               <span className="queue-panel__backlog-text">
-                Drop {counts.queued.toLocaleString()} queued{" "}
-                {counts.queued === 1 ? "job" : "jobs"}? Running work finishes.
+                {t(
+                  counts.queued === 1
+                    ? "Drop {count} queued job? Running work finishes."
+                    : "Drop {count} queued jobs? Running work finishes.",
+                  { count: counts.queued.toLocaleString(locale) },
+                )}
               </span>
               <button
                 type="button"
@@ -599,7 +649,7 @@ export function QueuePanel({
                 onClick={() => setConfirmClear(false)}
                 disabled={clearing}
               >
-                Keep
+                {t("Keep")}
               </button>
               <button
                 type="button"
@@ -612,14 +662,18 @@ export function QueuePanel({
                 ) : (
                   <Trash2 size={14} aria-hidden="true" />
                 )}
-                Clear queue
+                {t("Clear queue")}
               </button>
             </>
           ) : (
             <>
               <span className="queue-panel__backlog-text">
-                {counts.queued.toLocaleString()}{" "}
-                {counts.queued === 1 ? "job is" : "jobs are"} waiting to render.
+                {t(
+                  counts.queued === 1
+                    ? "{count} job is waiting to render."
+                    : "{count} jobs are waiting to render.",
+                  { count: counts.queued.toLocaleString(locale) },
+                )}
               </span>
               <button
                 type="button"
@@ -627,7 +681,7 @@ export function QueuePanel({
                 onClick={() => setConfirmClear(true)}
               >
                 <Trash2 size={14} aria-hidden="true" />
-                Clear queue
+                {t("Clear queue")}
               </button>
             </>
           )}
@@ -640,16 +694,18 @@ export function QueuePanel({
         <div className="notice notice--warning">
           <CircleAlert size={17} aria-hidden="true" />
           <span>
-            Showing the latest available job data. {errorMessage(polling.error)}
+            {t("Showing the latest available job data. {error}", {
+              error: errorMessage(polling.error, locale),
+            })}
           </span>
           <button type="button" className="text-button" onClick={polling.refresh}>
-            Retry
+            {t("Retry")}
           </button>
         </div>
       )}
 
       {polling.loading && jobs.length === 0 ? (
-        <ul className="job-rows" aria-label="Loading jobs">
+        <ul className="job-rows" aria-label={t("Loading jobs")}>
           {Array.from({ length: 4 }, (_, index) => (
             <li className="job-row job-row--skeleton" key={index}>
               <div className="skeleton skeleton--line" />
@@ -657,7 +713,7 @@ export function QueuePanel({
           ))}
         </ul>
       ) : visible.length > 0 ? (
-        <ul className="job-rows" aria-label="Submitted jobs">
+        <ul className="job-rows" aria-label={t("Submitted jobs")}>
           {visible.map((job) => (
             <JobRow
               job={job}
@@ -677,29 +733,39 @@ export function QueuePanel({
           <span className="empty-state__icon">
             <CircleAlert size={24} aria-hidden="true" />
           </span>
-          <h2>Job history is unavailable</h2>
-          <p>{errorMessage(polling.error)}</p>
+          <h2>{t("Job history is unavailable")}</h2>
+          <p>{errorMessage(polling.error, locale)}</p>
           <button
             type="button"
             className="button button--secondary"
             onClick={polling.refresh}
           >
             <RefreshCw size={16} aria-hidden="true" />
-            Try again
+            {t("Try again")}
           </button>
         </section>
       ) : jobs.length > 0 ? (
         <p className="job-rows__empty">
-          No {filter === "active" ? "active" : filter} jobs among the latest{" "}
-          {jobs.length}.
+          {t("No {filter} jobs among the latest {count}.", {
+            filter: t(
+              filter === "active"
+                ? "active"
+                : filter === "succeeded"
+                  ? "succeeded"
+                  : filter === "failed"
+                    ? "failed"
+                    : "All",
+            ),
+            count: jobs.length.toLocaleString(locale),
+          })}
         </p>
       ) : (
         <section className="empty-state">
           <span className="empty-state__icon">
             <ListTodo size={24} aria-hidden="true" />
           </span>
-          <h2>No submitted jobs yet</h2>
-          <p>Generate a prompt and its progress lands here.</p>
+          <h2>{t("No submitted jobs yet")}</h2>
+          <p>{t("Generate a prompt and its progress lands here.")}</p>
         </section>
       )}
     </div>

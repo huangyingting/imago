@@ -7,14 +7,19 @@ const SUPPORTED_TYPES = new Set([
 ]);
 
 export function descriptionImageError(file: File): string | null {
+  const locale =
+    typeof document !== "undefined" &&
+    document.documentElement.lang.toLowerCase().startsWith("zh")
+      ? "zh-CN"
+      : "en-US";
   if (!SUPPORTED_TYPES.has(file.type)) {
-    return "Choose a PNG, JPEG, or WebP image.";
+    return translate(locale, "Choose a PNG, JPEG, or WebP image.");
   }
   if (file.size === 0) {
-    return "The selected image is empty.";
+    return translate(locale, "The selected image is empty.");
   }
   if (file.size > MAX_DESCRIPTION_IMAGE_BYTES) {
-    return "Choose an image no larger than 20 MB.";
+    return translate(locale, "Choose an image no larger than 20 MB.");
   }
   return null;
 }
@@ -39,3 +44,4 @@ export function clipboardImage(
   }
   return null;
 }
+import { translate } from "../i18n";

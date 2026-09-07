@@ -217,7 +217,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                         "negative-conditioning evaluation")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
                    choices=sorted(sampling.SAMPLERS),
-                   help="base sampler: er_sde (opt-in), euler, or euler_ancestral")
+                   help="base sampler: er_sde (opt-in), euler, euler_ancestral, "
+                        "or heunpp2")
     g.add_argument("--scheduler", default=d.scheduler, choices=sorted(sampling.SCHEDULERS),
                    help="base scheduler: beta, normal, sgm_uniform, or simple")
 
@@ -350,7 +351,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="diffusion steps per redraw tile")
     g.add_argument("--tiled-redraw-sampler", dest="tiled_redraw_sampler_name",
                    default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
-                   help="upscale sampler: er_sde (opt-in), euler, or euler_ancestral")
+                   help="upscale sampler: er_sde (opt-in), euler, euler_ancestral, "
+                        "or heunpp2")
     g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
                    choices=sorted(sampling.SCHEDULERS),
                    help="upscale scheduler: beta, normal, sgm_uniform, or simple")
@@ -576,6 +578,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     defaults = WorkflowConfig()
+    profile = get_profile(args.pipeline_profile, args.profile_revision)
     if args.identity_edit and not args.edit_subject_image:
         raise SystemExit("identity-edit requires edit-subject-image")
     try:
@@ -615,6 +618,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         config_schema=args.config_schema,
         pipeline_profile=args.pipeline_profile,
         profile_revision=args.profile_revision,
+        enhancement_preset=profile.enhancement_preset,
+        enhancement_revision=profile.enhancement_revision,
         prompt=args.prompt,
         negative_prompt=args.negative_prompt,
         theme_system_prompt=args.theme_system_prompt,

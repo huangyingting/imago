@@ -371,14 +371,14 @@ describe("QueuePanel", () => {
         ?.click();
     });
 
-    expect(remix).toHaveBeenCalledWith({
+    expect(remix).toHaveBeenCalledWith(expect.objectContaining({
       source: "job 01234567",
       values: expect.objectContaining({
         prompt: "a quiet street at dawn",
         steps: "12",
         anatomyReview: false,
       }),
-    });
+    }));
     harness.unmount();
     load.mockRestore();
   });

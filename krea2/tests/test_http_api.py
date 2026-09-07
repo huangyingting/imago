@@ -19,8 +19,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
+import torch
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
+from safetensors.torch import save_file
 
 from krea2pipe import favorites as favorites_module
 from krea2pipe import http_api, metadata
@@ -1337,6 +1339,126 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert json.loads(body)["error"]["code"] == "job_not_found"
 
 
+def test_http_api_prepares_and_queues_identity_references(tmp_path):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    catalog = ImageCatalog(tmp_path / "output", state)
+    model_root = tmp_path / "models"
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        model_root=str(model_root),
+        width=1_408,
+        height=1_408,
+    )
+    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora.parent.mkdir(parents=True)
+    identity_lora.touch()
+    text_encoder = (
+        model_root / "text_encoders" / config.text_encoder_model_name
+    )
+    text_encoder.parent.mkdir(parents=True)
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
+        text_encoder,
+    )
+    upload = BytesIO()
+    Image.new("RGBA", (3_000, 1_500), (20, 40, 60, 128)).save(
+        upload,
+        format="PNG",
+    )
+
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, content_type, body = _request(
+            base,
+            "/v1/identity-references",
+            method="POST",
+            data=upload.getvalue(),
+            headers={"Content-Type": "image/png"},
+        )
+        assert (code, content_type) == (
+            HTTPStatus.CREATED,
+            "application/json",
+        )
+        reference = json.loads(body)["reference"]
+        assert reference["source_width"] == 3_000
+        assert reference["source_height"] == 1_500
+        assert reference["width"] == 2_048
+        assert reference["height"] == 1_024
+        assert reference["resized"] is True
+
+        code, content_type, body = _request(
+            base,
+            "/v1/identity-references",
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "application/json")
+        assert json.loads(body)["references"] == [
+            {
+                "id": reference["id"],
+                "width": 2_048,
+                "height": 1_024,
+                "source_width": 2_048,
+                "source_height": 1_024,
+                "resized": False,
+                "url": reference["url"],
+                "thumbnail_url": reference["thumbnail_url"],
+            }
+        ]
+
+        code, content_type, body = _request(
+            base,
+            reference["thumbnail_url"],
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "image/webp")
+        with Image.open(BytesIO(body)) as thumbnail:
+            assert thumbnail.format == "WEBP"
+            assert max(thumbnail.size) == 128
+
+        code, content_type, body = _request(base, reference["url"])
+        assert (code, content_type) == (HTTPStatus.OK, "image/png")
+        with Image.open(BytesIO(body)) as prepared:
+            assert prepared.mode == "RGB"
+            assert prepared.size == (2_048, 1_024)
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "put this person in a quiet bookshop",
+                    "identity": {"subject": reference["id"]},
+                    "params": {"width": 1_408, "height": 1_408},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        job = json.loads(body)["job"]
+        assert job["request"]["identity"] == {"subject": reference["id"]}
+        assert job["effective"]["params"]["sampler"] == "euler"
+        assert job["effective"]["params"]["scheduler"] == "simple"
+        assert job["effective"]["params"]["loras"] == [
+            {"name": config.edit_lora_name, "strength": 1.0}
+        ]
+
+        render = jobs.get(job["id"]).render_config(config)
+        assert Path(render.edit_subject_image).is_file()
+        assert render.run_tiled_redraw is False
+
+
 def test_http_api_publishes_the_generation_defaults(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
@@ -1347,6 +1469,8 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         width=1024,
         height=1024,
         steps=9,
+        loras=[("portrait-style.safetensors", 0.5)],
+        edit_subject_image=str(tmp_path / "service-identity.png"),
     )
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -1366,7 +1490,15 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
-        assert payload["output"] == {"subdir": ""}
+        assert payload["params"]["sampler"] == "er_sde"
+        assert payload["params"]["loras"] == [
+            {"name": "portrait-style.safetensors", "strength": 0.5}
+        ]
+        assert payload["output"] == {
+            "subdir": "",
+            "format": "jpg",
+            "root": str((tmp_path / "job-output").resolve()),
+        }
         # The published defaults must match what an inheriting job renders.
         code, _content_type, submitted = _request(
             base,
@@ -1407,7 +1539,7 @@ def _template_payload(name: str = "Portrait") -> dict:
                 {"name": "detail.safetensors", "strength": -0.25},
             ],
         },
-        "output": {"subdir": "portraits"},
+        "output": {"subdir": "portraits", "format": "webp"},
     }
 
 
@@ -1602,6 +1734,14 @@ def test_generation_template_store_rejects_invalid_output_subdir(
         GenerationTemplateStore(tmp_path / "state").create(payload)
 
 
+def test_generation_template_store_rejects_invalid_output_format(tmp_path):
+    payload = _template_payload()
+    payload["output"]["format"] = "gif"
+
+    with pytest.raises(ValueError, match="output.format"):
+        GenerationTemplateStore(tmp_path / "state").create(payload)
+
+
 def test_generation_template_store_keeps_memory_when_write_fails(
     tmp_path,
     monkeypatch,
@@ -1667,6 +1807,7 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
         assert response["params"]["steps"] == 10
         assert response["params"]["anatomy_review"] is True
         assert response["params"]["loras"] == payload["params"]["loras"]
+        assert response["output"]["format"] == "webp"
         assert Path(response["backup"]).is_file()
 
         defaults = json.loads(_request(base, "/v1/defaults")[2])
@@ -1693,6 +1834,7 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
     assert overrides["dit-model"] == payload["params"]["model"]
     assert overrides["loras"] == payload["params"]["loras"]
     assert written["seed"] == "random"
+    assert written["extension"] == "webp"
 
 
 def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
@@ -1705,12 +1847,68 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         (model_root / "diffusion_models" / name).write_bytes(b"")
     for name in ("grain.safetensors", "put_loras_here"):
         (model_root / "loras" / name).write_bytes(b"")
+    girlslike = model_root / "loras" / "characters"
+    girlslike.mkdir(parents=True)
+    (girlslike / ".krea2-public").write_bytes(b"")
+    (
+        girlslike / "girlslike-character__v1.0.0.safetensors"
+    ).write_bytes(b"")
+    (girlslike / ".krea2-collection.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "girlslike",
+                "label": "Characters",
+                "category": "Characters",
+                "kind": "character",
+                "selection": "single",
+                "description": "Named character adapters.",
+                "items": [
+                    {
+                        "id": "character",
+                        "label": "Character",
+                        "path": "girlslike-character__v1.0.0.safetensors",
+                        "version": "1.0.0",
+                        "description": "Named character adapter.",
+                        "default_strength": 1,
+                        "min_strength": 0,
+                        "max_strength": 1.5,
+                        "step": 0.05,
+                        "compatibility": {"base_models": ["krea2"]},
+                    }
+                ],
+            }
+        )
+    )
+    hidden = model_root / "loras" / "vendor"
+    hidden.mkdir()
+    (hidden / "vendor-hidden__v1.0.0.safetensors").write_bytes(b"")
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
         model_root=str(model_root),
     )
-    (model_root / "loras" / config.edit_lora_name).write_bytes(b"")
+    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora.parent.mkdir(parents=True)
+    identity_lora.write_bytes(b"")
+    text_encoder = (
+        model_root / "text_encoders" / config.text_encoder_model_name
+    )
+    text_encoder.parent.mkdir(parents=True)
+    save_file(
+        {
+            "model.language_model.embed_tokens.weight": torch.zeros(
+                1,
+                dtype=torch.bfloat16,
+            ),
+        },
+        text_encoder,
+    )
+    assert http_api._composer_options(config)["identity_edit"]["available"] is False
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
+        text_encoder,
+    )
 
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -1730,15 +1928,85 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     # The identity-edit adapter is attached by the pipeline itself whenever
     # edit mode runs, so offering it as a style adapter would only invite a
     # selection ``resolve_loras`` immediately discards.
-    assert options["loras"] == ["grain.safetensors"]
+    assert options["loras"] == [
+        "characters/girlslike-character__v1.0.0.safetensors",
+    ]
+    assert options["lora_collections"] == [
+        {
+            "schema": 1,
+            "id": "girlslike",
+            "label": "Characters",
+            "category": "Characters",
+            "kind": "character",
+            "selection": "single",
+            "description": "Named character adapters.",
+            "items": [
+                {
+                    "id": "character",
+                    "label": "Character",
+                    "path": (
+                        "characters/girlslike-character__v1.0.0.safetensors"
+                    ),
+                    "version": "1.0.0",
+                    "description": "Named character adapter.",
+                    "default_strength": 1.0,
+                    "min_strength": 0.0,
+                    "max_strength": 1.5,
+                    "recommended_min_strength": 0.0,
+                    "recommended_max_strength": 1.5,
+                    "step": 0.05,
+                    "default_visible": True,
+                    "sensitive": False,
+                    "compatibility": {"base_models": ["krea2"]},
+                }
+            ],
+        }
+    ]
     assert config.edit_lora_name not in options["loras"]
+    assert options["identity_edit"]["available"] is True
+    assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
+    assert all(
+        preset["width"] * preset["height"] <= 2_000_000
+        for preset in options["identity_edit"]["sizes"]
+    )
+    enhancement = options["enhancement"]
+    assert [preset["id"] for preset in enhancement["presets"]] == [
+        "base-only",
+        "seedvr2",
+        "seedvr2-blend",
+        "tiled-redraw",
+        "tiled-redraw-seedvr2-blend",
+    ]
+    tiled = enhancement["presets"][-2]
+    assert tiled["revision"] == 2
+    assert tiled["settings"]["tiled_redraw"]["enabled"] is True
+    assert tiled["settings"]["color_match"]["enabled"] is True
+    assert tiled["settings"]["seedvr2"]["enabled"] is False
+    assert tiled["settings"]["blend"]["enabled"] is False
+    tiled_sizes = {preset["ratio"]: preset for preset in tiled["sizes"]}
+    assert (tiled_sizes["1:1"]["width"], tiled_sizes["1:1"]["height"]) == (
+        1_248,
+        1_248,
+    )
+    assert (tiled_sizes["9:16"]["width"], tiled_sizes["9:16"]["height"]) == (
+        928,
+        1_664,
+    )
+    maximum = enhancement["presets"][-1]["settings"]
+    assert maximum["tiled_redraw"]["enabled"] is True
+    assert maximum["tiled_redraw"]["upscale_by"] == 2
+    assert maximum["color_match"]["enabled"] is True
+    assert maximum["seedvr2"]["enabled"] is True
+    assert maximum["blend"]["enabled"] is True
+    assert maximum["blend"]["factor"] == 0.4
+    assert maximum["blend"]["refiner_model"] is None
     sizes = {preset["ratio"]: preset for preset in options["sizes"]}
     assert {"1:1", "2:3", "3:2", "16:9", "9:16", "3:5", "5:3"} <= set(sizes)
     for preset in options["sizes"]:
         assert max(preset["width"], preset["height"]) == 2_048, preset
 
 
-@pytest.mark.parametrize("strength", [-4, -0.65, 0.65, 4])
+@pytest.mark.parametrize("strength", [-10, -0.65, 0.65, 10])
 def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")

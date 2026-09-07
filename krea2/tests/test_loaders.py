@@ -34,9 +34,413 @@ def test_model_root_expands_home(monkeypatch):
     )
 
 
+def test_moved_adult_detail_lora_keeps_legacy_path_compatibility():
+    old = "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
+    assert loaders.resolve_model("loras", old, "/srv/models") == (
+        "/srv/models/loras/image-controls/"
+        "loraholic-nsfw-helper-slider__v1.0.0.safetensors"
+    )
+
+
 def test_model_root_must_be_absolute():
     with pytest.raises(ValueError, match="must be an absolute path"):
         loaders.resolve_model("vae", "image.safetensors", "relative/models")
+
+
+def test_available_models_recursively_returns_relative_posix_ids(tmp_path):
+    directory = tmp_path / "loras"
+    nested = directory / "girlslike"
+    hidden = directory / ".hidden"
+    nested.mkdir(parents=True)
+    hidden.mkdir()
+    (directory / "top.safetensors").write_bytes(b"")
+    (nested / "character.safetensors").write_bytes(b"")
+    (nested / "notes.txt").write_bytes(b"")
+    (hidden / "secret.safetensors").write_bytes(b"")
+
+    assert loaders.available_models("loras", str(tmp_path)) == [
+        "top.safetensors"
+    ]
+    assert loaders.available_models(
+        "loras",
+        str(tmp_path),
+        recursive=True,
+    ) == [
+        "girlslike/character.safetensors",
+        "top.safetensors",
+    ]
+
+
+def test_available_loras_hides_subdirectories_unless_marked_public(tmp_path):
+    directory = tmp_path / "loras"
+    public = directory / "characters"
+    nested = public / "vendor"
+    private = directory / "vendor"
+    internal = directory / "_internal"
+    public.mkdir(parents=True)
+    nested.mkdir()
+    private.mkdir()
+    internal.mkdir()
+    (directory / "krea2-top__v1.0.0.safetensors").write_bytes(b"")
+    (directory / "legacy.safetensors").write_bytes(b"")
+    (public / loaders.PUBLIC_LORA_MARKER).touch()
+    (public / "girlslike-iu__v1.0.0.safetensors").write_bytes(b"")
+    (public / "legacy.safetensors").write_bytes(b"")
+    (nested / "nested-hidden__v1.0.0.safetensors").write_bytes(b"")
+    (private / "vendor-hidden__v1.0.0.safetensors").write_bytes(b"")
+    (internal / loaders.PUBLIC_LORA_MARKER).touch()
+    (internal / "internal-hidden__v1.0.0.safetensors").write_bytes(b"")
+
+    assert loaders.available_loras(str(tmp_path)) == [
+        "characters/girlslike-iu__v1.0.0.safetensors",
+        "krea2-top__v1.0.0.safetensors",
+    ]
+
+
+def test_available_lora_collections_loads_semantic_items(tmp_path):
+    collection = tmp_path / "loras" / "characters"
+    collection.mkdir(parents=True)
+    filename = "girlslike-iu__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "girlslike",
+                "label": "Characters",
+                "category": "Characters",
+                "kind": "character",
+                "selection": "single",
+                "description": "Named character adapters.",
+                "items": [
+                    {
+                        "id": "iu",
+                        "label": "IU",
+                        "native_label": "아이유",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "IU character adapter.",
+                        "category": "Named characters",
+                        "default_strength": 1,
+                        "min_strength": -4,
+                        "max_strength": 6,
+                        "step": 0.05,
+                        "compatibility": {"base_models": ["krea2"]},
+                    }
+                ],
+            }
+        )
+    )
+    (collection / loaders.LORA_COLLECTION_METADATA).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "girlslike",
+                "guidance": "Use the character name in the prompt.",
+                "translations": {
+                    "zh-CN": {
+                        "label": "角色",
+                        "category": "角色",
+                        "description": "具名角色适配器。",
+                        "guidance": "系统会自动加入角色触发词。",
+                    }
+                },
+                "items": [
+                    {
+                        "id": "iu",
+                        "trigger_policy": "required_one",
+                        "trigger_words": ["Leejieun"],
+                        "translations": {
+                            "zh-CN": {
+                                "label": "李知恩",
+                                "description": "GirlsLike 角色适配器：李知恩。",
+                                "category": "GirlsLike 角色",
+                            }
+                        },
+                        "source": {
+                            "url": "https://example.test/model",
+                            "sha256": "a" * 64,
+                            "original_filename": "girlslike_iu.safetensors",
+                        },
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == [
+        {
+            "schema": 1,
+            "id": "girlslike",
+            "label": "Characters",
+            "category": "Characters",
+            "kind": "character",
+            "selection": "single",
+            "description": "Named character adapters.",
+            "translations": {
+                "zh-CN": {
+                    "label": "角色",
+                    "category": "角色",
+                    "description": "具名角色适配器。",
+                    "guidance": "系统会自动加入角色触发词。",
+                }
+            },
+            "items": [
+                {
+                    "id": "iu",
+                    "label": "IU",
+                    "native_label": "아이유",
+                    "path": (
+                        "characters/girlslike-iu__v1.0.0.safetensors"
+                    ),
+                    "version": "1.0.0",
+                    "description": "IU character adapter.",
+                    "category": "Named characters",
+                    "default_strength": 1.0,
+                    "min_strength": -4.0,
+                    "max_strength": 6.0,
+                    "recommended_min_strength": -4.0,
+                    "recommended_max_strength": 6.0,
+                    "step": 0.05,
+                    "default_visible": True,
+                    "trigger_policy": "required_one",
+                    "trigger_words": ["Leejieun"],
+                    "guidance": "Use the character name in the prompt.",
+                    "translations": {
+                        "zh-CN": {
+                            "label": "李知恩",
+                            "description": "GirlsLike 角色适配器：李知恩。",
+                            "category": "GirlsLike 角色",
+                        }
+                    },
+                    "source": {
+                        "url": "https://example.test/model",
+                        "sha256": "a" * 64,
+                        "original_filename": "girlslike_iu.safetensors",
+                    },
+                    "sensitive": False,
+                    "compatibility": {"base_models": ["krea2"]},
+                }
+            ],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        (
+            {"default_visible": "yes"},
+            "default_visible must be a boolean",
+        ),
+        (
+            {
+                "recommended_min_strength": -5,
+                "recommended_max_strength": 2,
+            },
+            "invalid recommended strength range",
+        ),
+    ],
+)
+def test_available_lora_collections_rejects_invalid_control_presentation(
+    tmp_path,
+    caplog,
+    updates,
+    message,
+):
+    collection = tmp_path / "loras" / "controls"
+    collection.mkdir(parents=True)
+    filename = "publisher-control__v1.0.0.safetensors"
+    (collection / filename).touch()
+    item = {
+        "id": "control",
+        "label": "Control",
+        "path": filename,
+        "version": "1.0.0",
+        "description": "A control.",
+        "default_strength": 0,
+        "min_strength": -4,
+        "max_strength": 4,
+        "low_label": "Less",
+        "high_label": "More",
+        **updates,
+    }
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "controls",
+                "label": "Controls",
+                "kind": "control",
+                "selection": "sliders",
+                "description": "Controls.",
+                "items": [item],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert message in caplog.text
+
+
+def test_available_lora_collections_rejects_incomplete_metadata(
+    tmp_path,
+    caplog,
+):
+    collection = tmp_path / "loras" / "styles"
+    collection.mkdir(parents=True)
+    filename = "publisher-style__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "styles",
+                "label": "Styles",
+                "kind": "style",
+                "selection": "multiple",
+                "description": "Styles.",
+                "items": [
+                    {
+                        "id": "style",
+                        "label": "Style",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Style.",
+                        "default_strength": 1,
+                    }
+                ],
+            }
+        )
+    )
+    (collection / loaders.LORA_COLLECTION_METADATA).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "styles",
+                "items": [],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert "metadata is missing manifest items" in caplog.text
+
+
+def test_available_lora_collections_rejects_trigger_policy_without_words(
+    tmp_path,
+    caplog,
+):
+    collection = tmp_path / "loras" / "styles"
+    collection.mkdir(parents=True)
+    filename = "publisher-style__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "styles",
+                "label": "Styles",
+                "kind": "style",
+                "selection": "multiple",
+                "description": "Styles.",
+                "items": [
+                    {
+                        "id": "style",
+                        "label": "Style",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Style.",
+                        "default_strength": 1,
+                    }
+                ],
+            }
+        )
+    )
+    (collection / loaders.LORA_COLLECTION_METADATA).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "styles",
+                "items": [
+                    {
+                        "id": "style",
+                        "trigger_policy": "required_one",
+                        "trigger_words": [],
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert "trigger_policy requires trigger_words" in caplog.text
+
+
+def test_available_lora_collections_rejects_invalid_slider_manifest(
+    tmp_path,
+    caplog,
+):
+    collection = tmp_path / "loras" / "controls"
+    collection.mkdir(parents=True)
+    filename = "loraholic-detail__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "controls",
+                "label": "Controls",
+                "kind": "control",
+                "selection": "sliders",
+                "description": "Character controls.",
+                "items": [
+                    {
+                        "id": "detail",
+                        "label": "Detail",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Detail control.",
+                        "default_strength": 0,
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert "control sliders require low_label and high_label" in caplog.text
+
+
+def test_available_lora_collections_ignores_nested_manifests(tmp_path):
+    collection = tmp_path / "loras" / "characters" / "vendor"
+    collection.mkdir(parents=True)
+    filename = "vendor-character__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "nested",
+                "label": "Nested",
+                "kind": "character",
+                "selection": "single",
+                "description": "Nested collection.",
+                "items": [
+                    {
+                        "id": "character",
+                        "label": "Character",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Nested character.",
+                        "default_strength": 1,
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
 
 
 def test_load_state_dict_strips_matching_prefix(tmp_path, monkeypatch):
