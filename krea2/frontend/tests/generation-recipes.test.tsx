@@ -277,6 +277,7 @@ describe("Studio generation recipes", () => {
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
     ).toContain("Default");
+    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
     expect(button(harness.container, "Save as")).not.toBeNull();
     expect(
       [...harness.container.querySelectorAll("button")].some(
@@ -286,6 +287,72 @@ describe("Studio generation recipes", () => {
     expect(
       harness.container.querySelector('[aria-label="Delete Default"]'),
     ).toBeNull();
+    harness.unmount();
+  });
+
+  it("keeps working-copy state outside the saved recipe menu", async () => {
+    const { harness } = await mount();
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      "#generation-recipe",
+    )!;
+
+    await harness.act(() => trigger.click());
+    const menuText = [
+      ...overlay().querySelectorAll<HTMLButtonElement>(".select__option"),
+    ].map((option) => option.textContent);
+    expect(menuText.some((text) => text?.includes("Default"))).toBe(true);
+    expect(menuText.some((text) => text?.includes(RECIPE.name))).toBe(true);
+    expect(menuText.some((text) => text?.includes("Custom settings"))).toBe(
+      false,
+    );
+    expect(menuText.some((text) => text?.includes("Temporary"))).toBe(false);
+    await harness.act(() => trigger.click());
+
+    await harness.act(() => {
+      setNativeValue(
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
+        "A modified working copy",
+      );
+    });
+
+    expect(trigger.textContent).toContain("Default");
+    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+      .toContain("Modified");
+    await harness.act(() => button(harness.container, "Revert").click());
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe(DEFAULTS.prompt);
+    expect(trigger.textContent).toContain("Default");
+    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
+    harness.unmount();
+  });
+
+  it("shows restored settings as temporary without adding a pseudo-recipe", async () => {
+    const { harness } = await mount(
+      undefined,
+      vi.fn(),
+      DEFAULTS,
+      {
+        values: { prompt: "An unmatched restored composition" },
+        templateId: "",
+      },
+    );
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      "#generation-recipe",
+    )!;
+
+    expect(trigger.textContent).toContain("Choose recipe");
+    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+      .toContain("Temporary");
+    await harness.act(() => trigger.click());
+    const menuText = [
+      ...overlay().querySelectorAll<HTMLButtonElement>(".select__option"),
+    ].map((option) => option.textContent);
+    expect(menuText.some((text) => text?.includes("Custom settings"))).toBe(
+      false,
+    );
+    expect(menuText.some((text) => text?.includes("Temporary"))).toBe(false);
+    expect(menuText.some((text) => text?.includes("Default"))).toBe(true);
     harness.unmount();
   });
 
@@ -363,7 +430,7 @@ describe("Studio generation recipes", () => {
     expect(
       harness.container.querySelector<HTMLInputElement>(".lora-row .slider")?.value,
     ).toBe("-0.4");
-    expect(harness.container.textContent).toContain("Saved");
+    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
     harness.unmount();
   });
 
@@ -487,7 +554,7 @@ describe("Studio generation recipes", () => {
         },
       }),
     );
-    expect(harness.container.textContent).toContain("Saved");
+    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
     expect(harness.container.textContent).not.toContain("Modified");
     harness.unmount();
   });

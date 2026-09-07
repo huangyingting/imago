@@ -1789,6 +1789,11 @@ textarea {
   background: var(--amber-soft);
 }
 
+.recipe-bar__state.is-temporary {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
 .recipe-bar__actions {
   justify-content: flex-end;
   gap: 6px;
