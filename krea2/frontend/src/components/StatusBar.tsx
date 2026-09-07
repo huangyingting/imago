@@ -2,6 +2,7 @@ import { Activity, CircleAlert, ListTodo, Radio, RefreshCw } from "lucide-react"
 
 import { formatDuration } from "../lib/format";
 import { describeService, laneProgress } from "../lib/service";
+import { useI18n } from "../i18n";
 import type { JobCounts, ServiceStatus, StreamState } from "../types/api";
 import { Tooltip } from "./Tooltip";
 
@@ -24,7 +25,8 @@ export function StatusBar({
   queueOpen,
   onToggleQueue,
 }: StatusBarProps) {
-  const service = describeService(status);
+  const { locale, t } = useI18n();
+  const service = describeService(status, locale);
   const live = streamState === "live";
   const lane = laneProgress(status);
   const running = counts?.running ?? 0;
@@ -32,10 +34,13 @@ export function StatusBar({
   const active = running + queued;
   const degraded = service.tone === "degraded" && status?.last_error;
   const stage = status?.state === "running" ? status.stage : null;
-  const uptime = status ? formatDuration(status.uptime_seconds) : null;
+  const uptime = status ? formatDuration(status.uptime_seconds, locale) : null;
 
   return (
-    <div className={`status status--${service.tone}`} aria-label="Service status">
+    <div
+      className={`status status--${service.tone}`}
+      aria-label={t("Service status")}
+    >
       {lane?.percent !== null && lane !== null && (
         <progress
           className="status__thread"
@@ -51,8 +56,8 @@ export function StatusBar({
         <Tooltip
           label={
             live
-              ? "Streaming live updates"
-              : "Live stream unavailable — polling instead"
+              ? t("Streaming live updates")
+              : t("Live stream unavailable — polling instead")
           }
           placement="bottom"
         >
@@ -62,7 +67,7 @@ export function StatusBar({
             ) : (
               <RefreshCw size={11} aria-hidden="true" />
             )}
-            {live ? "Live" : "Polling"}
+            {live ? t("Live") : t("Polling")}
           </span>
         </Tooltip>
       </span>
@@ -84,18 +89,26 @@ export function StatusBar({
           </Tooltip>
         ) : uptime ? (
           <span className="status__stage status__stage--quiet">
-            <span>Up {uptime}</span>
+            <span>{t("Up {duration}", { duration: uptime })}</span>
           </span>
         ) : null}
       </span>
 
       {lane && (
         <span className="status__lane">
-          <strong>{lane.completed.toLocaleString()}</strong> done
+          <span>
+            {locale === "zh-CN" && <>{t("done")} </>}
+            <strong>{lane.completed.toLocaleString(locale)}</strong>
+            {locale === "en-US" && <> {t("done")}</>}
+          </span>
           {lane.pending !== null && (
             <>
               <i aria-hidden="true" />
-              <strong>{lane.pending.toLocaleString()}</strong> pending
+              <span>
+                {locale === "zh-CN" && <>{t("pending")} </>}
+                <strong>{lane.pending.toLocaleString(locale)}</strong>
+                {locale === "en-US" && <> {t("pending")}</>}
+              </span>
             </>
           )}
           <em>{lane.percent === null ? "∞" : `${lane.percent}%`}</em>
@@ -103,7 +116,9 @@ export function StatusBar({
       )}
 
       <Tooltip
-        label={queueOpen ? "Hide the job queue" : "Show the job queue"}
+        label={
+          queueOpen ? t("Hide the job queue") : t("Show the job queue")
+        }
         placement="bottom"
       >
         <button
@@ -111,14 +126,18 @@ export function StatusBar({
           className={`status__queue ${queueOpen ? "is-open" : ""}`}
           onClick={onToggleQueue}
           aria-expanded={queueOpen}
-          aria-label={`${queueOpen ? "Hide" : "Show"} the job queue`}
+          aria-label={
+            queueOpen ? t("Hide the job queue") : t("Show the job queue")
+          }
         >
           <ListTodo size={15} aria-hidden="true" />
-          <span>Queue</span>
+          <span>{t("Queue")}</span>
           {active > 0 && (
             <span className="status__badge">
-              {active}
-              <span className="sr-only"> active jobs</span>
+              <span aria-hidden="true">{active}</span>
+              <span className="sr-only">
+                {t("{count} active jobs", { count: active })}
+              </span>
             </span>
           )}
         </button>

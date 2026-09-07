@@ -18,7 +18,7 @@ from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import cached_property
 from hashlib import blake2b
@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from . import blend, color_match, sampling
 from .config import apply_generation_defaults
 from .events import (
     Event,
@@ -45,8 +46,13 @@ from .image_description import (
     ImageDescription,
     InvalidImageDescription,
 )
+from .identity_references import (
+    IdentityReferenceStore,
+    InvalidIdentityReference,
+)
 from .jobs import (
     InvalidJobRequest,
+    JobEnhancement,
     JobNotCancellableError,
     JobNotFoundError,
     JobParameters,
@@ -61,15 +67,21 @@ from .labels import (
     MAX_BATCH_SIZE,
     select_batch,
 )
-from .loaders import available_models
+from .loaders import (
+    available_lora_collections,
+    available_loras,
+    available_models,
+)
 from .metadata import manifest_from_image, read_generation_manifest
-from .resolution import aspect_ratio_presets
+from .profiles import enhancement_preset_options, get_base_profile
+from .resolution import aspect_ratio_presets, resolve_dimensions
 from .templates import (
     GenerationTemplateStore,
     InvalidTemplateRequest,
     TemplateNotFoundError,
     normalize_settings,
 )
+from .validation import identity_edit_models_available
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -127,14 +139,90 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     mode is active and drops any manual copy, so offering it as a style
     adapter would only invite a selection the pipeline overrides.
     """
+    lora_collections = available_lora_collections(cfg.model_root)
+    loras = sorted(
+        {
+            *available_loras(cfg.model_root),
+            *(
+                item["path"]
+                for collection in lora_collections
+                for item in collection["items"]
+            ),
+        },
+        key=str.casefold,
+    )
+    presets = []
+    for option in enhancement_preset_options():
+        base_profile_name = option.get("base_profile")
+        public_option = {
+            key: value
+            for key, value in option.items()
+            if key != "base_profile"
+        }
+        if isinstance(base_profile_name, str):
+            base_profile = get_base_profile(base_profile_name)
+            base_sizes = []
+            for size in aspect_ratio_presets():
+                width, height = resolve_dimensions(
+                    str(size["ratio"]),
+                    float(base_profile.values["megapixels"]),
+                    int(base_profile.values["multiple-of"]),
+                )
+                base_sizes.append({**size, "width": width, "height": height})
+            public_option["sizes"] = base_sizes
+        settings = JobEnhancement.from_json(
+            {
+                "preset": option["id"],
+                "revision": option["revision"],
+            },
+            cfg,
+        )
+        presets.append({**public_option, "settings": settings.as_json()})
+    seedvr2_dir = Path(
+        cfg.seedvr2.model_dir or Path(cfg.model_root) / "SEEDVR2"
+    ).expanduser()
+    try:
+        seedvr2_models = sorted(
+            (
+                entry.name
+                for entry in seedvr2_dir.iterdir()
+                if entry.is_file()
+                and entry.suffix.lower()
+                in {".safetensors", ".sft", ".ckpt", ".pth"}
+                and not entry.name.startswith(".")
+                and "vae" not in entry.name.casefold()
+            ),
+            key=str.casefold,
+        )
+    except OSError:
+        seedvr2_models = []
     return {
         "sizes": aspect_ratio_presets(),
         "models": available_models("diffusion_models", cfg.model_root),
         "loras": [
             name
-            for name in available_models("loras", cfg.model_root)
+            for name in loras
             if name != cfg.edit_lora_name
         ],
+        "lora_collections": lora_collections,
+        "identity_edit": {
+            "available": identity_edit_models_available(cfg),
+            "sizes": aspect_ratio_presets(long_side=1_408),
+            "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
+        },
+        "enhancement": {
+            "presets": presets,
+            "upscale_models": available_models(
+                "upscale_models",
+                cfg.model_root,
+            ),
+            "seedvr2_models": seedvr2_models,
+            "samplers": sorted(sampling.SAMPLERS),
+            "schedulers": sorted(sampling.SCHEDULERS),
+            "color_match_methods": list(color_match.METHODS),
+            "color_corrections": ["none", "wavelet", "adain", "lab"],
+            "blend_modes": list(blend.MODES),
+        },
     }
 
 UI_ROOT = Path(__file__).with_name("web").resolve()
@@ -150,6 +238,14 @@ UI_CONTENT_TYPES = {
     ".webmanifest": "application/manifest+json",
     ".woff2": "font/woff2",
 }
+
+
+def _composer_output(cfg: WorkflowConfig) -> dict[str, str]:
+    return {
+        "subdir": "",
+        "format": "jpg" if cfg.extension == "jpeg" else cfg.extension,
+        "root": str(Path(cfg.job_output_dir).expanduser().resolve()),
+    }
 
 
 class ImageNotFoundError(FileNotFoundError):
@@ -1579,6 +1675,7 @@ class HttpApiServer:
         templates: GenerationTemplateStore | None = None,
         config_path: str | os.PathLike | None = None,
         config_valid: dict[str, str] | None = None,
+        identity_references: IdentityReferenceStore | None = None,
     ):
         self.backfill_thumbnails = backfill_thumbnails
         self.host = host
@@ -1595,6 +1692,18 @@ class HttpApiServer:
         self.image_describer = image_describer
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
+        self.identity_references = (
+            identity_references
+            if identity_references is not None
+            else (
+                IdentityReferenceStore(
+                    catalog.thumbnail_root.parent,
+                    submitted_jobs.active_identity_reference_ids,
+                )
+                if submitted_jobs is not None and job_config is not None
+                else None
+            )
+        )
         self.templates = templates or GenerationTemplateStore(
             catalog.thumbnail_root.parent
         )
@@ -1711,17 +1820,34 @@ class HttpApiServer:
             raise InvalidTemplateRequest(
                 "this service cannot write its configuration"
             )
-        settings, runtime_params = normalize_settings(value)
+        settings, runtime_params, runtime_enhancement = normalize_settings(
+            value,
+            self.job_config,
+        )
+        output_format = settings["output"].get("format")
         with self._defaults_lock:
             resolved = runtime_params.apply(
                 self.job_config,
                 prompt="generation defaults",
                 output_subdir="",
             )
+            if output_format is not None:
+                resolved = replace(resolved, extension=output_format)
+            if runtime_enhancement is not None:
+                resolved = runtime_enhancement.apply(
+                    resolved,
+                    validate_resources=True,
+                )
             applied = apply_generation_defaults(
                 self.config_path,
                 self.config_valid,
                 settings["params"],
+                (
+                    runtime_enhancement.as_profile_values()
+                    if runtime_enhancement is not None
+                    else None
+                ),
+                extension=output_format,
             )
             for name in (
                 "seed",
@@ -1739,11 +1865,39 @@ class HttpApiServer:
                 setattr(self.job_config, name, getattr(resolved, name))
             self.job_config.dit_model_name = resolved.dit_model_name
             self.job_config.sampler_name = resolved.sampler_name
+            for name in (
+                "enhancement_preset",
+                "enhancement_revision",
+                "upscale_model_name",
+                "tiled_redraw_upscale_by",
+                "tiled_redraw_steps",
+                "tiled_redraw_sampler_name",
+                "tiled_redraw_scheduler",
+                "tiled_redraw_denoise",
+                "tiled_redraw_traversal",
+                "run_tiled_redraw",
+                "run_color_match",
+                "color_match_method",
+                "color_match_strength",
+                "run_seedvr2",
+                "run_blend",
+                "blend_upscale_model_name",
+                "blend_refiner_model_name",
+                "blend_factor",
+                "blend_mode",
+            ):
+                setattr(self.job_config, name, getattr(resolved, name))
+            self.job_config.seedvr2 = resolved.seedvr2
+            self.job_config.extension = resolved.extension
+            normal_config = self.job_config.without_identity_references()
             return {
-                "params": JobParameters.effective_json(self.job_config),
+                "params": JobParameters.effective_json(normal_config),
+                "enhancement": JobEnhancement.from_config(
+                    normal_config
+                ).as_json(),
                 # Submitted-job folders are recipe-specific and deliberately
                 # do not rewrite source/theme output layout in the service TOML.
-                "output": {"subdir": ""},
+                "output": _composer_output(normal_config),
                 "options": _composer_options(self.job_config),
                 "backup": str(applied.backup),
             }
@@ -1780,6 +1934,7 @@ class HttpApiServer:
         job_config = self.job_config
         deployment_marker = self.deployment_marker
         image_describer = self.image_describer
+        identity_references = self.identity_references
         description_gate = self._description_gate
         api = self
 
@@ -2212,11 +2367,17 @@ class HttpApiServer:
                             )
                             return
                         with api._defaults_lock:
+                            normal_config = (
+                                job_config.without_identity_references()
+                            )
                             payload = {
                                 "params": JobParameters.effective_json(
-                                    job_config
+                                    normal_config
                                 ),
-                                "output": {"subdir": ""},
+                                "enhancement": JobEnhancement.from_config(
+                                    normal_config
+                                ).as_json(),
+                                "output": _composer_output(normal_config),
                                 "options": _composer_options(job_config),
                             }
                         self._json(HTTPStatus.OK, payload)
@@ -2227,6 +2388,29 @@ class HttpApiServer:
                                 "templates does not accept query parameters"
                             )
                         self._json(HTTPStatus.OK, templates.as_json())
+                        return
+                    if target.path == "/v1/identity-references":
+                        if identity_references is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "endpoint not found",
+                            )
+                            return
+                        if target.query:
+                            raise InvalidImageRequest(
+                                "identity references does not accept query parameters"
+                            )
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "references": [
+                                    reference.as_json()
+                                    for reference
+                                    in identity_references.list_recent()
+                                ],
+                            },
+                        )
                         return
                     if target.path == "/v1/events":
                         query = self._query(target.query, {"last_event_id"})
@@ -2246,6 +2430,63 @@ class HttpApiServer:
                                     "last_event_id must not be negative"
                                 )
                         self._stream_events(cursor)
+                        return
+                    if (
+                        len(parts) == 4
+                        and parts[:2] == ["v1", "identity-references"]
+                        and parts[3] == "thumbnail"
+                    ):
+                        if identity_references is None or target.query:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        try:
+                            path = identity_references.thumbnail(parts[2])
+                        except InvalidIdentityReference:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "identity_reference_not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        self._file(
+                            path,
+                            "image/webp",
+                            cache_control=(
+                                "private, max-age=31536000, immutable"
+                            ),
+                            etag=f'"{parts[2]}-thumbnail"',
+                        )
+                        return
+                    if (
+                        len(parts) == 3
+                        and parts[:2] == ["v1", "identity-references"]
+                    ):
+                        if identity_references is None or target.query:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        try:
+                            path = identity_references.resolve(parts[2])
+                        except InvalidIdentityReference:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "identity_reference_not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        self._file(
+                            path,
+                            "image/png",
+                            cache_control="private, max-age=31536000, immutable",
+                            etag=f'"{parts[2]}"',
+                        )
                         return
                     if target.path == "/v1/jobs":
                         if submitted_jobs is None:
@@ -2781,10 +3022,15 @@ class HttpApiServer:
                     target.path == "/v1/images/describe"
                     and image_describer is not None
                 )
+                is_identity_reference = (
+                    target.path == "/v1/identity-references"
+                    and identity_references is not None
+                )
                 if not (
                     is_jobs
                     or is_labels
                     or is_description
+                    or is_identity_reference
                     or is_bulk_delete
                     or is_archive
                     or is_templates
@@ -2792,7 +3038,7 @@ class HttpApiServer:
                     self._method_not_allowed()
                     return
                 if (
-                    (is_jobs or is_description)
+                    (is_jobs or is_description or is_identity_reference)
                     and _deployment_active(deployment_marker)
                 ):
                     self._error(
@@ -2818,7 +3064,7 @@ class HttpApiServer:
                 content_type = self.headers.get_content_type()
                 supported_content_types = (
                     IMAGE_DESCRIPTION_CONTENT_TYPES
-                    if is_description
+                    if is_description or is_identity_reference
                     else {"application/json"}
                 )
                 if content_type not in supported_content_types:
@@ -2828,7 +3074,7 @@ class HttpApiServer:
                         (
                             "Content-Type must be image/png, image/jpeg, or "
                             "image/webp"
-                            if is_description
+                            if is_description or is_identity_reference
                             else "Content-Type must be application/json"
                         ),
                     )
@@ -2859,7 +3105,7 @@ class HttpApiServer:
                     return
                 max_length = (
                     MAX_IMAGE_DESCRIPTION_BYTES
-                    if is_description
+                    if is_description or is_identity_reference
                     else MAX_JOB_REQUEST_BYTES
                 )
                 if length > max_length:
@@ -2869,7 +3115,7 @@ class HttpApiServer:
                         (
                             (
                                 "image upload"
-                                if is_description
+                                if is_description or is_identity_reference
                                 else "job request"
                             )
                             + f" must be at most {max_length} bytes"
@@ -2912,6 +3158,29 @@ class HttpApiServer:
                     finally:
                         description_gate.release()
                     self._json(HTTPStatus.OK, result.as_json())
+                    return
+                if is_identity_reference:
+                    try:
+                        reference = identity_references.put(raw, content_type)
+                    except InvalidIdentityReference as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_identity_reference",
+                            str(exc),
+                        )
+                        return
+                    except OSError:
+                        logger.exception("identity reference storage failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "identity_reference_store_error",
+                            "identity reference storage is unavailable",
+                        )
+                        return
+                    self._json(
+                        HTTPStatus.CREATED,
+                        {"reference": reference.as_json()},
+                    )
                     return
                 try:
                     payload = json.loads(raw.decode("utf-8"))
@@ -3026,7 +3295,15 @@ class HttpApiServer:
                     # after the TOML replacement succeeds. Snapshot a job
                     # under the same lock so it sees either complete set.
                     with api._defaults_lock:
-                        job = submitted_jobs.submit(payload, job_config)
+                        job = submitted_jobs.submit(
+                            payload,
+                            job_config,
+                            (
+                                identity_references.resolve
+                                if identity_references is not None
+                                else None
+                            ),
+                        )
                 except InvalidJobRequest as exc:
                     self._error(
                         HTTPStatus.BAD_REQUEST,

@@ -6,8 +6,10 @@ import {
   generationRemixFromJob,
   generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
+  MAX_LORAS,
   MAX_LORA_STRENGTH,
   MAX_UINT64,
+  jobResubmission,
   validateGenerationForm,
   validateGenerationSettings,
 } from "../src/lib/generation";
@@ -25,7 +27,67 @@ const COMPLETE_FORM = {
   negativeGuidanceSteps: "5",
 };
 
+const EXPECTED_ENHANCEMENT = {
+  preset: "seedvr2-blend",
+  revision: 1,
+  tiled_redraw: {
+    enabled: false,
+    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
+    upscale_by: 2,
+    steps: 2,
+    sampler: "euler",
+    scheduler: "simple",
+    denoise: 0.1,
+    traversal: "checkerboard",
+    seed: "82616517812345",
+  },
+  color_match: {
+    enabled: false,
+    method: "hm-mkl-hm",
+    strength: 0.22,
+  },
+  seedvr2: {
+    enabled: true,
+    model: "seedvr2_ema_7b_fp16.safetensors",
+    resolution: 4096,
+    max_resolution: 4096,
+    color_correction: "lab",
+    seed: 1234567892,
+  },
+  blend: {
+    enabled: true,
+    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
+    refiner_model: "1xSkinContrast-SuperUltraCompact.pth",
+    factor: 0.4,
+    mode: "normal",
+  },
+};
+
 describe("validateGenerationForm", () => {
+  it("returns localized validation messages without changing English defaults", () => {
+    const chinese = validateGenerationForm(
+      {
+        ...INITIAL_GENERATION_FORM,
+        prompt: "",
+        width: "",
+        height: "",
+      },
+      "zh-CN",
+    );
+    const english = validateGenerationForm({
+      ...INITIAL_GENERATION_FORM,
+      prompt: "",
+      width: "",
+      height: "",
+    });
+
+    expect(chinese.errors.prompt).toBe("请输入用于生成图像的提示词。");
+    expect(chinese.errors.dimensions).toBe("请选择画幅。");
+    expect(chinese.errors.model).toBe("请选择模型。");
+    expect(english.errors.prompt).toBe("Enter a prompt to generate an image.");
+    expect(english.errors.dimensions).toBe("Choose a framing.");
+  });
+
   it.each([-MAX_LORA_STRENGTH, -0.65, 0, MAX_LORA_STRENGTH])(
     "accepts a signed LoRA strength of %s",
     (strength) => {
@@ -40,7 +102,7 @@ describe("validateGenerationForm", () => {
     },
   );
 
-  it.each([-4.01, 4.01, NaN, Infinity, -Infinity])(
+  it.each([-10.01, 10.01, NaN, Infinity, -Infinity])(
     "rejects an invalid LoRA strength of %s",
     (strength) => {
       const result = validateGenerationForm({
@@ -48,10 +110,35 @@ describe("validateGenerationForm", () => {
         prompt: "A quiet street",
         loras: [{ name: "grain.safetensors", strength }],
       });
-      expect(result.errors.loras).toContain("between -4 and 4");
+      expect(result.errors.loras).toContain("between -10 and 10");
       expect(result.payload).toBeNull();
     },
   );
+
+  it("accepts 16 LoRAs and rejects a seventeenth", () => {
+    const stack = Array.from({ length: MAX_LORAS }, (_, index) => ({
+      name: `${index}.safetensors`,
+      strength: 1,
+    }));
+    const accepted = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras: stack,
+    });
+    const rejected = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras: [
+        ...stack,
+        { name: `${MAX_LORAS}.safetensors`, strength: 1 },
+      ],
+    });
+
+    expect(accepted.errors).toEqual({});
+    expect(accepted.payload?.params?.loras).toHaveLength(16);
+    expect(rejected.errors.loras).toBe("Use at most 16 LoRAs.");
+    expect(rejected.payload).toBeNull();
+  });
 
   it("requires the complete current generation contract", () => {
     const result = validateGenerationForm({
@@ -127,7 +214,11 @@ describe("validateGenerationForm", () => {
         anatomy_review: true,
         loras: [{ name: "grain.safetensors", strength: 0.65 }],
       },
-      output: { subdir: "editorial/dusk" },
+      enhancement: EXPECTED_ENHANCEMENT,
+      output: {
+        subdir: "editorial/dusk",
+        format: "jpg",
+      },
     });
   });
 
@@ -138,6 +229,7 @@ describe("validateGenerationForm", () => {
       width: "1024",
       height: "",
     });
+
     expect(unpaired.errors.dimensions).toMatch(/framing/i);
 
     const unaligned = validateGenerationForm({
@@ -157,6 +249,26 @@ describe("validateGenerationForm", () => {
     });
     expect(oversized.errors.dimensions).toMatch(/cannot exceed 4,096 px/i);
     expect(oversized.errors.steps).toMatch(/between 6 and 12/i);
+  });
+
+  it("rejects enhancement stages whose prerequisites are disabled", () => {
+    const color = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      colorMatchEnabled: true,
+      tiledRedrawEnabled: false,
+    });
+    const blend = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      blendEnabled: true,
+      seedvr2Enabled: false,
+    });
+
+    expect(color.errors.colorMatchEnabled).toContain(
+      "requires tiled redraw",
+    );
+    expect(blend.errors.blendEnabled).toContain("requires SeedVR2");
   });
 
   it("validates negative guidance and safe relative output paths", () => {
@@ -216,6 +328,54 @@ describe("serializeJobSubmission", () => {
   });
 });
 
+describe("identity job reuse", () => {
+  const identityJob: Job = {
+    id: "abc12345",
+    state: "failed",
+    request: {
+      prompt: "Restage this person",
+      identity: {
+        subject: "0123456789abcdef0123456789abcdef",
+        scene: "fedcba9876543210fedcba9876543210",
+      },
+      params: {
+        width: 1_408,
+        height: 1_408,
+        sampler: "euler",
+        scheduler: "simple",
+        loras: [],
+      },
+    },
+    attempts: 1,
+    created_at: "",
+    started_at: null,
+    finished_at: null,
+    result: null,
+    error: "failed",
+    url: "/v1/jobs/abc12345",
+  };
+
+  it("retries with the exact durable reference ids", () => {
+    expect(jobResubmission(identityJob)?.identity).toEqual(
+      identityJob.request.identity,
+    );
+  });
+
+  it("reopens Identity Edit with prepared reference previews", () => {
+    const remix = generationRemixFromJob(identityJob);
+
+    expect(remix?.identity?.subject).toEqual({
+      id: identityJob.request.identity?.subject,
+      url:
+        "/v1/identity-references/" +
+        identityJob.request.identity?.subject,
+    });
+    expect(remix?.identity?.scene?.id).toBe(
+      identityJob.request.identity?.scene,
+    );
+  });
+});
+
 describe("generationRemixFromMetadata", () => {
   it.each([
     { loras: [] },
@@ -235,7 +395,8 @@ describe("generationRemixFromMetadata", () => {
     [null],
     [{ name: "grain.safetensors", strength: "-0.5" }],
     [{ name: "../grain.safetensors", strength: -0.5 }],
-    [{ name: "grain.safetensors", strength: -4.01 }],
+    [{ name: "characters/girlslike/person.safetensors", strength: 1 }],
+    [{ name: "grain.safetensors", strength: -10.01 }],
     [
       { name: "grain.safetensors", strength: -0.5 },
       { name: "grain.safetensors", strength: 0.5 },
@@ -394,13 +555,25 @@ describe("generationRemixFromJob", () => {
         cfg: 1, sampler: "euler", scheduler: "simple", anatomy_review: false,
         loras: [],
       },
-      output: { subdir: "" },
+      enhancement: EXPECTED_ENHANCEMENT,
+      output: {
+        subdir: "",
+        format: "jpg",
+      },
     };
     expect(generationRemixFromJob({ ...job, effective })?.values).toMatchObject({
       negativePrompt: "Effective negative text",
       negativeGuidanceStrength: "0.2",
       negativeGuidanceSteps: "5",
       cfg: "1",
+      seed: "1",
+      width: "2048",
+      height: "2048",
+      steps: "8",
+      model: "base.safetensors",
+      sampler: "euler",
+      scheduler: "simple",
+      loras,
     });
   });
 });
@@ -437,7 +610,11 @@ describe("validateGenerationSettings", () => {
         anatomy_review: false,
         loras: [],
       },
-      output: { subdir: "" },
+      enhancement: EXPECTED_ENHANCEMENT,
+      output: {
+        subdir: "",
+        format: "jpg",
+      },
     });
   });
 

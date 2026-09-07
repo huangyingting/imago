@@ -1,8 +1,9 @@
+import { type MessageKey, translate } from "../i18n";
 import type { ServiceStatus } from "../types/api";
 
 export type ServiceTone = "ready" | "busy" | "degraded" | "unknown";
 
-const STATE_LABELS: Record<string, string> = {
+const STATE_LABELS: Record<string, MessageKey> = {
   starting: "Warming up",
   idle: "Ready",
   running: "Generating",
@@ -11,23 +12,33 @@ const STATE_LABELS: Record<string, string> = {
 };
 
 /** Collapses the worker state into a tone plus a human label. */
-export function describeService(status: ServiceStatus | null): {
+export function describeService(
+  status: ServiceStatus | null,
+  locale = "en-US",
+): {
   tone: ServiceTone;
   label: string;
 } {
+  const selectedLocale = locale.toLowerCase().startsWith("zh")
+    ? "zh-CN"
+    : "en-US";
+  const label = (key: MessageKey) => translate(selectedLocale, key);
   if (!status) {
-    return { tone: "unknown", label: "Connecting" };
+    return { tone: "unknown", label: label("Connecting") };
   }
   if (status.state === "running") {
-    return { tone: "busy", label: STATE_LABELS.running };
+    return { tone: "busy", label: label(STATE_LABELS.running) };
   }
   if (status.state === "degraded" || !status.ready) {
     return {
       tone: status.state === "degraded" ? "degraded" : "unknown",
-      label: STATE_LABELS[status.state] ?? "Connecting",
+      label: label(STATE_LABELS[status.state] ?? "Connecting"),
     };
   }
-  return { tone: "ready", label: STATE_LABELS[status.state] ?? "Ready" };
+  return {
+    tone: "ready",
+    label: label(STATE_LABELS[status.state] ?? "Ready"),
+  };
 }
 
 export interface LaneProgress {

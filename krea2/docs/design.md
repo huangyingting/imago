@@ -132,7 +132,9 @@ The public profile set is:
 | --- | --- |
 | `seedvr2-blend@1` | 2048 base -> SeedVR2 4096 -> restored-reference blend |
 | `identity-seedvr2-blend@1` | Identity Edit base -> SeedVR2 4096 -> restored-reference blend |
-| `tiled-redraw-seedvr2-blend@1` | 2048 base -> 2x tiled redraw -> SeedVR2 4096 -> restored-reference blend |
+| `maximum-detail@3` | 1.5 MP base -> 2x tiled redraw -> ColorMatch -> SeedVR2 4096 -> Nomos blend 0.4 |
+
+Historical profile revisions remain addressable for reproducible replay.
 
 The default avoids tiled redraw. Identity Edit is exposed as its own profile for
 operator clarity, but internally composes a reusable Identity Edit layer with

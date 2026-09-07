@@ -43,6 +43,7 @@ from .profiles import (
     DEFAULT_PROFILE_REVISION,
     PROFILE_MANAGED_KEYS,
     get_profile,
+    identity_edit_values,
     latest_revision,
     profile_uses_identity_edit,
     profile_with_identity_edit,
@@ -524,14 +525,26 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         raise SystemExit(f"{file}: identity-edit must be true or false")
     try:
         profile_identity = profile_uses_identity_edit(profile_name, revision)
-        if configured_identity is not profile_identity:
+        if profile_identity and not configured_identity:
             raise SystemExit(
-                f"{file}: identity-edit must be "
-                f"{str(profile_identity).lower()} for pipeline-profile "
+                f"{file}: identity-edit must be true for pipeline-profile "
                 f"{profile_name!r}"
             )
-        identity_edit = profile_identity
+        identity_edit = configured_identity
         profile_values = resolve_profile(profile_name, revision)
+        profile_values.update(
+            {
+                key: value
+                for key, value in identity_edit_values().items()
+                if key not in {"sampler", "scheduler", "loras"}
+            }
+        )
+        if identity_edit:
+            if profile_values["run-tiled-redraw"]:
+                raise SystemExit(
+                    f"{file}: pipeline-profile {profile_name!r} does not "
+                    "support Identity Edit"
+                )
     except ValueError as exc:
         raise SystemExit(f"{file}: {exc}") from exc
 
@@ -612,6 +625,8 @@ def apply_generation_defaults(
     path: str | os.PathLike[str],
     valid: dict[str, str],
     params: dict[str, Any],
+    enhancement: dict[str, Any] | None = None,
+    extension: str | None = None,
 ) -> AppliedGenerationDefaults:
     """Atomically replace the UI-managed generation defaults in one TOML.
 
@@ -639,6 +654,20 @@ def apply_generation_defaults(
         key = _GENERATION_DEFAULT_KEYS[api_key]
         target = overrides if key in PROFILE_MANAGED_KEYS else raw
         target[key] = value
+    if extension is not None:
+        if extension not in {"png", "jpg", "jpeg", "webp"}:
+            raise ValueError("extension must be png, jpg, jpeg, or webp")
+        overrides.pop("extension", None)
+        raw["extension"] = extension
+    if enhancement is not None:
+        unknown_enhancement = set(enhancement) - PROFILE_MANAGED_KEYS
+        if unknown_enhancement:
+            raise ValueError(
+                "unknown enhancement default: "
+                f"{sorted(unknown_enhancement)[0]}"
+            )
+        for key, value in enhancement.items():
+            overrides[key] = value
 
     rendered = _render_mapping(raw, overrides)
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -689,6 +718,8 @@ def apply_pipeline_profile(
         )
 
     existing_profile = configured["pipeline_profile"]
+    existing_identity = configured["identity_edit"]
+    profile_requested = profile_name is not None
     if profile_name is None:
         profile_name = existing_profile
 
@@ -707,9 +738,24 @@ def apply_pipeline_profile(
     if revision is None:
         revision = latest_revision(profile_name)
     try:
-        identity_edit = profile_uses_identity_edit(profile_name, revision)
+        intrinsic_identity = profile_uses_identity_edit(profile_name, revision)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
+    if enable_requested:
+        identity_edit = True
+    elif disable_identity_edit:
+        identity_edit = False
+    elif profile_requested:
+        identity_edit = intrinsic_identity
+    else:
+        identity_edit = existing_identity
+    if identity_edit and resolve_profile(
+        profile_name,
+        revision,
+    )["run-tiled-redraw"]:
+        raise SystemExit(
+            f"pipeline profile {profile_name!r} does not support Identity Edit"
+        )
 
     if identity_reference is not None:
         reference = Path(identity_reference).expanduser()

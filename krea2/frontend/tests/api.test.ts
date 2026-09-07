@@ -124,6 +124,30 @@ describe("parseApiJson", () => {
       );
     });
 
+    it("loads reusable Identity Edit references", async () => {
+      const payload = {
+        references: [{
+          id: "0123456789abcdef0123456789abcdef",
+          url: "/v1/identity-references/0123456789abcdef0123456789abcdef",
+          width: 800,
+          height: 1_000,
+        }],
+      };
+      const request = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      vi.stubGlobal("fetch", request);
+
+      await expect(api.identityReferences()).resolves.toEqual(payload);
+      expect(request).toHaveBeenCalledWith(
+        "/v1/identity-references",
+        expect.objectContaining({ credentials: "same-origin" }),
+      );
+    });
+
     it("describes a catalog image without re-uploading its bytes", async () => {
       const request = vi.fn().mockResolvedValue(
         new Response(

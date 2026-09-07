@@ -353,7 +353,12 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
         / "diffusion_models"
         / "krea2_turbo_fp8_scaled.safetensors"
     )
-    lora_path = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    lora_path = (
+        Path(model_root)
+        / "loras"
+        / "styles"
+        / "krea2-atmospheric-photography__v1.0.0.safetensors"
+    )
     if not checkpoint.is_file() or not lora_path.is_file():
         pytest.skip("public scaled Krea2 FP8 checkpoint or test LoRA is not installed")
 
@@ -481,7 +486,12 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
         / "diffusion_models"
         / "Krea2-Turbo-int8-ConvRot.safetensors"
     )
-    lora_path = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    lora_path = (
+        Path(model_root)
+        / "loras"
+        / "styles"
+        / "krea2-atmospheric-photography__v1.0.0.safetensors"
+    )
     if not checkpoint.is_file() or not lora_path.is_file():
         pytest.skip("public INT8 ConvRot Krea2 checkpoint or test LoRA is not installed")
 
@@ -573,7 +583,12 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
         / "text_encoders"
         / "qwen3-vl-4b-heretic_int8.safetensors"
     )
-    lora = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    lora = (
+        Path(model_root)
+        / "loras"
+        / "styles"
+        / "krea2-atmospheric-photography__v1.0.0.safetensors"
+    )
     if not dit.is_file() or not qwen.is_file() or not lora.is_file():
         pytest.skip(
             "public INT8 ConvRot checkpoints or test LoRA are not installed"

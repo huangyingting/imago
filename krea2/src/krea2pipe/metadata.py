@@ -90,6 +90,8 @@ def build_generation_manifest(
             "config_schema": cfg.config_schema,
             "name": cfg.pipeline_profile,
             "revision": cfg.profile_revision,
+            "enhancement_preset": cfg.enhancement_preset,
+            "enhancement_revision": cfg.enhancement_revision,
         },
         "software": {
             "krea2pipe": __version__,

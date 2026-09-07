@@ -257,9 +257,17 @@ grounding, and neutral reference boost. It requires a top-level
 `edit-subject-image`; an optional `edit-scene-image` is ordered before the
 subject for two-reference edits.
 
-`tiled-redraw-seedvr2-blend@1` enables the 2x tiled redraw stage. It has no Identity Edit
-variant because the current tiled redraw redraw path does not carry clean reference
-latents, edit RoPE frames, attention boosts, or per-tile reference masks.
+`maximum-detail@3` keeps the tuned ER-SDE/simple base sampler but uses the
+source workflow's 1.5 MP resolution budget. It runs 2x tiled redraw,
+ColorMatch, SeedVR2 with a 4096 long-edge cap, and the active Nomos blend at
+factor `0.4`. In normal mode that final node retains 60% of the SeedVR2 image
+and mixes in 40% of the conventional upscale. The source workflow's
+SkinContrast node is bypassed, so its downstream factor-0.2 self-blend is a
+no-op and is not part of this profile. `tiled-redraw@2` uses the same path
+through ColorMatch and stops before SeedVR2. Earlier revisions remain
+available for exact replay. Tiled redraw has no Identity Edit variant
+because its redraw path does not carry clean reference latents, edit RoPE
+frames, attention boosts, or per-tile reference masks.
 
 ### Stage bookkeeping
 

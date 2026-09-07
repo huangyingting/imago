@@ -2,7 +2,10 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
-import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
+import {
+  FACE_TRANSFER_DRAFT_KEY,
+  STUDIO_DRAFT_KEY,
+} from "../src/hooks/useStudioDraft";
 import { api } from "../src/lib/api";
 import type {
   GenerationDefaults,
@@ -48,7 +51,11 @@ const DEFAULTS: GenerationDefaults = {
     anatomy_review: false,
     loras: [],
   },
-  output: { subdir: "" },
+  output: {
+    subdir: "",
+    format: "jpg",
+    root: "/data/krea2/jobs",
+  },
   options: {
     sizes: [{
       ratio: "1:1",
@@ -59,6 +66,17 @@ const DEFAULTS: GenerationDefaults = {
     }],
     models: ["base.safetensors"],
     loras: [],
+    identity_edit: {
+      available: true,
+      sizes: [{
+        ratio: "1:1",
+        label: "Square",
+        width: 1408,
+        height: 1408,
+        orientation: "square",
+      }],
+      max_upload_bytes: 20 * 1024 * 1024,
+    },
   },
 };
 
@@ -113,11 +131,13 @@ class SilentEventSource {
 
 beforeEach(() => {
   window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+  window.sessionStorage.removeItem(FACE_TRANSFER_DRAFT_KEY);
   SilentEventSource.instances = [];
   Element.prototype.scrollTo ??= () => {};
   vi.stubGlobal("EventSource", SilentEventSource);
   vi.spyOn(api, "status").mockResolvedValue(STATUS);
   vi.spyOn(api, "defaults").mockResolvedValue(DEFAULTS);
+  vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
   vi.spyOn(api, "jobs").mockResolvedValue({
     jobs: [],
     counts: COUNTS,
@@ -127,6 +147,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+  window.sessionStorage.removeItem(FACE_TRANSFER_DRAFT_KEY);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "#studio");
@@ -183,6 +204,49 @@ describe("studio shell", () => {
     harness.unmount();
   });
 
+  it("routes an identity job remix to Face transfer", async () => {
+    const referenceId = "0123456789abcdef0123456789abcdef";
+    const job: Job = {
+      id: "fedcba9876543210",
+      state: "succeeded",
+      request: {
+        prompt: "A portrait in soft light",
+        identity: { subject: referenceId },
+      },
+      attempts: 1,
+      created_at: "2026-09-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: { paths: [] },
+      error: null,
+      url: "/v1/jobs/fedcba9876543210",
+    };
+    vi.mocked(api.jobs).mockResolvedValue({
+      jobs: [job],
+      counts: COUNTS,
+      next_cursor: null,
+    });
+    const harness = await mount();
+
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".status__queue")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__actions .button")?.click();
+    });
+
+    expect(window.location.hash).toBe("#face-transfer");
+    expect(
+      harness.container.querySelector('[aria-label="Face transfer settings"]'),
+    ).not.toBeNull();
+    expect(harness.container.querySelector(".identity-reference__preview")?.textContent)
+      .toContain("Prepared reference");
+    harness.unmount();
+  });
+
   it("preserves prompt edits through Gallery navigation and a page remount", async () => {
     vi.spyOn(api, "images").mockResolvedValue({ images: [], next_cursor: null });
     let harness = await mount();
@@ -208,7 +272,7 @@ describe("studio shell", () => {
           .find((button) => button.textContent === view)?.click();
       });
     }
-    expect(harness.container.querySelector("#settings-guidance-heading")?.textContent)
+    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
       .toContain("text, watermark, blurry");
     harness.unmount();
     harness = await mount();
@@ -228,8 +292,27 @@ describe("studio shell", () => {
     const html = renderToString(<App />);
 
     expect(html).toContain(">Studio<");
+    expect(html).toContain(">Face transfer<");
     expect(html).toContain(">Gallery<");
     expect(html).not.toContain('aria-current="page">Queue');
+  });
+
+  it("opens Face transfer as its own task-focused workspace", async () => {
+    const harness = await mount();
+
+    await harness.act(() => {
+      [...harness.container.querySelectorAll<HTMLButtonElement>(
+        ".topnav__item",
+      )].find((button) => button.textContent === "Face transfer")?.click();
+    });
+
+    expect(
+      harness.container.querySelector('[aria-label="Face transfer settings"]'),
+    ).not.toBeNull();
+    expect(harness.container.querySelector("#identity-subject")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-style")).toBeNull();
+    expect(window.location.hash).toBe("#face-transfer");
+    harness.unmount();
   });
 
   it("keeps navigation, health, and the queue handle in one top bar", () => {

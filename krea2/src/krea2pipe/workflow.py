@@ -42,8 +42,10 @@ from .image_ops import image_dimensions
 from .pipeline import Krea2Models, Krea2Pipeline, SharedModels
 from .profiles import (
     CONFIG_SCHEMA,
+    DEFAULT_ENHANCEMENT_PRESET,
     DEFAULT_PROFILE,
     DEFAULT_PROFILE_REVISION,
+    identity_edit_values,
 )
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .seedvr2 import SeedVR2Config
@@ -69,6 +71,8 @@ class WorkflowConfig:
     config_schema: int = CONFIG_SCHEMA
     pipeline_profile: str = DEFAULT_PROFILE
     profile_revision: int = DEFAULT_PROFILE_REVISION
+    enhancement_preset: str = DEFAULT_ENHANCEMENT_PRESET
+    enhancement_revision: int = 1
 
     # --- prompt ---
     prompt: Optional[str] = None
@@ -85,7 +89,10 @@ class WorkflowConfig:
     vae_name: str = "qwen_image_vae.safetensors"
     loras: list[tuple[str, float]] = field(
         default_factory=lambda: [
-            ("atmospheric photography.safetensors", 0.5),
+            (
+                "styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+                0.5,
+            ),
         ]
     )
     upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
@@ -124,7 +131,9 @@ class WorkflowConfig:
     # --- identity edit ---
     edit_subject_image: str | None = None
     edit_scene_image: str | None = None
-    edit_lora_name: str = "krea2_identity_edit_v1_2.safetensors"
+    edit_lora_name: str = (
+        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
+    )
     edit_lora_strength: float = 1.0
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
@@ -234,6 +243,32 @@ class WorkflowConfig:
     @property
     def edit_enabled(self) -> bool:
         return self.edit_subject_image is not None
+
+    def with_identity_references(
+        self,
+        subject: str | os.PathLike,
+        scene: str | os.PathLike | None = None,
+    ) -> WorkflowConfig:
+        """Apply the supported Identity Edit layer to one render snapshot."""
+
+        edit = identity_edit_values()
+        return replace(
+            self,
+            sampler_name=edit["sampler"],
+            scheduler=edit["scheduler"],
+            loras=[],
+            edit_subject_image=os.fspath(subject),
+            edit_scene_image=os.fspath(scene) if scene is not None else None,
+        )
+
+    def without_identity_references(self) -> WorkflowConfig:
+        """Return the normal-generation view of this service configuration."""
+        return replace(
+            self,
+            edit_subject_image=None,
+            edit_scene_image=None,
+            edit_subject_boost_mask=None,
+        )
 
     def resolve_anatomy_review(self) -> AnatomyReviewSettings:
         """Resolve the review switch into validated settings."""
@@ -636,6 +671,11 @@ def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
     cfg = config or WorkflowConfig()
+    if cfg.edit_enabled:
+        cfg = cfg.with_identity_references(
+            cfg.edit_subject_image,
+            cfg.edit_scene_image,
+        )
     preflight(cfg)
     inputs = (
         _load_input_image(cfg.edit_subject_image) if cfg.edit_subject_image else None,
@@ -658,6 +698,11 @@ def _run_workflow(config: WorkflowConfig | None = None,
                   ) -> _WorkflowOutput:
     """Execute the pipeline and return the final image plus intermediates."""
     cfg = config or WorkflowConfig()
+    if cfg.edit_enabled:
+        cfg = cfg.with_identity_references(
+            cfg.edit_subject_image,
+            cfg.edit_scene_image,
+        )
     accel.tune_backends()
     say = progress or (lambda msg: logger.info("%s", msg))
     timings: dict[str, float] = {}

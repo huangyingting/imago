@@ -34,6 +34,17 @@ const OPTIONS: ComposerOptions = {
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
   loras: ["grain.safetensors", "skin.safetensors"],
+  identity_edit: {
+    available: true,
+    sizes: [{
+      ratio: "1:1",
+      label: "Square",
+      width: 1408,
+      height: 1408,
+      orientation: "square",
+    }],
+    max_upload_bytes: 20 * 1024 * 1024,
+  },
 };
 
 const DEFAULTS: GenerationDefaults = {
@@ -52,7 +63,11 @@ const DEFAULTS: GenerationDefaults = {
     anatomy_review: false,
     loras: [{ name: "grain.safetensors", strength: 0.5 }],
   },
-  output: { subdir: "" },
+  output: {
+    subdir: "",
+    format: "jpg",
+    root: "/data/krea2/jobs",
+  },
   options: OPTIONS,
 };
 
@@ -91,6 +106,18 @@ async function mount(
     await Promise.resolve();
   });
   return harness;
+}
+
+async function openSection(
+  harness: ReturnType<typeof render>,
+  id: string,
+) {
+  const toggle = harness.container.querySelector<HTMLButtonElement>(
+    `#${id}-heading button`,
+  );
+  if (toggle?.getAttribute("aria-expanded") === "false") {
+    await harness.act(() => toggle.click());
+  }
 }
 
 describe("CreateView defaults", () => {
@@ -135,7 +162,10 @@ describe("CreateView defaults", () => {
     await harness.act(async () => navigate(false));
     expect(write).toHaveBeenCalledTimes(1);
     expect(JSON.parse(window.sessionStorage.getItem(STUDIO_DRAFT_KEY)!)).toEqual({
-      templateId: "saved-recipe", values: { negativePrompt: "", cfg: "", prompt: "edit 19" },
+      templateId: "saved-recipe",
+      values: { negativePrompt: "", cfg: "", prompt: "edit 19" },
+      identityEnabled: false,
+      identity: { subject: null, scene: null },
     });
     await harness.act(async () => navigate(true));
     expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe("edit 19");
@@ -192,6 +222,8 @@ describe("CreateView defaults", () => {
 
   it("fills the form with the values the service would have used", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-upscale");
 
     // 28 steps cannot be shown on a 6-12 slider, so the form clamps it.
     expect(field<HTMLInputElement>(harness.container, "steps").value).toBe(
@@ -241,8 +273,9 @@ describe("CreateView defaults", () => {
     harness.unmount();
   });
 
-  it("offers every framing the service publishes at one long side", async () => {
+  it("offers every framing as a ratio without exposing base pixels", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-upscale");
 
     await harness.act(async () => {
       field<HTMLButtonElement>(harness.container, "size-preset").click();
@@ -251,13 +284,7 @@ describe("CreateView defaults", () => {
       ...document.querySelectorAll(".select__option"),
     ].map((node) => node.textContent);
 
-    // The glyph carries the framing's shape, so the descriptive name is
-    // dropped entirely: an option is a ratio and its exact pixel size.
-    expect(framings).toEqual([
-      "1:12048 × 2048",
-      "2:31376 × 2048",
-      "16:92048 × 1152",
-    ]);
+    expect(framings).toEqual(["1:1", "2:3", "16:9"]);
     expect(
       [...document.querySelectorAll(".select__menu .ratio-glyph")].map((node) =>
         node.getAttribute("data-ratio"),
@@ -271,6 +298,7 @@ describe("CreateView defaults", () => {
 
   it("picks a framing without ever touching a pixel field", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-upscale");
 
     await harness.act(async () => {
       field<HTMLButtonElement>(harness.container, "size-preset").click();
@@ -284,12 +312,16 @@ describe("CreateView defaults", () => {
     expect(field(harness.container, "size-preset").textContent).toContain(
       "16:9",
     );
-    expect(harness.container.textContent).toContain("2048 × 1152");
+    expect(harness.container.textContent).not.toContain("2048 × 1152");
+    expect(harness.container.textContent).toContain(
+      "Final image: 4096 × 2304",
+    );
     harness.unmount();
   });
 
   it("moves steps with a slider bounded to the tuned band", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-sampling");
 
     const steps = field<HTMLInputElement>(harness.container, "steps");
 
@@ -303,6 +335,8 @@ describe("CreateView defaults", () => {
     const harness = await mount(async () => {
       throw new Error("404 not found");
     });
+    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-upscale");
 
     expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("8");
     expect(harness.container.querySelector("#size-preset")).toBeNull();
@@ -389,7 +423,10 @@ describe("CreateView defaults", () => {
     expect(field(harness.container, "size-preset").textContent).toContain(
       "Custom",
     );
-    expect(harness.container.textContent).toContain("1344 × 768");
+    expect(harness.container.textContent).not.toContain("1344 × 768");
+    expect(harness.container.textContent).toContain(
+      "Final image: 4096 × 2336",
+    );
     // The seed survives for reproducibility even though it has no input.
     expect(harness.container.textContent).toContain(
       "Seed 18446744073709551615 restored",

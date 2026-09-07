@@ -331,6 +331,24 @@ x_(i+1) = x_i + d_i * dt
 
 This sampler adds no stochastic noise.
 
+## Heun++ 2 sampler
+
+`heunpp2` is a deterministic three-evaluation solver. For each interval, it
+first takes an Euler prediction. Interior intervals evaluate the model at the
+next two sigma values and blend all three derivatives:
+
+```text
+w2 = s_(i+1) / (3 * s_0)
+w3 = s_(i+2) / (3 * s_0)
+d' = (1 - w2 - w3) * d_i + w2 * d_(i+1) + w3 * d_(i+2)
+x_(i+1) = x_i + d' * dt
+```
+
+The penultimate interval uses a two-evaluation Heun update with
+`w2 = s_(i+1) / (2 * s_0)`. The final interval uses Euler because no later
+sigma is available. The implementation follows the upstream k-diffusion
+algorithm and works with every supported schedule, including `sgm_uniform`.
+
 ## Euler ancestral rectified-flow sampler
 
 For ancestral strength `eta`, define:

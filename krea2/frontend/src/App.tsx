@@ -8,8 +8,12 @@ import { StatusBar } from "./components/StatusBar";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
-import { useStudioDraft } from "./hooks/useStudioDraft";
+import {
+  FACE_TRANSFER_DRAFT_KEY,
+  useStudioDraft,
+} from "./hooks/useStudioDraft";
 import { useViewNavigation } from "./hooks/useViewNavigation";
+import { useI18n } from "./i18n";
 import { api } from "./lib/api";
 import { reconcileRecentJobs, rememberJob } from "./lib/jobs";
 import type {
@@ -42,13 +46,24 @@ function jobLabel(job: Job): string {
 }
 
 export default function App() {
+  const { t } = useI18n();
   const { view, setView: navigate } = useViewNavigation();
   const { notifications, notify, dismiss, pause, resume } = useNotifications();
-  const { draft, saveDraft, flushDraft } = useStudioDraft(notify);
+  const {
+    draft: studioDraft,
+    saveDraft: saveStudioDraft,
+    flushDraft: flushStudioDraft,
+  } = useStudioDraft(notify);
+  const {
+    draft: faceTransferDraft,
+    saveDraft: saveFaceTransferDraft,
+    flushDraft: flushFaceTransferDraft,
+  } = useStudioDraft(notify, FACE_TRANSFER_DRAFT_KEY);
   const setView = useCallback((next: Parameters<typeof navigate>[0]) => {
-    flushDraft();
+    flushStudioDraft();
+    flushFaceTransferDraft();
     navigate(next);
-  }, [flushDraft, navigate]);
+  }, [flushFaceTransferDraft, flushStudioDraft, navigate]);
   const [acceptedJobs, setAcceptedJobs] = useState<Job[]>([]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
@@ -138,7 +153,7 @@ export default function App() {
         ...remix,
         token: studioRemixSequence.current,
       });
-      setView("studio");
+      setView(remix.identity ? "face-transfer" : "studio");
     },
     [setView],
   );
@@ -179,7 +194,7 @@ export default function App() {
         notify({
           key: `job:${job.id}`,
           tone: "progress",
-          title: "Generating",
+          title: t("Generating"),
           description: label,
         });
         return;
@@ -189,12 +204,12 @@ export default function App() {
         notify({
           key: `job:${job.id}`,
           tone: "success",
-          title: "Image ready",
+          title: t("Image ready"),
           description: label,
           action: {
             // The render itself is what the reader wants to see, so the
             // notification opens it rather than dropping them in the grid.
-            label: output ? "View image" : "Open gallery",
+            label: output ? t("View image") : t("Open gallery"),
             onSelect: () => handleOpenGallery(output ?? undefined),
           },
         });
@@ -204,12 +219,12 @@ export default function App() {
         notify({
           key: `job:${job.id}`,
           tone: "error",
-          title: "Generation failed",
+          title: t("Generation failed"),
           description: job.error ?? label,
         });
       }
     },
-    [handleOpenGallery, notify],
+    [handleOpenGallery, notify, t],
   );
 
   const handleImages = useCallback((event: ImagesEvent) => {
@@ -285,8 +300,8 @@ export default function App() {
       overlay={
         <SideDrawer
           open={queueOpen}
-          eyebrow="Live"
-          title="Queue"
+          eyebrow={t("Live")}
+          title={t("Queue")}
           onClose={() => setQueueOpen(false)}
         >
           <QueuePanel
@@ -307,9 +322,24 @@ export default function App() {
       {view === "studio" && (
         <CreateView
           key={studioRemixSequence.current}
-          draft={draft}
-          onDraftChange={saveDraft}
-          onDraftFlush={flushDraft}
+          draft={studioDraft}
+          onDraftChange={saveStudioDraft}
+          onDraftFlush={flushStudioDraft}
+          status={status}
+          statusError={statusError}
+          remix={studioRemix}
+          onRemixHandled={handleRemixHandled}
+          onAccepted={handleAccepted}
+          onNotify={notify}
+        />
+      )}
+      {view === "face-transfer" && (
+        <CreateView
+          key={studioRemixSequence.current}
+          mode="face-transfer"
+          draft={faceTransferDraft}
+          onDraftChange={saveFaceTransferDraft}
+          onDraftFlush={flushFaceTransferDraft}
           status={status}
           statusError={statusError}
           remix={studioRemix}

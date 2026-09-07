@@ -19,11 +19,23 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from safetensors import SafetensorError
 
 from . import loaders
+from .identity_references import InvalidIdentityReference
+from .profiles import (
+    DEFAULT_ENHANCEMENT_PRESET,
+    enhancement_preset_names,
+    get_enhancement_preset,
+    resolve_enhancement_preset,
+)
 from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
-from .validation import validate_settings
+from .validation import (
+    validate_enhancement_models,
+    validate_identity_edit_models,
+    validate_settings,
+)
 from .workflow import WorkflowConfig
 
 logger = logging.getLogger(__name__)
@@ -39,9 +51,10 @@ MAX_JOB_DIMENSION = 4_096
 MAX_JOB_PIXELS = 16_777_216
 MAX_JOB_STEPS = 100
 MAX_JOB_SUBDIR_CHARS = 1_024
-MAX_JOB_LORAS = 8
-MAX_JOB_LORA_STRENGTH = 4.0
-JOB_REQUEST_SCHEMA_VERSION = 2
+MAX_JOB_LORAS = 16
+MAX_JOB_LORA_STRENGTH = 10.0
+MAX_IDENTITY_PIXELS = 2_000_000
+JOB_REQUEST_SCHEMA_VERSION = 4
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -98,6 +111,12 @@ def _number(value: object, name: str) -> float:
     return float(value)
 
 
+def _boolean(value: object, name: str) -> bool:
+    if not isinstance(value, bool):
+        raise InvalidJobRequest(f"{name} must be a boolean")
+    return value
+
+
 def _text(
     value: object,
     name: str,
@@ -116,14 +135,22 @@ def _text(
     return normalized
 
 
-def _model_id(value: object, name: str = "params.model") -> str:
+def _model_id(
+    value: object,
+    name: str = "params.model",
+    *,
+    allow_subdirectories: bool = False,
+) -> str:
     model = _text(value, name)
+    parts = model.split("/")
     if (
         len(model) > 255
         or model in {".", ".."}
-        or "/" in model
         or "\\" in model
         or Path(model).is_absolute()
+        or any(part in {"", ".", ".."} for part in parts)
+        or (not allow_subdirectories and len(parts) != 1)
+        or (allow_subdirectories and len(parts) > 2)
     ):
         raise InvalidJobRequest(f"{name} must be a model ID, not a path")
     return model
@@ -152,7 +179,11 @@ def _loras(value: object) -> tuple[tuple[str, float], ...]:
             raise InvalidJobRequest(
                 f"params.loras[{index}] requires a name and a strength"
             )
-        name = _model_id(item["name"], f"params.loras[{index}].name")
+        name = _model_id(
+            item["name"],
+            f"params.loras[{index}].name",
+            allow_subdirectories=True,
+        )
         if name in seen:
             raise InvalidJobRequest(
                 f"params.loras[{index}].name is listed more than once"
@@ -170,12 +201,12 @@ def _loras(value: object) -> tuple[tuple[str, float], ...]:
     return tuple(stack)
 
 
-def normalize_output_subdir(value: object) -> str:
+def normalize_job_output(value: object) -> tuple[str, str | None]:
     if value is None:
-        return ""
+        return "", None
     if not isinstance(value, dict):
         raise InvalidJobRequest("output must be a JSON object")
-    unknown = set(value) - {"subdir"}
+    unknown = set(value) - {"subdir", "format"}
     if unknown:
         raise InvalidJobRequest(
             f"unknown output field: {sorted(unknown)[0]}"
@@ -195,7 +226,581 @@ def normalize_output_subdir(value: object) -> str:
         raise InvalidJobRequest(
             "output.subdir must not contain hidden path components"
         )
-    return Path(*parts).as_posix() if parts else ""
+    normalized_subdir = Path(*parts).as_posix() if parts else ""
+    raw_format = value.get("format")
+    if raw_format is None:
+        return normalized_subdir, None
+    output_format = _text(raw_format, "output.format").lower()
+    if output_format not in {"png", "jpg", "jpeg", "webp"}:
+        raise InvalidJobRequest(
+            "output.format must be png, jpg, jpeg, or webp"
+        )
+    if output_format == "jpeg":
+        output_format = "jpg"
+    return normalized_subdir, output_format
+
+
+def normalize_output_subdir(value: object) -> str:
+    return normalize_job_output(value)[0]
+
+
+def _stage(
+    value: object,
+    name: str,
+    fields: frozenset[str],
+) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise InvalidJobRequest(f"enhancement.{name} must be a JSON object")
+    unknown = set(value) - fields
+    if unknown:
+        raise InvalidJobRequest(
+            f"unknown enhancement.{name} field: {sorted(unknown)[0]}"
+        )
+    return value
+
+
+def _seed(value: object, name: str, maximum: int) -> int:
+    if isinstance(value, str) and value.isdecimal():
+        value = int(value)
+    seed = _integer(value, name)
+    if not 0 <= seed <= maximum:
+        raise InvalidJobRequest(
+            f"{name} must be an unsigned "
+            f"{maximum.bit_length()}-bit integer"
+        )
+    return seed
+
+
+def _apply_enhancement_values(
+    cfg: WorkflowConfig,
+    values: dict[str, Any],
+    *,
+    preset: str,
+    revision: int,
+) -> WorkflowConfig:
+    """Apply a flat packaged enhancement layer to a workflow snapshot."""
+    seedvr2 = replace(
+        cfg.seedvr2,
+        dit_model=values["seedvr2-model"],
+        resolution=values["seedvr2-resolution"],
+        max_resolution=values["seedvr2-max-resolution"],
+        fp8_backend=values["seedvr2-fp8-backend"],
+        color_correction=values["seedvr2-color-correction"],
+    )
+    return replace(
+        cfg,
+        enhancement_preset=preset,
+        enhancement_revision=revision,
+        upscale_model_name=values["upscale-model"],
+        tiled_redraw_upscale_by=values["tiled-redraw-upscale-by"],
+        tiled_redraw_steps=values["tiled-redraw-steps"],
+        tiled_redraw_sampler_name=values["tiled-redraw-sampler"],
+        tiled_redraw_scheduler=values["tiled-redraw-scheduler"],
+        tiled_redraw_denoise=values["tiled-redraw-denoise"],
+        tiled_redraw_traversal=values["tiled-redraw-traversal"],
+        run_tiled_redraw=values["run-tiled-redraw"],
+        run_color_match=values["run-color-match"],
+        color_match_method=values["color-match-method"],
+        color_match_strength=values["color-match-strength"],
+        run_seedvr2=values["run-seedvr2"],
+        seedvr2=seedvr2,
+        run_blend=values["run-blend"],
+        blend_upscale_model_name=values["blend-upscale-model"],
+        blend_refiner_model_name=values["blend-refiner-model"] or None,
+        blend_factor=values["blend-factor"],
+        blend_mode=values["blend-mode"],
+    )
+
+
+@dataclass(frozen=True)
+class JobTiledRedraw:
+    enabled: bool
+    upscale_model: str
+    upscale_by: float
+    steps: int
+    sampler: str
+    scheduler: str
+    denoise: float
+    traversal: str
+    seed: int
+
+    def as_json(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["seed"] = str(self.seed)
+        return payload
+
+
+@dataclass(frozen=True)
+class JobColorMatch:
+    enabled: bool
+    method: str
+    strength: float
+
+    def as_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class JobSeedVR2:
+    enabled: bool
+    model: str
+    resolution: int
+    max_resolution: int
+    color_correction: str
+    seed: int
+
+    def as_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class JobBlend:
+    enabled: bool
+    upscale_model: str
+    refiner_model: str | None
+    factor: float
+    mode: str
+
+    def as_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class JobEnhancement:
+    """Normalized per-job configuration for the fixed enhancement pipeline."""
+
+    preset: str
+    revision: int | None
+    tiled_redraw: JobTiledRedraw
+    color_match: JobColorMatch
+    seedvr2: JobSeedVR2
+    blend: JobBlend
+
+    @classmethod
+    def _from_config(cls, cfg: WorkflowConfig) -> JobEnhancement:
+        return cls(
+            preset=cfg.enhancement_preset,
+            revision=cfg.enhancement_revision,
+            tiled_redraw=JobTiledRedraw(
+                enabled=cfg.run_tiled_redraw,
+                upscale_model=cfg.upscale_model_name,
+                upscale_by=cfg.tiled_redraw_upscale_by,
+                steps=cfg.tiled_redraw_steps,
+                sampler=cfg.tiled_redraw_sampler_name,
+                scheduler=cfg.tiled_redraw_scheduler,
+                denoise=cfg.tiled_redraw_denoise,
+                traversal=cfg.tiled_redraw_traversal,
+                seed=cfg.tiled_redraw_seed,
+            ),
+            color_match=JobColorMatch(
+                enabled=cfg.run_color_match,
+                method=cfg.color_match_method,
+                strength=cfg.color_match_strength,
+            ),
+            seedvr2=JobSeedVR2(
+                enabled=cfg.run_seedvr2,
+                model=cfg.seedvr2.dit_model,
+                resolution=cfg.seedvr2.resolution,
+                max_resolution=cfg.seedvr2.max_resolution,
+                color_correction=cfg.seedvr2.color_correction,
+                seed=cfg.seedvr2.seed,
+            ),
+            blend=JobBlend(
+                enabled=cfg.run_blend,
+                upscale_model=cfg.blend_upscale_model_name,
+                refiner_model=cfg.blend_refiner_model_name,
+                factor=cfg.blend_factor,
+                mode=cfg.blend_mode,
+            ),
+        )
+
+    @classmethod
+    def from_config(cls, cfg: WorkflowConfig) -> JobEnhancement:
+        value = cls._from_config(cfg)
+        matched = value.matching_preset()
+        return replace(
+            value,
+            preset=matched[0] if matched else "custom",
+            revision=matched[1] if matched else None,
+        )
+
+    @classmethod
+    def from_json(
+        cls,
+        value: object,
+        base: WorkflowConfig,
+    ) -> JobEnhancement:
+        if value is None:
+            return cls.from_config(base)
+        if not isinstance(value, dict):
+            raise InvalidJobRequest("enhancement must be a JSON object")
+        unknown = set(value) - {
+            "preset",
+            "revision",
+            "tiled_redraw",
+            "color_match",
+            "seedvr2",
+            "blend",
+        }
+        if unknown:
+            raise InvalidJobRequest(
+                f"unknown enhancement field: {sorted(unknown)[0]}"
+            )
+
+        preset = value.get("preset", "custom")
+        if not isinstance(preset, str) or not preset:
+            raise InvalidJobRequest("enhancement.preset must be a string")
+        revision_raw = value.get("revision")
+        revision: int | None = None
+        configured = base
+        if preset != "custom":
+            revision = (
+                _integer(revision_raw, "enhancement.revision")
+                if revision_raw is not None
+                else None
+            )
+            try:
+                packaged = get_enhancement_preset(preset, revision)
+            except ValueError as exc:
+                raise InvalidJobRequest(str(exc)) from exc
+            revision = packaged.revision
+            configured = _apply_enhancement_values(
+                base,
+                resolve_enhancement_preset(preset, revision),
+                preset=preset,
+                revision=revision,
+            )
+        elif revision_raw is not None:
+            raise InvalidJobRequest(
+                "enhancement.revision must be omitted for custom settings"
+            )
+
+        tiled = _stage(
+            value.get("tiled_redraw"),
+            "tiled_redraw",
+            frozenset(
+                {
+                    "enabled",
+                    "upscale_model",
+                    "upscale_by",
+                    "steps",
+                    "sampler",
+                    "scheduler",
+                    "denoise",
+                    "traversal",
+                    "seed",
+                }
+            ),
+        )
+        color = _stage(
+            value.get("color_match"),
+            "color_match",
+            frozenset({"enabled", "method", "strength"}),
+        )
+        seedvr2 = _stage(
+            value.get("seedvr2"),
+            "seedvr2",
+            frozenset(
+                {
+                    "enabled",
+                    "model",
+                    "resolution",
+                    "max_resolution",
+                    "color_correction",
+                    "seed",
+                }
+            ),
+        )
+        blend = _stage(
+            value.get("blend"),
+            "blend",
+            frozenset(
+                {
+                    "enabled",
+                    "upscale_model",
+                    "refiner_model",
+                    "factor",
+                    "mode",
+                }
+            ),
+        )
+
+        current = cls.from_config(configured)
+        normalized = cls(
+            preset=preset,
+            revision=revision,
+            tiled_redraw=JobTiledRedraw(
+                enabled=(
+                    _boolean(tiled["enabled"], "enhancement.tiled_redraw.enabled")
+                    if "enabled" in tiled else current.tiled_redraw.enabled
+                ),
+                upscale_model=(
+                    _model_id(
+                        tiled["upscale_model"],
+                        "enhancement.tiled_redraw.upscale_model",
+                    )
+                    if "upscale_model" in tiled
+                    else current.tiled_redraw.upscale_model
+                ),
+                upscale_by=(
+                    _number(
+                        tiled["upscale_by"],
+                        "enhancement.tiled_redraw.upscale_by",
+                    )
+                    if "upscale_by" in tiled
+                    else current.tiled_redraw.upscale_by
+                ),
+                steps=(
+                    _integer(
+                        tiled["steps"],
+                        "enhancement.tiled_redraw.steps",
+                    )
+                    if "steps" in tiled else current.tiled_redraw.steps
+                ),
+                sampler=(
+                    _text(
+                        tiled["sampler"],
+                        "enhancement.tiled_redraw.sampler",
+                    )
+                    if "sampler" in tiled else current.tiled_redraw.sampler
+                ),
+                scheduler=(
+                    _text(
+                        tiled["scheduler"],
+                        "enhancement.tiled_redraw.scheduler",
+                    )
+                    if "scheduler" in tiled else current.tiled_redraw.scheduler
+                ),
+                denoise=(
+                    _number(
+                        tiled["denoise"],
+                        "enhancement.tiled_redraw.denoise",
+                    )
+                    if "denoise" in tiled else current.tiled_redraw.denoise
+                ),
+                traversal=(
+                    _text(
+                        tiled["traversal"],
+                        "enhancement.tiled_redraw.traversal",
+                    )
+                    if "traversal" in tiled else current.tiled_redraw.traversal
+                ),
+                seed=(
+                    _seed(
+                        tiled["seed"],
+                        "enhancement.tiled_redraw.seed",
+                        (1 << 64) - 1,
+                    )
+                    if "seed" in tiled else current.tiled_redraw.seed
+                ),
+            ),
+            color_match=JobColorMatch(
+                enabled=(
+                    _boolean(color["enabled"], "enhancement.color_match.enabled")
+                    if "enabled" in color else current.color_match.enabled
+                ),
+                method=(
+                    _text(color["method"], "enhancement.color_match.method")
+                    if "method" in color else current.color_match.method
+                ),
+                strength=(
+                    _number(
+                        color["strength"],
+                        "enhancement.color_match.strength",
+                    )
+                    if "strength" in color else current.color_match.strength
+                ),
+            ),
+            seedvr2=JobSeedVR2(
+                enabled=(
+                    _boolean(seedvr2["enabled"], "enhancement.seedvr2.enabled")
+                    if "enabled" in seedvr2 else current.seedvr2.enabled
+                ),
+                model=(
+                    _model_id(seedvr2["model"], "enhancement.seedvr2.model")
+                    if "model" in seedvr2 else current.seedvr2.model
+                ),
+                resolution=(
+                    _integer(
+                        seedvr2["resolution"],
+                        "enhancement.seedvr2.resolution",
+                    )
+                    if "resolution" in seedvr2 else current.seedvr2.resolution
+                ),
+                max_resolution=(
+                    _integer(
+                        seedvr2["max_resolution"],
+                        "enhancement.seedvr2.max_resolution",
+                    )
+                    if "max_resolution" in seedvr2
+                    else current.seedvr2.max_resolution
+                ),
+                color_correction=(
+                    _text(
+                        seedvr2["color_correction"],
+                        "enhancement.seedvr2.color_correction",
+                    )
+                    if "color_correction" in seedvr2
+                    else current.seedvr2.color_correction
+                ),
+                seed=(
+                    _seed(
+                        seedvr2["seed"],
+                        "enhancement.seedvr2.seed",
+                        (1 << 32) - 1,
+                    )
+                    if "seed" in seedvr2 else current.seedvr2.seed
+                ),
+            ),
+            blend=JobBlend(
+                enabled=(
+                    _boolean(blend["enabled"], "enhancement.blend.enabled")
+                    if "enabled" in blend else current.blend.enabled
+                ),
+                upscale_model=(
+                    _model_id(
+                        blend["upscale_model"],
+                        "enhancement.blend.upscale_model",
+                    )
+                    if "upscale_model" in blend
+                    else current.blend.upscale_model
+                ),
+                refiner_model=(
+                    current.blend.refiner_model
+                    if "refiner_model" not in blend
+                    else (
+                        None
+                        if blend["refiner_model"] is None
+                        else _model_id(
+                            blend["refiner_model"],
+                            "enhancement.blend.refiner_model",
+                        )
+                    )
+                ),
+                factor=(
+                    _number(blend["factor"], "enhancement.blend.factor")
+                    if "factor" in blend else current.blend.factor
+                ),
+                mode=(
+                    _text(blend["mode"], "enhancement.blend.mode")
+                    if "mode" in blend else current.blend.mode
+                ),
+            ),
+        )
+        matched = normalized.matching_preset()
+        return replace(
+            normalized,
+            preset=matched[0] if matched else "custom",
+            revision=matched[1] if matched else None,
+        )
+
+    def matching_preset(self) -> tuple[str, int] | None:
+        candidate = self._matching_json()
+        for name in enhancement_preset_names():
+            preset = get_enhancement_preset(name)
+            defaults = _apply_enhancement_values(
+                WorkflowConfig(),
+                resolve_enhancement_preset(name, preset.revision),
+                preset=name,
+                revision=preset.revision,
+            )
+            if self._from_config(defaults)._matching_json() == candidate:
+                return name, preset.revision
+        return None
+
+    def _matching_json(self) -> dict[str, Any]:
+        payload = self._stage_json()
+        payload["tiled_redraw"].pop("seed")
+        payload["seedvr2"].pop("seed")
+        return payload
+
+    def _stage_json(self) -> dict[str, Any]:
+        return {
+            "tiled_redraw": self.tiled_redraw.as_json(),
+            "color_match": self.color_match.as_json(),
+            "seedvr2": self.seedvr2.as_json(),
+            "blend": self.blend.as_json(),
+        }
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "preset": self.preset,
+            **({"revision": self.revision} if self.revision is not None else {}),
+            **self._stage_json(),
+        }
+
+    def as_profile_values(self) -> dict[str, Any]:
+        """Return TOML-facing overrides for UI-managed enhancement defaults."""
+        return {
+            "run-tiled-redraw": self.tiled_redraw.enabled,
+            "upscale-model": self.tiled_redraw.upscale_model,
+            "tiled-redraw-upscale-by": self.tiled_redraw.upscale_by,
+            "tiled-redraw-steps": self.tiled_redraw.steps,
+            "tiled-redraw-sampler": self.tiled_redraw.sampler,
+            "tiled-redraw-scheduler": self.tiled_redraw.scheduler,
+            "tiled-redraw-denoise": self.tiled_redraw.denoise,
+            "tiled-redraw-traversal": self.tiled_redraw.traversal,
+            "run-color-match": self.color_match.enabled,
+            "color-match-method": self.color_match.method,
+            "color-match-strength": self.color_match.strength,
+            "run-seedvr2": self.seedvr2.enabled,
+            "seedvr2-model": self.seedvr2.model,
+            "seedvr2-resolution": self.seedvr2.resolution,
+            "seedvr2-max-resolution": self.seedvr2.max_resolution,
+            "seedvr2-color-correction": self.seedvr2.color_correction,
+            "run-blend": self.blend.enabled,
+            "blend-upscale-model": self.blend.upscale_model,
+            "blend-refiner-model": self.blend.refiner_model or "",
+            "blend-factor": self.blend.factor,
+            "blend-mode": self.blend.mode,
+        }
+
+    def apply(
+        self,
+        base: WorkflowConfig,
+        *,
+        validate_resources: bool = True,
+    ) -> WorkflowConfig:
+        cfg = replace(
+            base,
+            enhancement_preset=self.preset,
+            enhancement_revision=self.revision or 0,
+            run_tiled_redraw=self.tiled_redraw.enabled,
+            upscale_model_name=self.tiled_redraw.upscale_model,
+            tiled_redraw_upscale_by=self.tiled_redraw.upscale_by,
+            tiled_redraw_steps=self.tiled_redraw.steps,
+            tiled_redraw_sampler_name=self.tiled_redraw.sampler,
+            tiled_redraw_scheduler=self.tiled_redraw.scheduler,
+            tiled_redraw_denoise=self.tiled_redraw.denoise,
+            tiled_redraw_traversal=self.tiled_redraw.traversal,
+            tiled_redraw_seed=self.tiled_redraw.seed,
+            run_color_match=self.color_match.enabled,
+            color_match_method=self.color_match.method,
+            color_match_strength=self.color_match.strength,
+            run_seedvr2=self.seedvr2.enabled,
+            seedvr2=replace(
+                base.seedvr2,
+                dit_model=self.seedvr2.model,
+                resolution=self.seedvr2.resolution,
+                max_resolution=self.seedvr2.max_resolution,
+                color_correction=self.seedvr2.color_correction,
+                seed=self.seedvr2.seed,
+            ),
+            run_blend=self.blend.enabled,
+            blend_upscale_model_name=self.blend.upscale_model,
+            blend_refiner_model_name=self.blend.refiner_model,
+            blend_factor=self.blend.factor,
+            blend_mode=self.blend.mode,
+        )
+        try:
+            validate_settings(cfg)
+            if validate_resources:
+                validate_enhancement_models(cfg)
+        except (FileNotFoundError, PermissionError, OSError, ValueError) as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        return cfg
 
 
 @dataclass(frozen=True)
@@ -343,6 +948,7 @@ class JobParameters:
         prompt: str,
         output_subdir: str,
     ) -> WorkflowConfig:
+        base = base.without_identity_references()
         updates: dict[str, Any] = {
             "prompt": prompt,
             "prompt_theme": None,
@@ -417,13 +1023,80 @@ class JobParameters:
         }
 
 
+@dataclass(frozen=True)
+class JobIdentityReferences:
+    """Opaque IDs for the durable inputs of one Identity Edit job."""
+
+    subject: str
+    scene: str | None = None
+
+    @classmethod
+    def from_json(cls, value: object) -> JobIdentityReferences | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise InvalidJobRequest("identity must be a JSON object")
+        unknown = set(value) - {"subject", "scene"}
+        if unknown:
+            raise InvalidJobRequest(
+                f"unknown identity field: {sorted(unknown)[0]}"
+            )
+        subject = _text(value.get("subject"), "identity.subject")
+        scene = (
+            _text(value["scene"], "identity.scene")
+            if value.get("scene") is not None
+            else None
+        )
+        return cls(subject=subject, scene=scene)
+
+    def as_json(self) -> dict[str, str]:
+        payload = {"subject": self.subject}
+        if self.scene is not None:
+            payload["scene"] = self.scene
+        return payload
+
+    def apply(
+        self,
+        cfg: WorkflowConfig,
+        resolve: Callable[[str], os.PathLike],
+    ) -> WorkflowConfig:
+        try:
+            subject = resolve(self.subject)
+            scene = resolve(self.scene) if self.scene is not None else None
+        except (InvalidIdentityReference, OSError, ValueError) as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        identity_cfg = cfg.with_identity_references(subject, scene)
+        width, height = identity_cfg.resolve_size()
+        if width * height > MAX_IDENTITY_PIXELS:
+            raise InvalidJobRequest(
+                "identity edit base image must not exceed "
+                f"{MAX_IDENTITY_PIXELS:,} pixels"
+            )
+        try:
+            validate_settings(identity_cfg)
+            validate_identity_edit_models(identity_cfg)
+        except (
+            FileNotFoundError,
+            PermissionError,
+            OSError,
+            SafetensorError,
+            ValueError,
+        ) as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        return identity_cfg
+
+
 def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
     snapshot = asdict(cfg)
     snapshot["dtype"] = str(cfg.dtype).removeprefix("torch.")
     return snapshot
 
 
-def _restore_config(snapshot: object) -> WorkflowConfig:
+def _restore_config(
+    snapshot: object,
+    *,
+    legacy: bool = False,
+) -> WorkflowConfig:
     if not isinstance(snapshot, dict):
         raise SubmittedJobSchemaError("invalid submitted-job config snapshot")
     values = dict(snapshot)
@@ -450,6 +1123,14 @@ def _restore_config(snapshot: object) -> WorkflowConfig:
                 tuple(item) for item in values["loras"]
             ]
         defaults = WorkflowConfig()
+        if legacy:
+            if not values.get(
+                "run_tiled_redraw",
+                defaults.run_tiled_redraw,
+            ):
+                values["run_color_match"] = False
+            if not values.get("run_seedvr2", defaults.run_seedvr2):
+                values["run_blend"] = False
         values["config_schema"] = defaults.config_schema
         cfg = replace(
             defaults,
@@ -473,7 +1154,10 @@ class SubmittedJob:
     sequence: int
     prompt: str
     parameters: JobParameters
+    enhancement: JobEnhancement | None
+    identity: JobIdentityReferences | None
     output_subdir: str
+    output_format: str | None
     config_snapshot: dict[str, Any] | None
     state: str
     attempts: int
@@ -482,6 +1166,7 @@ class SubmittedJob:
     finished_at: int | None
     result_paths: tuple[str, ...]
     error: str | None
+    request_schema_version: int | None = None
 
     @staticmethod
     def _timestamp(value: int | None) -> str | None:
@@ -497,8 +1182,14 @@ class SubmittedJob:
         params = self.parameters.as_json()
         if params:
             request["params"] = params
-        if self.output_subdir:
+        if self.enhancement is not None:
+            request["enhancement"] = self.enhancement.as_json()
+        if self.identity is not None:
+            request["identity"] = self.identity.as_json()
+        if self.output_subdir or self.output_format:
             request["output"] = {"subdir": self.output_subdir}
+            if self.output_format:
+                request["output"]["format"] = self.output_format
         response = {
             "id": self.job_id,
             "state": self.state,
@@ -516,17 +1207,29 @@ class SubmittedJob:
             "url": f"/v1/jobs/{self.job_id}",
         }
         if self.config_snapshot is not None:
-            cfg = _restore_config(self.config_snapshot)
+            cfg = _restore_config(
+                self.config_snapshot,
+                legacy=self.request_schema_version
+                != JOB_REQUEST_SCHEMA_VERSION,
+            )
             response["effective"] = {
                 "params": JobParameters.effective_json(cfg),
-                "output": {"subdir": self.output_subdir},
+                "enhancement": JobEnhancement.from_config(cfg).as_json(),
+                "output": {
+                    "subdir": self.output_subdir,
+                    "format": cfg.extension,
+                },
             }
         return response
 
     def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
         """Return the immutable submitted render config, or upgrade a v1 job."""
         if self.config_snapshot is not None:
-            snapshot = _restore_config(self.config_snapshot)
+            snapshot = _restore_config(
+                self.config_snapshot,
+                legacy=self.request_schema_version
+                != JOB_REQUEST_SCHEMA_VERSION,
+            )
             return replace(
                 snapshot,
                 prompt=self.prompt,
@@ -536,7 +1239,7 @@ class SubmittedJob:
                 job_output_dir=base.job_output_dir,
                 filename=base.filename,
                 subdir=self.output_subdir,
-                extension=base.extension,
+                extension=self.output_format or base.extension,
                 quality=base.quality,
                 time_format=base.time_format,
                 save_intermediates=base.save_intermediates,
@@ -736,32 +1439,94 @@ class SubmittedJobQueue:
 
     def has_queued(self) -> bool:
         """Return whether a queued job is currently known to be available."""
+
         return self._available.is_set()
+
+    def active_identity_reference_ids(self) -> set[str]:
+        """Return reference IDs that queued or running jobs still require."""
+
+        with self._lock:
+            rows = self._db.execute(
+                """
+                SELECT request_json
+                FROM submitted_jobs
+                WHERE state IN ('queued', 'running')
+                """
+            ).fetchall()
+        reference_ids: set[str] = set()
+        for row in rows:
+            request = json.loads(row["request_json"])
+            identity = request.get("identity")
+            if not isinstance(identity, dict):
+                continue
+            for role in ("subject", "scene"):
+                reference_id = identity.get(role)
+                if isinstance(reference_id, str):
+                    reference_ids.add(reference_id)
+        return reference_ids
 
     def submit(
         self,
         request: object,
         base_config: WorkflowConfig | None = None,
+        identity_resolver: Callable[[str], os.PathLike] | None = None,
     ) -> SubmittedJob:
         payload = request if isinstance(request, dict) else {"prompt": request}
-        unknown = set(payload) - {"prompt", "params", "output"}
+        unknown = set(payload) - {
+            "prompt",
+            "params",
+            "enhancement",
+            "identity",
+            "output",
+        }
         if unknown:
             raise InvalidJobRequest(
                 f"unknown request field: {sorted(unknown)[0]}"
             )
         normalized = self._normalize_prompt(payload.get("prompt"))
         parameters = JobParameters.from_json(payload.get("params"))
-        output_subdir = normalize_output_subdir(payload.get("output"))
+        identity = JobIdentityReferences.from_json(payload.get("identity"))
+        output_subdir, output_format = normalize_job_output(
+            payload.get("output")
+        )
         config_snapshot = None
+        enhancement = None
         if base_config is not None:
-            config_snapshot = _snapshot_config(
-                parameters.apply(
-                    base_config,
-                    normalized,
-                    output_subdir,
-                )
+            enhancement = JobEnhancement.from_json(
+                payload.get("enhancement"),
+                base_config,
             )
-        elif parameters.as_json() or output_subdir:
+            render_config = parameters.apply(
+                base_config,
+                normalized,
+                output_subdir,
+            )
+            if output_format is not None:
+                render_config = replace(
+                    render_config,
+                    extension=output_format,
+                )
+            render_config = enhancement.apply(
+                render_config,
+                validate_resources=payload.get("enhancement") is not None,
+            )
+            if identity is not None:
+                if identity_resolver is None:
+                    raise InvalidJobRequest(
+                        "identity edit is unavailable in this service"
+                    )
+                render_config = identity.apply(
+                    render_config,
+                    identity_resolver,
+                )
+            config_snapshot = _snapshot_config(render_config)
+        elif (
+            parameters.as_json()
+            or payload.get("enhancement") is not None
+            or identity is not None
+            or output_subdir
+            or output_format is not None
+        ):
             raise InvalidJobRequest(
                 "job parameters require a configured service"
             )
@@ -770,7 +1535,18 @@ class SubmittedJobQueue:
                 "schema_version": JOB_REQUEST_SCHEMA_VERSION,
                 "prompt": normalized,
                 "params": parameters.as_json(),
-                "output": {"subdir": output_subdir},
+                "enhancement": (
+                    enhancement.as_json()
+                    if enhancement is not None
+                    else None
+                ),
+                "identity": (
+                    identity.as_json() if identity is not None else None
+                ),
+                "output": {
+                    "subdir": output_subdir,
+                    "format": output_format,
+                },
                 "config": config_snapshot,
             },
             ensure_ascii=False,
@@ -796,7 +1572,10 @@ class SubmittedJobQueue:
             sequence=sequence,
             prompt=normalized,
             parameters=parameters,
+            enhancement=enhancement,
+            identity=identity,
             output_subdir=output_subdir,
+            output_format=output_format,
             config_snapshot=config_snapshot,
             state="queued",
             attempts=0,
@@ -805,6 +1584,7 @@ class SubmittedJobQueue:
             finished_at=None,
             result_paths=(),
             error=None,
+            request_schema_version=JOB_REQUEST_SCHEMA_VERSION,
         )
         self._notify_worker()
         self._notify_change("queued", job)
@@ -1074,12 +1854,40 @@ class SubmittedJobQueue:
     def _record(row: sqlite3.Row) -> SubmittedJob:
         request = json.loads(row["request_json"])
         schema_version = request.get("schema_version")
-        if schema_version not in {None, JOB_REQUEST_SCHEMA_VERSION}:
+        if schema_version not in {
+            None,
+            2,
+            3,
+            JOB_REQUEST_SCHEMA_VERSION,
+        }:
             raise SubmittedJobSchemaError(
                 f"unsupported submitted-job request schema {schema_version}"
             )
         parameters = JobParameters.from_json(request.get("params"))
-        output_subdir = normalize_output_subdir(request.get("output"))
+        config_snapshot = request.get("config")
+        if request.get("enhancement") is not None:
+            base = (
+                _restore_config(
+                    config_snapshot,
+                    legacy=schema_version != JOB_REQUEST_SCHEMA_VERSION,
+                )
+                if config_snapshot is not None
+                else WorkflowConfig()
+            )
+            enhancement = JobEnhancement.from_json(
+                request.get("enhancement"),
+                base,
+            )
+        elif config_snapshot is not None and schema_version == JOB_REQUEST_SCHEMA_VERSION:
+            enhancement = JobEnhancement.from_config(
+                _restore_config(config_snapshot)
+            )
+        else:
+            enhancement = None
+        identity = JobIdentityReferences.from_json(request.get("identity"))
+        output_subdir, output_format = normalize_job_output(
+            request.get("output")
+        )
         result = (
             json.loads(row["result_json"])
             if row["result_json"] is not None
@@ -1090,8 +1898,11 @@ class SubmittedJobQueue:
             sequence=int(row["sequence"]),
             prompt=request["prompt"],
             parameters=parameters,
+            enhancement=enhancement,
+            identity=identity,
             output_subdir=output_subdir,
-            config_snapshot=request.get("config"),
+            output_format=output_format,
+            config_snapshot=config_snapshot,
             state=row["state"],
             attempts=int(row["attempts"]),
             created_at=int(row["created_at"]),
@@ -1111,4 +1922,5 @@ class SubmittedJobQueue:
                 else ()
             ),
             error=row["error"],
+            request_schema_version=schema_version,
         )

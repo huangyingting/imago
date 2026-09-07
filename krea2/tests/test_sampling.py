@@ -237,6 +237,39 @@ def test_euler_ancestral_is_seed_deterministic():
     assert not torch.equal(a, c)
 
 
+def test_heunpp2_matches_an_analytic_denoiser():
+    velocity = torch.randn(1, 4, 2, 2)
+
+    def model(x, sigma):
+        return x - sigma.view(-1, 1, 1, 1) * velocity
+
+    sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
+    x = torch.randn(1, 4, 2, 2)
+    out = sampling.sample_heunpp2(model, x.clone(), sigmas, disable=True)
+
+    assert torch.allclose(out, x - velocity, atol=1e-5)
+
+
+def test_heunpp2_uses_heunpp_heun_then_euler_stages():
+    calls = []
+    callbacks = []
+
+    def model(x, sigma):
+        calls.append(float(sigma[0]))
+        return x * 0.5
+
+    sampling.sample_heunpp2(
+        model,
+        torch.ones(1, 2),
+        torch.tensor([1.0, 0.7, 0.4, 0.0]),
+        disable=True,
+        callback=lambda i, sigma, denoised: callbacks.append(i),
+    )
+
+    assert calls == pytest.approx([1.0, 0.7, 0.4, 0.7, 0.4, 0.4])
+    assert callbacks == [0, 1, 2]
+
+
 def test_er_sde_is_seed_deterministic_and_finite():
     def model(x, sigma):
         return x * 0.5
@@ -299,7 +332,9 @@ def test_er_sde_rejects_invalid_stage():
 
 
 def test_samplers_registry():
-    assert {"euler", "euler_ancestral", "er_sde"} <= set(sampling.SAMPLERS)
+    assert {"euler", "euler_ancestral", "heunpp2", "er_sde"} <= set(
+        sampling.SAMPLERS
+    )
 
 
 # --- LoRA ------------------------------------------------------------------------------

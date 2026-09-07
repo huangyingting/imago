@@ -52,9 +52,15 @@ describe("App", () => {
     expect(html).toContain('class="composer__rail-scroll"');
     expect(html).not.toContain('class="workspace-heading"');
     expect(html).not.toContain('class="run-summary"');
-    expect(html).toContain("Model &amp; adapters");
-    expect(html).toContain("Prompt guidance");
-    expect(html).toContain("Sampling &amp; output");
+    for (const heading of [
+      "Model",
+      "Style",
+      "Sampling",
+      "Delivery &amp; safety",
+      "Framing &amp; upscale",
+    ]) {
+      expect(html).toContain(`>${heading}<`);
+    }
     expect(html).not.toContain("create-hero");
   });
 
@@ -70,7 +76,7 @@ describe("App", () => {
     expect(html).not.toContain("A clear direction goes a long way.");
     expect(html).not.toContain("Frame &amp; detail");
     expect(html).toContain(">Prompt</label>");
-    expect(html).toContain(">Configuration</h2>");
+    expect(html).toContain(">Generation setup</h2>");
   });
 
   it("keeps service health in the shell instead of the compose page", () => {

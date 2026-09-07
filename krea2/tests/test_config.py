@@ -467,14 +467,19 @@ def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
     assert args.pipeline_profile == "identity-seedvr2-blend"
     assert args.identity_edit is True
     assert cfg.edit_subject_image == str(reference)
-    assert cfg.sampler_name == "euler"
-    assert cfg.loras == []
+    assert cfg.sampler_name == "er_sde"
+    identity_cfg = cfg.with_identity_references(reference)
+    assert identity_cfg.sampler_name == "euler"
+    assert identity_cfg.loras == []
     assert cfg.edit_grounding_px == 512
 
 
 def test_identity_profile_is_first_class_and_composed(capsys):
     assert main(["--list-profiles"]) == 0
     listed = capsys.readouterr().out
+    assert "fast@1" in listed
+    assert "balanced@1" in listed
+    assert "maximum-detail@3" in listed
     assert "seedvr2-blend@1 (default)" in listed
     assert "identity-seedvr2-blend@1" in listed
     assert "tiled-redraw-seedvr2-blend@1" in listed
@@ -483,14 +488,44 @@ def test_identity_profile_is_first_class_and_composed(capsys):
     shown = json.loads(capsys.readouterr().out)
     assert shown["identity_edit"] is True
     assert shown["settings"]["run-tiled-redraw"] is False
-    assert shown["settings"]["sampler"] == "euler"
+    assert shown["settings"]["sampler"] == "er_sde"
     assert shown["settings"]["scheduler"] == "simple"
-    assert shown["settings"]["loras"] == []
-    assert shown["settings"]["edit-lora"] == (
-        "krea2_identity_edit_v1_2.safetensors"
+    assert shown["settings"]["loras"] == [
+        {
+            "name": (
+                "styles/"
+                "krea2-atmospheric-photography__v1.0.0.safetensors"
+            ),
+            "strength": 0.5,
+        }
+    ]
+    assert shown["identity_edit_layer"]["edit-lora"] == (
+        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
     )
-    assert shown["settings"]["edit-subject-boost"] == 1.0
-    assert shown["settings"]["edit-scene-boost"] == 1.0
+    assert shown["identity_edit_layer"]["edit-subject-boost"] == 1.0
+    assert shown["identity_edit_layer"]["edit-scene-boost"] == 1.0
+
+    assert main(["--show-profile", "maximum-detail"]) == 0
+    maximum = json.loads(capsys.readouterr().out)
+    assert maximum["settings"]["megapixels"] == 1.5
+    assert maximum["settings"]["sampler"] == "er_sde"
+    assert maximum["settings"]["scheduler"] == "simple"
+    assert maximum["settings"]["run-tiled-redraw"] is True
+    assert maximum["settings"]["run-color-match"] is True
+    assert maximum["settings"]["run-seedvr2"] is True
+    assert maximum["settings"]["run-blend"] is True
+    assert maximum["settings"]["blend-factor"] == 0.4
+    assert maximum["settings"]["blend-refiner-model"] == ""
+
+    assert main([
+        "--show-profile",
+        "tiled-redraw-seedvr2-blend",
+    ]) == 0
+    compatibility = json.loads(capsys.readouterr().out)
+    assert compatibility["settings"]["run-tiled-redraw"] is True
+    assert compatibility["settings"]["run-color-match"] is False
+    assert compatibility["settings"]["run-seedvr2"] is True
+    assert compatibility["settings"]["run-blend"] is True
 
 
 def test_identity_profile_infers_identity_metadata(tmp_path):
@@ -512,8 +547,32 @@ def test_identity_profile_infers_identity_metadata(tmp_path):
     assert args.identity_edit is True
     assert cfg.pipeline_profile == "identity-seedvr2-blend"
     assert cfg.edit_subject_image == str(reference)
-    assert cfg.sampler_name == "euler"
+    assert cfg.sampler_name == "er_sde"
     assert cfg.run_tiled_redraw is False
+
+
+def test_identity_edit_is_an_overlay_on_composable_service_bundle(tmp_path):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"reference")
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "config-schema = 3\n"
+        'pipeline-profile = "balanced"\n'
+        "profile-revision = 1\n"
+        "identity-edit = true\n"
+        f'edit-subject-image = "{reference}"\n'
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.pipeline_profile == "balanced"
+    assert cfg.enhancement_preset == "seedvr2-blend"
+    assert cfg.edit_subject_image == str(reference)
+    assert cfg.sampler_name == "er_sde"
+    assert cfg.with_identity_references(reference).sampler_name == "euler"
+    assert cfg.run_seedvr2 is True
+    assert cfg.run_blend is True
 
 
 def test_identity_profile_rejects_false_identity_metadata(tmp_path):
