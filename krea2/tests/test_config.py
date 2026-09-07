@@ -1244,7 +1244,7 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
         lambda cfg, _theme, _seed: (
             "expanded theme prompt"
             if cfg.seed == 77 and cfg.steps == 10
-            else pytest.fail("theme expansion did not use Default recipe")
+            else pytest.fail("theme expansion did not use the selected default recipe")
         ),
     )
     monkeypatch.setattr(
@@ -1375,7 +1375,7 @@ def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypa
     assert "seed" not in tomllib.loads(file.read_text())
 
 
-def test_default_recipe_bootstrap_rejects_absolute_model_without_pruning(
+def test_original_recipe_bootstrap_rejects_absolute_model_without_pruning(
     tmp_path,
     monkeypatch,
 ):
@@ -1397,7 +1397,7 @@ def test_default_recipe_bootstrap_rejects_absolute_model_without_pruning(
 
     with pytest.raises(
         SystemExit,
-        match="cannot bootstrap Default from an absolute dit-model",
+        match="cannot bootstrap Original from an absolute dit-model",
     ):
         main(["--config", str(file), "--prompt", "absolute model"])
 

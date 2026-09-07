@@ -76,6 +76,7 @@ from .metadata import manifest_from_image, read_generation_manifest
 from .profiles import enhancement_preset_options, get_base_profile
 from .resolution import aspect_ratio_presets, resolve_dimensions
 from .templates import (
+    GenerationTemplate,
     GenerationTemplateStore,
     InvalidTemplateRequest,
     ProtectedTemplateError,
@@ -1821,7 +1822,7 @@ class HttpApiServer:
                 logger.debug("job counts unavailable for event", exc_info=True)
         self.events.publish("jobs", payload)
 
-    def _replace_default_recipe(
+    def _select_default_recipe(
         self,
         value: object,
     ) -> dict[str, Any]:
@@ -1829,9 +1830,18 @@ class HttpApiServer:
             raise InvalidTemplateRequest(
                 "generation defaults require a configured service"
             )
+        if not isinstance(value, dict):
+            raise InvalidTemplateRequest("request body must be a JSON object")
+        unknown = set(value) - {"template_id"}
+        if unknown:
+            raise InvalidTemplateRequest(
+                f"unknown defaults field: {sorted(unknown)[0]}"
+            )
+        if "template_id" not in value:
+            raise InvalidTemplateRequest("default selection is missing template_id")
         with self._defaults_lock:
-            template = self.templates.replace_default(
-                value,
+            template = self.templates.select_default(
+                value["template_id"],
                 self.job_config,
             )
             resolved = self.templates.resolve_default(
@@ -1840,6 +1850,29 @@ class HttpApiServer:
             )
             self._replace_live_generation_config(resolved)
             return self._generation_defaults_payload()
+
+    def _update_generation_template(
+        self,
+        template_id: str,
+        value: object,
+    ) -> GenerationTemplate:
+        if (
+            template_id == self.templates.default_recipe_id
+            and self.job_config is None
+        ):
+            raise InvalidTemplateRequest(
+                "generation defaults require a configured service"
+            )
+        with self._defaults_lock:
+            template = self.templates.update(template_id, value)
+            if template_id == self.templates.default_recipe_id:
+                resolved = self.templates.resolve_default(
+                    self.job_config,
+                    prompt=template.prompt,
+                    validate_resources=True,
+                )
+                self._replace_live_generation_config(resolved)
+            return template
 
     def _replace_live_generation_config(
         self,
@@ -1901,6 +1934,7 @@ class HttpApiServer:
         )
         payload = {
             "default_recipe_id": self.templates.default_recipe_id,
+            "original_recipe_id": self.templates.original_recipe_id,
             "prompt": default.prompt,
             "params": deepcopy(default.settings["params"]),
             "output": output,
@@ -3294,8 +3328,8 @@ class HttpApiServer:
                         raise InvalidJobRequest(
                             "request body must be a JSON object"
                         )
-                    # Default recipe replacement and submitted-job snapshots
-                    # share one lock, so a job sees either complete recipe.
+                    # Default selection/updates and submitted-job snapshots
+                    # share one lock, so a job sees one complete recipe.
                     with api._defaults_lock:
                         default_output = (
                             templates.default_output()
@@ -3429,10 +3463,13 @@ class HttpApiServer:
                     if is_defaults:
                         self._json(
                             HTTPStatus.OK,
-                            api._replace_default_recipe(payload),
+                            api._select_default_recipe(payload),
                         )
                         return
-                    template = templates.update(parts[2], payload)
+                    template = api._update_generation_template(
+                        parts[2],
+                        payload,
+                    )
                 except ProtectedTemplateError as exc:
                     self._error(
                         HTTPStatus.CONFLICT,

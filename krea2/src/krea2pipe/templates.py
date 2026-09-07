@@ -7,7 +7,8 @@ import os
 import tempfile
 import threading
 import uuid
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,7 @@ MAX_TEMPLATE_DESCRIPTION = 280
 MAX_TEMPLATE_PROMPT = 32_768
 MIN_TEMPLATE_STEPS = 6
 MAX_TEMPLATE_STEPS = 12
-TEMPLATE_STORE_VERSION = 3
+TEMPLATE_STORE_VERSION = 4
 REQUIRED_TEMPLATE_PARAMS = frozenset(
     {
         "seed",
@@ -61,7 +62,7 @@ class TemplateNotFoundError(KeyError):
 
 
 class ProtectedTemplateError(RuntimeError):
-    """A caller attempted to mutate the protected Default recipe."""
+    """A caller attempted to mutate the protected Original recipe."""
 
 
 def _now() -> str:
@@ -230,8 +231,9 @@ class GenerationTemplateStore:
         self._lock = threading.RLock()
         self._templates: dict[str, GenerationTemplate] = {}
         self._loaded = False
-        self._created_default = False
-        self.default_recipe_id = self._validate_id(default_recipe_id)
+        self._created_original = False
+        self.original_recipe_id = self._validate_id(default_recipe_id)
+        self.default_recipe_id = self.original_recipe_id
         self._initial_config = initial_config or WorkflowConfig()
         self._initial_seed: int | str = self._initial_config.seed
 
@@ -253,26 +255,28 @@ class GenerationTemplateStore:
         *,
         bootstrap_seed: int | str | None = None,
     ) -> bool:
-        """Load the store, creating its one Default recipe only if absent."""
+        """Load the store, creating its immutable Original recipe if absent."""
 
         with self._lock:
             configured_id = self._validate_id(
                 default_recipe_id or config.default_recipe_id
             )
-            if self._loaded and configured_id != self.default_recipe_id:
+            if self._loaded and configured_id != self.original_recipe_id:
                 raise OSError(
                     "generation template store is already configured for "
-                    f"default recipe {self.default_recipe_id!r}"
+                    f"original recipe {self.original_recipe_id!r}"
                 )
-            self.default_recipe_id = configured_id
+            self.original_recipe_id = configured_id
+            if not self._loaded:
+                self.default_recipe_id = configured_id
             self._initial_config = config
             self._initial_seed = (
                 config.seed if bootstrap_seed is None else bootstrap_seed
             )
             self._load_locked()
-            return self._created_default
+            return self._created_original
 
-    def _default_from_config(
+    def _original_from_config(
         self,
         config: WorkflowConfig,
     ) -> GenerationTemplate:
@@ -282,7 +286,7 @@ class GenerationTemplateStore:
         if model.is_absolute():
             raise InvalidTemplateRequest(
                 "params.model must be a model ID, not a path; "
-                "cannot bootstrap Default from an absolute dit-model"
+                "cannot bootstrap Original from an absolute dit-model"
             )
         params = JobParameters.effective_json(normal)
         if (
@@ -293,8 +297,8 @@ class GenerationTemplateStore:
         timestamp = _now()
         return self._normalize(
             {
-                "id": self.default_recipe_id,
-                "name": "Default",
+                "id": self.original_recipe_id,
+                "name": "Original",
                 "description": "",
                 "prompt": normal.prompt or "",
                 "params": params,
@@ -319,11 +323,11 @@ class GenerationTemplateStore:
         if self._loaded:
             return
         if not self.path.is_file():
-            default = self._default_from_config(self._initial_config)
-            self._write_locked({default.template_id: default})
-            self._templates = {default.template_id: default}
+            original = self._original_from_config(self._initial_config)
+            self._write_locked({original.template_id: original})
+            self._templates = {original.template_id: original}
             self._loaded = True
-            self._created_default = True
+            self._created_original = True
             return
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
@@ -336,19 +340,42 @@ class GenerationTemplateStore:
             and payload.get("version") == 1
             and payload.get("templates") == []
         ):
-            default = self._default_from_config(self._initial_config)
-            self._write_locked({default.template_id: default})
-            self._templates = {default.template_id: default}
+            original = self._original_from_config(self._initial_config)
+            self._write_locked({original.template_id: original})
+            self._templates = {original.template_id: original}
             self._loaded = True
-            self._created_default = True
+            self._created_original = True
             return
+        store_version = payload.get("version") if isinstance(payload, dict) else None
         if (
             not isinstance(payload, dict)
-            or payload.get("version") != TEMPLATE_STORE_VERSION
+            or store_version not in {3, TEMPLATE_STORE_VERSION}
         ):
             raise OSError(
                 f"invalid template store {self.path}: unsupported version"
             )
+        legacy_store = store_version == 3
+        if legacy_store:
+            stored_original_id = self.original_recipe_id
+            stored_default_id = self.original_recipe_id
+        else:
+            try:
+                stored_original_id = self._validate_id(
+                    payload.get("original_recipe_id")
+                )
+                stored_default_id = self._validate_id(
+                    payload.get("default_recipe_id")
+                )
+            except InvalidTemplateRequest as exc:
+                raise OSError(
+                    f"invalid template store {self.path}: {exc}"
+                ) from exc
+            if stored_original_id != self.original_recipe_id:
+                raise OSError(
+                    f"invalid template store {self.path}: configured original "
+                    f"recipe {self.original_recipe_id!r} does not match "
+                    f"{stored_original_id!r}"
+                )
         records = payload.get("templates")
         if not isinstance(records, list):
             raise OSError(
@@ -364,7 +391,7 @@ class GenerationTemplateStore:
                     base_config=self._initial_config,
                     allow_runtime_steps=(
                         isinstance(record, dict)
-                        and record.get("id") == self.default_recipe_id
+                        and record.get("id") == self.original_recipe_id
                     ),
                 )
             except InvalidTemplateRequest as exc:
@@ -385,26 +412,77 @@ class GenerationTemplateStore:
                     f"{template.name!r}"
                 )
             loaded[template.template_id] = template
-        default = loaded.get(self.default_recipe_id)
-        if default is None:
+        original = loaded.get(self.original_recipe_id)
+        if original is None:
             raise OSError(
-                f"invalid template store {self.path}: configured default "
-                f"recipe {self.default_recipe_id!r} is missing"
+                f"invalid template store {self.path}: configured original "
+                f"recipe {self.original_recipe_id!r} is missing"
             )
-        if default.name != "Default" or default.description:
+        if original.name not in {"Default", "Original"} or original.description:
             raise OSError(
-                f"invalid template store {self.path}: protected Default "
+                f"invalid template store {self.path}: protected Original "
                 "recipe metadata is invalid"
             )
         if (
-            "enhancement" not in default.settings
-            or "format" not in default.settings["output"]
+            "enhancement" not in original.settings
+            or "format" not in original.settings["output"]
         ):
             raise OSError(
-                f"invalid template store {self.path}: protected Default "
+                f"invalid template store {self.path}: protected Original "
                 "recipe is incomplete"
             )
+        if legacy_store:
+            original_enhancement = original.settings["enhancement"]
+            original_format = original.settings["output"]["format"]
+            for template_id, template in tuple(loaded.items()):
+                settings = deepcopy(template.settings)
+                changed = False
+                if "enhancement" not in settings:
+                    settings["enhancement"] = deepcopy(original_enhancement)
+                    changed = True
+                if "format" not in settings["output"]:
+                    settings["output"]["format"] = original_format
+                    changed = True
+                if changed:
+                    loaded[template_id] = replace(
+                        template,
+                        settings=settings,
+                    )
+        elif any(
+            "enhancement" not in template.settings
+            or "format" not in template.settings["output"]
+            for template in loaded.values()
+        ):
+            raise OSError(
+                f"invalid template store {self.path}: recipe is incomplete"
+            )
+        if stored_default_id not in loaded:
+            raise OSError(
+                f"invalid template store {self.path}: selected default recipe "
+                f"{stored_default_id!r} is missing"
+            )
+        if "format" not in loaded[stored_default_id].settings["output"]:
+            raise OSError(
+                f"invalid template store {self.path}: selected default recipe "
+                "is incomplete"
+            )
+        if (
+            legacy_store
+            and original.name == "Default"
+            and not any(
+                item.template_id != self.original_recipe_id
+                and item.name.casefold() == "original"
+                for item in loaded.values()
+            )
+        ):
+            loaded[self.original_recipe_id] = replace(
+                original,
+                name="Original",
+            )
+        self.default_recipe_id = stored_default_id
         self._templates = loaded
+        if legacy_store:
+            self._write_locked(loaded)
         self._loaded = True
 
     def _write_locked(
@@ -415,6 +493,8 @@ class GenerationTemplateStore:
         payload = {
             "version": TEMPLATE_STORE_VERSION,
             "updated_at": _now(),
+            "original_recipe_id": self.original_recipe_id,
+            "default_recipe_id": self.default_recipe_id,
             "templates": [
                 template.as_json()
                 for template in sorted(
@@ -484,6 +564,15 @@ class GenerationTemplateStore:
                     f"stored template is missing "
                     f"{sorted(missing_server_fields)[0]}"
                 )
+        if not allow_server_fields:
+            if value.get("enhancement") is None:
+                raise InvalidTemplateRequest("enhancement is required")
+            raw_output = value.get("output")
+            if (
+                not isinstance(raw_output, dict)
+                or raw_output.get("format") is None
+            ):
+                raise InvalidTemplateRequest("output.format is required")
         name = _text(value.get("name"), "name", MAX_TEMPLATE_NAME)
         description = _text(
             value.get("description", ""),
@@ -554,6 +643,42 @@ class GenerationTemplateStore:
                     "is missing"
                 ) from exc
 
+    def get_original(self) -> GenerationTemplate:
+        with self._lock:
+            self._load_locked()
+            try:
+                return self._templates[self.original_recipe_id]
+            except KeyError as exc:  # Defensive: _load_locked enforces this.
+                raise OSError(
+                    f"configured original recipe {self.original_recipe_id!r} "
+                    "is missing"
+                ) from exc
+
+    @staticmethod
+    def _resolve_template(
+        template: GenerationTemplate,
+        base: WorkflowConfig,
+        *,
+        prompt: str | None = None,
+        validate_resources: bool = False,
+    ) -> WorkflowConfig:
+        params = JobParameters.from_json(template.settings["params"])
+        enhancement = JobEnhancement.from_json(
+            template.settings.get("enhancement"),
+            base,
+        )
+        resolved = params.apply_recipe(
+            base,
+            template.prompt if prompt is None else prompt,
+            validate_model=validate_resources,
+        )
+        resolved = enhancement.apply(
+            resolved,
+            validate_resources=validate_resources,
+        )
+        validate_lora_trigger_policy(resolved)
+        return resolved
+
     def resolve_default(
         self,
         base: WorkflowConfig,
@@ -561,21 +686,12 @@ class GenerationTemplateStore:
         prompt: str | None = None,
         validate_resources: bool = False,
     ) -> WorkflowConfig:
-        """Overlay the stored Default recipe onto operational configuration."""
+        """Overlay the selected default recipe onto operational configuration."""
 
-        default = self.get_default()
-        params = JobParameters.from_json(default.settings["params"])
-        enhancement = JobEnhancement.from_json(
-            default.settings.get("enhancement"),
+        return self._resolve_template(
+            self.get_default(),
             base,
-        )
-        resolved = params.apply_recipe(
-            base,
-            default.prompt if prompt is None else prompt,
-            validate_model=validate_resources,
-        )
-        return enhancement.apply(
-            resolved,
+            prompt=prompt,
             validate_resources=validate_resources,
         )
 
@@ -583,74 +699,42 @@ class GenerationTemplateStore:
         output = self.get_default().settings["output"]
         return dict(output)
 
-    def replace_default(
+    def _validate_default_candidate(
         self,
-        value: object,
+        template: GenerationTemplate,
+        base_config: WorkflowConfig,
+    ) -> None:
+        if "format" not in template.settings["output"]:
+            raise InvalidTemplateRequest(
+                "default recipe output.format is required"
+            )
+        self._resolve_template(
+            template,
+            base_config,
+            validate_resources=True,
+        )
+
+    def select_default(
+        self,
+        template_id: object,
         base_config: WorkflowConfig,
     ) -> GenerationTemplate:
-        """Atomically replace Default content while preserving its identity."""
+        """Atomically select a saved recipe as the runtime default."""
 
-        if not isinstance(value, dict):
-            raise InvalidTemplateRequest("request body must be a JSON object")
-        unknown = set(value) - {"prompt", "params", "enhancement", "output"}
-        if unknown:
-            raise InvalidTemplateRequest(
-                f"unknown defaults field: {sorted(unknown)[0]}"
-            )
-        missing = {"prompt", "params", "output"} - value.keys()
-        if missing:
-            raise InvalidTemplateRequest(
-                f"default recipe is missing {sorted(missing)[0]}"
-            )
+        selected_id = self._validate_id(template_id)
         with self._lock:
             self._load_locked()
-            existing = self._templates[self.default_recipe_id]
-            enhancement = value.get("enhancement")
-            if enhancement is None:
-                enhancement = JobEnhancement.from_config(
-                    base_config
-                ).as_json()
-            raw_output = value["output"]
-            if not isinstance(raw_output, dict):
-                raise InvalidTemplateRequest("output must be a JSON object")
-            missing_output = {"subdir", "format"} - raw_output.keys()
-            if missing_output:
-                raise InvalidTemplateRequest(
-                    f"default output is missing {sorted(missing_output)[0]}"
-                )
-            if raw_output["format"] is None:
-                raise InvalidTemplateRequest(
-                    "output.format must be png, jpg, jpeg, or webp"
-                )
-            template = self._normalize(
-                {
-                    "name": "Default",
-                    "description": "",
-                    "prompt": value["prompt"],
-                    "params": value["params"],
-                    "enhancement": enhancement,
-                    "output": raw_output,
-                },
-                existing=existing,
-                base_config=base_config,
-            )
-            params = JobParameters.from_json(template.settings["params"])
-            resolved = params.apply_recipe(
-                base_config,
-                template.prompt,
-                validate_model=True,
-            )
-            validated = JobEnhancement.from_json(
-                template.settings.get("enhancement"),
-                resolved,
-            ).apply(resolved, validate_resources=True)
-            validate_lora_trigger_policy(validated)
-            candidate = {
-                **self._templates,
-                self.default_recipe_id: template,
-            }
-            self._write_locked(candidate)
-            self._templates = candidate
+            template = self._templates.get(selected_id)
+            if template is None:
+                raise TemplateNotFoundError(selected_id)
+            self._validate_default_candidate(template, base_config)
+            previous_id = self.default_recipe_id
+            self.default_recipe_id = selected_id
+            try:
+                self._write_locked(self._templates)
+            except BaseException:
+                self.default_recipe_id = previous_id
+                raise
             return template
 
     def list(self) -> list[GenerationTemplate]:
@@ -695,15 +779,20 @@ class GenerationTemplateStore:
             existing = self._templates.get(template_id)
             if existing is None:
                 raise TemplateNotFoundError(template_id)
-            if template_id == self.default_recipe_id:
+            if template_id == self.original_recipe_id:
                 raise ProtectedTemplateError(
-                    "the Default recipe must be updated through /v1/defaults"
+                    "the Original recipe cannot be updated"
                 )
             template = self._normalize(
                 value,
                 existing=existing,
                 base_config=self._initial_config,
             )
+            if template_id == self.default_recipe_id:
+                self._validate_default_candidate(
+                    template,
+                    self._initial_config,
+                )
             if any(
                 item.template_id != template_id
                 and item.name.casefold() == template.name.casefold()
@@ -723,9 +812,13 @@ class GenerationTemplateStore:
             template = self._templates.get(template_id)
             if template is None:
                 raise TemplateNotFoundError(template_id)
+            if template_id == self.original_recipe_id:
+                raise ProtectedTemplateError(
+                    "the Original recipe cannot be deleted"
+                )
             if template_id == self.default_recipe_id:
                 raise ProtectedTemplateError(
-                    "the Default recipe cannot be deleted"
+                    "the default recipe must be changed before it can be deleted"
                 )
             candidate = {
                 key: item
@@ -740,6 +833,7 @@ class GenerationTemplateStore:
         templates = self.list()
         return {
             "default_recipe_id": self.default_recipe_id,
+            "original_recipe_id": self.original_recipe_id,
             "templates": [template.as_json() for template in templates],
             "total": len(templates),
         }

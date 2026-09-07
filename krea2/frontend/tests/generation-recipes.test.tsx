@@ -12,9 +12,10 @@ import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
+  original_recipe_id: "default",
   prompt: "",
   params: {
-    seed: 1,
+    seed: "random",
     width: 2048,
     height: 2048,
     steps: 8,
@@ -107,7 +108,7 @@ const DEFAULT_RECIPE: GenerationTemplate = {
   prompt: DEFAULTS.prompt,
   params: {
     ...DEFAULTS.params,
-    seed: "random",
+    seed: DEFAULTS.params.seed,
   },
   output: {
     subdir: DEFAULTS.output.subdir,
@@ -187,7 +188,7 @@ async function mount(
   draft: GenerationDraft | null = null,
 ) {
   const storedTemplates = templates.some(
-    (template) => template.id === DEFAULTS.default_recipe_id,
+    (template) => template.id === defaults.original_recipe_id,
   )
     ? templates
     : [DEFAULT_RECIPE, ...templates];
@@ -198,7 +199,8 @@ async function mount(
   vi.spyOn(api, "templates").mockResolvedValue({
     templates: storedTemplates,
     total: storedTemplates.length,
-    default_recipe_id: "default",
+    default_recipe_id: defaults.default_recipe_id,
+    original_recipe_id: defaults.original_recipe_id,
   });
   const harness = render(
     <CreateView
@@ -229,7 +231,7 @@ async function chooseRecipe(harness: RenderHarness) {
   });
 }
 
-async function chooseDefaultRecipe(harness: RenderHarness) {
+async function chooseOriginalRecipe(harness: RenderHarness) {
   await harness.act(async () => {
     harness.container
       .querySelector<HTMLButtonElement>("#generation-recipe")
@@ -237,7 +239,7 @@ async function chooseDefaultRecipe(harness: RenderHarness) {
   });
   await harness.act(async () => {
     [...overlay().querySelectorAll<HTMLButtonElement>(".select__option")]
-      .find((item) => item.textContent?.includes("Starter"))
+      .find((item) => item.textContent?.includes("Original"))
       ?.click();
   });
 }
@@ -271,24 +273,25 @@ afterEach(() => {
 });
 
 describe("Studio generation recipes", () => {
-  it("starts on the editable Starter recipe", async () => {
+  it("starts on the immutable Original recipe when it is the default", async () => {
     const { harness } = await mount();
 
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
-    ).toContain("Starter");
+    ).toContain("Original");
     expect(
       harness.container.querySelector("#generation-recipe")?.textContent,
     ).not.toContain("Default");
-    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
+    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+      .toContain("Default");
     expect(button(harness.container, "Save as")).not.toBeNull();
     expect(
       [...harness.container.querySelectorAll("button")].some(
-        (candidate) => candidate.textContent?.trim() === "Use as starter",
+        (candidate) => candidate.textContent?.trim() === "Set as default",
       ),
     ).toBe(false);
     expect(
-      harness.container.querySelector('[aria-label="Delete Starter"]'),
+      harness.container.querySelector('[aria-label="Delete Original"]'),
     ).toBeNull();
     harness.unmount();
   });
@@ -303,7 +306,8 @@ describe("Studio generation recipes", () => {
     const menuText = [
       ...overlay().querySelectorAll<HTMLButtonElement>(".select__option"),
     ].map((option) => option.textContent);
-    expect(menuText.some((text) => text?.includes("Starter"))).toBe(true);
+    expect(menuText.some((text) => text?.includes("Original"))).toBe(true);
+    expect(menuText.some((text) => text?.includes("Default"))).toBe(false);
     expect(menuText.some((text) => text?.includes(RECIPE.name))).toBe(true);
     expect(menuText.some((text) => text?.includes("Custom settings"))).toBe(
       false,
@@ -318,15 +322,16 @@ describe("Studio generation recipes", () => {
       );
     });
 
-    expect(trigger.textContent).toContain("Starter");
-    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+    expect(trigger.textContent).toContain("Original");
+    expect(harness.container.querySelector(".recipe-bar__state.is-dirty")?.textContent)
       .toContain("Modified");
     await harness.act(() => button(harness.container, "Revert").click());
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe(DEFAULTS.prompt);
-    expect(trigger.textContent).toContain("Starter");
-    expect(harness.container.querySelector(".recipe-bar__state")).toBeNull();
+    expect(trigger.textContent).toContain("Original");
+    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+      .toContain("Default");
     harness.unmount();
   });
 
@@ -355,7 +360,7 @@ describe("Studio generation recipes", () => {
       false,
     );
     expect(menuText.some((text) => text?.includes("Temporary"))).toBe(false);
-    expect(menuText.some((text) => text?.includes("Starter"))).toBe(true);
+    expect(menuText.some((text) => text?.includes("Original"))).toBe(true);
     harness.unmount();
   });
 
@@ -365,7 +370,7 @@ describe("Studio generation recipes", () => {
     await harness.act(() => { button(harness.container, "Save as").click(); });
     const editor = harness.container.querySelector<HTMLElement>(".recipe-bar__editor")!;
     const name = editor.querySelector<HTMLInputElement>("#recipe-name")!;
-    expect(name.value).toBe("Starter copy");
+    expect(name.value).toBe("Original copy");
     expect(document.activeElement).toBe(name);
     expect(harness.container.querySelector("#generation-recipe")).toBeNull();
     expect(harness.container.querySelector(".recipe-bar__actions")).toBeNull();
@@ -438,30 +443,38 @@ describe("Studio generation recipes", () => {
     harness.unmount();
   });
 
-  it("returns to the Default API values without pinning a stale template seed", async () => {
-    const staleDefault: GenerationTemplate = {
-      ...DEFAULT_RECIPE,
-      prompt: "Stale template prompt",
-      params: {
-        ...DEFAULT_RECIPE.params,
-        seed: 4242,
-        model: "portrait.safetensors",
-      },
-    };
+  it("restores Original after starting from another default recipe", async () => {
     const pinnedRecipe: GenerationTemplate = {
       ...RECIPE,
       params: { ...RECIPE.params, seed: 777 },
     };
-    const { harness } = await mount([staleDefault, pinnedRecipe]);
+    const activeDefaults: GenerationDefaults = {
+      ...DEFAULTS,
+      default_recipe_id: pinnedRecipe.id,
+      prompt: pinnedRecipe.prompt,
+      params: pinnedRecipe.params,
+      output: {
+        ...DEFAULTS.output,
+        ...pinnedRecipe.output,
+        format: pinnedRecipe.output.format ?? DEFAULTS.output.format,
+      },
+    };
+    const { harness } = await mount(
+      [DEFAULT_RECIPE, pinnedRecipe],
+      vi.fn(),
+      activeDefaults,
+    );
 
-    await chooseRecipe(harness);
     await harness.act(() => {
       button(harness.container, "Expand all").click();
     });
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain(pinnedRecipe.name);
     expect(harness.container.querySelector(".seed-note")?.textContent)
       .toContain("777");
 
-    await chooseDefaultRecipe(harness);
+    await chooseOriginalRecipe(harness);
 
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
@@ -484,7 +497,7 @@ describe("Studio generation recipes", () => {
     );
 
     await chooseRecipe(harness);
-    await chooseDefaultRecipe(harness);
+    await chooseOriginalRecipe(harness);
     await harness.act(() => {
       button(harness.container, "Expand all").click();
     });
@@ -495,7 +508,7 @@ describe("Studio generation recipes", () => {
       button(harness.container, "Randomize").click();
     });
     await chooseRecipe(harness);
-    await chooseDefaultRecipe(harness);
+    await chooseOriginalRecipe(harness);
 
     expect(harness.container.querySelector(".seed-note")).toBeNull();
     harness.unmount();
@@ -736,46 +749,96 @@ describe("Studio generation recipes", () => {
     harness.unmount();
   });
 
-  it("makes the current settings durable only after confirmation", async () => {
-    const apply = vi.spyOn(api, "applyDefaults").mockResolvedValue({
+  it("updates an editable default recipe while preserving its default role", async () => {
+    const activeDefaults: GenerationDefaults = {
       ...DEFAULTS,
+      default_recipe_id: RECIPE.id,
       prompt: RECIPE.prompt,
-      params: { ...RECIPE.params, seed: DEFAULTS.params.seed },
+      params: RECIPE.params,
+      output: {
+        ...DEFAULTS.output,
+        ...RECIPE.output,
+        format: RECIPE.output.format ?? DEFAULTS.output.format,
+      },
+    };
+    const update = vi.spyOn(api, "updateTemplate").mockResolvedValue({
+      template: {
+        ...RECIPE,
+        output: { ...RECIPE.output, format: "webp" },
+      },
+    });
+    const { harness } = await mount(
+      [DEFAULT_RECIPE, RECIPE],
+      vi.fn(),
+      activeDefaults,
+    );
+    await openSection(harness, "settings-delivery");
+
+    await chooseSelectOption(harness, "output-format", "WEBP");
+    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+      .toContain("Default");
+    expect(harness.container.querySelector(".recipe-bar__state.is-dirty")?.textContent)
+      .toContain("Modified");
+    await harness.act(async () => {
+      button(harness.container, "Update").click();
+      await Promise.resolve();
+    });
+
+    expect(update).toHaveBeenCalledWith(
+      RECIPE.id,
+      expect.objectContaining({
+        output: expect.objectContaining({ format: "webp" }),
+      }),
+    );
+    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+      .toContain("Default");
+    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
+      .toBeNull();
+    harness.unmount();
+  });
+
+  it("selects a saved recipe as default only after confirmation", async () => {
+    const setDefault = vi.spyOn(api, "setDefaultRecipe").mockResolvedValue({
+      ...DEFAULTS,
+      default_recipe_id: RECIPE.id,
+      prompt: RECIPE.prompt,
+      params: RECIPE.params,
+      output: {
+        ...DEFAULTS.output,
+        ...RECIPE.output,
+        format: RECIPE.output.format ?? DEFAULTS.output.format,
+      },
     });
     const { harness } = await mount();
 
     await chooseRecipe(harness);
     await harness.act(async () => {
-      button(harness.container, "Use as starter").click();
+      button(harness.container, "Set as default").click();
     });
-    expect(apply).not.toHaveBeenCalled();
+    expect(setDefault).not.toHaveBeenCalled();
     expect(harness.container.textContent).toContain(
-      "every future render",
+      `Use ${RECIPE.name} for new renders?`,
     );
     await harness.act(async () => {
-      button(harness.container, "Apply").click();
+      button(harness.container, "Set default").click();
       await Promise.resolve();
     });
 
-    expect(apply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        prompt: RECIPE.prompt,
-        params: expect.objectContaining({
-          width: 1376,
-          model: "portrait.safetensors",
-          loras: RECIPE.params.loras,
-        }),
-      }),
-    );
+    expect(setDefault).toHaveBeenCalledWith(RECIPE.id);
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain(RECIPE.name);
+    expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
+      .toContain("Default");
     harness.unmount();
   });
 
-  it("clears the defaults dirty state after saving effective settings", async () => {
+  it("keeps Original unchanged after another recipe becomes default", async () => {
     const appliedDefaults: AppliedGenerationDefaults = {
       ...DEFAULTS,
+      default_recipe_id: RECIPE.id,
       params: {
         ...RECIPE.params,
-        seed: DEFAULTS.params.seed,
       },
       output: {
         ...DEFAULTS.output,
@@ -784,31 +847,55 @@ describe("Studio generation recipes", () => {
       },
       prompt: RECIPE.prompt,
     };
-    const apply = vi.spyOn(api, "applyDefaults").mockResolvedValue(
+    const setDefault = vi.spyOn(api, "setDefaultRecipe").mockResolvedValue(
       appliedDefaults,
     );
     const { harness } = await mount();
     await chooseRecipe(harness);
     await harness.act(() => {
-      button(harness.container, "Use as starter").click();
+      button(harness.container, "Set as default").click();
     });
     await harness.act(async () => {
-      button(harness.container, "Apply").click();
+      button(harness.container, "Set default").click();
       await Promise.resolve();
     });
 
-    expect(apply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: expect.objectContaining({
-          width: 1376,
-          height: 2048,
-          sampler: "euler",
-          scheduler: "simple",
-          loras: RECIPE.params.loras,
-        }),
-      }),
+    await chooseOriginalRecipe(harness);
+    expect(setDefault).toHaveBeenCalledWith(RECIPE.id);
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe(DEFAULTS.prompt);
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain("Original");
+    expect(
+      [...harness.container.querySelectorAll("button")].some(
+        (candidate) => candidate.textContent?.trim() === "Update",
+      ),
+    ).toBe(false);
+    expect(
+      [...harness.container.querySelectorAll("button")].some(
+        (candidate) => candidate.textContent?.trim() === "Set as default",
+      ),
+    ).toBe(true);
+    expect(
+      harness.container.querySelector('[aria-label="Delete Original"]'),
+    ).toBeNull();
+    expect(
+      harness.container.querySelector(".recipe-bar__state"),
+    ).toBeNull();
+    await harness.act(() =>
+      setNativeValue(
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
+        "A temporary change",
+      ),
     );
-    expect(harness.container.textContent).not.toContain("Reset settings");
+    expect(button(harness.container, "Revert")).not.toBeNull();
+    expect(
+      [...harness.container.querySelectorAll("button")].some(
+        (candidate) => candidate.textContent?.trim() === "Update",
+      ),
+    ).toBe(false);
     harness.unmount();
   });
 

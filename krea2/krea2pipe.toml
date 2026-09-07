@@ -166,9 +166,9 @@ seedvr2-seed = "random"
 # progress, and process lock; keep it separate from disposable image output; relative
 # paths resolve from the working directory
 state-dir = "state"
-# Stable id of the protected recipe that supplies generation defaults. On first
-# initialization, the service seeds it from the base settings in this file and then
-# keeps recipe-owned values in state-dir rather than TOML.
+# Stable id of the immutable Original recipe. On first initialization, the service
+# seeds it from the base settings in this file; the selected default recipe and all
+# recipe-owned values then live in state-dir rather than TOML.
 default-recipe-id = "default"
 # Source and theme image output root; it must not equal, contain, or be contained by
 # job-output-dir; relative paths resolve from the working directory

@@ -107,10 +107,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Recipe deleted": "配方已删除",
   "{name} was removed.": "已移除 {name}。",
   "Could not delete recipe": "无法删除配方",
-  "Starter recipe updated": "起始配方已更新",
-  "New jobs and source renders now use the Starter recipe.":
-    "新任务和来源渲染现在会使用起始配方。",
-  "Could not update defaults": "无法更新默认设置",
+  "Default recipe changed": "默认配方已更改",
+  "{name} will be used for new jobs and source renders.":
+    "新任务和来源渲染将使用 {name}。",
+  "Could not change default recipe": "无法更改默认配方",
   "Wait for the reference images to finish preparing.":
     "请等待参考图处理完成。",
   "Choose a clear subject image for Identity Edit.":
@@ -171,19 +171,21 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Recipe: "配方",
   "Choose recipe": "选择配方",
   "Saved recipe": "已保存配方",
-  Starter: "起始配方",
+  "Built-in recovery point": "内置恢复点",
+  Original: "初始配方",
+  Default: "默认",
   Modified: "已修改",
   Temporary: "临时配置",
   Revert: "恢复",
   "Delete {name}?": "删除 {name}？",
   Delete: "删除",
   Cancel: "取消",
-  "Use these settings for every future render?": "将这些设置用于以后所有渲染？",
-  Apply: "应用",
+  "Use {name} for new renders?": "将 {name} 用于新的渲染任务？",
+  "Set default": "设为默认",
   Update: "更新",
   "Save as": "另存为",
   "{name} copy": "{name} 副本",
-  "Use as starter": "设为起始配方",
+  "Set as default": "设为默认",
   "Delete {name}": "删除 {name}",
   "Save recipe": "保存配方",
   "Recipe name": "配方名称",
@@ -1127,6 +1129,7 @@ function CreateViewComponent({
   const [options, setOptions] = useState<ComposerOptions | null>(null);
   const [templates, setTemplates] = useState<GenerationTemplate[]>([]);
   const [defaultRecipeId, setDefaultRecipeId] = useState("");
+  const [originalRecipeId, setOriginalRecipeId] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState(
     initialRemix ? "" : (draft?.templateId ?? ""),
   );
@@ -1270,6 +1273,7 @@ function CreateViewComponent({
         setDefaults(response);
         setOptions(response.options);
         setDefaultRecipeId(response.default_recipe_id);
+        setOriginalRecipeId(response.original_recipe_id);
         if (!initialRemix && !draft) {
           setSelectedTemplateId(response.default_recipe_id);
         }
@@ -1300,6 +1304,18 @@ function CreateViewComponent({
       .then((response) => {
         setTemplates(response.templates);
         setDefaultRecipeId(response.default_recipe_id);
+        setOriginalRecipeId(response.original_recipe_id);
+        if (!initialRemix && !draft) {
+          const selectedDefault = response.templates.find(
+            (template) => template.id === response.default_recipe_id,
+          );
+          if (selectedDefault) {
+            setValues((current) => ({
+              ...current,
+              seed: String(selectedDefault.params.seed),
+            }));
+          }
+        }
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
@@ -1822,14 +1838,15 @@ function CreateViewComponent({
   const selectedTemplate =
     templates.find((template) => template.id === selectedTemplateId) ?? null;
   const templateDisplayName = (template: GenerationTemplate) =>
-    template.id === defaultRecipeId ? c("Starter") : template.name;
+    template.id === originalRecipeId ? c("Original") : template.name;
   const selectedTemplateForm = selectedTemplate
-    ? selectedTemplate.id === defaultRecipeId && defaults
-      ? {
-          ...formFromDefaults(INITIAL_GENERATION_FORM, defaults),
-          seed: restoredSeedRef.current ?? "random",
-        }
-      : formFromTemplate(INITIAL_GENERATION_FORM, selectedTemplate)
+    ? {
+        ...formFromTemplate(INITIAL_GENERATION_FORM, selectedTemplate),
+        ...(selectedTemplate.id === originalRecipeId &&
+        restoredSeedRef.current !== null
+          ? { seed: restoredSeedRef.current }
+          : {}),
+      }
     : null;
   const templateDirty =
     selectedTemplateForm !== null &&
@@ -1870,13 +1887,13 @@ function CreateViewComponent({
     if (!template) {
       return;
     }
-    const templateValues =
-      template.id === defaultRecipeId && defaults
-        ? {
-            ...formFromDefaults(values, defaults),
-            seed: restoredSeedRef.current ?? "random",
-          }
-        : formFromTemplate(values, template);
+    const templateValues = {
+      ...formFromTemplate(values, template),
+      ...(template.id === originalRecipeId &&
+      restoredSeedRef.current !== null
+        ? { seed: restoredSeedRef.current }
+        : {}),
+    };
     let next = identityEnabled
       ? remapFraming(templateValues, standardSizes, identitySizes)
       : templateValues;
@@ -1955,7 +1972,7 @@ function CreateViewComponent({
   };
 
   const updateTemplate = async () => {
-    if (!selectedTemplate) {
+    if (!selectedTemplate || selectedTemplate.id === originalRecipeId) {
       return;
     }
     const draft = templateDraft(
@@ -1973,6 +1990,24 @@ function CreateViewComponent({
           item.id === response.template.id ? response.template : item,
         ),
       );
+      if (response.template.id === defaultRecipeId) {
+        setDefaults((current) =>
+          current
+            ? {
+                ...current,
+                prompt: response.template.prompt,
+                params: response.template.params,
+                enhancement: response.template.enhancement,
+                output: {
+                  ...current.output,
+                  subdir: response.template.output.subdir,
+                  format:
+                    response.template.output.format ?? current.output.format,
+                },
+              }
+            : current,
+        );
+      }
       onNotify({
         tone: "success",
         title: c("Recipe updated"),
@@ -1994,6 +2029,7 @@ function CreateViewComponent({
   const deleteTemplate = async () => {
     if (
       !selectedTemplate ||
+      selectedTemplate.id === originalRecipeId ||
       selectedTemplate.id === defaultRecipeId
     ) {
       return;
@@ -2024,50 +2060,31 @@ function CreateViewComponent({
     }
   };
 
-  const applyAsDefaults = async () => {
-    if (!settingsValidation.settings) {
-      revealSettingsErrors();
-      setConfirmingTemplateAction(null);
+  const setAsDefault = async () => {
+    if (!selectedTemplate || templateDirty) {
       return;
     }
     setTemplateBusy(true);
     try {
-      const response = await api.applyDefaults({
-        prompt: values.prompt.trim(),
-        ...settingsValidation.settings,
-      });
+      const selectedName = templateDisplayName(selectedTemplate);
+      const response = await api.setDefaultRecipe(selectedTemplate.id);
       setDefaults(response);
       setOptions(response.options);
-      setTemplates((current) =>
-        current.map((template) =>
-          template.id === response.default_recipe_id
-            ? {
-                ...template,
-                prompt: response.prompt,
-                params: response.params,
-                enhancement: response.enhancement,
-                output: {
-                  subdir: response.output.subdir,
-                  format: response.output.format,
-                },
-              }
-            : template,
-        ),
-      );
       setDefaultRecipeId(response.default_recipe_id);
+      setOriginalRecipeId(response.original_recipe_id);
       setSelectedTemplateId(response.default_recipe_id);
       setConfirmingTemplateAction(null);
       onNotify({
         tone: "success",
-        title: c("Starter recipe updated"),
-        description: c(
-          "New jobs and source renders now use the Starter recipe.",
-        ),
+        title: c("Default recipe changed"),
+        description: c("{name} will be used for new jobs and source renders.", {
+          name: selectedName,
+        }),
       });
     } catch (error) {
       onNotify({
         tone: "error",
-        title: c("Could not update defaults"),
+        title: c("Could not change default recipe"),
         description: errorMessage(error),
       });
     } finally {
@@ -2349,17 +2366,31 @@ function CreateViewComponent({
                     options={templates.map((template) => ({
                       value: template.id,
                       label: templateDisplayName(template),
-                      hint: template.description || c("Saved recipe"),
+                      hint:
+                        template.id === originalRecipeId
+                          ? c("Built-in recovery point")
+                          : template.description || c("Saved recipe"),
                     }))}
                   />
-                  {(templateDirty || !selectedTemplate) && (
+                  {selectedTemplate?.id === defaultRecipeId && (
+                    <span className="recipe-bar__state" role="status">
+                      {c("Default")}
+                    </span>
+                  )}
+                  {templateDirty && (
                     <span
-                      className={`recipe-bar__state ${
-                        templateDirty ? "is-dirty" : "is-temporary"
-                      }`}
+                      className="recipe-bar__state is-dirty"
                       role="status"
                     >
-                      {c(templateDirty ? "Modified" : "Temporary")}
+                      {c("Modified")}
+                    </span>
+                  )}
+                  {!selectedTemplate && (
+                    <span
+                      className="recipe-bar__state is-temporary"
+                      role="status"
+                    >
+                      {c("Temporary")}
                     </span>
                   )}
                 </div>
@@ -2388,15 +2419,19 @@ function CreateViewComponent({
                   ) : confirmingTemplateAction === "defaults" ? (
                     <div className="recipe-bar__confirm" role="alert">
                       <span>
-                        {c("Use these settings for every future render?")}
+                        {c("Use {name} for new renders?", {
+                          name: selectedTemplate
+                            ? templateDisplayName(selectedTemplate)
+                            : "",
+                        })}
                       </span>
                       <button
                         type="button"
                         className="button button--primary button--small"
-                        onClick={applyAsDefaults}
+                        onClick={setAsDefault}
                         disabled={templateBusy}
                       >
-                        {c("Apply")}
+                        {c("Set default")}
                       </button>
                       <button
                         type="button"
@@ -2419,19 +2454,17 @@ function CreateViewComponent({
                             <RotateCcw size={15} aria-hidden="true" />
                             {c("Revert")}
                           </button>
-                          <button
-                            type="button"
-                            className="button button--secondary button--small"
-                            onClick={
-                              selectedTemplate.id === defaultRecipeId
-                                ? applyAsDefaults
-                                : updateTemplate
-                            }
-                            disabled={templateBusy}
-                          >
-                            <Save size={15} aria-hidden="true" />
-                            {c("Update")}
-                          </button>
+                          {selectedTemplate.id !== originalRecipeId && (
+                            <button
+                              type="button"
+                              className="button button--secondary button--small"
+                              onClick={updateTemplate}
+                              disabled={templateBusy}
+                            >
+                              <Save size={15} aria-hidden="true" />
+                              {c("Update")}
+                            </button>
+                          )}
                         </>
                       )}
                       <button
@@ -2462,7 +2495,9 @@ function CreateViewComponent({
                         <BookmarkPlus size={15} aria-hidden="true" />
                         {c("Save as")}
                       </button>
-                      {selectedTemplate?.id !== defaultRecipeId && (
+                      {selectedTemplate &&
+                        !templateDirty &&
+                        selectedTemplate.id !== defaultRecipeId && (
                         <button
                           type="button"
                           className="button button--secondary button--small"
@@ -2472,10 +2507,11 @@ function CreateViewComponent({
                           disabled={templateBusy}
                         >
                           <Check size={15} aria-hidden="true" />
-                          {c("Use as starter")}
+                          {c("Set as default")}
                         </button>
                       )}
                       {selectedTemplate &&
+                        selectedTemplate.id !== originalRecipeId &&
                         selectedTemplate.id !== defaultRecipeId && (
                         <button
                           type="button"
