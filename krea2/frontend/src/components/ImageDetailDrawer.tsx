@@ -108,6 +108,7 @@ interface MetadataSummary {
   negativePrompt: string | null;
   negativeApplied: boolean;
   negativeDetail: string;
+  renderedSize: string | null;
   rows: Array<{ label: string; value: string }>;
 }
 
@@ -174,12 +175,11 @@ function summarizeMetadata(
     negativePrompt: stringValue(prompt?.negative),
     negativeApplied: negative.applied,
     negativeDetail: negative.detail,
+    renderedSize:
+      width !== image.width || height !== image.height
+        ? `${width} × ${height}`
+        : null,
     rows: [
-      // The header already carries the file's own dimensions, so only surface
-      // the recorded render size when the two disagree (upscales, crops).
-      ...(width !== image.width || height !== image.height
-        ? [{ label: t("Rendered at"), value: `${width} × ${height}` }]
-        : []),
       {
         label: t("Seed"),
         value:
@@ -448,6 +448,67 @@ export function ImageDetailDrawer({
     }
   };
 
+  const generationDetails = metadataLoading ? (
+    <div
+      className="metadata-loading image-detail__generation"
+      aria-label={t("Loading metadata")}
+    >
+      <div className="skeleton skeleton--line skeleton--short" />
+      <div className="skeleton skeleton--block" />
+      <div className="skeleton skeleton--line" />
+    </div>
+  ) : metadataMissing ? (
+    <div className="metadata-empty image-detail__generation">
+      <ImageIcon size={20} aria-hidden="true" />
+      <div>
+        <strong>{t("No embedded generation data")}</strong>
+        <p>{t("The image is still available to view.")}</p>
+      </div>
+    </div>
+  ) : metadataError ? (
+    <div className="metadata-empty metadata-empty--error image-detail__generation">
+      <CircleAlert size={20} aria-hidden="true" />
+      <div>
+        <strong>{t("Metadata unavailable")}</strong>
+        <p>{metadataError}</p>
+      </div>
+    </div>
+  ) : (
+    <details
+      key={`metadata-${imageRevision}`}
+      className="image-detail__metadata image-detail__generation"
+    >
+      <summary>
+        <Settings2 size={15} aria-hidden="true" />
+        <span>{t("Generation settings")}</span>
+        <small>{summary.rows.length}</small>
+        <ChevronRight
+          size={15}
+          className="image-detail__metadata-chevron"
+          aria-hidden="true"
+        />
+      </summary>
+      <dl className="metadata-grid">
+        {summary.rows.map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {metadata && (
+        <details className="raw-metadata">
+          <summary>
+            <FileJson2 size={16} aria-hidden="true" />
+            {t("Raw generation data")}
+          </summary>
+          <pre>{JSON.stringify(metadata, null, 2)}</pre>
+        </details>
+      )}
+    </details>
+  );
+
   /* Portalled to the body because the view wrapper animates a transform, and a
      transformed ancestor makes `position: fixed` resolve against that ancestor
      instead of the viewport — which parked this dialog below the fold and
@@ -590,6 +651,8 @@ export function ImageDetailDrawer({
                 {image.width} × {image.height} · {image.format.toUpperCase()} ·{" "}
                 {formatBytes(image.size)} ·{" "}
                 {formatDate(image.modified_at, {}, locale)}
+                {summary.renderedSize &&
+                  ` · ${t("Rendered at")} ${summary.renderedSize}`}
               </span>
               <Tooltip
                 label={
@@ -614,6 +677,8 @@ export function ImageDetailDrawer({
           </header>
 
           <div className="image-detail__scroll" ref={drawerRef}>
+            {generationDetails}
+
             <details
               key={`prompt-${imageRevision}`}
               ref={promptRef}
@@ -706,17 +771,19 @@ export function ImageDetailDrawer({
                             {t("Use as prompt")}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={() =>
-                            copyText(description ?? "", t("Prompt"))
-                          }
-                          disabled={!description?.trim()}
-                        >
-                          <Copy size={15} aria-hidden="true" />
-                          {t("Copy")}
-                        </button>
+                        <Tooltip label={t("Copy")} placement="top">
+                          <button
+                            type="button"
+                            className="icon-button prompt-panel__copy"
+                            onClick={() =>
+                              copyText(description ?? "", t("Prompt"))
+                            }
+                            disabled={!description?.trim()}
+                            aria-label={t("Copy")}
+                          >
+                            <Copy size={16} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                         <button
                           type="button"
                           className="button button--secondary button--small"
@@ -763,86 +830,26 @@ export function ImageDetailDrawer({
                         </p>
                       </div>
                     )}
-                    <div className="prompt-panel__actions">
-                      <button
-                        type="button"
-                        className="button button--secondary button--small"
-                        onClick={() =>
-                          copyText(summary.positivePrompt ?? "", t("Prompt"))
-                        }
-                        disabled={!summary.positivePrompt}
-                      >
-                        <Copy size={15} aria-hidden="true" />
-                        {t("Copy")}
-                      </button>
+                    <div className="prompt-panel__actions prompt-panel__actions--compact">
+                      <Tooltip label={t("Copy")} placement="top">
+                        <button
+                          type="button"
+                          className="icon-button prompt-panel__copy"
+                          onClick={() =>
+                            copyText(summary.positivePrompt ?? "", t("Prompt"))
+                          }
+                          disabled={!summary.positivePrompt}
+                          aria-label={t("Copy")}
+                        >
+                          <Copy size={16} aria-hidden="true" />
+                        </button>
+                      </Tooltip>
                     </div>
                   </>
                 )}
               </div>
             </details>
 
-            {metadataLoading ? (
-              <div
-                className="metadata-loading"
-                aria-label={t("Loading metadata")}
-              >
-                <div className="skeleton skeleton--line skeleton--short" />
-                <div className="skeleton skeleton--block" />
-                <div className="skeleton skeleton--line" />
-              </div>
-            ) : metadataMissing ? (
-              <div className="metadata-empty">
-                <ImageIcon size={20} aria-hidden="true" />
-                <div>
-                  <strong>{t("No embedded generation data")}</strong>
-                  <p>
-                    {t("The image is still available to view.")}
-                  </p>
-                </div>
-              </div>
-            ) : metadataError ? (
-              <div className="metadata-empty metadata-empty--error">
-                <CircleAlert size={20} aria-hidden="true" />
-                <div>
-                  <strong>{t("Metadata unavailable")}</strong>
-                  <p>{metadataError}</p>
-                </div>
-              </div>
-            ) : (
-              <details
-                key={`metadata-${imageRevision}`}
-                className="image-detail__metadata"
-              >
-                <summary>
-                  <Settings2 size={15} aria-hidden="true" />
-                  <span>{t("Generation settings")}</span>
-                  <small>{summary.rows.length}</small>
-                  <ChevronRight
-                    size={15}
-                    className="image-detail__metadata-chevron"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <dl className="metadata-grid">
-                  {summary.rows.map((row) => (
-                    <div key={row.label}>
-                      <dt>{row.label}</dt>
-                      <dd>{row.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-
-                {metadata && (
-                  <details className="raw-metadata">
-                    <summary>
-                      <FileJson2 size={16} aria-hidden="true" />
-                      {t("Raw generation data")}
-                    </summary>
-                    <pre>{JSON.stringify(metadata, null, 2)}</pre>
-                  </details>
-                )}
-              </details>
-            )}
           </div>
 
           <footer className="image-detail__controls">

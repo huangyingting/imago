@@ -119,7 +119,20 @@ describe("Image detail dialog", () => {
     const promptPanel = overlay().querySelector<HTMLDetailsElement>(
       ".prompt-panel",
     );
+    const settingsPanel = overlay().querySelector<HTMLDetailsElement>(
+      ".image-detail__metadata",
+    );
+    expect(settingsPanel).not.toBeNull();
+    expect(promptPanel).not.toBeNull();
+    expect(
+      settingsPanel!.compareDocumentPosition(promptPanel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(promptPanel?.open).toBe(true);
+    const copyButton = promptPanel?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Copy"]',
+    );
+    expect(copyButton?.textContent?.trim()).toBe("");
     await harness.act(async () => {
       if (promptPanel) {
         promptPanel.open = false;
@@ -233,6 +246,27 @@ describe("Image detail dialog", () => {
     expect(
       settings?.querySelector(".raw-metadata"),
     ).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("merges a distinct render size into the file summary", async () => {
+    vi.mocked(api.generationData).mockResolvedValue({
+      ...metadata,
+      image: { width: 1024, height: 1536 },
+    });
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      overlay().querySelector(".image-detail__facts")?.textContent,
+    ).toContain("Rendered at 1024 × 1536");
+    expect(
+      [...overlay().querySelectorAll(".metadata-grid dt")].map(
+        (node) => node.textContent,
+      ),
+    ).not.toContain("Rendered at");
     harness.unmount();
   });
 });
