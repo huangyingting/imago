@@ -3,6 +3,7 @@ import {
   Check,
   CircleAlert,
   Dices,
+  Ellipsis,
   ImagePlus,
   Info,
   LoaderCircle,
@@ -32,6 +33,7 @@ import {
   type ImageDescriptionSession,
 } from "../components/ImageDescriptionPanel";
 import { IdentityReferenceInput } from "../components/IdentityReferenceInput";
+import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { Tooltip } from "../components/Tooltip";
@@ -63,8 +65,8 @@ import {
 import type {
   ComposerOptions,
   GenerationDefaults,
-  GenerationTemplate,
-  GenerationTemplateDraft,
+  Recipe,
+  RecipeDraft,
   IdentityReference,
   Job,
   LoraCollectionItem,
@@ -178,20 +180,34 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Modified: "已修改",
   Temporary: "临时配置",
   "Discard changes": "放弃修改",
+  "Discard temporary settings": "放弃临时设置",
   "Save changes": "保存修改",
   "Save changes to {name} before switching to {target}?":
     "切换到 {target} 前，是否保存对 {name} 的修改？",
   "Save temporary settings before switching to {target}?":
     "切换到 {target} 前，是否保存当前临时配置？",
+  "Unsaved recipe changes": "未保存的配方修改",
+  "Save a copy before switching": "切换前另存副本",
+  "Close recipe switch dialog": "关闭配方切换对话框",
+  Back: "返回",
   "Save & switch": "保存并切换",
   "Save copy & switch": "另存并切换",
   "Discard & switch": "放弃并切换",
   "Delete {name}?": "删除 {name}？",
+  "Delete recipe": "删除配方",
+  "This removes the saved recipe. Current settings and prompt will stay on the canvas.":
+    "这会移除已保存的配方；当前设置和提示词会保留在画布中。",
+  "Set default recipe": "设置默认配方",
+  "Close recipe dialog": "关闭配方对话框",
   Delete: "删除",
   Cancel: "取消",
   "Use {name} for new renders?": "将 {name} 用于新的渲染任务？",
   "Set default": "设为默认",
   "Save as": "另存为",
+  "Save as new recipe": "另存为新配方",
+  "Duplicate recipe": "复制配方",
+  "More recipe actions": "更多配方操作",
+  "Close recipe editor": "关闭配方编辑器",
   "{name} copy": "{name} 副本",
   "Set as default": "设为默认",
   "Delete {name}": "删除 {name}",
@@ -341,10 +357,10 @@ function composerText(
   key: string,
   params: ComposerTextParams = {},
 ): string {
-  const template = locale === "zh-CN" ? (ZH_COMPOSER_TEXT[key] ?? key) : key;
+  const recipe = locale === "zh-CN" ? (ZH_COMPOSER_TEXT[key] ?? key) : key;
   return Object.entries(params).reduce(
     (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
-    template,
+    recipe,
   );
 }
 
@@ -561,14 +577,13 @@ function formFromDefaults(
   };
 }
 
-function formFromTemplate(
+function formFromRecipe(
   current: GenerationFormValues,
-  template: GenerationTemplate,
+  recipe: Recipe,
 ): GenerationFormValues {
-  const params = template.params;
+  const params = recipe.params;
   return {
     ...current,
-    prompt: template.prompt,
     width: String(params.width),
     height: String(params.height),
     steps: String(clampSteps(params.steps)),
@@ -581,13 +596,17 @@ function formFromTemplate(
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
     anatomyReview: params.anatomy_review,
-    outputSubdir: template.output.subdir,
-    outputFormat: template.output.format ?? current.outputFormat,
+    outputSubdir: recipe.output.subdir,
+    outputFormat: recipe.output.format ?? current.outputFormat,
     loras: migrateLoraPaths(params.loras),
-    ...(template.enhancement
-      ? generationFormFromEnhancement(template.enhancement)
+    ...(recipe.enhancement
+      ? generationFormFromEnhancement(recipe.enhancement)
       : {}),
   };
+}
+
+function recipeFormSnapshot(values: GenerationFormValues): string {
+  return JSON.stringify({ ...values, prompt: "" });
 }
 
 const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
@@ -1140,28 +1159,29 @@ function CreateViewComponent({
   const identityLibraryRequestedRef = useRef(false);
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
-  const [templates, setTemplates] = useState<GenerationTemplate[]>([]);
-  const [templatesLoaded, setTemplatesLoaded] = useState(false);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [recipesLoaded, setRecipesLoaded] = useState(false);
   const [defaultRecipeId, setDefaultRecipeId] = useState("");
   const [originalRecipeId, setOriginalRecipeId] = useState("");
-  const [selectedTemplateId, setSelectedTemplateId] = useState(
-    initialRemix ? "" : (initialDraft?.templateId ?? ""),
+  const [selectedRecipeId, setSelectedRecipeId] = useState(
+    initialRemix ? "" : (initialDraft?.recipeId ?? ""),
   );
   const recipeSelectionEstablishedRef = useRef(
     Boolean(initialRemix || initialDraft),
   );
-  const [templateEditorOpen, setTemplateEditorOpen] = useState(false);
-  const [templateName, setTemplateName] = useState("");
-  const [templateDescription, setTemplateDescription] = useState("");
-  const [templateDescriptionOpen, setTemplateDescriptionOpen] = useState(false);
-  const [templateBusy, setTemplateBusy] = useState(false);
-  const [templateError, setTemplateError] = useState<string | null>(null);
-  const [confirmingTemplateAction, setConfirmingTemplateAction] = useState<
+  const [recipeEditorOpen, setRecipeEditorOpen] = useState(false);
+  const [recipeName, setRecipeName] = useState("");
+  const [recipeDescription, setRecipeDescription] = useState("");
+  const [recipeBusy, setRecipeBusy] = useState(false);
+  const [recipeError, setRecipeError] = useState<string | null>(null);
+  const [confirmingRecipeAction, setConfirmingRecipeAction] = useState<
     "defaults" | "delete" | "switch" | null
   >(null);
-  const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(
+  const [pendingRecipeId, setPendingRecipeId] = useState<string | null>(
     null,
   );
+  const [switchCopyEditorOpen, setSwitchCopyEditorOpen] = useState(false);
+  const [recipeMenuOpen, setRecipeMenuOpen] = useState(false);
   const [openSettings, setOpenSettings] = useState<Set<SettingsGroup>>(
     () =>
       new Set(
@@ -1177,7 +1197,7 @@ function CreateViewComponent({
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
-  const recipeDataReady = defaults !== null && templatesLoaded;
+  const recipeDataReady = defaults !== null && recipesLoaded;
   const [descriptionDialog, setDescriptionDialog] = useState<
     ImageDescriptionSession & { open: boolean }
   >({
@@ -1203,6 +1223,8 @@ function CreateViewComponent({
         : values,
     [identityEnabled, values],
   );
+  const latestValuesRef = useRef(values);
+  latestValuesRef.current = values;
   const latestGenerationValuesRef = useRef(generationValues);
   latestGenerationValuesRef.current = generationValues;
   const validation = useMemo(
@@ -1216,6 +1238,11 @@ function CreateViewComponent({
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
   const saveRecipeRef = useRef<HTMLButtonElement>(null);
+  const recipeMenuRef = useRef<HTMLDivElement>(null);
+  const recipeMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const recipeEditorReturnTargetRef = useRef<"save" | "more">("save");
+  const recipeSwitchCancelRef = useRef<HTMLButtonElement>(null);
+  const recipeManagementCancelRef = useRef<HTMLButtonElement>(null);
   const restoreRecipeFocusRef = useRef(false);
   const standardSizes = options?.sizes ?? [];
   const identitySizes = options?.identity_edit?.sizes ?? [];
@@ -1259,7 +1286,7 @@ function CreateViewComponent({
   useEffect(() => {
     onDraftChange?.({
       values: { ...overridesRef.current },
-      templateId: selectedTemplateId,
+      recipeId: selectedRecipeId,
       identityEnabled,
       identity: {
         subject: identityInputs.subject.reference,
@@ -1268,7 +1295,7 @@ function CreateViewComponent({
     });
   }, [
     values,
-    selectedTemplateId,
+    selectedRecipeId,
     identityEnabled,
     identityInputs.subject.reference,
     identityInputs.scene.reference,
@@ -1278,14 +1305,52 @@ function CreateViewComponent({
   useEffect(() => onDraftFlush, [onDraftFlush]);
 
   useEffect(() => {
-    if (templateEditorOpen) {
+    if (recipeEditorOpen || switchCopyEditorOpen) {
       recipeNameRef.current?.focus();
       recipeNameRef.current?.select();
     } else if (restoreRecipeFocusRef.current) {
       restoreRecipeFocusRef.current = false;
-      saveRecipeRef.current?.focus({ preventScroll: true });
+      const target =
+        recipeEditorReturnTargetRef.current === "more"
+          ? recipeMenuButtonRef.current
+          : saveRecipeRef.current;
+      target?.focus({ preventScroll: true });
     }
-  }, [templateEditorOpen]);
+  }, [switchCopyEditorOpen, recipeEditorOpen]);
+
+  useEffect(() => {
+    if (!recipeMenuOpen) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      recipeMenuRef.current
+        ?.querySelector<HTMLButtonElement>("button")
+        ?.focus({ preventScroll: true });
+    });
+    const closeOutside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !recipeMenuRef.current?.contains(event.target)
+      ) {
+        setRecipeMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      event.preventDefault();
+      setRecipeMenuOpen(false);
+      recipeMenuButtonRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [recipeMenuOpen]);
 
   const reportConfigurationLoadError = useEffectEvent((error: unknown) => {
     setConfigurationError(
@@ -1296,9 +1361,9 @@ function CreateViewComponent({
     );
   });
 
-  const reportTemplateLoadError = useEffectEvent((error: unknown) => {
+  const reportRecipeLoadError = useEffectEvent((error: unknown) => {
     onNotify({
-      key: "studio:templates",
+      key: "studio:recipes",
       tone: "error",
       title: c("Could not load recipes"),
       description: errorMessage(error),
@@ -1317,7 +1382,7 @@ function CreateViewComponent({
         setOriginalRecipeId(response.original_recipe_id);
         if (!recipeSelectionEstablishedRef.current) {
           recipeSelectionEstablishedRef.current = true;
-          setSelectedTemplateId(response.default_recipe_id);
+          setSelectedRecipeId(response.default_recipe_id);
         }
         setValues((current) => {
           return {
@@ -1337,16 +1402,16 @@ function CreateViewComponent({
   useEffect(() => {
     const controller = new AbortController();
     api
-      .templates(controller.signal)
+      .recipes(controller.signal)
       .then((response) => {
-        setTemplates(response.templates);
-        setTemplatesLoaded(true);
+        setRecipes(response.recipes);
+        setRecipesLoaded(true);
         setDefaultRecipeId(response.default_recipe_id);
         setOriginalRecipeId(response.original_recipe_id);
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          reportTemplateLoadError(error);
+          reportRecipeLoadError(error);
         }
       });
     return () => controller.abort();
@@ -1821,27 +1886,49 @@ function CreateViewComponent({
     });
   };
 
-  const selectedTemplate =
-    templates.find((template) => template.id === selectedTemplateId) ?? null;
-  const templateDisplayName = (template: GenerationTemplate) =>
-    template.id === originalRecipeId ? c("Original") : template.name;
-  const selectedTemplateForm = selectedTemplate
-    ? {
-        ...formFromTemplate(INITIAL_GENERATION_FORM, selectedTemplate),
-        ...(selectedTemplate.id === originalRecipeId &&
-        restoredSeedRef.current !== null
-          ? { seed: restoredSeedRef.current }
-          : {}),
-      }
+  const selectedRecipe =
+    recipes.find((recipe) => recipe.id === selectedRecipeId) ?? null;
+  const recipeDisplayName = (recipe: Recipe) =>
+    recipe.id === originalRecipeId ? c("Original") : recipe.name;
+  const formForRecipe = (recipe: Recipe) => ({
+    ...formFromRecipe(INITIAL_GENERATION_FORM, recipe),
+    ...(recipe.id === originalRecipeId && restoredSeedRef.current !== null
+      ? { seed: restoredSeedRef.current }
+      : {}),
+  });
+  const selectedRecipeForm = selectedRecipe
+    ? formForRecipe(selectedRecipe)
     : null;
-  const templateDirty =
-    selectedTemplateForm !== null &&
-    JSON.stringify(selectedTemplateForm) !== JSON.stringify(generationValues);
-  const hasUnsavedRecipeChanges = selectedTemplate
-    ? templateDirty
-    : recipeDataReady;
-  const pendingTemplate =
-    templates.find((template) => template.id === pendingTemplateId) ?? null;
+  const recipeDirty =
+    selectedRecipeForm !== null &&
+    recipeFormSnapshot(selectedRecipeForm) !==
+      recipeFormSnapshot(generationValues);
+  const currentRecipeSnapshot = recipeFormSnapshot(generationValues);
+  const matchingSavedRecipe =
+    recipes.find(
+      (recipe) =>
+        recipe.id === defaultRecipeId &&
+        recipeFormSnapshot(formForRecipe(recipe)) === currentRecipeSnapshot,
+    ) ??
+    recipes.find(
+      (recipe) =>
+        recipeFormSnapshot(formForRecipe(recipe)) === currentRecipeSnapshot,
+    ) ??
+    null;
+  const matchesSavedRecipe = matchingSavedRecipe !== null;
+  const hasUnsavedRecipeChanges = selectedRecipe
+    ? recipeDirty
+    : recipeDataReady && !matchesSavedRecipe;
+  const pendingRecipe =
+    recipes.find((recipe) => recipe.id === pendingRecipeId) ?? null;
+
+  useEffect(() => {
+    if (!recipeDataReady || selectedRecipeId || !matchingSavedRecipe) {
+      return;
+    }
+    recipeSelectionEstablishedRef.current = true;
+    setSelectedRecipeId(matchingSavedRecipe.id);
+  }, [matchingSavedRecipe?.id, recipeDataReady, selectedRecipeId]);
 
   const revealSettingsErrors = () => {
     setAttempted(true);
@@ -1853,10 +1940,10 @@ function CreateViewComponent({
     });
   };
 
-  const templateDraft = (
+  const recipeDraft = (
     name: string,
     description: string,
-  ): GenerationTemplateDraft | null => {
+  ): RecipeDraft | null => {
     if (!settingsValidation.settings) {
       revealSettingsErrors();
       return null;
@@ -1864,7 +1951,6 @@ function CreateViewComponent({
     return {
       name,
       description,
-      prompt: values.prompt.trim(),
       ...settingsValidation.settings,
     };
   };
@@ -1877,24 +1963,32 @@ function CreateViewComponent({
     });
   };
 
-  const applyTemplate = (templateId: string, restoreFocus = false) => {
-    const template = templates.find((item) => item.id === templateId);
-    if (!template) return;
+  const restoreRecipeMenuFocus = () => {
+    window.requestAnimationFrame(() => {
+      recipeMenuButtonRef.current?.focus({ preventScroll: true });
+    });
+  };
+
+  const applyRecipe = (recipeId: string, restoreFocus = false) => {
+    const recipe = recipes.find((item) => item.id === recipeId);
+    if (!recipe) return;
     recipeSelectionEstablishedRef.current = true;
-    setSelectedTemplateId(templateId);
-    setConfirmingTemplateAction(null);
-    setPendingTemplateId(null);
-    setTemplateError(null);
-    const templateValues = {
-      ...formFromTemplate(values, template),
-      ...(template.id === originalRecipeId &&
+    setSelectedRecipeId(recipeId);
+    setConfirmingRecipeAction(null);
+    setPendingRecipeId(null);
+    setSwitchCopyEditorOpen(false);
+    setRecipeMenuOpen(false);
+    setRecipeError(null);
+    const recipeValues = {
+      ...formFromRecipe(latestValuesRef.current, recipe),
+      ...(recipe.id === originalRecipeId &&
       restoredSeedRef.current !== null
         ? { seed: restoredSeedRef.current }
         : {}),
     };
     let next = identityEnabled
-      ? remapFraming(templateValues, standardSizes, identitySizes)
-      : templateValues;
+      ? remapFraming(recipeValues, standardSizes, identitySizes)
+      : recipeValues;
     if (identityEnabled && next.tiledRedrawEnabled) {
       const compatible = options?.enhancement?.presets.find(
         (preset) => preset.id === "seedvr2-blend",
@@ -1922,154 +2016,162 @@ function CreateViewComponent({
     }
   };
 
-  const requestTemplateSelection = (templateId: string) => {
+  const requestRecipeSelection = (recipeId: string) => {
     if (
-      templateBusy ||
+      recipeBusy ||
       !recipeDataReady ||
-      templateId === selectedTemplateId
+      recipeId === selectedRecipeId
     ) {
       return;
     }
     if (hasUnsavedRecipeChanges) {
-      setPendingTemplateId(templateId);
-      setConfirmingTemplateAction("switch");
-      setTemplateError(null);
+      setPendingRecipeId(recipeId);
+      setConfirmingRecipeAction("switch");
+      setRecipeError(null);
       return;
     }
-    applyTemplate(templateId);
+    applyRecipe(recipeId);
   };
 
-  const openTemplateEditor = (continuePendingSwitch = false) => {
-    setTemplateError(null);
-    setTemplateName(
-      selectedTemplate
+  const openRecipeEditor = (
+    continuePendingSwitch = false,
+    returnTarget: "save" | "more" = "save",
+  ) => {
+    setRecipeError(null);
+    setRecipeMenuOpen(false);
+    setRecipeName(
+      selectedRecipe
         ? c("{name} copy", {
-            name: templateDisplayName(selectedTemplate).slice(0, 75),
+            name: recipeDisplayName(selectedRecipe).slice(0, 75),
           })
         : "",
     );
-    setTemplateDescription(selectedTemplate?.description ?? "");
-    setTemplateDescriptionOpen(Boolean(selectedTemplate?.description));
-    setTemplateEditorOpen(true);
-    setConfirmingTemplateAction(null);
-    if (!continuePendingSwitch) {
-      setPendingTemplateId(null);
+    setRecipeDescription(selectedRecipe?.description ?? "");
+    if (continuePendingSwitch) {
+      setSwitchCopyEditorOpen(true);
+    } else {
+      recipeEditorReturnTargetRef.current = returnTarget;
+      setRecipeEditorOpen(true);
+      setConfirmingRecipeAction(null);
+      setPendingRecipeId(null);
     }
   };
 
-  const createTemplate = async (name: string, description: string) => {
+  const createRecipe = async (name: string, description: string) => {
     if (!recipeDataReady) {
       return;
     }
-    const draft = templateDraft(name, description);
+    const draft = recipeDraft(name, description);
     if (!draft) {
       return;
     }
-    const submittedValues = JSON.stringify(generationValues);
-    setTemplateBusy(true);
-    setTemplateError(null);
+    const submittedValues = recipeFormSnapshot(generationValues);
+    setRecipeBusy(true);
+    setRecipeError(null);
     try {
-      const switchTargetId = pendingTemplateId;
-      const response = await api.createTemplate(draft);
-      setTemplates((current) =>
-        [...current, response.template].sort((left, right) =>
+      const switchTargetId = pendingRecipeId;
+      const response = await api.createRecipe(draft);
+      setRecipes((current) =>
+        [...current, response.recipe].sort((left, right) =>
           left.name.localeCompare(right.name),
         ),
       );
+      setSwitchCopyEditorOpen(false);
       if (switchTargetId) {
         if (
-          JSON.stringify(latestGenerationValuesRef.current) === submittedValues
+          recipeFormSnapshot(latestGenerationValuesRef.current) ===
+          submittedValues
         ) {
-          applyTemplate(switchTargetId, true);
+          applyRecipe(switchTargetId, true);
         } else {
           recipeSelectionEstablishedRef.current = true;
-          setSelectedTemplateId(response.template.id);
-          setConfirmingTemplateAction("switch");
+          setSelectedRecipeId(response.recipe.id);
+          setConfirmingRecipeAction("switch");
           restoreRecipeSelectorFocus();
         }
         restoreRecipeFocusRef.current = false;
       } else {
         overridesRef.current = { ...values, ...overridesRef.current };
         recipeSelectionEstablishedRef.current = true;
-        setSelectedTemplateId(response.template.id);
+        setSelectedRecipeId(response.recipe.id);
+        recipeEditorReturnTargetRef.current = "more";
         restoreRecipeFocusRef.current = true;
       }
-      setTemplateEditorOpen(false);
-      setTemplateName("");
-      setTemplateDescription("");
+      setRecipeEditorOpen(false);
+      setRecipeName("");
+      setRecipeDescription("");
       onNotify({
         tone: "success",
         title: c("Recipe saved"),
         description: c("{name} is ready to reuse.", {
-          name: response.template.name,
+          name: response.recipe.name,
         }),
       });
     } catch (error) {
-      setTemplateError(errorMessage(error));
+      setRecipeError(errorMessage(error));
     } finally {
-      setTemplateBusy(false);
+      setRecipeBusy(false);
     }
   };
 
-  const saveTemplateOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+  const saveRecipeOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) {
       return;
     }
     event.preventDefault();
-    if (templateBusy || !templateName.trim()) {
+    if (recipeBusy || !recipeName.trim()) {
       return;
     }
-    void createTemplate(templateName.trim(), templateDescription.trim());
+    void createRecipe(recipeName.trim(), recipeDescription.trim());
   };
 
-  const closeTemplateEditor = () => {
-    const restoreSelectorFocus = pendingTemplateId !== null;
+  const closeRecipeEditor = () => {
+    const restoreSelectorFocus = pendingRecipeId !== null;
     restoreRecipeFocusRef.current = !restoreSelectorFocus;
-    setTemplateEditorOpen(false);
-    setTemplateError(null);
-    setPendingTemplateId(null);
-    setConfirmingTemplateAction(null);
+    setRecipeEditorOpen(false);
+    setRecipeError(null);
+    setPendingRecipeId(null);
+    setConfirmingRecipeAction(null);
     if (restoreSelectorFocus) {
       restoreRecipeSelectorFocus();
     }
   };
 
-  const updateTemplate = async (): Promise<boolean> => {
+  const updateRecipe = async (): Promise<boolean> => {
     if (
       !recipeDataReady ||
-      !selectedTemplate ||
-      selectedTemplate.id === originalRecipeId
+      !selectedRecipe ||
+      selectedRecipe.id === originalRecipeId
     ) {
       return false;
     }
-    const draft = templateDraft(
-      selectedTemplate.name,
-      selectedTemplate.description,
+    const draft = recipeDraft(
+      selectedRecipe.name,
+      selectedRecipe.description,
     );
     if (!draft) {
       return false;
     }
-    setTemplateBusy(true);
+    setRecipeBusy(true);
     try {
-      const response = await api.updateTemplate(selectedTemplate.id, draft);
-      setTemplates((current) =>
+      const response = await api.updateRecipe(selectedRecipe.id, draft);
+      setRecipes((current) =>
         current.map((item) =>
-          item.id === response.template.id ? response.template : item,
+          item.id === response.recipe.id ? response.recipe : item,
         ),
       );
-      if (response.template.id === defaultRecipeId) {
+      if (response.recipe.id === defaultRecipeId) {
         setDefaults((current) =>
           current
             ? {
                 ...current,
-                prompt: response.template.prompt,
-                params: response.template.params,
-                enhancement: response.template.enhancement,
+                  params: response.recipe.params,
+                enhancement: response.recipe.enhancement,
                 output: {
                   ...current.output,
-                  subdir: response.template.output.subdir,
+                  subdir: response.recipe.output.subdir,
                   format:
-                    response.template.output.format ?? current.output.format,
+                    response.recipe.output.format ?? current.output.format,
                 },
               }
             : current,
@@ -2079,7 +2181,7 @@ function CreateViewComponent({
         tone: "success",
         title: c("Recipe updated"),
         description: c("{name} now matches the canvas.", {
-          name: response.template.name,
+          name: response.recipe.name,
         }),
       });
       return true;
@@ -2091,60 +2193,95 @@ function CreateViewComponent({
       });
       return false;
     } finally {
-      setTemplateBusy(false);
+      setRecipeBusy(false);
     }
   };
 
-  const saveAndSwitchTemplate = async () => {
-    const targetId = pendingTemplateId;
-    const submittedValues = JSON.stringify(generationValues);
-    if (!targetId || !(await updateTemplate())) {
+  const saveAndSwitchRecipe = async () => {
+    const targetId = pendingRecipeId;
+    const submittedValues = recipeFormSnapshot(generationValues);
+    if (!targetId || !(await updateRecipe())) {
       return;
     }
     if (
-      JSON.stringify(latestGenerationValuesRef.current) !== submittedValues
+      recipeFormSnapshot(latestGenerationValuesRef.current) !== submittedValues
     ) {
       return;
     }
-    applyTemplate(targetId, true);
+    applyRecipe(targetId, true);
   };
 
-  const discardAndSwitchTemplate = () => {
-    if (!pendingTemplateId) {
+  const discardAndSwitchRecipe = () => {
+    if (!pendingRecipeId) {
       return;
     }
-    applyTemplate(pendingTemplateId, true);
+    applyRecipe(pendingRecipeId, true);
   };
 
-  const cancelTemplateSwitch = () => {
-    setPendingTemplateId(null);
-    setConfirmingTemplateAction(null);
-    restoreRecipeSelectorFocus();
+  const cancelRecipeSwitch = () => {
+    setPendingRecipeId(null);
+    setConfirmingRecipeAction(null);
+    setSwitchCopyEditorOpen(false);
+    setRecipeError(null);
   };
 
-  const deleteTemplate = async () => {
+  const closeRecipeManagementDialog = () => {
+    if (recipeBusy) {
+      return;
+    }
+    setConfirmingRecipeAction(null);
+    restoreRecipeMenuFocus();
+  };
+
+  const returnToRecipeSwitch = () => {
+    setSwitchCopyEditorOpen(false);
+    setRecipeError(null);
+    window.requestAnimationFrame(() => {
+      recipeSwitchCancelRef.current?.focus({ preventScroll: true });
+    });
+  };
+
+  const deleteRecipe = async () => {
     if (
       !recipeDataReady ||
-      !selectedTemplate ||
-      selectedTemplate.id === originalRecipeId ||
-      selectedTemplate.id === defaultRecipeId
+      !selectedRecipe ||
+      selectedRecipe.id === originalRecipeId ||
+      selectedRecipe.id === defaultRecipeId
     ) {
       return;
     }
-    setTemplateBusy(true);
+    setRecipeBusy(true);
     try {
-      await api.deleteTemplate(selectedTemplate.id);
-      setTemplates((current) =>
-        current.filter((item) => item.id !== selectedTemplate.id),
+      const deletedRecipe = selectedRecipe;
+      const nextRecipes = recipes.filter(
+        (item) => item.id !== deletedRecipe.id,
       );
+      await api.deleteRecipe(selectedRecipe.id);
+      const currentSnapshot = recipeFormSnapshot(
+        latestGenerationValuesRef.current,
+      );
+      const matchingRecipe =
+        nextRecipes.find(
+          (recipe) =>
+            recipe.id === defaultRecipeId &&
+            recipeFormSnapshot(formForRecipe(recipe)) === currentSnapshot,
+        ) ??
+        nextRecipes.find(
+          (recipe) =>
+            recipeFormSnapshot(formForRecipe(recipe)) === currentSnapshot,
+        ) ??
+        null;
+      setRecipes(nextRecipes);
       recipeSelectionEstablishedRef.current = true;
-      setSelectedTemplateId("");
-      setConfirmingTemplateAction(null);
+      setSelectedRecipeId(matchingRecipe?.id ?? "");
+      setConfirmingRecipeAction(null);
+      setRecipeMenuOpen(false);
+      restoreRecipeSelectorFocus();
       onNotify({
         tone: "success",
         title: c("Recipe deleted"),
         description: c("{name} was removed.", {
-          name: selectedTemplate.name,
+          name: deletedRecipe.name,
         }),
       });
     } catch (error) {
@@ -2154,24 +2291,25 @@ function CreateViewComponent({
         description: errorMessage(error),
       });
     } finally {
-      setTemplateBusy(false);
+      setRecipeBusy(false);
     }
   };
 
   const setAsDefault = async () => {
-    if (!recipeDataReady || !selectedTemplate || templateDirty) {
+    if (!recipeDataReady || !selectedRecipe || recipeDirty) {
       return;
     }
-    setTemplateBusy(true);
+    setRecipeBusy(true);
     try {
-      const selectedName = templateDisplayName(selectedTemplate);
-      const response = await api.setDefaultRecipe(selectedTemplate.id);
+      const selectedName = recipeDisplayName(selectedRecipe);
+      const response = await api.setDefaultRecipe(selectedRecipe.id);
       setDefaults(response);
       setOptions(response.options);
       setDefaultRecipeId(response.default_recipe_id);
       setOriginalRecipeId(response.original_recipe_id);
-      setSelectedTemplateId(response.default_recipe_id);
-      setConfirmingTemplateAction(null);
+      setSelectedRecipeId(response.default_recipe_id);
+      setConfirmingRecipeAction(null);
+      restoreRecipeMenuFocus();
       onNotify({
         tone: "success",
         title: c("Default recipe changed"),
@@ -2186,7 +2324,7 @@ function CreateViewComponent({
         description: errorMessage(error),
       });
     } finally {
-      setTemplateBusy(false);
+      setRecipeBusy(false);
     }
   };
 
@@ -2402,6 +2540,122 @@ function CreateViewComponent({
   } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
     finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""
   }`;
+  const recipeEditor = (switching: boolean) => {
+    const nameId = switching ? "recipe-switch-name" : "recipe-name";
+    const descriptionId = switching
+      ? "recipe-switch-description"
+      : "recipe-description";
+    const errorId = switching ? "recipe-switch-error" : "recipe-save-error";
+    return (
+      <div className="recipe-editor-dialog">
+        {switching && (
+          <p className="recipe-switch-dialog__message">
+            {selectedRecipe
+              ? c(
+                  "Save changes to {name} before switching to {target}?",
+                  {
+                    name: recipeDisplayName(selectedRecipe),
+                    target: pendingRecipe
+                      ? recipeDisplayName(pendingRecipe)
+                      : "",
+                  },
+                )
+              : c(
+                  "Save temporary settings before switching to {target}?",
+                  {
+                    target: pendingRecipe
+                      ? recipeDisplayName(pendingRecipe)
+                      : "",
+                  },
+                )}
+          </p>
+        )}
+        <label className="recipe-switch-dialog__field">
+          <span>{c("Recipe name")}</span>
+          <input
+            id={nameId}
+            ref={recipeNameRef}
+            value={recipeName}
+            maxLength={80}
+            onChange={(event) => {
+              setRecipeName(event.target.value);
+              setRecipeError(null);
+            }}
+            onKeyDown={saveRecipeOnEnter}
+            disabled={recipeBusy}
+            aria-invalid={Boolean(recipeError)}
+            aria-describedby={recipeError ? errorId : undefined}
+            required
+          />
+        </label>
+        <label className="recipe-switch-dialog__field">
+          <span>{c("Description (optional)")}</span>
+          <input
+            id={descriptionId}
+            value={recipeDescription}
+            maxLength={280}
+            disabled={recipeBusy}
+            onChange={(event) => setRecipeDescription(event.target.value)}
+            onKeyDown={saveRecipeOnEnter}
+          />
+        </label>
+        {recipeError && (
+          <p
+            className="recipe-switch-dialog__error"
+            id={errorId}
+            role="alert"
+          >
+            {recipeError}
+          </p>
+        )}
+        <div className="recipe-switch-dialog__actions">
+          {switching && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={returnToRecipeSwitch}
+              disabled={recipeBusy}
+            >
+              {c("Back")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button button--secondary"
+            ref={switching ? recipeSwitchCancelRef : undefined}
+            onClick={
+              switching ? cancelRecipeSwitch : closeRecipeEditor
+            }
+            disabled={recipeBusy}
+          >
+            {c("Cancel")}
+          </button>
+          <button
+            type="button"
+            className="button button--primary"
+            disabled={recipeBusy || !recipeName.trim()}
+            onClick={() =>
+              void createRecipe(
+                recipeName.trim(),
+                recipeDescription.trim(),
+              )
+            }
+          >
+            {recipeBusy && (
+              <LoaderCircle className="spin" size={15} aria-hidden="true" />
+            )}
+            {c(
+              recipeBusy
+                ? "Saving…"
+                : switching
+                  ? "Save & switch"
+                  : "Save recipe",
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="view create-view">
@@ -2414,7 +2668,7 @@ function CreateViewComponent({
       >
         <section className="composer__canvas">
           <section
-            className={`recipe-bar${templateEditorOpen ? " is-editing" : ""}`}
+            className="recipe-bar"
             aria-label={c("Generation recipes")}
           >
             <div className="recipe-bar__identity">
@@ -2422,40 +2676,36 @@ function CreateViewComponent({
                 <BookmarkPlus size={17} aria-hidden="true" />
               </span>
               <div>
-                <label
-                  htmlFor={
-                    templateEditorOpen ? "recipe-name" : "generation-recipe"
-                  }
-                >
+                <label htmlFor="generation-recipe">
                   {c("Recipe")}
                 </label>
               </div>
             </div>
-            {!templateEditorOpen && (
+            {(
               <>
                 <div className="recipe-bar__picker">
                   <Select
                     id="generation-recipe"
                     compact
-                    disabled={templateBusy || !recipeDataReady}
-                    value={selectedTemplateId}
-                    onChange={requestTemplateSelection}
+                    disabled={recipeBusy || !recipeDataReady}
+                    value={selectedRecipeId}
+                    onChange={requestRecipeSelection}
                     placeholder={c("Choose recipe")}
-                    options={templates.map((template) => ({
-                      value: template.id,
-                      label: templateDisplayName(template),
+                    options={recipes.map((recipe) => ({
+                      value: recipe.id,
+                      label: recipeDisplayName(recipe),
                       hint:
-                        template.id === originalRecipeId
+                        recipe.id === originalRecipeId
                           ? c("Built-in recovery point")
-                          : template.description || c("Saved recipe"),
+                          : recipe.description || c("Saved recipe"),
                     }))}
                   />
-                  {selectedTemplate?.id === defaultRecipeId && (
+                  {selectedRecipe?.id === defaultRecipeId && (
                     <span className="recipe-bar__state" role="status">
                       {c("Default")}
                     </span>
                   )}
-                  {templateDirty && (
+                  {recipeDirty && (
                     <span
                       className="recipe-bar__state is-dirty"
                       role="status"
@@ -2463,7 +2713,7 @@ function CreateViewComponent({
                       {c("Modified")}
                     </span>
                   )}
-                  {!selectedTemplate && (
+                  {!selectedRecipe && hasUnsavedRecipeChanges && (
                     <span
                       className="recipe-bar__state is-temporary"
                       role="status"
@@ -2473,286 +2723,139 @@ function CreateViewComponent({
                   )}
                 </div>
                 <div className="recipe-bar__actions">
-                  {confirmingTemplateAction === "switch" && pendingTemplate ? (
-                    <div className="recipe-bar__confirm" role="alert">
-                      <span>
-                        {selectedTemplate
-                          ? c(
-                              "Save changes to {name} before switching to {target}?",
-                              {
-                                name: templateDisplayName(selectedTemplate),
-                                target: templateDisplayName(pendingTemplate),
-                              },
-                            )
-                          : c(
-                              "Save temporary settings before switching to {target}?",
-                              {
-                                target: templateDisplayName(pendingTemplate),
-                              },
-                            )}
-                      </span>
-                      {selectedTemplate &&
-                      selectedTemplate.id !== originalRecipeId ? (
-                        <button
-                          type="button"
-                          className="button button--primary button--small"
-                          onClick={() => void saveAndSwitchTemplate()}
-                          disabled={templateBusy || !recipeDataReady}
-                        >
-                          <Save size={15} aria-hidden="true" />
-                          {c("Save & switch")}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button button--primary button--small"
-                          onClick={() => openTemplateEditor(true)}
-                          disabled={templateBusy || !recipeDataReady}
-                        >
-                          <BookmarkPlus size={15} aria-hidden="true" />
-                          {c("Save copy & switch")}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="button button--danger-quiet button--small"
-                        onClick={discardAndSwitchTemplate}
-                        disabled={templateBusy || !recipeDataReady}
-                      >
-                        {c("Discard & switch")}
-                      </button>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={cancelTemplateSwitch}
-                        disabled={templateBusy}
-                      >
-                        {c("Cancel")}
-                      </button>
-                    </div>
-                  ) : confirmingTemplateAction === "delete" && selectedTemplate ? (
-                    <div className="recipe-bar__confirm" role="alert">
-                      <span>
-                        {c("Delete {name}?", { name: selectedTemplate.name })}
-                      </span>
-                      <button
-                        type="button"
-                        className="button button--danger button--small"
-                        onClick={deleteTemplate}
-                        disabled={templateBusy || !recipeDataReady}
-                      >
-                        {c("Delete")}
-                      </button>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => setConfirmingTemplateAction(null)}
-                      >
-                        {c("Cancel")}
-                      </button>
-                    </div>
-                  ) : confirmingTemplateAction === "defaults" ? (
-                    <div className="recipe-bar__confirm" role="alert">
-                      <span>
-                        {c("Use {name} for new renders?", {
-                          name: selectedTemplate
-                            ? templateDisplayName(selectedTemplate)
-                            : "",
-                        })}
-                      </span>
-                      <button
-                        type="button"
-                        className="button button--primary button--small"
-                        onClick={setAsDefault}
-                        disabled={templateBusy || !recipeDataReady}
-                      >
-                        {c("Set default")}
-                      </button>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => setConfirmingTemplateAction(null)}
-                      >
-                        {c("Cancel")}
-                      </button>
-                    </div>
-                  ) : (
+                  {selectedRecipe && recipeDirty && (
                     <>
-                      {selectedTemplate && templateDirty && (
-                        <>
-                          <button
-                            type="button"
-                            className="button button--secondary button--small"
-                            onClick={() =>
-                              applyTemplate(selectedTemplate.id, true)
-                            }
-                            disabled={templateBusy || !recipeDataReady}
-                          >
-                            <RotateCcw size={15} aria-hidden="true" />
-                            {c("Discard changes")}
-                          </button>
-                          {selectedTemplate.id !== originalRecipeId && (
-                            <button
-                              type="button"
-                              className="button button--secondary button--small"
-                              onClick={updateTemplate}
-                              disabled={templateBusy || !recipeDataReady}
-                            >
-                              <Save size={15} aria-hidden="true" />
-                              {c("Save changes")}
-                            </button>
-                          )}
-                        </>
-                      )}
                       <button
                         type="button"
                         className="button button--secondary button--small"
-                        ref={saveRecipeRef}
-                        onClick={() => openTemplateEditor()}
-                        disabled={templateBusy || !recipeDataReady}
+                        onClick={() =>
+                          applyRecipe(selectedRecipe.id, true)
+                        }
+                        disabled={recipeBusy || !recipeDataReady}
                       >
-                        <BookmarkPlus size={15} aria-hidden="true" />
-                        {c("Save as")}
+                        <RotateCcw size={15} aria-hidden="true" />
+                        {c("Discard changes")}
                       </button>
-                      {selectedTemplate &&
-                        !templateDirty &&
-                        selectedTemplate.id !== defaultRecipeId && (
+                      {selectedRecipe.id !== originalRecipeId && (
                         <button
                           type="button"
                           className="button button--secondary button--small"
-                          onClick={() =>
-                            setConfirmingTemplateAction("defaults")
-                          }
-                          disabled={templateBusy || !recipeDataReady}
+                          onClick={updateRecipe}
+                          disabled={recipeBusy || !recipeDataReady}
                         >
-                          <Check size={15} aria-hidden="true" />
-                          {c("Set as default")}
+                          <Save size={15} aria-hidden="true" />
+                          {c("Save changes")}
                         </button>
                       )}
-                      {selectedTemplate &&
-                        selectedTemplate.id !== originalRecipeId &&
-                        selectedTemplate.id !== defaultRecipeId && (
-                        <button
-                          type="button"
-                          className="icon-button recipe-bar__delete"
-                          onClick={() => setConfirmingTemplateAction("delete")}
-                          disabled={templateBusy || !recipeDataReady}
-                          aria-label={c("Delete {name}", {
-                            name: selectedTemplate.name,
-                          })}
-                        >
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
-                        )}
                     </>
                   )}
+                  {!selectedRecipe && hasUnsavedRecipeChanges && (
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={() => applyRecipe(defaultRecipeId, true)}
+                      disabled={recipeBusy || !recipeDataReady}
+                    >
+                      <RotateCcw size={15} aria-hidden="true" />
+                      {c("Discard temporary settings")}
+                    </button>
+                  )}
+                  {((selectedRecipe?.id === originalRecipeId &&
+                    recipeDirty) ||
+                    (!selectedRecipe && hasUnsavedRecipeChanges)) && (
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      ref={saveRecipeRef}
+                      onClick={() => openRecipeEditor()}
+                      disabled={recipeBusy || !recipeDataReady}
+                    >
+                      <BookmarkPlus size={15} aria-hidden="true" />
+                      {c("Save as new recipe")}
+                    </button>
+                  )}
+                  {selectedRecipe &&
+                    (!recipeDirty ||
+                      selectedRecipe.id !== originalRecipeId) && (
+                      <div
+                        className="recipe-actions-menu"
+                        ref={recipeMenuRef}
+                        onBlur={(event) => {
+                          if (
+                            !event.currentTarget.contains(event.relatedTarget)
+                          ) {
+                            setRecipeMenuOpen(false);
+                          }
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="icon-button"
+                          ref={recipeMenuButtonRef}
+                          onClick={() =>
+                            setRecipeMenuOpen((current) => !current)
+                          }
+                          disabled={recipeBusy || !recipeDataReady}
+                          aria-label={c("More recipe actions")}
+                          aria-expanded={recipeMenuOpen}
+                          aria-controls="recipe-actions-menu"
+                        >
+                          <Ellipsis size={17} aria-hidden="true" />
+                        </button>
+                        {recipeMenuOpen && (
+                          <div
+                            className="recipe-actions-menu__popover"
+                            id="recipe-actions-menu"
+                            role="group"
+                            aria-label={c("More recipe actions")}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openRecipeEditor(false, "more")
+                              }
+                            >
+                              <BookmarkPlus size={15} aria-hidden="true" />
+                              {c(
+                                recipeDirty
+                                  ? "Save as new recipe"
+                                  : "Duplicate recipe",
+                              )}
+                            </button>
+                            {!recipeDirty &&
+                              selectedRecipe.id !== defaultRecipeId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRecipeMenuOpen(false);
+                                  setConfirmingRecipeAction("defaults");
+                                }}
+                              >
+                                <Check size={15} aria-hidden="true" />
+                                {c("Set as default")}
+                              </button>
+                            )}
+                            {!recipeDirty &&
+                              selectedRecipe.id !== originalRecipeId &&
+                              selectedRecipe.id !== defaultRecipeId && (
+                              <button
+                                type="button"
+                                className="is-danger"
+                                onClick={() => {
+                                  setRecipeMenuOpen(false);
+                                  setConfirmingRecipeAction("delete");
+                                }}
+                              >
+                                <Trash2 size={15} aria-hidden="true" />
+                                {c("Delete")}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                 </div>
               </>
-            )}
-            {templateEditorOpen && (
-              <div
-                className="recipe-bar__editor"
-                role="group"
-                aria-label={c("Save recipe")}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Escape" &&
-                    !event.nativeEvent.isComposing &&
-                    !templateBusy
-                  ) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    closeTemplateEditor();
-                  }
-                }}
-              >
-                <label className="recipe-bar__editor-field">
-                  <span className="sr-only">{c("Recipe name")}</span>
-                  <input
-                    id="recipe-name"
-                    ref={recipeNameRef}
-                    value={templateName}
-                    maxLength={80}
-                    onChange={(event) => {
-                      setTemplateName(event.target.value);
-                      setTemplateError(null);
-                    }}
-                    onKeyDown={saveTemplateOnEnter}
-                    placeholder={c("Recipe name")}
-                    disabled={templateBusy}
-                    aria-invalid={Boolean(templateError)}
-                    aria-describedby={
-                      templateError ? "recipe-save-error" : undefined
-                    }
-                    required
-                  />
-                </label>
-                <div className="recipe-bar__editor-actions">
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={templateBusy}
-                    aria-expanded={templateDescriptionOpen}
-                    aria-controls="recipe-description"
-                    onClick={() => setTemplateDescriptionOpen((open) => !open)}
-                  >
-                    {c("Description")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--primary button--small"
-                    disabled={templateBusy || !templateName.trim()}
-                    onClick={() =>
-                      void createTemplate(
-                        templateName.trim(),
-                        templateDescription.trim(),
-                      )
-                    }
-                  >
-                    {templateBusy && (
-                      <LoaderCircle
-                        className="spin"
-                        size={15}
-                        aria-hidden="true"
-                      />
-                    )}
-                    {c(templateBusy ? "Saving…" : "Save recipe")}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={templateBusy}
-                    onClick={closeTemplateEditor}
-                  >
-                    {c("Cancel")}
-                  </button>
-                </div>
-                {templateDescriptionOpen && (
-                  <label className="recipe-bar__editor-field recipe-bar__description">
-                    <span className="sr-only">{c("Description")}</span>
-                    <input
-                      id="recipe-description"
-                      value={templateDescription}
-                      maxLength={280}
-                      disabled={templateBusy}
-                      onChange={(event) =>
-                        setTemplateDescription(event.target.value)
-                      }
-                      onKeyDown={saveTemplateOnEnter}
-                      placeholder={c("Description (optional)")}
-                    />
-                  </label>
-                )}
-                {templateError && (
-                  <p
-                    className="recipe-bar__editor-error"
-                    id="recipe-save-error"
-                    role="alert"
-                  >
-                    {templateError}
-                  </p>
-                )}
-              </div>
             )}
           </section>
 
@@ -4280,6 +4383,181 @@ function CreateViewComponent({
           </div>
         </aside>
       </form>
+      {recipeEditorOpen && (
+        <Modal
+          title={c(
+            selectedRecipe && !recipeDirty
+              ? "Duplicate recipe"
+              : "Save as new recipe",
+          )}
+          onClose={closeRecipeEditor}
+          closeLabel={c("Close recipe editor")}
+          closeDisabled={recipeBusy}
+          className="recipe-switch-modal"
+          initialFocusRef={recipeNameRef}
+        >
+          {recipeEditor(false)}
+        </Modal>
+      )}
+      {confirmingRecipeAction === "defaults" && selectedRecipe && (
+        <Modal
+          title={c("Set default recipe")}
+          onClose={closeRecipeManagementDialog}
+          closeLabel={c("Close recipe dialog")}
+          closeDisabled={recipeBusy}
+          className="recipe-switch-modal"
+          initialFocusRef={recipeManagementCancelRef}
+        >
+          <div className="recipe-switch-dialog">
+            <p className="recipe-switch-dialog__message">
+              {c("Use {name} for new renders?", {
+                name: recipeDisplayName(selectedRecipe),
+              })}
+            </p>
+            <div className="recipe-switch-dialog__actions">
+              <button
+                type="button"
+                className="button button--secondary"
+                ref={recipeManagementCancelRef}
+                onClick={closeRecipeManagementDialog}
+                disabled={recipeBusy}
+              >
+                {c("Cancel")}
+              </button>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => void setAsDefault()}
+                disabled={recipeBusy || !recipeDataReady}
+              >
+                {c("Set default")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {confirmingRecipeAction === "delete" && selectedRecipe && (
+        <Modal
+          title={c("Delete recipe")}
+          onClose={closeRecipeManagementDialog}
+          closeLabel={c("Close recipe dialog")}
+          closeDisabled={recipeBusy}
+          className="recipe-switch-modal"
+          initialFocusRef={recipeManagementCancelRef}
+        >
+          <div className="recipe-switch-dialog">
+            <p className="recipe-switch-dialog__message">
+              {c("Delete {name}?", {
+                name: recipeDisplayName(selectedRecipe),
+              })}
+            </p>
+            <p className="recipe-switch-dialog__message">
+              {c(
+                "This removes the saved recipe. Current settings and prompt will stay on the canvas.",
+              )}
+            </p>
+            <div className="recipe-switch-dialog__actions">
+              <button
+                type="button"
+                className="button button--secondary"
+                ref={recipeManagementCancelRef}
+                onClick={closeRecipeManagementDialog}
+                disabled={recipeBusy}
+              >
+                {c("Cancel")}
+              </button>
+              <button
+                type="button"
+                className="button button--danger"
+                onClick={() => void deleteRecipe()}
+                disabled={recipeBusy || !recipeDataReady}
+              >
+                {c("Delete")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {confirmingRecipeAction === "switch" && pendingRecipe && (
+        <Modal
+          title={c(
+            switchCopyEditorOpen
+              ? "Save a copy before switching"
+              : "Unsaved recipe changes",
+          )}
+          onClose={cancelRecipeSwitch}
+          closeLabel={c("Close recipe switch dialog")}
+          closeDisabled={recipeBusy}
+          className="recipe-switch-modal"
+          initialFocusRef={recipeSwitchCancelRef}
+        >
+          {switchCopyEditorOpen ? (
+            recipeEditor(true)
+          ) : (
+            <div className="recipe-switch-dialog">
+              <>
+                <p className="recipe-switch-dialog__message">
+                  {selectedRecipe
+                    ? c(
+                        "Save changes to {name} before switching to {target}?",
+                        {
+                          name: recipeDisplayName(selectedRecipe),
+                          target: recipeDisplayName(pendingRecipe),
+                        },
+                      )
+                    : c(
+                        "Save temporary settings before switching to {target}?",
+                        {
+                          target: recipeDisplayName(pendingRecipe),
+                        },
+                      )}
+                </p>
+                <div className="recipe-switch-dialog__actions">
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    ref={recipeSwitchCancelRef}
+                    onClick={cancelRecipeSwitch}
+                    disabled={recipeBusy}
+                  >
+                    {c("Cancel")}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--danger-quiet"
+                    onClick={discardAndSwitchRecipe}
+                    disabled={recipeBusy || !recipeDataReady}
+                  >
+                    {c("Discard & switch")}
+                  </button>
+                  {selectedRecipe &&
+                  selectedRecipe.id !== originalRecipeId ? (
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      onClick={() => void saveAndSwitchRecipe()}
+                      disabled={recipeBusy || !recipeDataReady}
+                    >
+                      <Save size={15} aria-hidden="true" />
+                      {c("Save & switch")}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      onClick={() => openRecipeEditor(true)}
+                      disabled={recipeBusy || !recipeDataReady}
+                    >
+                      <BookmarkPlus size={15} aria-hidden="true" />
+                      {c("Save copy & switch")}
+                    </button>
+                  )}
+                </div>
+              </>
+            </div>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }

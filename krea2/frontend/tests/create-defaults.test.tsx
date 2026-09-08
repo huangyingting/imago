@@ -127,14 +127,14 @@ describe("CreateView defaults", () => {
   it("keeps rapid edits local and flushes the pending draft/recipe before navigation", async () => {
     vi.useFakeTimers();
     window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
-      templateId: "saved-recipe", values: { negativePrompt: "", cfg: "" },
+      recipeId: "saved-recipe", values: { negativePrompt: "", cfg: "" },
     }));
     let resolveDefaults!: (value: GenerationDefaults) => void;
     const defaults = vi.spyOn(api, "defaults")
       .mockImplementationOnce(() => new Promise((resolve) => { resolveDefaults = resolve; }))
       .mockResolvedValue(DEFAULTS);
-    const templates =     vi.spyOn(api, "templates").mockResolvedValue({
-      templates: [],
+    const recipes =     vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
       total: 0,
       default_recipe_id: "default",
       original_recipe_id: "default",
@@ -170,7 +170,7 @@ describe("CreateView defaults", () => {
     await harness.act(async () => navigate(false));
     expect(write).toHaveBeenCalledTimes(1);
     expect(JSON.parse(window.sessionStorage.getItem(STUDIO_DRAFT_KEY)!)).toEqual({
-      templateId: "saved-recipe",
+      recipeId: "saved-recipe",
       values: { negativePrompt: "", cfg: "", prompt: "edit 19" },
       identityEnabled: false,
       identity: { subject: null, scene: null },
@@ -180,7 +180,7 @@ describe("CreateView defaults", () => {
     harness.unmount();
     window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
     defaults.mockRestore();
-    templates.mockRestore();
+    recipes.mockRestore();
     write.mockRestore();
     vi.useRealTimers();
   });

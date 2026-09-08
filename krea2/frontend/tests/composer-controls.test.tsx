@@ -8,7 +8,7 @@ import type {
   ComposerOptions,
   EnhancementSettings,
   GenerationDefaults,
-  GenerationTemplate,
+  Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
 import { render, type RenderHarness } from "./harness";
@@ -175,11 +175,10 @@ const DEFAULTS: GenerationDefaults = {
 };
 
 function mockDefaultRecipeCatalog() {
-  const template: GenerationTemplate = {
+  const recipe: Recipe = {
     id: DEFAULTS.original_recipe_id,
     name: "Default",
     description: "",
-    prompt: DEFAULTS.prompt,
     params: DEFAULTS.params,
     enhancement: DEFAULTS.enhancement,
     output: {
@@ -189,11 +188,11 @@ function mockDefaultRecipeCatalog() {
     created_at: "2026-09-01T00:00:00Z",
     updated_at: "2026-09-01T00:00:00Z",
   };
-  vi.spyOn(api, "templates").mockResolvedValue({
-    templates: [template],
+  vi.spyOn(api, "recipes").mockResolvedValue({
+    recipes: [recipe],
     total: 1,
-    default_recipe_id: template.id,
-    original_recipe_id: template.id,
+    default_recipe_id: recipe.id,
+    original_recipe_id: recipe.id,
   });
 }
 
@@ -1415,7 +1414,7 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("reports prompt-only edits through the selected recipe", async () => {
+  it("keeps prompt-only edits outside the selected recipe", async () => {
     mockDefaultRecipeCatalog();
     const harness = await mount();
     const prompt = harness.container.querySelector<HTMLTextAreaElement>(
@@ -1426,10 +1425,10 @@ describe("Configuration sections", () => {
       if (prompt) setNativeValue(prompt, "A changed prompt");
     });
 
-    expect(
-      harness.container.querySelector(".recipe-bar__state.is-dirty")
-        ?.textContent,
-    ).toContain("Modified");
+    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
+      .toBeNull();
+    expect(harness.container.textContent).not.toContain("Save changes");
+    expect(harness.container.textContent).not.toContain("Discard changes");
     expect(harness.container.textContent).not.toContain("Reset settings");
     harness.unmount();
   });

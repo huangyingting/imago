@@ -21,7 +21,7 @@
 #   - Source queue: STATE_DIR/.krea2pipe-source-queue.sqlite3.
 #   - Submitted-job queue: STATE_DIR/.krea2pipe-submitted-job-queue.sqlite3.
 #   - Theme progress: STATE_DIR/.krea2pipe-theme-progress.json.
-#   - Generation recipes: STATE_DIR/generation-templates.json.
+#   - Recipes: STATE_DIR/recipes.json.
 #   - Process lock: STATE_DIR/.krea2pipe.lock.
 #   - Thumbnail cache: STATE_DIR/thumbnails/.
 #   - WAL NORMAL avoids per-image fsync; abrupt power loss may replay work.
@@ -177,7 +177,7 @@ output-dir = "output"
 # subdirectories are contained below it, and relative paths resolve from the working
 # directory
 job-output-dir = "job-output"
-# Filename template supporting %time, %date, %width, %height, and %counter; collisions
+# Filename recipe supporting %time, %date, %width, %height, and %counter; collisions
 # are resolved safely
 filename = "%time"
 # Subdirectory below output-dir; supports %hostname; an empty string writes directly

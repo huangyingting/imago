@@ -56,31 +56,30 @@ afterEach(() => {
 });
 
 describe("image description", () => {
-  it("closes inline on Escape and restores focus without intercepting paste elsewhere", async () => {
+  it("closes the dialog on Escape and restores focus without intercepting paste elsewhere", async () => {
     const describeImage = vi.spyOn(api, "describeImage");
     const harness = render(view());
     await harness.act(async () => { await Promise.resolve(); });
     const trigger = harness.container.querySelector<HTMLButtonElement>(".button--describe");
     await harness.act(() => { trigger?.click(); });
-    expect(trigger?.closest(".composer__footer")).not.toBeNull();
-    expect(
-      harness.container.querySelector("#image-description")?.previousElementSibling
-        ?.querySelector("#prompt"),
-    ).not.toBeNull();
+    expect(document.querySelector("#image-description")).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement?.getAttribute("type")).toBe("file");
     const outsidePaste = clipboardEvent(new File(["pixels"], "outside.png", { type: "image/png" }));
     await harness.act(() => { document.dispatchEvent(outsidePaste); });
     expect(outsidePaste.defaultPrevented).toBe(false);
     expect(describeImage).not.toHaveBeenCalled();
-    expect(document.body.classList.contains("modal-open")).toBe(false);
+    expect(document.body.classList.contains("modal-open")).toBe(true);
     await harness.act(() => {
-      harness.container.querySelector("#image-description")?.dispatchEvent(
+      document.querySelector("#image-description")?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
     });
     await harness.act(() => new Promise<void>((resolve) =>
       window.requestAnimationFrame(() => resolve()),
     ));
-    expect(harness.container.querySelector("#image-description")).toBeNull();
+    expect(document.querySelector("#image-description")).toBeNull();
+    expect(document.body.classList.contains("modal-open")).toBe(false);
     expect(document.activeElement).toBe(trigger);
     harness.unmount();
   });
@@ -103,10 +102,10 @@ describe("image description", () => {
         ?.click();
     });
     expect(
-      harness.container.querySelector("#image-description")?.textContent,
+      document.querySelector("#image-description")?.textContent,
     ).toContain("Paste an image here");
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.body.classList.contains("modal-open")).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.body.classList.contains("modal-open")).toBe(true);
 
     const file = new File(["pixels"], "reference.png", {
       type: "image/png",
@@ -148,7 +147,7 @@ describe("image description", () => {
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toContain("cobalt ceramic vessel");
-    expect(harness.container.querySelector("#image-description")).toBeNull();
+    expect(document.querySelector("#image-description")).toBeNull();
     harness.unmount();
   });
 

@@ -4,7 +4,7 @@ import type {
   Job,
   JobSubmission,
   JobSubmitParams,
-  GenerationTemplateSettings,
+  RecipeSettings,
   IdentityReference,
   LoraSelection,
   OutputFormat,
@@ -107,7 +107,7 @@ export interface GenerationFormValues {
 export type GenerationField = keyof GenerationFormValues | "dimensions";
 export interface GenerationDraft {
   values: Partial<GenerationFormValues>;
-  templateId: string;
+  recipeId: string;
   identityEnabled?: boolean;
   identity?: {
     subject: IdentityReference | null;
@@ -124,7 +124,7 @@ export interface GenerationValidation {
 
 export interface GenerationSettingsValidation {
   errors: GenerationErrors;
-  settings: GenerationTemplateSettings | null;
+  settings: RecipeSettings | null;
 }
 
 export interface GenerationRemix {

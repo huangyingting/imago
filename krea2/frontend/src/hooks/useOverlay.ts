@@ -33,6 +33,7 @@ export function useDialogFocus(
   active: boolean,
   onClose: () => void,
   dialogRef: React.RefObject<HTMLElement | null>,
+  initialFocusRef?: React.RefObject<HTMLElement | null>,
 ) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -52,10 +53,21 @@ export function useDialogFocus(
       ) ?? []),
     ];
 
-    focusables()[0]?.focus({ preventScroll: true });
+    const initialFocus = initialFocusRef?.current;
+    if (
+      initialFocus &&
+      !(
+        "disabled" in initialFocus &&
+        (initialFocus as HTMLButtonElement | HTMLInputElement).disabled
+      )
+    ) {
+      initialFocus.focus({ preventScroll: true });
+    } else {
+      focusables()[0]?.focus({ preventScroll: true });
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing) {
         event.stopPropagation();
         closeRef.current();
         return;
@@ -88,5 +100,5 @@ export function useDialogFocus(
       document.removeEventListener("keydown", handleKeyDown);
       previousFocus?.focus({ preventScroll: true });
     };
-  }, [active, dialogRef]);
+  }, [active, dialogRef, initialFocusRef]);
 }

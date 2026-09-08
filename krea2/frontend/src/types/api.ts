@@ -324,7 +324,7 @@ export interface GenerationDefaults {
   options: ComposerOptions;
 }
 
-export interface GenerationTemplateSettings {
+export interface RecipeSettings {
   params: {
     seed: number | bigint | "random";
     width: number;
@@ -347,32 +347,31 @@ export interface GenerationTemplateSettings {
   };
 }
 
-export interface GenerationTemplateDraft extends GenerationTemplateSettings {
+export interface RecipeDraft extends RecipeSettings {
   name: string;
   description: string;
-  prompt: string;
 }
 
-export interface GenerationTemplate
-  extends Omit<GenerationTemplateDraft, "params" | "enhancement"> {
+export interface Recipe
+  extends Omit<RecipeDraft, "params" | "enhancement"> {
   id: string;
   enhancement?: EnhancementSettings;
-  params: Omit<GenerationTemplateSettings["params"], "seed"> & {
+  params: Omit<RecipeSettings["params"], "seed"> & {
     seed: number | string;
   };
   created_at: string;
   updated_at: string;
 }
 
-export interface GenerationTemplatesResponse {
-  templates: GenerationTemplate[];
+export interface RecipesResponse {
+  recipes: Recipe[];
   total: number;
   default_recipe_id: string;
   original_recipe_id: string;
 }
 
-export interface GenerationTemplateResponse {
-  template: GenerationTemplate;
+export interface RecipeResponse {
+  recipe: Recipe;
 }
 
 export type AppliedGenerationDefaults = GenerationDefaults;
