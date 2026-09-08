@@ -69,4 +69,17 @@ describe("shared theme styles", () => {
       /@container comparison-viewer-info \(max-height: 190px\) and \(min-width: 720px\)/,
     );
   });
+
+  it("keeps notifications at the upper-right below the responsive header", () => {
+    expect(styles).toMatch(
+      /\.notification-stack\s*\{[^}]*top:\s*calc\(var\(--topbar-h\)[^;]+;[^}]*right:[^;]+;[^}]*bottom:\s*auto/s,
+    );
+    expect(styles).toMatch(
+      /@media \(max-width: 760px\)\s*\{\s*:root\s*\{[^}]*--topbar-h:\s*95px/s,
+    );
+    expect(styles).toMatch(
+      /@keyframes notification-in\s*\{\s*from\s*\{[^}]*translateY\(-10px\)/s,
+    );
+    expect(styles).not.toContain(".toast-region");
+  });
 });
