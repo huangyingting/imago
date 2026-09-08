@@ -369,7 +369,14 @@ describe("CompareView", () => {
       runs: [],
     });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
-    const create = vi.spyOn(api, "createComparison").mockResolvedValue({ run });
+    let finishCreation:
+      | ((value: Awaited<ReturnType<typeof api.createComparison>>) => void)
+      | undefined;
+    const create = vi.spyOn(api, "createComparison").mockImplementation(
+      () => new Promise((resolve) => {
+        finishCreation = resolve;
+      }),
+    );
     vi.spyOn(api, "comparison").mockResolvedValue({ run });
     const harness = await mount();
     await openControls(harness);
@@ -381,6 +388,12 @@ describe("CompareView", () => {
     await harness.act(async () => {
       button(harness, "Queue comparison")?.click();
       await Promise.resolve();
+    });
+    const queue = button(harness, "Queue comparison");
+    expect(queue?.textContent).not.toContain("Queuing");
+    expect(queue?.getAttribute("aria-busy")).toBe("true");
+    await harness.act(async () => {
+      finishCreation?.({ run });
       await Promise.resolve();
       await new Promise((resolve) => window.setTimeout(resolve, 0));
     });

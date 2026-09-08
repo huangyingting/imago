@@ -1169,6 +1169,7 @@ function GalleryViewComponent({
                 className="icon-button"
                 onClick={() => void fetchPage(null, true)}
                 disabled={loading}
+                aria-busy={loading}
                 aria-label={t("Refresh gallery")}
               >
                 <RefreshCw
@@ -1230,6 +1231,7 @@ function GalleryViewComponent({
                 className="button button--danger button--small"
                 onClick={() => void handleBulkDelete()}
                 disabled={bulkBusy !== null}
+                aria-busy={bulkBusy === "delete"}
               >
                 {bulkBusy === "delete" ? (
                   <LoaderCircle size={14} className="spin" aria-hidden="true" />
@@ -1246,6 +1248,7 @@ function GalleryViewComponent({
                 className="button button--secondary button--small"
                 onClick={() => void handleBulkDownload()}
                 disabled={selectedIds.size === 0 || bulkBusy !== null}
+                aria-busy={bulkBusy === "download"}
               >
                 {bulkBusy === "download" ? (
                   <LoaderCircle size={14} className="spin" aria-hidden="true" />
