@@ -3,7 +3,6 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
-  Download,
   FileJson2,
   Heart,
   ImageIcon,
@@ -225,10 +224,12 @@ export function ImageDetailDrawer({
   const [description, setDescription] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
+  const [promptOpen, setPromptOpen] = useState(true);
   const closeRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
-  const drawerRef = useRef<HTMLElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLDetailsElement>(null);
   const deletingRef = useRef(false);
   const handlersRef = useRef({ onClose, onPrevious, onNext, onRestoreFocus });
   handlersRef.current = { onClose, onPrevious, onNext, onRestoreFocus };
@@ -266,6 +267,7 @@ export function ImageDetailDrawer({
     setDescription(null);
     setDescriptionError(null);
     setPromptTab("recorded");
+    setPromptOpen(true);
     drawerRef.current?.scrollTo({ top: 0 });
   }, [imageRevision]);
 
@@ -292,6 +294,8 @@ export function ImageDetailDrawer({
     // The prompt panel sits at the top of the side column; scroll it into view
     // so the result is never hidden below the fold.
     setPromptTab("described");
+    setPromptOpen(true);
+    if (promptRef.current) promptRef.current.open = true;
     drawerRef.current?.scrollTo({ top: 0 });
     try {
       const response = await api.describeCatalogImage(image.id);
@@ -539,7 +543,7 @@ export function ImageDetailDrawer({
           </div>
         </div>
 
-        <aside className="image-detail__drawer" ref={drawerRef}>
+        <aside className="image-detail__drawer">
           <header className="image-detail__head">
             <div className="image-detail__headline">
               <h2 id="image-detail-title">
@@ -556,18 +560,6 @@ export function ImageDetailDrawer({
                   </button>
                 </Tooltip>
               </h2>
-              <Tooltip label={t("Close (Esc)")} placement="left">
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={onClose}
-                  aria-label={t("Close image detail")}
-                  ref={closeRef}
-                  disabled={deleting}
-                >
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </Tooltip>
             </div>
 
             <p className="image-detail__summary">
@@ -599,7 +591,241 @@ export function ImageDetailDrawer({
                 </span>
               </Tooltip>
             </p>
+          </header>
 
+          <div className="image-detail__scroll" ref={drawerRef}>
+            <details
+              key={`prompt-${imageRevision}`}
+              ref={promptRef}
+              className="prompt-panel"
+              aria-label={t("Prompt")}
+              open={promptOpen}
+              onToggle={(event) => setPromptOpen(event.currentTarget.open)}
+            >
+              <summary className="prompt-panel__head">
+                <MessageSquareText size={15} aria-hidden="true" />
+                <span>{t("Prompt")}</span>
+                <ChevronRight
+                  size={15}
+                  className="prompt-panel__chevron"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="prompt-panel__content">
+                {hasDescription && (
+                  <div
+                    className="segmented segmented--tight"
+                    role="group"
+                    aria-label={t("Prompt source")}
+                  >
+                    {PROMPT_TABS.map((tab) => (
+                      <button
+                        type="button"
+                        key={tab.id}
+                        className={`segmented__option ${
+                          activePromptTab === tab.id ? "is-active" : ""
+                        }`}
+                        onClick={() => setPromptTab(tab.id)}
+                        aria-pressed={activePromptTab === tab.id}
+                      >
+                        {t(tab.label)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activePromptTab === "described" ? (
+                  describing ? (
+                    <p className="prompt-panel__status">
+                      <LoaderCircle
+                        size={15}
+                        className="spin"
+                        aria-hidden="true"
+                      />
+                      {t("Qwen is reading this image. It takes about a minute.")}
+                    </p>
+                  ) : descriptionError ? (
+                    <>
+                      <p className="field__error">{descriptionError}</p>
+                      <div className="prompt-panel__actions">
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={handleDescribe}
+                        >
+                          {t("Try again")}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <textarea
+                        className="prompt-panel__text"
+                        value={description ?? ""}
+                        onChange={(event) => setDescription(event.target.value)}
+                        rows={7}
+                        aria-label={t("Described prompt")}
+                      />
+                      <div className="prompt-panel__actions">
+                        {onRemix && (
+                          <button
+                            type="button"
+                            className="button button--primary button--small"
+                            onClick={() =>
+                              onRemix({
+                                source: image.path,
+                                values: {
+                                  prompt: description ?? "",
+                                  anatomyReview: false,
+                                },
+                              })
+                            }
+                            disabled={!description?.trim()}
+                          >
+                            <Sparkles size={15} aria-hidden="true" />
+                            {t("Use as prompt")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={() =>
+                            copyText(description ?? "", t("Prompt"))
+                          }
+                          disabled={!description?.trim()}
+                        >
+                          <Copy size={15} aria-hidden="true" />
+                          {t("Copy")}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={handleDescribe}
+                        >
+                          {t("Describe again")}
+                        </button>
+                      </div>
+                    </>
+                  )
+                ) : metadataLoading ? (
+                  <div className="skeleton skeleton--block" />
+                ) : (
+                  <>
+                    <p className="prompt-panel__body">
+                      {summary.positivePrompt ??
+                        t("No prompt recorded with this image.")}
+                    </p>
+                    {summary.negativePrompt && (
+                      <div className="prompt-panel__negative">
+                        <div className="prompt-panel__label">
+                          <small>{t("Negative prompt")}</small>
+                          <span
+                            className={`prompt-tag ${
+                              summary.negativeApplied
+                                ? "prompt-tag--active"
+                                : "prompt-tag--idle"
+                            }`}
+                          >
+                            {summary.negativeApplied
+                              ? t("Applied")
+                              : t("Not applied")}
+                          </span>
+                        </div>
+                        <p className="prompt-panel__note">
+                          {summary.negativeDetail}
+                        </p>
+                        <p
+                          className={
+                            summary.negativeApplied ? undefined : "is-inactive"
+                          }
+                        >
+                          {summary.negativePrompt}
+                        </p>
+                      </div>
+                    )}
+                    <div className="prompt-panel__actions">
+                      <button
+                        type="button"
+                        className="button button--secondary button--small"
+                        onClick={() =>
+                          copyText(summary.positivePrompt ?? "", t("Prompt"))
+                        }
+                        disabled={!summary.positivePrompt}
+                      >
+                        <Copy size={15} aria-hidden="true" />
+                        {t("Copy")}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </details>
+
+            {metadataLoading ? (
+              <div
+                className="metadata-loading"
+                aria-label={t("Loading metadata")}
+              >
+                <div className="skeleton skeleton--line skeleton--short" />
+                <div className="skeleton skeleton--block" />
+                <div className="skeleton skeleton--line" />
+              </div>
+            ) : metadataMissing ? (
+              <div className="metadata-empty">
+                <ImageIcon size={20} aria-hidden="true" />
+                <div>
+                  <strong>{t("No embedded generation data")}</strong>
+                  <p>
+                    {t("The image is still available to view.")}
+                  </p>
+                </div>
+              </div>
+            ) : metadataError ? (
+              <div className="metadata-empty metadata-empty--error">
+                <CircleAlert size={20} aria-hidden="true" />
+                <div>
+                  <strong>{t("Metadata unavailable")}</strong>
+                  <p>{metadataError}</p>
+                </div>
+              </div>
+            ) : (
+              <details
+                key={`metadata-${imageRevision}`}
+                className="image-detail__metadata"
+              >
+                <summary>
+                  <Settings2 size={15} aria-hidden="true" />
+                  <span>{t("Generation settings")}</span>
+                  <small>{summary.rows.length}</small>
+                  <ChevronRight
+                    size={15}
+                    className="image-detail__metadata-chevron"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <dl className="metadata-grid">
+                  {summary.rows.map((row) => (
+                    <div key={row.label}>
+                      <dt>{row.label}</dt>
+                      <dd>{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                {metadata && (
+                  <details className="raw-metadata">
+                    <summary>
+                      <FileJson2 size={16} aria-hidden="true" />
+                      {t("Raw generation data")}
+                    </summary>
+                    <pre>{JSON.stringify(metadata, null, 2)}</pre>
+                  </details>
+                )}
+              </details>
+            )}
+          </div>
+
+          <footer className="image-detail__controls">
             {(onPrevious || onNext) && (
               <nav
                 className="image-detail__navigation"
@@ -637,15 +863,17 @@ export function ImageDetailDrawer({
 
             <div className="image-detail__tools">
               {remix && onRemix && (
-                <button
-                  type="button"
-                  className="button button--primary button--small image-detail__remix"
-                  onClick={() => onRemix(remix)}
-                  aria-label={t("Remix in Studio")}
-                >
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span>{t("Remix")}</span>
-                </button>
+                <Tooltip label={t("Remix in Studio")} placement="left">
+                  <button
+                    type="button"
+                    className="button button--primary button--small image-detail__remix"
+                    onClick={() => onRemix(remix)}
+                    aria-label={t("Remix in Studio")}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{t("Remix")}</span>
+                  </button>
+                </Tooltip>
               )}
               {onToggleFavorite && (
                 <Tooltip
@@ -725,16 +953,6 @@ export function ImageDetailDrawer({
                   </button>
                 </Tooltip>
               )}
-              <Tooltip label={t("Download original")} placement="left">
-                <a
-                  className="icon-button icon-button--quiet"
-                  href={image.urls.image}
-                  download={fileName(image.path)}
-                  aria-label={t("Download original")}
-                >
-                  <Download size={17} aria-hidden="true" />
-                </a>
-              </Tooltip>
               <Tooltip label={t("Delete image")} placement="left">
                 <button
                   type="button"
@@ -746,219 +964,20 @@ export function ImageDetailDrawer({
                   <Trash2 size={17} aria-hidden="true" />
                 </button>
               </Tooltip>
-            </div>
-          </header>
-
-          {/* One prompt surface with two sources, rather than two lookalike
-              sections stacked on top of each other. */}
-          <section className="prompt-panel" aria-label={t("Prompt")}>
-            <div className="prompt-panel__head">
-              <p className="eyebrow">{t("Prompt")}</p>
-              {hasDescription && (
-                <div
-                  className="segmented segmented--tight"
-                  role="group"
-                  aria-label={t("Prompt source")}
+              <Tooltip label={t("Close (Esc)")} placement="left">
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={onClose}
+                  aria-label={t("Close image detail")}
+                  ref={closeRef}
+                  disabled={deleting}
                 >
-                  {PROMPT_TABS.map((tab) => (
-                    <button
-                      type="button"
-                      key={tab.id}
-                      className={`segmented__option ${
-                        activePromptTab === tab.id ? "is-active" : ""
-                      }`}
-                      onClick={() => setPromptTab(tab.id)}
-                      aria-pressed={activePromptTab === tab.id}
-                    >
-                      {t(tab.label)}
-                    </button>
-                  ))}
-                </div>
-              )}
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
-
-            {activePromptTab === "described" ? (
-              describing ? (
-                <p className="prompt-panel__status">
-                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                  {t("Qwen is reading this image. It takes about a minute.")}
-                </p>
-              ) : descriptionError ? (
-                <>
-                  <p className="field__error">{descriptionError}</p>
-                  <div className="prompt-panel__actions">
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={handleDescribe}
-                    >
-                      {t("Try again")}
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <textarea
-                    className="prompt-panel__text"
-                    value={description ?? ""}
-                    onChange={(event) => setDescription(event.target.value)}
-                    rows={7}
-                    aria-label={t("Described prompt")}
-                  />
-                  <div className="prompt-panel__actions">
-                    {onRemix && (
-                      <button
-                        type="button"
-                        className="button button--primary button--small"
-                        onClick={() =>
-                          onRemix({
-                            source: image.path,
-                            values: {
-                              prompt: description ?? "",
-                              anatomyReview: false,
-                            },
-                          })
-                        }
-                        disabled={!description?.trim()}
-                      >
-                        <Sparkles size={15} aria-hidden="true" />
-                        {t("Use as prompt")}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={() => copyText(description ?? "", t("Prompt"))}
-                      disabled={!description?.trim()}
-                    >
-                      <Copy size={15} aria-hidden="true" />
-                      {t("Copy")}
-                    </button>
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={handleDescribe}
-                    >
-                      {t("Describe again")}
-                    </button>
-                  </div>
-                </>
-              )
-            ) : metadataLoading ? (
-              <div className="skeleton skeleton--block" />
-            ) : (
-              <>
-                <p className="prompt-panel__body">
-                  {summary.positivePrompt ??
-                    t("No prompt recorded with this image.")}
-                </p>
-                {summary.negativePrompt && (
-                  <div>
-                    <div className="prompt-panel__label">
-                      <small>{t("Negative prompt")}</small>
-                      <span
-                        className={`prompt-tag ${
-                          summary.negativeApplied
-                            ? "prompt-tag--active"
-                            : "prompt-tag--idle"
-                        }`}
-                      >
-                        {summary.negativeApplied
-                          ? t("Applied")
-                          : t("Not applied")}
-                      </span>
-                    </div>
-                    <p className="prompt-panel__note">
-                      {summary.negativeDetail}
-                    </p>
-                    <p
-                      className={
-                        summary.negativeApplied ? undefined : "is-inactive"
-                      }
-                    >
-                      {summary.negativePrompt}
-                    </p>
-                  </div>
-                )}
-                <div className="prompt-panel__actions">
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    onClick={() =>
-                      copyText(summary.positivePrompt ?? "", t("Prompt"))
-                    }
-                    disabled={!summary.positivePrompt}
-                  >
-                    <Copy size={15} aria-hidden="true" />
-                    {t("Copy")}
-                  </button>
-                </div>
-              </>
-            )}
-          </section>
-
-          {metadataLoading ? (
-            <div
-              className="metadata-loading"
-              aria-label={t("Loading metadata")}
-            >
-              <div className="skeleton skeleton--line skeleton--short" />
-              <div className="skeleton skeleton--block" />
-              <div className="skeleton skeleton--line" />
-            </div>
-          ) : metadataMissing ? (
-            <div className="metadata-empty">
-              <ImageIcon size={20} aria-hidden="true" />
-              <div>
-                <strong>{t("No embedded generation data")}</strong>
-                <p>
-                  {t("The image is still available to view and download.")}
-                </p>
-              </div>
-            </div>
-          ) : metadataError ? (
-            <div className="metadata-empty metadata-empty--error">
-              <CircleAlert size={20} aria-hidden="true" />
-              <div>
-                <strong>{t("Metadata unavailable")}</strong>
-                <p>{metadataError}</p>
-              </div>
-            </div>
-          ) : (
-            <details
-              key={`metadata-${imageRevision}`}
-              className="image-detail__metadata"
-            >
-              <summary>
-                <Settings2 size={15} aria-hidden="true" />
-                <span>{t("Generation settings")}</span>
-                <small>{summary.rows.length}</small>
-                <ChevronRight
-                  size={15}
-                  className="image-detail__metadata-chevron"
-                  aria-hidden="true"
-                />
-              </summary>
-              <dl className="metadata-grid">
-                {summary.rows.map((row) => (
-                  <div key={row.label}>
-                    <dt>{row.label}</dt>
-                    <dd>{row.value}</dd>
-                  </div>
-                ))}
-              </dl>
-
-              {metadata && (
-                <details className="raw-metadata">
-                  <summary>
-                    <FileJson2 size={16} aria-hidden="true" />
-                    {t("Raw generation data")}
-                  </summary>
-                  <pre>{JSON.stringify(metadata, null, 2)}</pre>
-                </details>
-              )}
-            </details>
-          )}
+          </footer>
         </aside>
       </section>
     </div>,
