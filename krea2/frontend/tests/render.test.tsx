@@ -257,5 +257,16 @@ describe("ImageDetailDrawer", () => {
     );
     expect(controls).toContain('aria-label="Previous image"');
     expect(controls).toContain('aria-label="Next image"');
+    expect(
+      controls.indexOf('aria-label="Close image detail"'),
+    ).toBeLessThan(controls.indexOf('class="image-detail__navigation"'));
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const footer = host.querySelector(".image-detail__controls");
+    const close = footer?.querySelector('[aria-label="Close image detail"]');
+    expect(close?.closest(".image-detail__tools")).toBeNull();
+    expect(footer?.lastElementChild).toBe(
+      footer?.querySelector(".image-detail__navigation"),
+    );
   });
 });
