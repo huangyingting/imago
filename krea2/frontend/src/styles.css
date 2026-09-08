@@ -2859,7 +2859,7 @@ textarea {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-pop);
-  animation: rise 0.2s var(--ease);
+  animation: dialog-in 0.22s var(--ease) backwards;
 }
 
 .modal__header {
@@ -4465,6 +4465,7 @@ textarea {
   min-width: 0;
   padding: 0;
   background: var(--mat);
+  animation: browser-media-in 0.28s var(--ease) backwards;
 }
 
 .viewer {
@@ -4528,6 +4529,7 @@ textarea {
   border-left: 1px solid var(--line);
   overflow: hidden;
   overscroll-behavior: contain;
+  animation: browser-panel-in 0.3s var(--ease) backwards;
 }
 
 .image-detail__scroll {
@@ -5177,6 +5179,34 @@ textarea {
   }
 }
 
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+}
+
+@keyframes browser-media-in {
+  from {
+    opacity: 0.35;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes browser-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes browser-panel-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
 /* ------------------------------------------------------------ responsive */
 
 /* Below the two-column breakpoint the composer stacks and the page — rather
@@ -5320,6 +5350,7 @@ textarea {
     grid-template-rows: auto;
     border-left: 0;
     border-top: 1px solid var(--line);
+    animation-name: browser-panel-up;
   }
 
   .image-detail__head,
@@ -6728,6 +6759,7 @@ textarea {
   min-height: 0;
   overflow: hidden;
   background: var(--mat);
+  animation: browser-media-in 0.28s var(--ease) backwards;
 }
 
 .comparison-image-viewer__tile {
@@ -6800,6 +6832,7 @@ textarea {
   background: var(--surface);
   container: comparison-viewer-info / size;
   text-align: center;
+  animation: browser-panel-in 0.3s var(--ease) backwards;
 }
 
 .comparison-image-viewer__layout[data-info-position="bottom"]
@@ -6807,6 +6840,7 @@ textarea {
   grid-column: 1;
   grid-row: 2;
   padding-block: clamp(8px, 1vmin, 12px);
+  animation-name: browser-panel-up;
 }
 
 .comparison-image-viewer__content {
@@ -7234,7 +7268,7 @@ textarea {
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-pop);
-  animation: rise 0.2s var(--ease);
+  animation: dialog-in 0.22s var(--ease) backwards;
 }
 
 .labelling-preview__bar {
