@@ -21,6 +21,7 @@ export default defineConfig({
       new URL("../src/krea2pipe/web", import.meta.url),
     ),
     emptyOutDir: true,
+    assetsInlineLimit: 0,
     target: "es2022",
     sourcemap: false,
     assetsDir: "assets",
