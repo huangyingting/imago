@@ -665,6 +665,71 @@ describe("CompareView", () => {
     harness.unmount();
   });
 
+  it("clears stale run content while a different record loads", async () => {
+    const nextRun: ComparisonRun = {
+      ...run,
+      id: "next-run",
+      name: "Next comparison",
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [run, nextRun].map((item) => ({
+        ...item,
+        case_count: item.cases.length,
+        job_count: item.cases.reduce(
+          (count, comparisonCase) =>
+            count + comparisonCase.variants.length,
+          0,
+        ),
+      })),
+    });
+    let resolveNext:
+      | ((value: Awaited<ReturnType<typeof api.comparison>>) => void)
+      | undefined;
+    vi.spyOn(api, "comparison").mockImplementation((id) =>
+      id === nextRun.id
+        ? new Promise((resolve) => {
+            resolveNext = resolve;
+          })
+        : Promise.resolve({ run })
+    );
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+
+    const harness = await mount();
+    expect(
+      harness.container.querySelector(".comparison__current")?.textContent,
+    ).toContain(run.name);
+    await openControls(harness, "Comparison history");
+    await harness.act(async () => {
+      button(harness, nextRun.name)?.click();
+      await Promise.resolve();
+    });
+
+    const results = harness.container.querySelector(".comparison__results");
+    expect(results?.textContent).toContain("Loading comparisons…");
+    expect(results?.textContent).not.toContain(
+      "A controlled comparison starts here",
+    );
+    expect(results?.querySelector(".comparison-grid")).toBeNull();
+    expect(results?.querySelector(".button--primary")).toBeNull();
+    expect(
+      harness.container.querySelector(".comparison__current")?.textContent,
+    ).not.toContain(run.name);
+    expect(
+      harness.container.querySelector('[aria-label="Manage comparison"]'),
+    ).toBeNull();
+    expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
+
+    await harness.act(async () => {
+      resolveNext?.({ run: nextRun });
+      await Promise.resolve();
+    });
+    expect(
+      harness.container.querySelector(".comparison__current")?.textContent,
+    ).toContain(nextRun.name);
+    harness.unmount();
+  });
+
   it("opens the exact run carried by a notification focus", async () => {
     const newerRun: ComparisonRun = {
       ...run,
