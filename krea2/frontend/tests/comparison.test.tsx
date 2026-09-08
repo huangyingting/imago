@@ -963,6 +963,7 @@ describe("CompareView", () => {
         ?.contains(detailsButton ?? null),
     ).toBe(false);
     expect(detailsButton?.getAttribute("aria-expanded")).toBe("false");
+    expect(detailsButton?.getAttribute("aria-pressed")).toBe("false");
     await harness.act(async () => {
       detailsButton?.click();
     });
@@ -972,6 +973,7 @@ describe("CompareView", () => {
         ?.contains(compactDetails ?? null),
     ).toBe(true);
     expect(detailsButton?.getAttribute("aria-expanded")).toBe("true");
+    expect(detailsButton?.getAttribute("aria-pressed")).toBe("true");
     expect(compactDetails?.textContent).toContain("euler/beta");
     expect(compactDetails?.textContent).toContain("Baseline · LoRA off");
     expect(compactDetails?.textContent).toContain(scenario.prompt);

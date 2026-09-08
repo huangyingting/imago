@@ -6479,11 +6479,15 @@ textarea {
 }
 
 .comparison-grid__info-toggle:hover {
-  color: var(--ink);
+  color: var(--accent);
 }
 
 .comparison-grid__info-toggle[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.comparison-grid__info-toggle[aria-expanded="true"] svg {
+  fill: var(--accent);
 }
 
 .comparison-grid__info-toggle:focus-visible {
@@ -6496,15 +6500,21 @@ textarea {
   inset: 0;
   z-index: 2;
   display: grid;
-  align-content: start;
+  place-content: center;
+  justify-items: center;
   gap: 7px;
   padding: clamp(10px, 5cqi, 18px);
   overflow: hidden;
   color: var(--media-ink);
-  background: var(--media-control-hover);
-  border: 1px solid var(--media-line-strong);
-  border-radius: 12px;
-  backdrop-filter: blur(10px);
+  text-align: center;
+  background: color-mix(
+    in srgb,
+    var(--media-control-hover) 82%,
+    transparent
+  );
+  border: 0;
+  border-radius: 0;
+  backdrop-filter: blur(8px);
   animation: fade 0.16s var(--ease);
 }
 
@@ -6515,6 +6525,7 @@ textarea {
 
 .comparison-grid__details div {
   display: flex;
+  justify-content: center;
   gap: 4px 9px;
   flex-wrap: wrap;
   color: color-mix(in srgb, var(--media-ink) 72%, transparent);
