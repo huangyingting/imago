@@ -978,24 +978,11 @@ export function ImageDetailDrawer({
                   <ChevronLeft size={18} aria-hidden="true" />
                 </button>
               </Tooltip>
-              <div className="image-detail__navigation-center">
-                {position !== undefined && total !== undefined && total > 0 && (
-                  <span className="image-detail__count">
-                    {position} / {total}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="button button--secondary button--small image-detail__close"
-                  onClick={onClose}
-                  aria-label={t("Close image detail")}
-                  ref={closeRef}
-                  disabled={deleting}
-                >
-                  <X size={16} aria-hidden="true" />
-                  <span>{t("Close")}</span>
-                </button>
-              </div>
+              <span className="image-detail__count">
+                {position !== undefined && total !== undefined && total > 0
+                  ? `${position} / ${total}`
+                  : null}
+              </span>
               <Tooltip label={t("Next image (→)")} placement="top">
                 <button
                   type="button"
@@ -1007,6 +994,17 @@ export function ImageDetailDrawer({
                   <ChevronRight size={18} aria-hidden="true" />
                 </button>
               </Tooltip>
+              <button
+                type="button"
+                className="button button--secondary button--small image-detail__close"
+                onClick={onClose}
+                aria-label={t("Close image detail")}
+                ref={closeRef}
+                disabled={deleting}
+              >
+                <X size={16} aria-hidden="true" />
+                <span>{t("Close")}</span>
+              </button>
             </nav>
           </footer>
         </aside>
