@@ -105,19 +105,8 @@ export function Select({
       menu.scrollHeight > 0 ? menu.scrollHeight + 12 : MENU_MAX_HEIGHT;
     const wanted = Math.min(MENU_MAX_HEIGHT, content);
     const up = below < wanted && above > below;
-    /* A trigger sitting in a narrow inspector column must not force its menu
-       to truncate, so the menu measures its own content and only grows. */
-    // Measuring from the left edge keeps the natural width independent of
-    // wherever the menu last sat, which would otherwise clamp it early.
-    menu.style.setProperty("--menu-x", "0px");
-    menu.style.setProperty("--menu-w", "auto");
     const room = window.innerWidth - EDGE * 2;
-    const width = Math.min(
-      room,
-      Math.max(Math.round(rect.width), Math.ceil(menu.getBoundingClientRect().width)),
-    );
-    // Growing to the right would run off screen for a rail-mounted control, so
-    // a menu wider than its trigger hangs from the trigger's right edge.
+    const width = Math.min(room, Math.round(rect.width));
     let x = rect.left;
     if (x + width > window.innerWidth - EDGE) {
       x = rect.right - width;

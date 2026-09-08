@@ -104,6 +104,73 @@ export interface GenerationFormValues {
   blendMode: string;
 }
 
+interface OutputSizeValues {
+  width: string | number;
+  height: string | number;
+  tiledRedrawEnabled: boolean;
+  tiledRedrawUpscaleBy: string | number;
+  seedvr2Enabled: boolean;
+  seedvr2Resolution: string | number;
+  seedvr2MaxResolution: string | number;
+}
+
+function roundTiesToEven(value: number): number {
+  const lower = Math.floor(value);
+  const fraction = value - lower;
+  if (fraction === 0.5) {
+    return lower % 2 === 0 ? lower : lower + 1;
+  }
+  return Math.round(value);
+}
+
+export function expectedOutputSize(
+  values: OutputSizeValues,
+): { width: number; height: number } | null {
+  let width = Number(values.width);
+  let height = Number(values.height);
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  if (values.tiledRedrawEnabled) {
+    const factor = Number(values.tiledRedrawUpscaleBy);
+    if (!Number.isFinite(factor) || factor <= 0) return null;
+    width = roundTiesToEven((width * factor) / 8) * 8;
+    height = roundTiesToEven((height * factor) / 8) * 8;
+  }
+  if (values.seedvr2Enabled) {
+    const target = Number(values.seedvr2Resolution);
+    const maximum = Number(values.seedvr2MaxResolution);
+    if (
+      !Number.isFinite(target) ||
+      !Number.isFinite(maximum) ||
+      target <= 0 ||
+      maximum <= 0
+    ) {
+      return null;
+    }
+    let scale = target / Math.min(width, height);
+    if (Math.max(width, height) * scale > maximum) {
+      scale = maximum / Math.max(width, height);
+      width = roundTiesToEven(width * scale);
+      height = roundTiesToEven(height * scale);
+    } else if (width <= height) {
+      height = Math.floor((target * height) / width);
+      width = target;
+    } else {
+      width = Math.floor((target * width) / height);
+      height = target;
+    }
+    width -= width % 16;
+    height -= height % 16;
+  }
+  return { width, height };
+}
+
 export type GenerationField = keyof GenerationFormValues | "dimensions";
 export interface GenerationDraft {
   values: Partial<GenerationFormValues>;

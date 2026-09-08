@@ -48,7 +48,11 @@ function job(overrides: Partial<Job> = {}): Job {
         anatomy_review: false,
         loras: [],
       },
-      output: { subdir: "api" },
+      output: {
+        subdir: "api",
+        width: 4096,
+        height: 4096,
+      },
     },
     attempts: 1,
     created_at: "2026-01-01T00:00:00Z",
@@ -128,10 +132,40 @@ describe("QueuePanel", () => {
     expect(html).toContain('aria-expanded="false"');
     // The row leads with the generated-image facts; the prompt is detail only.
     expect(html).toContain("12 steps");
+    expect(html).toContain("4096×4096");
+    expect(html).not.toContain("2048×2048");
     expect(html).not.toContain("a quiet street at dawn");
     expect(html).toContain('class="sr-only">Succeeded');
     expect(html).not.toContain("job-card");
     expect(html).not.toContain("count-pill");
+  });
+
+  it("distinguishes the delivered image from its base render size", async () => {
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[job()]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+
+    expect(harness.container.textContent).toContain("Output size4096 × 4096");
+    expect(harness.container.textContent).toContain("Base render2048 × 2048");
+    harness.unmount();
+    load.mockRestore();
   });
 
   it("keeps the counts inside the filter control", () => {

@@ -213,6 +213,8 @@ export interface EffectiveJob {
   output: {
     subdir: string;
     format?: OutputFormat;
+    width?: number;
+    height?: number;
   };
 }
 

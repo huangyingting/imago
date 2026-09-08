@@ -53,6 +53,7 @@ import {
   SCHEDULERS,
   SAMPLERS,
   clampSteps,
+  expectedOutputSize,
   generationFormFromEnhancement,
   type GenerationErrors,
   type GenerationDraft,
@@ -449,48 +450,6 @@ function mergeIdentityReferences(
  * selector and off-catalogue remixes. */
 function sizeKey(width: number | string, height: number | string) {
   return `${width}x${height}`;
-}
-
-function finalOutputSize(
-  values: GenerationFormValues,
-): { width: number; height: number } | null {
-  let width = Number(values.width);
-  let height = Number(values.height);
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
-    return null;
-  }
-  if (values.tiledRedrawEnabled) {
-    const factor = Number(values.tiledRedrawUpscaleBy);
-    if (!Number.isFinite(factor) || factor <= 0) return null;
-    width = Math.round((width * factor) / 8) * 8;
-    height = Math.round((height * factor) / 8) * 8;
-  }
-  if (values.seedvr2Enabled) {
-    const target = Number(values.seedvr2Resolution);
-    const maximum = Number(values.seedvr2MaxResolution);
-    if (
-      !Number.isFinite(target) ||
-      !Number.isFinite(maximum) ||
-      target <= 0 ||
-      maximum <= 0
-    ) {
-      return null;
-    }
-    let scale = target / Math.min(width, height);
-    if (Math.max(width, height) * scale > maximum) {
-      scale = maximum / Math.max(width, height);
-    }
-    width = Math.round(width * scale);
-    height = Math.round(height * scale);
-    width -= width % 16;
-    height -= height % 16;
-  }
-  return { width, height };
 }
 
 function matchingSize(
@@ -2495,7 +2454,7 @@ function CreateViewComponent({
     (attempted && identityEnabled && !identityInputs.subject.reference
       ? c("Choose a clear subject image for Identity Edit.")
       : null);
-  const finalSize = finalOutputSize(values);
+  const finalSize = expectedOutputSize(values);
   const upscaleSummary = `${
     selectedSize?.ratio ?? c("Custom")
   } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${

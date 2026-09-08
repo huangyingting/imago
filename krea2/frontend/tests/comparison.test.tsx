@@ -843,6 +843,13 @@ describe("CompareView", () => {
     expect(harness.container.textContent).toContain(
       "Only the target changes",
     );
+    const caption = harness.container.querySelector(
+      ".comparison-grid__caption",
+    );
+    expect(caption?.textContent).toContain("euler/beta");
+    expect(caption?.textContent).not.toContain(scenario.purpose);
+    expect(caption?.textContent).not.toContain(run.profile?.label);
+    expect(caption?.textContent).not.toContain(run.cases[0]?.seed);
 
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>(
