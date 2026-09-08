@@ -283,6 +283,9 @@ describe("ImageDetailDrawer", () => {
     expect(close?.closest(".image-detail__navigation")).toBe(
       footer?.querySelector(".image-detail__navigation"),
     );
+    expect(close).toBe(
+      footer?.querySelector(".image-detail__navigation")?.lastElementChild,
+    );
     expect(footer?.lastElementChild).toBe(
       footer?.querySelector(".image-detail__navigation"),
     );
