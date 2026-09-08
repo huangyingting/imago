@@ -45,4 +45,28 @@ describe("shared theme styles", () => {
       /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*animation-duration:\s*0\.001ms\s*!important/,
     );
   });
+
+  it("centers every comparison viewer information component", () => {
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__content\s*\{[^}]*justify-items:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__content header\s*\{[^}]*justify-items:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__mode-switch\s*\{[^}]*justify-self:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__meta\s*\{[^}]*justify-content:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__prompt\s*\{[^}]*text-align:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__content footer\s*\{[^}]*justify-content:\s*center/s,
+    );
+    expect(styles).not.toMatch(
+      /@container comparison-viewer-info \(max-height: 190px\) and \(min-width: 720px\)/,
+    );
+  });
 });
