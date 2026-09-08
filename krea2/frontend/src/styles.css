@@ -5558,6 +5558,7 @@ textarea {
   height: 100%;
   min-width: 0;
   min-height: 0;
+  animation: none;
 }
 
 .comparison {
@@ -6133,6 +6134,7 @@ textarea {
   background: #0b0c0e;
   border: 0;
   border-radius: 0;
+  contain: layout paint style;
 }
 
 .comparison-grid__image,

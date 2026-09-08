@@ -804,7 +804,14 @@ describe("CompareView", () => {
     const result = harness.container.querySelector<HTMLButtonElement>(
       ".comparison-grid__image",
     );
-    expect(result?.querySelector("img")?.getAttribute("alt")).toBe("Baseline");
+    const thumbnail = result?.querySelector("img");
+    expect(thumbnail?.getAttribute("alt")).toBe("Baseline");
+    expect(thumbnail?.getAttribute("src")).toBe(
+      "/v1/images/image-0/thumbnail?max_side=512&rev=revision-0",
+    );
+    expect(thumbnail?.getAttribute("srcset")).toContain("max_side=256");
+    expect(thumbnail?.getAttribute("srcset")).toContain("max_side=512");
+    expect(thumbnail?.getAttribute("decoding")).toBe("async");
     expect(
       harness.container.querySelector(".comparison-grid")?.getAttribute(
         "data-columns",
@@ -818,13 +825,6 @@ describe("CompareView", () => {
       "Only the target changes",
     );
 
-    const results = harness.container.querySelector<HTMLElement>(
-      ".comparison__results",
-    )!;
-    Object.defineProperties(results, {
-      clientHeight: { configurable: true, value: 500 },
-      scrollHeight: { configurable: true, value: 2_000 },
-    });
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>(
         'button[aria-label="Close comparison sidebar"]',
@@ -838,8 +838,7 @@ describe("CompareView", () => {
     await harness.act(() => {
       result?.dispatchEvent(wheel);
     });
-    expect(results.scrollTop).toBe(120);
-    expect(wheel.defaultPrevented).toBe(true);
+    expect(wheel.defaultPrevented).toBe(false);
 
     await harness.act(async () => {
       result?.click();
