@@ -16,7 +16,6 @@ import {
   RotateCcw,
   Search,
   Settings2,
-  LayoutGrid,
   Trash2,
   X,
 } from "lucide-react";
@@ -668,34 +667,19 @@ function FullscreenResult({
           <aside className="comparison-image-viewer__info">
             <div className="comparison-image-viewer__content">
               {caseResults.length > 1 && (
-                <div
-                  className="segmented segmented--tight comparison-image-viewer__mode"
-                  role="group"
+                <button
+                  type="button"
+                  className="comparison-image-viewer__mode-switch"
+                  role="switch"
+                  aria-checked={mode === "group"}
                   aria-label={t("Viewer mode")}
+                  onClick={() =>
+                    setMode(mode === "single" ? "group" : "single")
+                  }
                 >
-                  <button
-                    type="button"
-                    className={`segmented__option ${
-                      mode === "single" ? "is-active" : ""
-                    }`}
-                    aria-pressed={mode === "single"}
-                    onClick={() => setMode("single")}
-                  >
-                    <ImageIcon size={14} aria-hidden="true" />
-                    <span>{t("Single image")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`segmented__option ${
-                      mode === "group" ? "is-active" : ""
-                    }`}
-                    aria-pressed={mode === "group"}
-                    onClick={() => setMode("group")}
-                  >
-                    <LayoutGrid size={14} aria-hidden="true" />
-                    <span>{t("Image group")}</span>
-                  </button>
-                </div>
+                  <span>{t("Single image")}</span>
+                  <span>{t("Image group")}</span>
+                </button>
               )}
               <header>
                 <span className="comparison-image-viewer__index">
@@ -721,10 +705,18 @@ function FullscreenResult({
                 {item.prompt.prompt}
               </p>
               <footer>
-                {navigationTotal > 1 && stepButton(
-                  "previous",
-                  "comparison-image-viewer__info-step",
-                )}
+                <div className="comparison-image-viewer__paging">
+                  {navigationTotal > 1 &&
+                    stepButton(
+                      "previous",
+                      "comparison-image-viewer__info-step",
+                    )}
+                  {navigationTotal > 1 &&
+                    stepButton(
+                      "next",
+                      "comparison-image-viewer__info-step",
+                    )}
+                </div>
                 <button
                   ref={closeRef}
                   type="button"
@@ -735,10 +727,6 @@ function FullscreenResult({
                   <X size={16} aria-hidden="true" />
                   <span>{t("Close")}</span>
                 </button>
-                {navigationTotal > 1 && stepButton(
-                  "next",
-                  "comparison-image-viewer__info-step",
-                )}
               </footer>
             </div>
           </aside>
