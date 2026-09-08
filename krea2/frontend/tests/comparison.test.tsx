@@ -971,6 +971,12 @@ describe("CompareView", () => {
       )?.getAttribute("src"),
     ).toBe("/v1/images/image-0/file");
     expect(
+      imageDialog?.querySelector<HTMLImageElement>("img")?.getAttribute("width"),
+    ).toBe("1024");
+    expect(
+      imageDialog?.querySelector<HTMLImageElement>("img")?.getAttribute("height"),
+    ).toBe("1024");
+    expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(2);
     expect(
