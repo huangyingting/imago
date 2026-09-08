@@ -80,6 +80,30 @@ const detailTarget: ComparisonLoraTarget = {
   },
 };
 
+const sensitiveTarget: ComparisonLoraTarget = {
+  ...target,
+  id: "adult/detail__v1.0.0.safetensors",
+  item_id: "adult-detail",
+  label: "Adult detail",
+  native_label: "成人细节",
+  collection_id: "adult",
+  collection_label: "Adult",
+  category: "human-control",
+  sensitive: true,
+  evaluation: {
+    ...target.evaluation,
+    profile: {
+      ...target.evaluation.profile!,
+      id: "adult.detail@1",
+      label: "Adult detail",
+      native_label: "成人细节",
+      category: "human-control",
+      supports_sensitive: true,
+      requires_sensitive: true,
+    },
+  },
+};
+
 const scenario = {
   id: "portrait.contemporary-headshot@1",
   label: "Contemporary headshot",
@@ -363,6 +387,56 @@ describe("CompareView", () => {
       include_sensitive: false,
       preview_fingerprint: "preview-fingerprint",
     });
+    harness.unmount();
+  });
+
+  it("does not carry forced adult permission to a different target", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: {
+        ...options,
+        loras: [target, sensitiveTarget],
+      },
+      runs: [],
+    });
+    const previewComparison = vi.spyOn(api, "previewComparison")
+      .mockResolvedValue({ preview });
+    const harness = await mount();
+    await openControls(harness);
+
+    await harness.act(async () => {
+      document.querySelector<HTMLButtonElement>("#comparison-target-lora")
+        ?.click();
+    });
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.includes("Adult detail"))
+        ?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    const adultToggle = [
+      ...document.querySelectorAll<HTMLLabelElement>("label"),
+    ].find((item) =>
+      item.textContent?.includes("Include adult evaluations")
+    )?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(adultToggle?.checked).toBe(true);
+    expect(adultToggle?.disabled).toBe(true);
+
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLButtonElement>(
+        ".comparison-planner__kind button",
+      )].find((item) => item.textContent?.includes("Models"))?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+
+    expect(
+      previewComparison.mock.calls.at(-1)?.[0],
+    ).toMatchObject({
+      kind: "model",
+      include_sensitive: false,
+    });
+    expect(adultToggle?.checked).toBe(false);
+    expect(adultToggle?.disabled).toBe(false);
+    expect(button(harness, "Queue comparison")?.disabled).toBe(false);
     harness.unmount();
   });
 

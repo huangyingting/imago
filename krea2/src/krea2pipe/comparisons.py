@@ -880,11 +880,13 @@ def plan_comparison(
             required_concepts=required_concepts,
         )
         base_prompt = prompt["prompt"]
-        flat_triggers = [
-            trigger
-            for group in trigger_groups
-            for trigger in group
-        ]
+        flat_triggers = list(
+            dict.fromkeys(
+                trigger
+                for group in trigger_groups
+                for trigger in group
+            )
+        )
         trigger_payload = [
             {
                 "lora_id": target["id"],
@@ -989,10 +991,15 @@ def plan_comparison(
                 f"{variant_index + 1:02d}-{_variant_slug(spec['label'])}"
             )
             active_count = spec["active_count"]
+            active_triggers = {
+                trigger
+                for group in trigger_groups[:active_count]
+                for trigger in group
+            }
             inactive_triggers = [
                 trigger
-                for group in trigger_groups[active_count:]
-                for trigger in group
+                for trigger in flat_triggers
+                if trigger not in active_triggers
             ]
             request = {
                 "prompt": (
@@ -1281,18 +1288,6 @@ class ComparisonStore:
                 """,
                 (run["id"], run["created_at"], run_json),
             )
-            target.execute(
-                """
-                DELETE FROM comparison_runs
-                WHERE sequence NOT IN (
-                    SELECT sequence
-                    FROM comparison_runs
-                    ORDER BY sequence DESC
-                    LIMIT ?
-                )
-                """,
-                (MAX_COMPARISON_RUNS,),
-            )
             if owns_connection:
                 target.commit()
         except sqlite3.IntegrityError as exc:
@@ -1374,6 +1369,43 @@ class ComparisonStore:
                 (run_id,),
             )
         return self._copy(run)
+
+    def retention_candidates(
+        self,
+        active_job_ids: set[str],
+        *,
+        limit: int = MAX_COMPARISON_RUNS,
+    ) -> list[str]:
+        """Return oldest terminal runs that exceed the history limit."""
+
+        if limit < 1:
+            raise ValueError("comparison retention limit must be positive")
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT run_json
+                FROM comparison_runs
+                ORDER BY sequence DESC
+                """
+            ).fetchall()
+        excess = max(0, len(rows) - limit)
+        candidates: list[str] = []
+        for row in reversed(rows):
+            if len(candidates) >= excess:
+                break
+            run = self._decode(row[0])
+            run_job_ids = {
+                variant["job_id"]
+                for case in run.get("cases", [])
+                if isinstance(case, dict)
+                for variant in case.get("variants", [])
+                if isinstance(variant, dict)
+                and isinstance(variant.get("job_id"), str)
+            }
+            if run_job_ids & active_job_ids:
+                continue
+            candidates.append(run["id"])
+        return candidates
 
     def list_recent(self, limit: int = 20) -> list[dict[str, Any]]:
         if not 1 <= limit <= 100:

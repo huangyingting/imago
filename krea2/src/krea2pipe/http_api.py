@@ -1818,6 +1818,7 @@ class HttpApiServer:
         self.status.set_observer(self._publish_status)
         if self.submitted_jobs is not None:
             self.submitted_jobs.set_change_callback(self._publish_job)
+            self._prune_comparison_runs()
         handler = self._handler_type()
         self._server = server_type((self.host, self.port), handler)
         self._server.daemon_threads = True
@@ -1870,6 +1871,8 @@ class HttpApiServer:
             except Exception:  # pragma: no cover - counts are advisory
                 logger.debug("job counts unavailable for event", exc_info=True)
         self.events.publish("jobs", payload)
+        if event in {"succeeded", "failed", "cancelled"}:
+            self._prune_comparison_runs()
 
     def _select_default_recipe(
         self,
@@ -2092,6 +2095,77 @@ class HttpApiServer:
             return payload
 
         return {**comparison_summary(payload), "progress": progress}
+
+    def _delete_comparison_output(self, run_id: str) -> bool:
+        if self.job_config is None:
+            raise OSError("comparison generation is not enabled")
+        if (
+            comparison_run_id_from_subdir(
+                f"{COMPARISON_OUTPUT_DIRECTORY}/{run_id}"
+            )
+            != run_id
+        ):
+            raise OSError("invalid comparison run ID")
+        comparison_root = (
+            Path(self.job_config.job_output_dir).expanduser().resolve()
+            / COMPARISON_OUTPUT_DIRECTORY
+        )
+        if comparison_root.is_symlink():
+            raise OSError(
+                "comparison output directory must not be a symlink"
+            )
+        run_directory = comparison_root / run_id
+        if run_directory.is_symlink():
+            raise OSError(
+                "comparison run directory must not be a symlink"
+            )
+        if run_directory.resolve().parent != comparison_root.resolve():
+            raise OSError("comparison output directory is outside its root")
+        if not run_directory.exists():
+            return False
+        if not run_directory.is_dir():
+            raise OSError("comparison output path is not a directory")
+        shutil.rmtree(run_directory)
+        return True
+
+    def _prune_comparison_runs(self) -> None:
+        if self.submitted_jobs is None or self.job_config is None:
+            return
+        try:
+            candidates = self.comparisons.retention_candidates(
+                self.submitted_jobs.active_job_ids()
+            )
+        except (OSError, sqlite3.DatabaseError):
+            logger.exception("comparison retention scan failed")
+            return
+        catalog_changed = False
+        for run_id in candidates:
+            try:
+                run = self.comparisons.get(run_id)
+                run_job_ids = {
+                    variant["job_id"]
+                    for case in run.get("cases", [])
+                    if isinstance(case, dict)
+                    for variant in case.get("variants", [])
+                    if isinstance(variant, dict)
+                    and isinstance(variant.get("job_id"), str)
+                }
+                if run_job_ids & self.submitted_jobs.active_job_ids():
+                    continue
+                catalog_changed = (
+                    self._delete_comparison_output(run_id)
+                    or catalog_changed
+                )
+                self.comparisons.delete(run_id)
+            except ComparisonNotFoundError:
+                continue
+            except (OSError, sqlite3.DatabaseError):
+                logger.exception(
+                    "comparison retention cleanup failed for %s",
+                    run_id,
+                )
+        if catalog_changed:
+            self.catalog.invalidate()
 
     def _backfill_thumbnails(self) -> None:
         try:
@@ -3158,17 +3232,32 @@ class HttpApiServer:
                         "clearing jobs requires state=queued",
                     )
                     return
-                cleared = submitted_jobs.cancel_queued()
+                cancelled = submitted_jobs.cancel_queued_jobs()
+                cleared = len(cancelled)
                 counts = submitted_jobs.counts()
                 if cleared:
+                    comparison_ids = sorted(
+                        {
+                            run_id
+                            for job in cancelled
+                            if (
+                                run_id := comparison_run_id_from_subdir(
+                                    job.output_subdir
+                                )
+                            )
+                            is not None
+                        }
+                    )
                     events.publish(
                         "jobs",
                         {
                             "event": "cleared",
                             "cleared": cleared,
                             "counts": counts,
+                            "comparison_ids": comparison_ids,
                         },
                     )
+                    api._prune_comparison_runs()
                 self._json(
                     HTTPStatus.OK,
                     {"cleared": cleared, "counts": counts},
@@ -3224,23 +3313,7 @@ class HttpApiServer:
                                 "an active comparison cannot be deleted",
                             )
                             return
-                        comparison_root = (
-                            Path(job_config.job_output_dir)
-                            .expanduser()
-                            .resolve()
-                            / COMPARISON_OUTPUT_DIRECTORY
-                        )
-                        run_directory = comparison_root / parts[2]
-                        if run_directory.is_symlink():
-                            raise OSError(
-                                "comparison output directory must not be a symlink"
-                            )
-                        if run_directory.exists():
-                            if not run_directory.is_dir():
-                                raise OSError(
-                                    "comparison output path is not a directory"
-                                )
-                            shutil.rmtree(run_directory)
+                        api._delete_comparison_output(parts[2])
                         comparisons.delete(parts[2])
                         catalog.invalidate()
                     except (OSError, sqlite3.DatabaseError):
@@ -3656,6 +3729,7 @@ class HttpApiServer:
                         raise RuntimeError(
                             "comparison plan was not persisted"
                         )
+                    api._prune_comparison_runs()
                     self._json(
                         HTTPStatus.ACCEPTED,
                         {

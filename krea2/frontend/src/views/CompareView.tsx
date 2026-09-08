@@ -315,7 +315,7 @@ export function CompareView({
   const [scheduler, setScheduler] = useState<Scheduler>("beta");
   const [size, setSize] = useState<1024 | 2048>(1024);
   const [steps, setSteps] = useState(8);
-  const [includeSensitive, setIncludeSensitive] = useState(false);
+  const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
   const [customStrength, setCustomStrength] = useState(false);
   const [strength, setStrength] = useState(1);
 
@@ -508,15 +508,11 @@ export function CompareView({
     );
   }, [availableStackTargets]);
 
-  useEffect(() => {
-    if (
-      selectedTargets.some((target) =>
-        target.sensitive || target.evaluation.profile?.requires_sensitive
-      )
-    ) {
-      setIncludeSensitive(true);
-    }
-  }, [selectedTargets]);
+  const sensitiveRequired = kind === "lora"
+    && selectedTargets.some((target) =>
+      target.sensitive || target.evaluation.profile?.requires_sensitive
+    );
+  const includeSensitive = sensitiveRequired || sensitiveOptIn;
 
   const draft = useMemo<ComparisonSubmission | null>(() => {
     if (
@@ -610,21 +606,6 @@ export function CompareView({
   const selectTargetLora = (value: string) => {
     setTargetLora(value);
     const target = options?.loras.find((item) => item.id === value);
-    if (
-      target?.sensitive
-      || target?.evaluation.profile?.requires_sensitive
-      || additionalLoras.some((selection) =>
-        {
-          const item = options?.loras.find(
-            (candidate) => candidate.id === selection.id,
-          );
-          return item?.sensitive
-            || item?.evaluation.profile?.requires_sensitive;
-        }
-      )
-    ) {
-      setIncludeSensitive(true);
-    }
     if (target) setStrength(target.default_strength);
     const protocols = target?.evaluation.profile?.protocols;
     if (protocols && !protocols.includes(protocol)) {
@@ -644,9 +625,6 @@ export function CompareView({
         strength: target.default_strength,
       },
     ]);
-    if (target.sensitive || target.evaluation.profile?.requires_sensitive) {
-      setIncludeSensitive(true);
-    }
   };
 
   const updateStackStrength = (id: string, value: number) => {
@@ -718,7 +696,13 @@ export function CompareView({
     setSize(run.width === 2048 && run.height === 2048 ? 2048 : 1024);
     setSteps(run.steps);
     setOverrideSampling(false);
-    setIncludeSensitive(run.include_sensitive);
+    const runRequiresSensitive = run.kind === "lora"
+      && run.target_loras.some((target) =>
+        target.sensitive || target.evaluation.profile?.requires_sensitive
+      );
+    setSensitiveOptIn(
+      run.include_sensitive && !runRequiresSensitive,
+    );
     setRunMenuOpen(false);
     setControlsOpen(true);
   };
@@ -867,9 +851,10 @@ export function CompareView({
     && previewDraftKey === draftKey
     && !previewError
     && (
-      !selectedTargets.some((target) =>
-        target.sensitive || target.evaluation.profile?.requires_sensitive
-      )
+      kind === "model"
+      || !selectedTargets.some((target) =>
+          target.sensitive || target.evaluation.profile?.requires_sensitive
+        )
       || includeSensitive
     )
     && (
@@ -1016,18 +1001,7 @@ export function CompareView({
                     type="button"
                     className={`segmented__option ${kind === value ? "is-active" : ""}`}
                     aria-pressed={kind === value}
-                    onClick={() => {
-                      setKind(value);
-                      if (
-                        value === "lora"
-                        && selectedTargets.some((target) =>
-                          target.sensitive
-                          || target.evaluation.profile?.requires_sensitive
-                        )
-                      ) {
-                        setIncludeSensitive(true);
-                      }
-                    }}
+                    onClick={() => setKind(value)}
                     key={value}
                   >
                     {value === "lora" ? t("LoRA") : t("Models")}
@@ -1379,17 +1353,10 @@ export function CompareView({
                     <input
                       type="checkbox"
                       checked={includeSensitive}
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        if (
-                          selectedTargets.some((target) =>
-                            target.sensitive
-                            || target.evaluation.profile?.requires_sensitive
-                          )
-                          && !checked
-                        ) return;
-                        setIncludeSensitive(checked);
-                      }}
+                      disabled={sensitiveRequired}
+                      onChange={(event) =>
+                        setSensitiveOptIn(event.target.checked)
+                      }
                     />
                     <span>{t("Include adult evaluations")}</span>
                   </label>

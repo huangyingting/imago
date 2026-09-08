@@ -29,6 +29,7 @@ from safetensors.torch import save_file
 from krea2pipe import favorites as favorites_module
 from krea2pipe import http_api, metadata
 from krea2pipe.cli import build_config_parser
+from krea2pipe.comparisons import MAX_COMPARISON_RUNS
 from krea2pipe.config import config_options, render_config_template
 from krea2pipe.http_api import (
     HttpApiServer,
@@ -1622,6 +1623,119 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
     assert persisted is None
 
 
+def test_http_api_retention_removes_terminal_comparison_outputs(tmp_path):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    output = tmp_path / "output"
+    job_output = tmp_path / "job-output"
+    catalog = ImageCatalog(output, state)
+    config = WorkflowConfig(
+        output_dir=str(output),
+        job_output_dir=str(job_output),
+        model_root=str(tmp_path / "models"),
+    )
+
+    with SubmittedJobQueue(state) as jobs:
+        server = HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+        )
+        for index in range(MAX_COMPARISON_RUNS + 1):
+            server.comparisons.create(
+                {
+                    "schema": 1,
+                    "id": f"{index:032x}",
+                    "name": f"Comparison {index}",
+                    "created_at": f"2026-01-01T00:00:{index:03d}Z",
+                    "cases": [],
+                }
+            )
+        oldest_directory = job_output / "comparisons" / f"{0:032x}"
+        oldest_directory.mkdir(parents=True)
+        (oldest_directory / "result.webp").write_bytes(b"result")
+
+        with server:
+            with sqlite3.connect(jobs.path) as connection:
+                retained = connection.execute(
+                    "SELECT COUNT(*) FROM comparison_runs"
+                ).fetchone()[0]
+            assert retained == MAX_COMPARISON_RUNS
+            assert all(
+                item["id"] != f"{0:032x}"
+                for item in server.comparisons.list_recent(limit=100)
+            )
+            assert not oldest_directory.exists()
+
+
+def test_http_api_retention_rechecks_active_candidate_before_deletion(
+    tmp_path,
+    monkeypatch,
+):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    output = tmp_path / "output"
+    job_output = tmp_path / "job-output"
+    catalog = ImageCatalog(output, state)
+    config = WorkflowConfig(
+        output_dir=str(output),
+        job_output_dir=str(job_output),
+        model_root=str(tmp_path / "models"),
+    )
+    run_id = "0123456789abcdef0123456789abcdef"
+
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+        ) as server,
+    ):
+        job = jobs.submit_many(
+            [
+                {
+                    "prompt": "active comparison",
+                    "output": {
+                        "subdir": f"comparisons/{run_id}/case/result",
+                    },
+                }
+            ],
+            config,
+            allow_reserved_output=True,
+        )[0]
+        server.comparisons.create(
+            {
+                "schema": 1,
+                "id": run_id,
+                "name": "Active comparison",
+                "created_at": "2026-01-01T00:00:00Z",
+                "cases": [
+                    {"variants": [{"job_id": job.job_id}]}
+                ],
+            }
+        )
+        run_directory = job_output / "comparisons" / run_id
+        run_directory.mkdir(parents=True)
+        (run_directory / "partial.webp").write_bytes(b"partial")
+        monkeypatch.setattr(
+            server.comparisons,
+            "retention_candidates",
+            lambda _active: [run_id],
+        )
+
+        server._prune_comparison_runs()
+
+        assert server.comparisons.get(run_id)["id"] == run_id
+        assert run_directory.is_dir()
+
+
 def test_http_api_prepares_and_queues_identity_references(tmp_path):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
@@ -3176,8 +3290,20 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
         base = f"http://{host}:{port}"
         jobs.submit("running prompt")
         jobs.claim_next()
-        jobs.submit("waiting one")
-        jobs.submit("waiting two")
+        run_id = "0123456789abcdef0123456789abcdef"
+        jobs.submit_many(
+            [
+                {
+                    "prompt": "waiting one",
+                    "output": {
+                        "subdir": f"comparisons/{run_id}/case/result",
+                    },
+                },
+                "waiting two",
+            ],
+            WorkflowConfig(),
+            allow_reserved_output=True,
+        )
 
         for query in ("", "?state=failed", "?unknown=true"):
             code, _content_type, body = _request(
@@ -3188,11 +3314,13 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
             assert code == HTTPStatus.BAD_REQUEST
             assert json.loads(body)["error"]["code"] == "invalid_request"
 
-        code, _content_type, body = _request(
-            base,
-            "/v1/jobs?state=queued",
-            method="DELETE",
-        )
+        with server.events.subscribe() as changes:
+            code, _content_type, body = _request(
+                base,
+                "/v1/jobs?state=queued",
+                method="DELETE",
+            )
+            event = changes.drain(1)[0]
         assert code == HTTPStatus.OK
         payload = json.loads(body)
         assert payload["cleared"] == 2
@@ -3202,6 +3330,9 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
             "succeeded": 0,
             "failed": 0,
         }
+        assert event.type == "jobs"
+        assert event.data["event"] == "cleared"
+        assert event.data["comparison_ids"] == [run_id]
 
         code, _content_type, body = _request(
             base,

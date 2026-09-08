@@ -1927,14 +1927,36 @@ class SubmittedJobQueue:
         Running work is left alone: the queue only owns what has not yet
         been claimed.
         """
+        return len(self.cancel_queued_jobs())
+
+    def cancel_queued_jobs(self) -> tuple[SubmittedJob, ...]:
+        """Clear the backlog and return immutable snapshots of dropped jobs."""
+
         with self._lock, self._db:
-            cursor = self._db.execute(
+            rows = self._db.execute(
+                "SELECT * FROM submitted_jobs WHERE state = 'queued'"
+            ).fetchall()
+            self._db.execute(
                 "DELETE FROM submitted_jobs WHERE state = 'queued'"
             )
-            removed = max(cursor.rowcount, 0)
             self._sync_available_locked()
+        jobs = tuple(self._record(row) for row in rows)
+        removed = len(jobs)
         self._counts_changed(removed, queued=-removed)
-        return removed
+        return jobs
+
+    def active_job_ids(self) -> set[str]:
+        """Return IDs of jobs that still own or await execution."""
+
+        with self._lock:
+            rows = self._db.execute(
+                """
+                SELECT job_id
+                FROM submitted_jobs
+                WHERE state IN ('queued', 'running')
+                """
+            ).fetchall()
+        return {str(row["job_id"]) for row in rows}
 
     def claim_next(self) -> SubmittedJob | None:
         with self._lock:
