@@ -19,7 +19,7 @@ patched target counts, timings, and image-difference metrics.
 ## Styles
 
 The original style probe covered 10 candidates and produced 10 comparison
-grids. The current catalog retains eight of them. Styles use Euler/beta at
+grids. The current catalog retains seven of them. Styles use Euler/beta at
 eight steps unless creator guidance specifies otherwise:
 
 - Illustrator uses Heun++ 2 with SGM Uniform at 10 steps.
@@ -31,7 +31,6 @@ justify their degradation; it does not mean the file failed to load.
 
 | Style | Conservative tested value |
 | --- | ---: |
-| Adjust details and photorealism | -0.5 |
 | Atmospheric photography | +0.5 |
 | Commercial photography | +0.6 |
 | Detailer | -1 |
@@ -44,12 +43,11 @@ justify their degradation; it does not mean the file failed to load.
 
 Detailer and Realistic are retained in this table as historical probe results,
 but were removed from the active catalog after the dedicated overlap suite.
-That suite compared adapter-off, Detail, Adjust details and photorealism,
-Detailer, Realistic, and Skin detail at fixed seeds for CGI correction,
-general scene detail, and natural skin texture. Adjust details and
-photorealism won all three reviews. Detail and Skin detail remain active
-because they provide distinct bidirectional image control and targeted human
-skin control rather than another general realism style.
+That suite also tested Adjust details and photorealism at fixed seeds for CGI
+correction, general scene detail, and natural skin texture. It was later
+removed after continued use showed no useful contribution. Detail and Skin
+detail remain active because they provide distinct bidirectional image control
+and targeted human skin control rather than another general realism style.
 
 Voyespy also has a dedicated follow-up suite. It compares adapter-off, `0.5`,
 `1.0`, and `1.5` independently for each of the nine complete creator-provided

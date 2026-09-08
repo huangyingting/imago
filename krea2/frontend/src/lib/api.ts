@@ -263,7 +263,7 @@ export const api = {
   },
 
   comparisons(signal?: AbortSignal): Promise<ComparisonsResponse> {
-    return requestJson("/v1/comparisons", { signal });
+    return requestJson("/v1/comparisons?limit=100", { signal });
   },
 
   comparison(

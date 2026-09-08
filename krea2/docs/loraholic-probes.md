@@ -116,6 +116,6 @@ ranges remain in the metadata sidecars, while any narrower recommendation
 derived from this run is labeled as local probe guidance.
 
 Realistic was removed from the active catalog after a later same-seed overlap
-suite selected Adjust details and photorealism for CGI correction, general
-scene detail, and natural skin texture. Its row remains only to identify the
-retained historical comparison.
+suite. The suite's temporary winner, Adjust details and photorealism, was later
+removed after continued use found no useful contribution. This row remains
+only to identify the retained historical comparison.

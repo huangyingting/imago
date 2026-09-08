@@ -25,22 +25,58 @@ interface Anchor {
   replacement: number;
 }
 
+function breakPadding(count: number, columns: number, breakAfter: number) {
+  if (breakAfter <= 0 || breakAfter >= count) return 0;
+  return (columns - (breakAfter % columns)) % columns;
+}
+
+function visualIndex(index: number, breakAfter: number, padding: number) {
+  return index >= breakAfter ? index + padding : index;
+}
+
+function physicalIndex(
+  visual: number,
+  count: number,
+  breakAfter: number,
+  padding: number,
+  direction = 1,
+) {
+  if (visual < breakAfter) return Math.max(0, visual);
+  if (visual < breakAfter + padding) {
+    return direction < 0
+      ? Math.max(0, breakAfter - 1)
+      : Math.min(count - 1, breakAfter);
+  }
+  return Math.min(count - 1, Math.max(0, visual - padding));
+}
+
 function captureAnchor(
   items: readonly Item[],
   geometry: Geometry,
   replacement: number,
+  breakAfter: number,
   preferredId?: string,
 ): Anchor | null {
   const { columns, stride, top } = geometry;
+  const padding = breakPadding(items.length, columns, breakAfter);
   const scroll = window.scrollY;
-  const row = Math.min(Math.max(0, Math.ceil(items.length / columns) - 1),
+  const row = Math.min(
+    Math.max(0, Math.ceil((items.length + padding) / columns) - 1),
     Math.max(0, Math.floor((scroll - top) / stride)));
   const preferred = preferredId ? items.findIndex((item) => item.id === preferredId) : -1;
-  const index = preferred >= 0 ? preferred : row * columns;
+  const index = preferred >= 0
+    ? preferred
+    : physicalIndex(
+        row * columns,
+        items.length,
+        breakAfter,
+        padding,
+      );
   const item = items[index];
   return item ? {
     id: item.id, index, scroll, top, items, replacement,
-    offset: scroll - top - Math.floor(index / columns) * stride,
+    offset: scroll - top -
+      Math.floor(visualIndex(index, breakAfter, padding) / columns) * stride,
   } : null;
 }
 
@@ -83,6 +119,7 @@ export function useGalleryWindow(
   items: readonly Item[],
   density: string,
   replacement = 0,
+  breakAfter = 0,
 ) {
   const [grid, setGrid] = useState<HTMLElement | null>(null);
   const [geometry, setGeometry] = useState<Geometry>({
@@ -93,6 +130,8 @@ export function useGalleryWindow(
   itemsRef.current = items;
   const replacementRef = useRef(replacement);
   replacementRef.current = replacement;
+  const breakAfterRef = useRef(breakAfter);
+  breakAfterRef.current = breakAfter;
   const anchorRef = useRef<Anchor | null>(null);
   const pendingRestoreRef = useRef<{
     geometry: Geometry;
@@ -121,6 +160,7 @@ export function useGalleryWindow(
     const layoutChanged = columns !== previous.columns ||
       stride !== previous.stride || gap !== previous.gap || top !== previous.top;
     const anchor = anchorRef.current;
+    const padding = breakPadding(listed.length, columns, breakAfterRef.current);
     let scroll = window.scrollY;
     let preferredId: string | undefined;
     const restoring = Boolean(anchor && anchor.scroll > anchor.top &&
@@ -129,10 +169,17 @@ export function useGalleryWindow(
       preferredId = survivingAnchor(anchor, listed, replacementRef.current);
       const index = listed.findIndex((item) => item.id === preferredId);
       scroll = Math.max(0, index < 0 ? top :
-        top + Math.floor(index / columns) * stride + anchor.offset);
+        top + Math.floor(
+          visualIndex(index, breakAfterRef.current, padding) / columns,
+        ) * stride + anchor.offset);
     }
     const { first, last } = galleryRowWindow(
-      listed.length, columns, stride, top, scroll, window.innerHeight,
+      listed.length + padding,
+      columns,
+      stride,
+      top,
+      scroll,
+      window.innerHeight,
     );
     const next = { columns, stride, gap, top, first, last };
     if (restoring) {
@@ -147,13 +194,18 @@ export function useGalleryWindow(
         current[key as keyof Geometry] === next[key as keyof Geometry])
         ? current : next);
     if (!anchor || anchor.scroll !== scroll || anchor.items !== listed) {
-      anchorRef.current = captureAnchor(listed, next, replacementRef.current);
+      anchorRef.current = captureAnchor(
+        listed,
+        next,
+        replacementRef.current,
+        breakAfterRef.current,
+      );
     }
   }, [grid]);
 
   useLayoutEffect(() => {
     measure(true);
-  }, [items, density, replacement, measure]);
+  }, [breakAfter, density, items, replacement, measure]);
 
   useLayoutEffect(() => {
     geometryRef.current = geometry;
@@ -166,6 +218,7 @@ export function useGalleryWindow(
     const restored = Math.abs(pending.scroll - window.scrollY) <= 1;
     anchorRef.current = captureAnchor(
       itemsRef.current, geometry, replacementRef.current,
+      breakAfterRef.current,
       restored ? pending.preferredId : undefined,
     );
     if (!restored) measure();
@@ -221,7 +274,10 @@ export function useGalleryWindow(
       ? ".gallery-card__favorite" : ".gallery-card__button")
       ?.focus({ preventScroll: true });
     const { columns, stride, gap, top } = geometryRef.current;
-    const rowTop = top + Math.floor(index / columns) * stride;
+    const padding = breakPadding(items.length, columns, breakAfter);
+    const rowTop = top + Math.floor(
+      visualIndex(index, breakAfter, padding) / columns,
+    ) * stride;
     const rowBottom = rowTop + stride - gap;
     if (rowTop < window.scrollY || rowBottom > window.scrollY + window.innerHeight) {
       window.scrollTo({
@@ -231,7 +287,7 @@ export function useGalleryWindow(
       measure();
     }
     setFocusRequest(null);
-  }, [focusRequest, geometry, grid, items, measure]);
+  }, [breakAfter, focusRequest, geometry, grid, items, measure]);
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -242,11 +298,29 @@ export function useGalleryWindow(
     const favorite = target?.classList.contains("gallery-card__favorite") ?? false;
     let next = index;
     let nextFavorite = favorite;
+    const columns = geometryRef.current.columns;
+    const boundary = breakAfterRef.current;
+    const padding = breakPadding(listed.length, columns, boundary);
     switch (event.key) {
       case "ArrowRight": next += 1; break;
       case "ArrowLeft": next -= 1; break;
-      case "ArrowDown": next += geometryRef.current.columns; break;
-      case "ArrowUp": next -= geometryRef.current.columns; break;
+      case "ArrowDown":
+        next = physicalIndex(
+          visualIndex(index, boundary, padding) + columns,
+          listed.length,
+          boundary,
+          padding,
+        );
+        break;
+      case "ArrowUp":
+        next = physicalIndex(
+          visualIndex(index, boundary, padding) - columns,
+          listed.length,
+          boundary,
+          padding,
+          -1,
+        );
+        break;
       case "Home": next = 0; break;
       case "End": next = listed.length - 1; break;
       case "Tab":
@@ -272,18 +346,35 @@ export function useGalleryWindow(
     return true;
   }, [grid]);
 
+  const padding = breakPadding(
+    items.length,
+    geometry.columns,
+    breakAfter,
+  );
   const rows = new Set<number>();
-  const rowCount = Math.ceil(items.length / geometry.columns);
+  const rowCount = Math.ceil(
+    (items.length + padding) / geometry.columns,
+  );
   for (let row = geometry.first; row < Math.min(rowCount, geometry.last); row++) {
     rows.add(row);
   }
   for (const id of [focusedId, focusRequest?.id]) {
     const index = id ? items.findIndex((item) => item.id === id) : -1;
-    if (index >= 0) rows.add(Math.floor(index / geometry.columns));
+    if (index >= 0) {
+      rows.add(Math.floor(
+        visualIndex(index, breakAfter, padding) / geometry.columns,
+      ));
+    }
   }
   const segments: Array<
     { kind: "space"; row: number; height: number } |
-    { kind: "row"; row: number; start: number; end: number }
+    {
+      kind: "row";
+      row: number;
+      start: number;
+      end: number;
+      padding: number;
+    }
   > = [];
   let cursor = 0;
   for (const row of [...rows].sort((a, b) => a - b)) {
@@ -293,10 +384,36 @@ export function useGalleryWindow(
         height: (row - cursor) * geometry.stride - geometry.gap,
       });
     }
-    segments.push({
-      kind: "row", row, start: row * geometry.columns,
-      end: Math.min(items.length, (row + 1) * geometry.columns),
-    });
+    const visualStart = row * geometry.columns;
+    const visualEnd = Math.min(
+      items.length + padding,
+      (row + 1) * geometry.columns,
+    );
+    if (
+      padding > 0
+      && visualStart < breakAfter
+      && visualEnd > breakAfter
+    ) {
+      segments.push({
+        kind: "row",
+        row,
+        start: visualStart,
+        end: breakAfter,
+        padding,
+      });
+    } else {
+      segments.push({
+        kind: "row",
+        row,
+        start: visualStart >= breakAfter + padding
+          ? visualStart - padding
+          : visualStart,
+        end: visualEnd > breakAfter
+          ? visualEnd - padding
+          : visualEnd,
+        padding: 0,
+      });
+    }
     cursor = row + 1;
   }
   if (cursor < rowCount) {

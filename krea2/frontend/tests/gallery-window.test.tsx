@@ -401,7 +401,7 @@ describe("gallery row window", () => {
       .toBeCloseTo(25 * geometry().stride - gap);
   });
 
-  it("anchors overlapping head inserts, replaces revisions, and resets a missing replay anchor", async () => {
+  it("stages head inserts without shifting visible cards and reveals them on request", async () => {
     clampScroll = true;
     const listed = Array.from({ length: 1000 }, (_, index) => image(index));
     const load = vi.spyOn(api, "images").mockResolvedValue({ images: listed, next_cursor: "999" });
@@ -414,15 +414,34 @@ describe("gallery row window", () => {
     const harness = render(<Probe />);
     harnesses.push(harness);
     await harness.act(async () => { await Promise.resolve(); });
-    await scrollTo(harness, GRID_TOP + 100 * geometry().stride + 25);
+    const anchoredScroll = GRID_TOP + 100 * geometry().stride + 25;
+    await scrollTo(harness, anchoredScroll);
     const revised = { ...listed[400], revision: "changed" };
     load.mockResolvedValue({
-      images: [image(-4), image(-3), image(-2), image(-1), ...listed.slice(0, 450).map((entry) => entry.id === "400" ? revised : entry)],
+      images: [
+        image(-1),
+        ...listed.slice(0, 450).map(
+          (entry) => entry.id === "400" ? revised : entry,
+        ),
+      ],
       next_cursor: "449",
     });
     await harness.act(async () => update({ ...clean, token: 1, pending: true }));
-    expect(scroll).toBeCloseTo(GRID_TOP + 101 * geometry().stride + 25);
+    expect(scroll).toBeCloseTo(anchoredScroll);
     expect(harness.container.querySelector<HTMLImageElement>('[data-gallery-id="400"] img')!.src).toContain("changed");
+    expect(harness.container.querySelector(".gallery-head-update")?.textContent)
+      .toContain("Show new images (1)");
+    expect(harness.container.querySelector('[data-gallery-id="-1"]')).toBeNull();
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        ".gallery-head-update button",
+      )?.click();
+    });
+    expect(scroll).toBeCloseTo(anchoredScroll + geometry().stride);
+    expect(harness.container.querySelector(".gallery-head-update")).toBeNull();
+    expect(cards(harness)[0].getAttribute("aria-setsize")).toBe("1001");
+    await scrollTo(harness, GRID_TOP);
+    expect(harness.container.querySelector('[data-gallery-id="-1"]')).not.toBeNull();
     load.mockResolvedValue({ images: listed.slice(0, 20), next_cursor: null });
     await harness.act(async () => update({ ...clean, token: 2, pending: true, preserveTail: false }));
     expect(scroll).toBe(GRID_TOP);

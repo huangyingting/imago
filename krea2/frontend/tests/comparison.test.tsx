@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
 import { api } from "../src/lib/api";
@@ -282,7 +282,12 @@ async function openControls(harness: RenderHarness, text = "New comparison") {
   });
 }
 
+beforeEach(() => {
+  window.localStorage.removeItem("krea2-studio:selected-comparison");
+});
+
 afterEach(() => {
+  window.localStorage.removeItem("krea2-studio:selected-comparison");
   vi.restoreAllMocks();
 });
 
@@ -1051,7 +1056,82 @@ describe("CompareView", () => {
     expect(harness.container.textContent).toContain(
       "A controlled comparison starts here",
     );
+    expect(
+      window.localStorage.getItem("krea2-studio:selected-comparison"),
+    ).toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     harness.unmount();
+  });
+
+  it("searches the full history and restores its last selection", async () => {
+    const materialRun: ComparisonRun = {
+      ...run,
+      id: "fedcba9876543210fedcba9876543210",
+      name: "Material texture · Standard",
+      category: "image-control",
+      suite: "standard",
+      protocol: "standard",
+      profile: detailTarget.evaluation.profile,
+      target_loras: [{ ...detailTarget, strengths: [0.8] }],
+      created_at: "2025-12-01T00:00:00Z",
+    };
+    const summaries = [run, materialRun].map((item) => ({
+      ...item,
+      case_count: item.cases.length,
+      job_count: item.cases.reduce(
+        (count, comparisonCase) =>
+          count + comparisonCase.variants.length,
+        0,
+      ),
+    }));
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: { ...options, loras: [target, detailTarget] },
+      runs: summaries,
+    });
+    const loadRun = vi.spyOn(api, "comparison")
+      .mockImplementation(async (id) => ({
+        run: id === materialRun.id ? materialRun : run,
+      }));
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+
+    const harness = await mount();
+    await openControls(harness, "Recent runs");
+    const search = harness.container.querySelector<HTMLInputElement>(
+      'input[placeholder="Search comparisons"]',
+    );
+    expect(search).not.toBeNull();
+    await harness.act(async () => {
+      if (search) setNativeValue(search, "细节 standard");
+    });
+
+    expect(harness.container.textContent).toContain(
+      "1 of 2 comparisons",
+    );
+    expect(harness.container.textContent).toContain(
+      "Material texture · Standard",
+    );
+    expect(
+      harness.container.querySelector(".comparison-history__list")
+        ?.textContent,
+    ).not.toContain("IU · Quick");
+
+    await harness.act(async () => {
+      button(harness, "Material texture · Standard")?.click();
+      await Promise.resolve();
+    });
+    expect(
+      window.localStorage.getItem("krea2-studio:selected-comparison"),
+    ).toBe(materialRun.id);
+    harness.unmount();
+
+    const restored = await mount();
+    expect(loadRun).toHaveBeenCalledWith(
+      materialRun.id,
+      expect.any(AbortSignal),
+    );
+    expect(
+      restored.container.querySelector(".comparison__current")?.textContent,
+    ).toContain("Material texture · Standard");
+    restored.unmount();
   });
 });

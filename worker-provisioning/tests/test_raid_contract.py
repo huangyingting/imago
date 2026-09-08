@@ -657,7 +657,7 @@ class RaidContractTests(unittest.TestCase):
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 10),
+            "styles": ("styles", 9),
         }
 
         for path in LORA_EVALUATION_PATHS:

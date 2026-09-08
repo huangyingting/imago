@@ -32,12 +32,12 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
   (<https://react.dev/>) under the MIT License.
 - Interface icons use Lucide (<https://lucide.dev/>) under the ISC License;
   icons derived from Feather are under the MIT License.
-- The interface includes latin subsets of Inter
+- The interface includes Latin subsets of Inter
   (<https://github.com/rsms/inter>) and Space Mono
-  (<https://github.com/googlefonts/spacemono>), plus Noto Sans SC
-  (<https://github.com/notofonts/noto-cjk>) for Chinese text. All three are
-  distributed under the SIL Open Font License 1.1. Their license texts are in
-  `frontend/src/fonts/`.
+  (<https://github.com/googlefonts/spacemono>), plus a user-interface subset of
+  Noto Sans SC (<https://github.com/notofonts/noto-cjk>) for Chinese text. All
+  three are distributed under the SIL Open Font License 1.1. Their license
+  texts are in `frontend/src/fonts/`.
 
 ## Runtime and checkpoint boundaries
 
