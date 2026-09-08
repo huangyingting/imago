@@ -2788,13 +2788,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 12px;
-  justify-content: space-between;
-}
-
-.composer__submit .text-button {
-  border: 0;
-  font-size: var(--step-1);
-  font-weight: 500;
+  justify-content: flex-end;
 }
 
 .composer__primary-actions {
@@ -5406,8 +5400,7 @@ textarea {
   .advanced__toggle,
   .recipe-bar .button,
   .labelling__actions .button,
-  .gallery-discovery .segmented__option,
-  .composer__submit .text-button {
+  .gallery-discovery .segmented__option {
     min-height: 44px;
   }
 
