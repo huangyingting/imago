@@ -1040,6 +1040,16 @@ describe("CompareView", () => {
         ?.contains(imageDialog.querySelector(".comparison-image-viewer__close")!),
     ).toBe(true);
     expect(
+      imageDialog?.querySelector(".comparison-image-viewer__info")
+        ?.contains(
+          imageDialog.querySelector('[aria-label="Previous image"]')!,
+        ),
+    ).toBe(true);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__info")
+        ?.contains(imageDialog.querySelector('[aria-label="Next image"]')!),
+    ).toBe(true);
+    expect(
       imageDialog?.querySelector(".comparison-image-viewer__content")?.parentElement,
     ).toBe(
       imageDialog?.querySelector(".comparison-image-viewer__info"),
@@ -1064,6 +1074,20 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(1);
+    const singleStage = imageDialog?.querySelector(
+      ".comparison-image-viewer__single-stage",
+    );
+    expect(singleStage).not.toBeNull();
+    expect(
+      singleStage?.querySelector('[aria-label="Previous image"]'),
+    ).not.toBeNull();
+    expect(
+      singleStage?.querySelector('[aria-label="Next image"]'),
+    ).not.toBeNull();
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__media")
+        ?.querySelector('[aria-label="Next image"]'),
+    ).toBeNull();
     await harness.act(async () => {
       [...imageDialog!.querySelectorAll<HTMLButtonElement>("button")]
         .find((item) => item.textContent?.includes("Group"))
