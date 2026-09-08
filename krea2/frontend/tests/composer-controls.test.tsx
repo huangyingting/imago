@@ -1214,8 +1214,8 @@ describe("Composer LoRA stack", () => {
     expect(payload?.params?.loras).toEqual([
       { name: "grain.safetensors", strength: 0.5, triggers: [] },
     ]);
-    // The seed is never offered, so every job explicitly draws a fresh one.
-    expect(payload?.params?.seed).toBe("random");
+    // The compact composer preserves the active recipe's fixed seed.
+    expect(payload?.params?.seed).toBe(12_345n);
     expect(payload?.params?.steps).toBe(8);
     harness.unmount();
   });

@@ -1237,6 +1237,11 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
     resolved = store.resolve_default(
         replace(bootstrap, prompt=None, seed=999, steps=6)
     )
+    selected = store.get_default()
+    assert resolved._generation_recipe_revision == (
+        f"{selected.template_id}\0{selected.updated_at}"
+    )
+    assert resolved._generation_recipe_uses_random_seed is False
     rendered = []
     monkeypatch.setattr(
         cli,
@@ -1633,8 +1638,18 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
         "quiet forest",
         seeds,
         EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-a\0revision-1",
     )
     progress.mark_completed(0)
+    other = batch.ThemeProgress(
+        state,
+        "quiet forest",
+        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
+        EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-b\0revision-1",
+    )
+    other.mark_completed(0)
+    other.mark_completed(1)
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
@@ -1650,8 +1665,16 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
         "quiet forest",
         seeds,
         EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-a\0revision-1",
     )
     assert restarted.next_index == 0
+    assert batch.ThemeProgress(
+        state,
+        "quiet forest",
+        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
+        EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-b\0revision-1",
+    ).next_index == 0
 
 
 def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):

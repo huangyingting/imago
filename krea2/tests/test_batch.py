@@ -863,6 +863,91 @@ def test_theme_progress_tracks_system_prompts_independently(tmp_path):
     ).next_index == 1
 
 
+def test_theme_progress_tracks_recipe_revisions_independently(tmp_path):
+    seeds = {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
+    first = batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        seeds,
+        generation_revision="recipe-a\0revision-1",
+    )
+    first.mark_completed(0)
+
+    second = batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
+        generation_revision="recipe-b\0revision-1",
+    )
+
+    assert second.next_index == 0
+    assert batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        seeds,
+        generation_revision="recipe-a\0revision-1",
+    ).next_index == 1
+
+
+def test_theme_progress_migrates_a_matching_revisionless_entry(tmp_path):
+    seeds = {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
+    legacy = batch.ThemeProgress(tmp_path, "ocean", seeds)
+    legacy.mark_completed(0)
+    legacy.mark_completed(1)
+
+    migrated = batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        seeds,
+        generation_revision="recipe-a\0revision-1",
+    )
+
+    assert migrated.next_index == 2
+    assert legacy.key not in migrated.state["themes"]
+
+
+def test_theme_progress_does_not_migrate_mismatched_legacy_seeds(tmp_path):
+    legacy = batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        {"base": 1, "tiled_redraw": 2, "seedvr2": 3},
+    )
+    legacy.mark_completed(0)
+
+    current = batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
+        generation_revision="recipe-b\0revision-1",
+    )
+
+    assert current.next_index == 0
+    assert legacy.key in current.state["themes"]
+
+
+def test_theme_progress_migrates_random_seed_progress_without_a_seed_match(
+    tmp_path,
+):
+    legacy = batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        {"base": 1, "tiled_redraw": 2, "seedvr2": 3},
+    )
+    legacy.mark_completed(0)
+
+    current = batch.ThemeProgress(
+        tmp_path,
+        "ocean",
+        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
+        generation_revision="recipe-a\0revision-1",
+        migrate_revisionless=True,
+    )
+
+    assert current.next_index == 1
+    assert current.seeds == {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
+    assert legacy.key not in current.state["themes"]
+
+
 def test_theme_progress_rejects_out_of_order_completion(tmp_path):
     progress = batch.ThemeProgress(
         tmp_path, "theme", {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
