@@ -1807,7 +1807,6 @@ export function CompareView({
                     }
                     onClick={() => {
                       selectRun(item.id);
-                      closeSidebar(true);
                     }}
                     key={item.id}
                   >
