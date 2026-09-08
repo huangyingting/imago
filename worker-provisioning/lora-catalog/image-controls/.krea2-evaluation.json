@@ -5,7 +5,7 @@
   "items": [
     {
       "id": "adult-detail",
-      "profile": "style.adult-concept@1",
+      "profile": "image.adult-detail@1",
       "effect_mode": "amplify",
       "strength_protocol": "off-default",
       "target_axis": "adult.scene-detail"

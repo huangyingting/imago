@@ -623,7 +623,16 @@ describe("queue drawer", () => {
       url: "/v1/jobs/job-1",
     };
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job });
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
     const harness = await mount();
+    const generationNotifications = () => [
+      ...harness.container.querySelectorAll(".notification__title"),
+    ].map((node) => node.textContent);
 
     const prompt = harness.container.querySelector<HTMLTextAreaElement>(
       "textarea#prompt",
@@ -649,6 +658,109 @@ describe("queue drawer", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.classList.contains("modal-open")).toBe(false);
     expect(document.body.textContent).toContain("Queued for generation");
+    expect(generationNotifications()).toEqual(["Queued for generation"]);
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "running",
+        job: {
+          ...job,
+          state: "running",
+          started_at: "2026-01-01T00:00:01Z",
+        },
+        counts: COUNTS,
+      });
+    });
+    expect(generationNotifications()).toEqual(["Generating"]);
+    expect(document.body.textContent).toContain("Generating");
+    expect(document.body.textContent).not.toContain("Queued for generation");
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "succeeded",
+        job: {
+          ...job,
+          state: "succeeded",
+          started_at: "2026-01-01T00:00:01Z",
+          finished_at: "2026-01-01T00:00:31Z",
+          result: { paths: ["/data/krea2/job-output/job-1/result.jpg"] },
+        },
+        counts: COUNTS,
+      });
+    });
+    expect(generationNotifications()).toEqual(["Image ready"]);
+    expect(document.body.textContent).toContain("Image ready");
+    harness.unmount();
+  });
+
+  it("coalesces every image in one comparison into one notification", async () => {
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+    const aggregateProgress = [
+      { state: "running", completed: 0, total: 2, succeeded: 0, failed: 0 },
+      { state: "queued", completed: 1, total: 2, succeeded: 1, failed: 0 },
+      { state: "running", completed: 1, total: 2, succeeded: 1, failed: 0 },
+      { state: "succeeded", completed: 2, total: 2, succeeded: 2, failed: 0 },
+    ] as const;
+    let refresh = 0;
+    vi.spyOn(api, "comparison").mockImplementation(async () => ({
+      run: {
+        progress: aggregateProgress[
+          Math.min(refresh++, aggregateProgress.length - 1)
+        ],
+      },
+    } as never));
+    const harness = await mount();
+    const comparisonNotifications = () => [
+      ...harness.container.querySelectorAll(".notification__title"),
+    ].map((node) => node.textContent);
+    const runId = "0123456789abcdef0123456789abcdef";
+    const comparisonJob = (id: string, state: Job["state"]): Job => ({
+      id,
+      state,
+      request: {
+        prompt: `comparison ${id}`,
+        output: {
+          subdir: `comparisons/${runId}/case/${id}`,
+          format: "webp",
+        },
+      },
+      attempts: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: state === "queued" ? null : "2026-01-01T00:00:01Z",
+      finished_at: state === "succeeded" ? "2026-01-01T00:00:31Z" : null,
+      result: state === "succeeded"
+        ? { paths: [`/data/krea2/job-output/comparisons/${runId}/${id}.webp`] }
+        : null,
+      error: null,
+      url: `/v1/jobs/${id}`,
+    });
+
+    for (const [id, state] of [
+      ["comparison-job-1", "running"],
+      ["comparison-job-1", "succeeded"],
+      ["comparison-job-2", "running"],
+      ["comparison-job-2", "succeeded"],
+    ] as const) {
+      await harness.act(async () => {
+        SilentEventSource.instances[0]?.emit("jobs", {
+          event: state,
+          job: comparisonJob(id, state),
+          counts: COUNTS,
+        });
+      });
+      expect(comparisonNotifications()).toHaveLength(1);
+    }
+
+    expect(document.body.textContent).toContain("Comparison ready");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(".notification__action")
+        ?.textContent,
+    ).toContain("Compare");
     harness.unmount();
   });
 

@@ -1,20 +1,27 @@
 import {
   CircleAlert,
+  Ellipsis,
   GitCompareArrows,
   Image as ImageIcon,
   LoaderCircle,
+  Pencil,
+  Plus,
   Play,
   RefreshCw,
+  RotateCcw,
   Settings2,
+  Trash2,
 } from "lucide-react";
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
 } from "react";
 
+import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
@@ -39,8 +46,15 @@ import type {
 const ACTIVE_POLL_MS = 2_500;
 const PREVIEW_DELAY_MS = 80;
 
+export interface ComparisonFocus {
+  runId: string;
+  token: number;
+}
+
 interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
+  focus?: ComparisonFocus | null;
+  onFocusHandled?: (token: number) => void;
 }
 
 function targetLabel(
@@ -63,6 +77,7 @@ function categoryLabel(
     character: t("Character LoRA"),
     "human-control": t("Human control"),
     "image-control": t("Image control"),
+    stack: t("LoRA stack"),
     other: t("Other LoRA"),
   }[category];
 }
@@ -76,6 +91,7 @@ function stateLabel(
     running: t("Rendering…"),
     succeeded: t("Complete"),
     failed: t("Failed"),
+    cancelled: t("Cancelled"),
     missing: t("Unavailable"),
   }[state];
 }
@@ -189,7 +205,7 @@ function ResultGrid({
                 </div>
               )}
 
-              <figcaption className="comparison-grid__overlay">
+              <figcaption className="comparison-grid__caption">
                 <div className="comparison-grid__variant">
                   <strong>{variant.label}</strong>
                   <span data-state={variant.state}>
@@ -211,7 +227,9 @@ function ResultGrid({
                           ? t("Baseline · LoRA off")
                           : t("Base checkpoint")
                       )
-                      : t("Only the target changes")}
+                      : run.category === "stack"
+                        ? t("Cumulative LoRA stack step")
+                        : t("Only the target changes")}
                     {" · "}
                     {profileName}
                     {" · "}
@@ -221,6 +239,15 @@ function ResultGrid({
                     {item.sampler}/{item.scheduler}
                     {" · "}
                     {t("seed {seed}", { seed: item.seed })}
+                  </span>
+                  <span>
+                    {item.prompt.wardrobe}
+                    {" · "}
+                    {item.prompt.viewpoint}
+                    {" · "}
+                    {item.prompt.time}
+                    {" · "}
+                    {item.prompt.intensity}
                   </span>
                   <details>
                     <summary>{t("View prompt")}</summary>
@@ -241,7 +268,11 @@ function ResultGrid({
   );
 }
 
-export function CompareView({ onNotify }: CompareViewProps) {
+export function CompareView({
+  onNotify,
+  focus,
+  onFocusHandled,
+}: CompareViewProps) {
   const { locale, t } = useI18n();
   const [options, setOptions] = useState<ComparisonOptions | null>(null);
   const [runs, setRuns] = useState<ComparisonRunSummary[]>([]);
@@ -255,11 +286,27 @@ export function CompareView({ onNotify }: CompareViewProps) {
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
+  const [runAction, setRunAction] = useState<"rename" | "delete" | null>(
+    null,
+  );
+  const [runName, setRunName] = useState("");
+  const [runActionError, setRunActionError] = useState<string | null>(null);
+  const [runBusy, setRunBusy] = useState(false);
+  const runMenuRef = useRef<HTMLDivElement>(null);
+  const runMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const runNameRef = useRef<HTMLInputElement>(null);
 
   const [kind, setKind] = useState<ComparisonKind>("lora");
   const [baseModel, setBaseModel] = useState("");
   const [targetModel, setTargetModel] = useState("");
   const [targetLora, setTargetLora] = useState("");
+  const [additionalLoras, setAdditionalLoras] = useState<Array<{
+    id: string;
+    strength: number;
+  }>>([]);
+  const [stackCandidate, setStackCandidate] = useState("");
   const [protocol, setProtocol] = useState<ComparisonSuite>("quick");
   const [samplingProfile, setSamplingProfile] =
     useState<ComparisonSamplingProfile>("canonical");
@@ -271,6 +318,42 @@ export function CompareView({ onNotify }: CompareViewProps) {
   const [includeSensitive, setIncludeSensitive] = useState(false);
   const [customStrength, setCustomStrength] = useState(false);
   const [strength, setStrength] = useState(1);
+
+  useEffect(() => {
+    if (!runMenuOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      runMenuRef.current
+        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+        ?.focus({ preventScroll: true });
+    });
+    const closeOutside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node
+        && !runMenuRef.current?.contains(event.target)
+      ) {
+        setRunMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setRunMenuOpen(false);
+      runMenuButtonRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [runMenuOpen]);
+
+  useEffect(() => {
+    if (!focus) return;
+    setSelectedRunId(focus.runId);
+    onFocusHandled?.(focus.token);
+  }, [focus, onFocusHandled]);
 
   const loadIndex = useCallback(
     async (signal?: AbortSignal) => {
@@ -382,6 +465,58 @@ export function CompareView({ onNotify }: CompareViewProps) {
     () => options?.loras.find((target) => target.id === targetLora) ?? null,
     [options, targetLora],
   );
+  const selectedTargets = useMemo(
+    () => [
+      ...(selectedTarget ? [selectedTarget] : []),
+      ...additionalLoras.flatMap((selection) => {
+        const target = options?.loras.find(
+          (item) => item.id === selection.id,
+        );
+        return target ? [target] : [];
+      }),
+    ],
+    [additionalLoras, options, selectedTarget],
+  );
+  const availableStackTargets = useMemo(
+    () => {
+      const selectedIds = new Set(selectedTargets.map((target) => target.id));
+      return (options?.loras ?? []).filter(
+        (target) =>
+          !selectedIds.has(target.id)
+          && target.evaluation.status !== "invalid",
+      );
+    },
+    [options, selectedTargets],
+  );
+
+  useEffect(() => {
+    setAdditionalLoras((current) =>
+      current.filter(
+        (selection, index) =>
+          selection.id !== targetLora
+          && current.findIndex((item) => item.id === selection.id) === index
+          && options?.loras.some((target) => target.id === selection.id),
+      )
+    );
+  }, [options, targetLora]);
+
+  useEffect(() => {
+    setStackCandidate((current) =>
+      availableStackTargets.some((target) => target.id === current)
+        ? current
+        : (availableStackTargets[0]?.id ?? "")
+    );
+  }, [availableStackTargets]);
+
+  useEffect(() => {
+    if (
+      selectedTargets.some((target) =>
+        target.sensitive || target.evaluation.profile?.requires_sensitive
+      )
+    ) {
+      setIncludeSensitive(true);
+    }
+  }, [selectedTargets]);
 
   const draft = useMemo<ComparisonSubmission | null>(() => {
     if (
@@ -397,8 +532,17 @@ export function CompareView({ onNotify }: CompareViewProps) {
       ...(kind === "model"
         ? { target_model: targetModel }
         : {
-            target_lora: targetLora,
-            ...(customStrength ? { strengths: [strength] } : {}),
+            target_loras: [
+              {
+                id: targetLora,
+                ...(
+                  customStrength || additionalLoras.length
+                    ? { strength }
+                    : {}
+                ),
+              },
+              ...additionalLoras,
+            ],
           }),
       protocol,
       sampling_profile: samplingProfile,
@@ -411,6 +555,7 @@ export function CompareView({ onNotify }: CompareViewProps) {
     };
   }, [
     baseModel,
+    additionalLoras,
     customStrength,
     includeSensitive,
     kind,
@@ -465,11 +610,172 @@ export function CompareView({ onNotify }: CompareViewProps) {
   const selectTargetLora = (value: string) => {
     setTargetLora(value);
     const target = options?.loras.find((item) => item.id === value);
-    setIncludeSensitive(Boolean(target?.sensitive));
+    if (
+      target?.sensitive
+      || target?.evaluation.profile?.requires_sensitive
+      || additionalLoras.some((selection) =>
+        {
+          const item = options?.loras.find(
+            (candidate) => candidate.id === selection.id,
+          );
+          return item?.sensitive
+            || item?.evaluation.profile?.requires_sensitive;
+        }
+      )
+    ) {
+      setIncludeSensitive(true);
+    }
     if (target) setStrength(target.default_strength);
     const protocols = target?.evaluation.profile?.protocols;
     if (protocols && !protocols.includes(protocol)) {
       setProtocol(protocols[0] ?? "quick");
+    }
+  };
+
+  const addStackLora = () => {
+    const target = availableStackTargets.find(
+      (item) => item.id === stackCandidate,
+    );
+    if (!target || selectedTargets.length >= 4) return;
+    setAdditionalLoras((current) => [
+      ...current,
+      {
+        id: target.id,
+        strength: target.default_strength,
+      },
+    ]);
+    if (target.sensitive || target.evaluation.profile?.requires_sensitive) {
+      setIncludeSensitive(true);
+    }
+  };
+
+  const updateStackStrength = (id: string, value: number) => {
+    setAdditionalLoras((current) =>
+      current.map((selection) =>
+        selection.id === id
+          ? { ...selection, strength: value }
+          : selection
+      )
+    );
+  };
+
+  const useRunSettings = () => {
+    if (!run || !options) return;
+    if (run.kind === "model") {
+      if (
+        !run.target_model
+        || !options.models.includes(run.target_model)
+      ) {
+        onNotify({
+          tone: "error",
+          title: t("Comparison settings unavailable"),
+          description: t("The target model is no longer installed."),
+        });
+        return;
+      }
+      setKind("model");
+      setTargetModel(run.target_model);
+      setAdditionalLoras([]);
+    } else {
+      const resolved = run.target_loras.map((selection) => ({
+        selection,
+        target: options.loras.find(
+          (target) => target.id === selection.id,
+        ),
+      }));
+      const missing = resolved.find(({ target }) => !target);
+      if (!resolved.length || missing) {
+        onNotify({
+          tone: "error",
+          title: t("Comparison settings unavailable"),
+          description: t("One or more LoRAs are no longer installed."),
+        });
+        return;
+      }
+      const first = resolved[0];
+      if (!first?.target) return;
+      setKind("lora");
+      setTargetLora(first.target.id);
+      const firstStrength = first.selection.strengths?.[0]
+        ?? first.target.default_strength;
+      setStrength(firstStrength);
+      setCustomStrength(
+        resolved.length === 1
+        && first.selection.strengths?.length === 1,
+      );
+      setAdditionalLoras(
+        resolved.slice(1).map(({ selection, target }) => ({
+          id: selection.id,
+          strength: selection.strengths?.[0]
+            ?? target?.default_strength
+            ?? 1,
+        })),
+      );
+    }
+    setBaseModel(run.base_model);
+    setProtocol(run.protocol ?? run.suite);
+    setSamplingProfile(run.sampling_profile);
+    setSize(run.width === 2048 && run.height === 2048 ? 2048 : 1024);
+    setSteps(run.steps);
+    setOverrideSampling(false);
+    setIncludeSensitive(run.include_sensitive);
+    setRunMenuOpen(false);
+    setControlsOpen(true);
+  };
+
+  const openRenameRun = () => {
+    if (!run) return;
+    setRunName(run.name);
+    setRunActionError(null);
+    setRunMenuOpen(false);
+    setRunAction("rename");
+  };
+
+  const renameRun = async () => {
+    if (!run || !runName.trim()) return;
+    setRunBusy(true);
+    setRunActionError(null);
+    try {
+      const response = await api.renameComparison(run.id, runName.trim());
+      setRun(response.run);
+      setRuns((current) =>
+        current.map((item) =>
+          item.id === response.run.id ? runSummary(response.run) : item
+        )
+      );
+      setRunAction(null);
+      onNotify({
+        tone: "success",
+        title: t("Comparison renamed"),
+        description: response.run.name,
+      });
+    } catch (error) {
+      setRunActionError(errorMessage(error, locale));
+    } finally {
+      setRunBusy(false);
+    }
+  };
+
+  const deleteRun = async () => {
+    if (!run) return;
+    setRunBusy(true);
+    setRunActionError(null);
+    try {
+      await api.deleteComparison(run.id);
+      const remaining = runs.filter((item) => item.id !== run.id);
+      setRuns(remaining);
+      setRun(null);
+      setSelectedRunId(remaining[0]?.id ?? null);
+      setRunAction(null);
+      onNotify({
+        tone: "success",
+        title: t("Comparison deleted"),
+        description: run.name,
+      });
+    } catch (error) {
+      setRunActionError(errorMessage(error, locale));
+    } finally {
+      setRunBusy(false);
     }
   };
 
@@ -505,8 +811,10 @@ export function CompareView({ onNotify }: CompareViewProps) {
         runSummary(response.run),
         ...current.filter((item) => item.id !== response.run.id),
       ]);
+      setControlsOpen(false);
       onNotify({
         key: `comparison:${response.run.id}`,
+        priority: -1,
         tone: "success",
         title: t("Comparison queued"),
         description: response.run.name,
@@ -523,28 +831,60 @@ export function CompareView({ onNotify }: CompareViewProps) {
   };
 
   const profile = preview?.profile ?? selectedTarget?.evaluation.profile;
-  const supportedProtocols = profile?.protocols
-    ?? (kind === "model" ? (["quick", "standard", "deep"] as ComparisonSuite[]) : []);
+  const supportedProtocols = kind === "model"
+    ? (["quick", "standard", "deep"] as ComparisonSuite[])
+    : preview?.profile?.protocols
+      ?? (["quick", "standard", "deep"] as ComparisonSuite[]).filter(
+        (candidate) =>
+          selectedTargets.length > 0
+          && selectedTargets.every((target) =>
+            target.evaluation.profile?.protocols.includes(candidate)
+          ),
+      );
+  const stackStrengthsValid = selectedTargets.every((target, index) => {
+    const candidate = index === 0
+      ? strength
+      : additionalLoras[index - 1]?.strength;
+    return (
+      Number.isFinite(candidate)
+      && candidate !== 0
+      && candidate >= target.min_strength
+      && candidate <= target.max_strength
+    );
+  });
+  useEffect(() => {
+    if (
+      kind === "lora"
+      && supportedProtocols.length
+      && !supportedProtocols.includes(protocol)
+    ) {
+      setProtocol(supportedProtocols[0]);
+    }
+  }, [kind, protocol, supportedProtocols]);
   const canSubmit = Boolean(
     draft
     && preview?.fingerprint
     && previewDraftKey === draftKey
     && !previewError
-    && (!selectedTarget?.sensitive || includeSensitive)
     && (
-      kind === "model"
-      || selectedTarget?.evaluation.status !== "invalid"
+      !selectedTargets.some((target) =>
+        target.sensitive || target.evaluation.profile?.requires_sensitive
+      )
+      || includeSensitive
     )
     && (
       kind === "model"
-      || !customStrength
-      || (
-        selectedTarget
-        && Number.isFinite(strength)
-        && strength !== 0
-        && strength >= selectedTarget.min_strength
-        && strength <= selectedTarget.max_strength
+      || selectedTargets.every(
+        (target) => target.evaluation.status !== "invalid",
       )
+    )
+    && (
+      kind === "model"
+      || (
+        !customStrength
+        && additionalLoras.length === 0
+      )
+      || stackStrengthsValid
     )
     && (
       !overrideSampling
@@ -555,7 +895,105 @@ export function CompareView({ onNotify }: CompareViewProps) {
   return (
     <div className="comparison">
       <h1 className="sr-only">{t("Compare")}</h1>
-      <aside className="comparison__rail">
+      <header className="comparison__toolbar">
+        <div className="comparison__current">
+          <strong>{run?.name ?? t("Compare")}</strong>
+          {run && (
+            <small>
+              {run.progress.completed}/{run.progress.total}
+              {" · "}
+              {stateLabel(run.progress.state, t)}
+            </small>
+          )}
+        </div>
+        <div className="comparison__toolbar-actions">
+          <button
+            type="button"
+            className="button button--secondary button--small"
+            onClick={() => setControlsOpen(true)}
+          >
+            <GitCompareArrows size={15} aria-hidden="true" />
+            {t("New comparison")}
+          </button>
+          <button
+            type="button"
+            className="button button--secondary button--small comparison__history-button"
+            onClick={() => setControlsOpen(true)}
+          >
+            {t("Recent runs")}
+            {runs.length ? ` · ${runs.length}` : ""}
+          </button>
+          {run && (
+            <div
+              className="comparison-run-menu"
+              ref={runMenuRef}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                  setRunMenuOpen(false);
+                }
+              }}
+            >
+              <button
+                type="button"
+                className="icon-button"
+                ref={runMenuButtonRef}
+                aria-label={t("Manage comparison")}
+                aria-expanded={runMenuOpen}
+                aria-controls="comparison-run-menu"
+                onClick={() => setRunMenuOpen((current) => !current)}
+              >
+                <Ellipsis size={17} aria-hidden="true" />
+              </button>
+              {runMenuOpen && (
+                <div
+                  className="comparison-run-menu__popover"
+                  id="comparison-run-menu"
+                  role="menu"
+                >
+                  <button type="button" role="menuitem" onClick={openRenameRun}>
+                    <Pencil size={15} aria-hidden="true" />
+                    {t("Rename comparison")}
+                  </button>
+                  <button type="button" role="menuitem" onClick={useRunSettings}>
+                    <RotateCcw size={15} aria-hidden="true" />
+                    {t("Use settings for new comparison")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="is-danger"
+                    disabled={
+                      run.progress.state === "queued"
+                      || run.progress.state === "running"
+                    }
+                    onClick={() => {
+                      setRunActionError(null);
+                      setRunMenuOpen(false);
+                      setRunAction("delete");
+                    }}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                    {run.progress.state === "queued"
+                      || run.progress.state === "running"
+                      ? t("Delete after completion")
+                      : t("Delete comparison")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {controlsOpen && (
+        <Modal
+          title={t("Compare")}
+          onClose={() => setControlsOpen(false)}
+          closeLabel={t("Close panel")}
+          closeDisabled={submitting}
+          className="comparison-control-modal"
+        >
+          <aside className="comparison__rail">
         <section className="comparison-planner" aria-labelledby="comparison-planner-title">
           <header className="comparison-planner__head">
             <span className="comparison-planner__icon" aria-hidden="true">
@@ -580,9 +1018,15 @@ export function CompareView({ onNotify }: CompareViewProps) {
                     aria-pressed={kind === value}
                     onClick={() => {
                       setKind(value);
-                      setIncludeSensitive(
-                        value === "lora" && Boolean(selectedTarget?.sensitive),
-                      );
+                      if (
+                        value === "lora"
+                        && selectedTargets.some((target) =>
+                          target.sensitive
+                          || target.evaluation.profile?.requires_sensitive
+                        )
+                      ) {
+                        setIncludeSensitive(true);
+                      }
                     }}
                     key={value}
                   >
@@ -650,6 +1094,97 @@ export function CompareView({ onNotify }: CompareViewProps) {
                     {selectedTarget.translations?.[locale]?.description
                       || selectedTarget.description}
                   </p>
+                )}
+                {additionalLoras.length > 0 && (
+                  <div
+                    className="comparison-stack"
+                    aria-label={t("LoRA stack")}
+                  >
+                    {selectedTargets.map((target, index) => {
+                      const value = index === 0
+                        ? strength
+                        : additionalLoras[index - 1]?.strength
+                          ?? target.default_strength;
+                      return (
+                        <div className="comparison-stack__member" key={target.id}>
+                          <span>
+                            <b>{index + 1}</b>
+                            <span>
+                              <strong>{targetLabel(target, locale)}</strong>
+                              <small>
+                                {index === 0
+                                  ? t("Primary LoRA")
+                                  : target.evaluation.profile?.[
+                                    locale === "zh-CN"
+                                      ? "native_label"
+                                      : "label"
+                                  ]}
+                              </small>
+                            </span>
+                          </span>
+                          <input
+                            type="number"
+                            min={target.min_strength}
+                            max={target.max_strength}
+                            step={0.05}
+                            value={value}
+                            aria-label={t("Strength for {label}", {
+                              label: targetLabel(target, locale),
+                            })}
+                            onChange={(event) => {
+                              const next = Number(event.target.value);
+                              if (index === 0) {
+                                setStrength(next);
+                              } else {
+                                updateStackStrength(target.id, next);
+                              }
+                            }}
+                          />
+                          {index > 0 && (
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={t("Remove {label}", {
+                                label: targetLabel(target, locale),
+                              })}
+                              onClick={() => {
+                                setAdditionalLoras((current) =>
+                                  current.filter(
+                                    (selection) => selection.id !== target.id,
+                                  )
+                                );
+                              }}
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <small>{t("Each column adds the next LoRA in order.")}</small>
+                  </div>
+                )}
+                {selectedTargets.length < 4 && availableStackTargets.length > 0 && (
+                  <div className="comparison-stack__add">
+                    <Select
+                      id="comparison-add-lora"
+                      value={stackCandidate}
+                      onChange={setStackCandidate}
+                      options={availableStackTargets.map((target) => ({
+                        value: target.id,
+                        label: targetLabel(target, locale),
+                        hint: categoryLabel(target.category, t),
+                      }))}
+                    />
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={addStackLora}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      {t("Add LoRA")}
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -811,7 +1346,7 @@ export function CompareView({ onNotify }: CompareViewProps) {
                     ))}
                   </div>
                 </div>
-                {kind === "lora" && selectedTarget && (
+                {kind === "lora" && selectedTarget && !additionalLoras.length && (
                   <div className="field">
                     <label className="field__switch">
                       <input
@@ -834,18 +1369,29 @@ export function CompareView({ onNotify }: CompareViewProps) {
                     )}
                   </div>
                 )}
-                {(profile?.supports_sensitive || selectedTarget?.sensitive) && (
+                {(
+                  profile?.supports_sensitive
+                  || selectedTargets.some((target) =>
+                    target.evaluation.profile?.supports_sensitive
+                  )
+                ) && (
                   <label className="field__switch">
                     <input
                       type="checkbox"
                       checked={includeSensitive}
                       onChange={(event) => {
                         const checked = event.target.checked;
-                        if (selectedTarget?.sensitive && !checked) return;
+                        if (
+                          selectedTargets.some((target) =>
+                            target.sensitive
+                            || target.evaluation.profile?.requires_sensitive
+                          )
+                          && !checked
+                        ) return;
                         setIncludeSensitive(checked);
                       }}
                     />
-                    <span>{t("Include clinical adult evaluations")}</span>
+                    <span>{t("Include adult evaluations")}</span>
                   </label>
                 )}
               </div>
@@ -897,8 +1443,8 @@ export function CompareView({ onNotify }: CompareViewProps) {
                   className={item.id === selectedRunId ? "is-active" : ""}
                   aria-current={item.id === selectedRunId ? "true" : undefined}
                   onClick={() => {
-                    setRun(null);
                     setSelectedRunId(item.id);
+                    setControlsOpen(false);
                   }}
                   key={item.id}
                 >
@@ -920,7 +1466,104 @@ export function CompareView({ onNotify }: CompareViewProps) {
             <p className="comparison-history__empty">{t("No comparisons yet.")}</p>
           )}
         </section>
-      </aside>
+          </aside>
+        </Modal>
+      )}
+
+      {run && runAction === "rename" && (
+        <Modal
+          title={t("Rename comparison")}
+          onClose={() => setRunAction(null)}
+          closeLabel={t("Cancel")}
+          closeDisabled={runBusy}
+          initialFocusRef={runNameRef}
+          className="comparison-run-dialog"
+        >
+          <form
+            className="comparison-run-dialog__body"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void renameRun();
+            }}
+          >
+            <label htmlFor="comparison-run-name">{t("Comparison name")}</label>
+            <input
+              id="comparison-run-name"
+              ref={runNameRef}
+              value={runName}
+              maxLength={80}
+              onChange={(event) => setRunName(event.target.value)}
+            />
+            {runActionError && (
+              <p className="field__error">{runActionError}</p>
+            )}
+            <footer>
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={runBusy}
+                onClick={() => setRunAction(null)}
+              >
+                {t("Cancel")}
+              </button>
+              <button
+                type="submit"
+                className="button button--primary"
+                disabled={runBusy || !runName.trim()}
+              >
+                {runBusy && (
+                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                )}
+                {t("Rename")}
+              </button>
+            </footer>
+          </form>
+        </Modal>
+      )}
+
+      {run && runAction === "delete" && (
+        <Modal
+          title={t("Delete comparison")}
+          onClose={() => setRunAction(null)}
+          closeLabel={t("Keep")}
+          closeDisabled={runBusy}
+          className="comparison-run-dialog"
+        >
+          <div className="comparison-run-dialog__body">
+            <p>
+              {t("Delete this comparison and all of its WebP results?")}
+            </p>
+            <strong>{run.name}</strong>
+            <small>{t("This cannot be undone.")}</small>
+            {runActionError && (
+              <p className="field__error">{runActionError}</p>
+            )}
+            <footer>
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={runBusy}
+                onClick={() => setRunAction(null)}
+              >
+                {t("Keep")}
+              </button>
+              <button
+                type="button"
+                className="button button--danger"
+                disabled={runBusy}
+                onClick={() => void deleteRun()}
+              >
+                {runBusy ? (
+                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                ) : (
+                  <Trash2 size={15} aria-hidden="true" />
+                )}
+                {t("Delete")}
+              </button>
+            </footer>
+          </div>
+        </Modal>
+      )}
 
       <section className="comparison__results">
         {loading ? (
@@ -948,8 +1591,16 @@ export function CompareView({ onNotify }: CompareViewProps) {
             </span>
             <h2>{t("A controlled comparison starts here")}</h2>
             <p>
-              {t("Choose one target. The service builds a profile-driven evaluation plan.")}
+              {t("Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.")}
             </p>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => setControlsOpen(true)}
+            >
+              <GitCompareArrows size={16} aria-hidden="true" />
+              {t("New comparison")}
+            </button>
           </div>
         ) : (
           <ResultGrid run={run} />

@@ -275,6 +275,29 @@ export const api = {
     });
   },
 
+  renameComparison(
+    id: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<ComparisonRunResponse> {
+    return requestJson(`/v1/comparisons/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+      signal,
+    });
+  },
+
+  async deleteComparison(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await requestJson<undefined>(
+      `/v1/comparisons/${encodeURIComponent(id)}`,
+      { method: "DELETE", signal },
+    );
+  },
+
   createComparison(
     payload: ComparisonSubmission,
     signal?: AbortSignal,

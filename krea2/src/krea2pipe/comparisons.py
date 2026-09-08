@@ -32,6 +32,7 @@ from .jobs import (
     JobParameters,
 )
 from .loaders import available_lora_collections, available_models
+from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -39,8 +40,9 @@ if TYPE_CHECKING:
 COMPARISON_STORE_VERSION = 1
 MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
-MAX_CUSTOM_PROMPTS = 16
+MAX_CUSTOM_PROMPTS = 32
 MAX_STRENGTHS = 4
+MAX_LORA_STACK = 4
 SAMPLING_PROFILES = {
     "canonical": (),
     "robustness": (
@@ -319,6 +321,169 @@ def _strengths(
     return strengths
 
 
+def _ordered_unique(values: list[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(values))
+
+
+def _stack_profile(
+    targets: list[dict[str, Any]],
+) -> tuple[EvaluationProfile, list[EvaluationProfile]]:
+    profiles = [
+        PROFILES[target["_evaluation_contract"]["profile"]]
+        for target in targets
+    ]
+    if len(profiles) == 1:
+        return profiles[0], profiles
+
+    scenario_ids: list[str] = []
+    for position in range(max(len(profile.scenario_ids) for profile in profiles)):
+        for profile in profiles:
+            if position < len(profile.scenario_ids):
+                scenario_ids.append(profile.scenario_ids[position])
+    unique_scenarios = _ordered_unique(scenario_ids)
+    protocols = [
+        protocol
+        for protocol in ("quick", "standard", "deep")
+        if all(protocol in profile.budgets for profile in profiles)
+    ]
+    budgets: dict[str, int] = {}
+    for protocol in protocols:
+        if protocol == "quick":
+            limit = max(4, len(profiles) * 2)
+        elif protocol == "standard":
+            limit = max(8, len(profiles) * 4)
+        else:
+            limit = len(unique_scenarios)
+        budgets[protocol] = min(len(unique_scenarios), limit)
+    return (
+        EvaluationProfile(
+            profile_id="stack.composite@1",
+            label="LoRA stack interaction",
+            native_label="LoRA 叠加交互",
+            category="stack",
+            effect_mode="stack-interaction",
+            scenario_ids=unique_scenarios,
+            budgets=budgets,
+            coverage_axes=_ordered_unique(
+                [
+                    axis
+                    for profile in profiles
+                    for axis in profile.coverage_axes
+                ]
+            ),
+            coverage_pairs=tuple(
+                dict.fromkeys(
+                    pair
+                    for profile in profiles
+                    for pair in profile.coverage_pairs
+                )
+            ),
+            target_metrics=_ordered_unique(
+                [
+                    metric
+                    for profile in profiles
+                    for metric in profile.target_metrics
+                ]
+            ),
+            invariants=_ordered_unique(
+                [
+                    invariant
+                    for profile in profiles
+                    for invariant in profile.invariants
+                ]
+            ),
+            artifact_checks=_ordered_unique(
+                [
+                    artifact
+                    for profile in profiles
+                    for artifact in profile.artifact_checks
+                ]
+            ),
+            sampler=profiles[0].sampler,
+            scheduler=profiles[0].scheduler,
+            steps=max(profile.steps for profile in profiles),
+        ),
+        profiles,
+    )
+
+
+def _select_stack_scenarios(
+    profile: EvaluationProfile,
+    member_profiles: list[EvaluationProfile],
+    protocol: str,
+    *,
+    include_sensitive: bool,
+    scenario_ids: list[str] | None,
+) -> tuple[list[ScenarioSpec], dict[str, Any]]:
+    if len(member_profiles) == 1 or scenario_ids is not None:
+        selected, coverage = select_scenarios(
+            profile,
+            protocol,
+            include_sensitive=include_sensitive,
+            scenario_ids=scenario_ids,
+        )
+    else:
+        member_selections = [
+            select_scenarios(
+                member,
+                protocol,
+                include_sensitive=include_sensitive,
+            )[0]
+            for member in member_profiles
+        ]
+        ordered: list[ScenarioSpec] = []
+        for position in range(max(map(len, member_selections))):
+            for selection in member_selections:
+                if position >= len(selection):
+                    continue
+                scenario = selection[position]
+                if scenario not in ordered:
+                    ordered.append(scenario)
+        limit = profile.budgets[protocol]
+        selected, coverage = select_scenarios(
+            profile,
+            protocol,
+            include_sensitive=include_sensitive,
+            scenario_ids=[
+                scenario.scenario_id
+                for scenario in ordered[:limit]
+            ],
+        )
+    coverage["member_profiles"] = [
+        {
+            "id": member.profile_id,
+            "scenarios": [
+                scenario.scenario_id
+                for scenario in selected
+                if scenario.scenario_id in member.scenario_ids
+            ],
+        }
+        for member in member_profiles
+    ]
+    return selected, coverage
+
+
+def _stack_case_triggers(
+    targets: list[dict[str, Any]],
+    protocol: str,
+    case_index: int,
+) -> list[list[str]]:
+    limits = {"quick": 1, "standard": 3}
+    selections: list[list[str]] = []
+    for target in targets:
+        contract = target["_evaluation_contract"]
+        available = target["trigger_words"]
+        strategy = contract["trigger_strategy"]
+        if not available or strategy == "none":
+            selections.append([])
+        elif strategy == "selected-one":
+            selections.append([available[0]])
+        else:
+            limit = min(limits.get(protocol, len(available)), len(available))
+            selections.append([available[case_index % limit]])
+    return selections
+
+
 def _variant_slug(label: str) -> str:
     slug = "".join(
         char.lower() if char.isascii() and char.isalnum() else "-"
@@ -392,12 +557,10 @@ def plan_comparison(
         "kind",
         "base_model",
         "target_model",
-        "target_lora",
+        "target_loras",
         "protocol",
-        "suite",
         "scenario_ids",
         "include_sensitive",
-        "strengths",
         "sampling_profile",
         "sampler",
         "scheduler",
@@ -413,7 +576,7 @@ def plan_comparison(
     kind = _text(value.get("kind"), "kind", 20)
     if kind not in {"model", "lora"}:
         raise InvalidComparisonRequest("kind must be model or lora")
-    protocol = value.get("protocol", value.get("suite", "quick"))
+    protocol = value.get("protocol", "quick")
     if protocol not in {"quick", "standard", "deep"}:
         raise InvalidComparisonRequest(
             "protocol must be quick, standard, or deep"
@@ -439,11 +602,14 @@ def plan_comparison(
             f"base model {base_model!r} is not installed"
         )
 
-    target: dict[str, Any] | None = None
+    targets: list[dict[str, Any]] = []
     target_model: str | None = None
-    strengths: list[float] = []
-    contract: dict[str, Any] | None = None
+    member_profiles: list[EvaluationProfile] = []
     if kind == "model":
+        if "target_loras" in value:
+            raise InvalidComparisonRequest(
+                "target_loras is only valid for LoRA comparisons"
+            )
         target_model = _text(value.get("target_model"), "target_model", 255)
         if target_model not in models:
             raise InvalidComparisonRequest(
@@ -457,37 +623,85 @@ def plan_comparison(
         target_label = target_model
         profile = PROFILES["model.general@1"]
     else:
-        target_id = _text(value.get("target_lora"), "target_lora", 255)
-        target = next(
-            (item for item in _lora_targets(cfg) if item["id"] == target_id),
-            None,
-        )
-        if target is None:
+        if "target_model" in value:
             raise InvalidComparisonRequest(
-                f"target LoRA {target_id!r} is not published"
+                "target_model is only valid for model comparisons"
             )
-        if target["sensitive"] and not include_sensitive:
+        selections = value.get("target_loras")
+        if (
+            not isinstance(selections, list)
+            or not 1 <= len(selections) <= MAX_LORA_STACK
+        ):
             raise InvalidComparisonRequest(
-                "this LoRA requires include_sensitive=true"
+                f"target_loras must contain between 1 and "
+                f"{MAX_LORA_STACK} LoRAs"
             )
-        contract = target["_evaluation_contract"]
-        if contract["status"] == "invalid":
+        published = {
+            target["id"]: target
+            for target in _lora_targets(cfg)
+        }
+        seen_targets: set[str] = set()
+        for index, selection in enumerate(selections):
+            if not isinstance(selection, dict):
+                raise InvalidComparisonRequest(
+                    f"target_loras[{index}] must be an object"
+                )
+            unknown_selection = set(selection) - {"id", "strength"}
+            if unknown_selection:
+                raise InvalidComparisonRequest(
+                    f"unknown target_loras[{index}] field: "
+                    f"{sorted(unknown_selection)[0]}"
+                )
+            target_id = _text(
+                selection.get("id"),
+                f"target_loras[{index}].id",
+                255,
+            )
+            if target_id in seen_targets:
+                raise InvalidComparisonRequest(
+                    f"target_loras contains duplicate LoRA {target_id!r}"
+                )
+            seen_targets.add(target_id)
+            published_target = published.get(target_id)
+            if published_target is None:
+                raise InvalidComparisonRequest(
+                    f"target LoRA {target_id!r} is not published"
+                )
+            target = dict(published_target)
+            if target["sensitive"] and not include_sensitive:
+                raise InvalidComparisonRequest(
+                    f"{target['label']} requires include_sensitive=true"
+                )
+            contract = target["_evaluation_contract"]
+            if contract["status"] == "invalid":
+                raise InvalidComparisonRequest(
+                    f"{target['label']} has an invalid evaluation contract: "
+                    f"{contract['error']}"
+                )
+            if contract["status"] == "unprofiled" and protocol != "quick":
+                raise InvalidComparisonRequest(
+                    "unprofiled LoRAs only support the quick loadability check"
+                )
+            raw_strength = selection.get("strength")
+            if len(selections) > 1 and raw_strength is None:
+                raw_strength = target["default_strength"]
+            target["_strengths"] = _strengths(
+                None if raw_strength is None else [raw_strength],
+                target,
+                contract,
+                protocol,
+            )
+            targets.append(target)
+        profile, member_profiles = _stack_profile(targets)
+        if protocol not in profile.budgets:
             raise InvalidComparisonRequest(
-                "this LoRA has an invalid evaluation contract: "
-                f"{contract['error']}"
+                "the selected LoRAs do not share this evaluation protocol"
             )
-        profile = PROFILES[contract["profile"]]
-        if contract["status"] == "unprofiled" and protocol != "quick":
-            raise InvalidComparisonRequest(
-                "unprofiled LoRAs only support the quick loadability check"
-            )
-        category = target["category"]
-        target_label = target["label"]
-        strengths = _strengths(
-            value.get("strengths"),
-            target,
-            contract,
-            protocol,
+        category = "stack" if len(targets) > 1 else targets[0]["category"]
+        target_label = (
+            targets[0]["label"]
+            if len(targets) == 1
+            else f"{targets[0]['label']} + {len(targets) - 1}"
         )
 
     raw_scenario_ids = value.get("scenario_ids")
@@ -506,18 +720,32 @@ def plan_comparison(
     else:
         scenario_ids = raw_scenario_ids
     try:
-        selected_scenarios, coverage = select_scenarios(
-            profile,
-            protocol,
-            include_sensitive=include_sensitive,
-            scenario_ids=scenario_ids,
-        )
+        if kind == "lora":
+            selected_scenarios, coverage = _select_stack_scenarios(
+                profile,
+                member_profiles,
+                protocol,
+                include_sensitive=include_sensitive,
+                scenario_ids=scenario_ids,
+            )
+        else:
+            selected_scenarios, coverage = select_scenarios(
+                profile,
+                protocol,
+                include_sensitive=include_sensitive,
+                scenario_ids=scenario_ids,
+            )
     except InvalidEvaluationPlan as exc:
         raise InvalidComparisonRequest(str(exc)) from exc
 
+    primary_contract = (
+        targets[0]["_evaluation_contract"]
+        if targets
+        else None
+    )
     sampling_contract = (
-        contract.get("sampling", {})
-        if contract is not None
+        primary_contract.get("sampling", {})
+        if primary_contract is not None
         else {}
     )
     sampler = value.get(
@@ -576,109 +804,209 @@ def plan_comparison(
     )
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
-    trigger_strategy = (
-        contract["trigger_strategy"]
-        if contract is not None
-        else "none"
-    )
-    available_triggers = target["trigger_words"] if target else []
-    if trigger_strategy in {"selected-one", "each-separately"}:
+    for target in targets:
+        contract = target["_evaluation_contract"]
         if (
-            target
+            contract["trigger_strategy"]
+            in {"selected-one", "each-separately"}
             and target["trigger_policy"] == "required_one"
-            and not available_triggers
+            and not target["trigger_words"]
         ):
             raise InvalidComparisonRequest(
-                "the evaluation contract requires a published trigger"
+                f"{target['label']} requires a published trigger"
             )
-    required_concepts = (
-        contract.get("prompt_contract", {}).get("required_concepts", [])
-        if contract is not None
-        else []
-    )
-    evaluation_cases = _evaluation_cases(
-        profile,
-        protocol,
-        selected_scenarios,
-        include_sensitive=include_sensitive,
-        scenario_ids=scenario_ids,
-        trigger_strategy=trigger_strategy,
-        available_triggers=available_triggers,
-    )
+    required_concepts_by_target: list[list[dict[str, str]]] = []
+    for target in targets:
+        required_concepts_by_target.append(
+            target["_evaluation_contract"].get(
+            "prompt_contract",
+            {},
+            ).get("required_concepts", [])
+        )
+    if kind == "model":
+        evaluation_cases = [
+            (scenario, [])
+            for scenario in selected_scenarios
+        ]
+    elif len(targets) == 1:
+        target = targets[0]
+        evaluation_cases = [
+            (scenario, [triggers])
+            for scenario, triggers in _evaluation_cases(
+                profile,
+                protocol,
+                selected_scenarios,
+                include_sensitive=include_sensitive,
+                scenario_ids=scenario_ids,
+                trigger_strategy=target["_evaluation_contract"][
+                    "trigger_strategy"
+                ],
+                available_triggers=target["trigger_words"],
+            )
+        ]
+    else:
+        evaluation_cases = [
+            (
+                scenario,
+                _stack_case_triggers(targets, protocol, case_index),
+            )
+            for case_index, scenario in enumerate(selected_scenarios)
+        ]
     scenario_positions = {
         scenario.scenario_id: index
         for index, scenario in enumerate(selected_scenarios)
     }
-    covered_triggers: list[str] = []
-    for case_index, (scenario, triggers) in enumerate(evaluation_cases):
+    covered_triggers: dict[str, list[str]] = {
+        target["id"]: []
+        for target in targets
+    }
+    for case_index, (scenario, trigger_groups) in enumerate(evaluation_cases):
+        required_concepts: list[dict[str, str]] = []
+        seen_concepts: set[tuple[str | None, str | None]] = set()
+        for member_profile, concepts in zip(
+            member_profiles,
+            required_concepts_by_target,
+            strict=True,
+        ):
+            if scenario.scenario_id not in member_profile.scenario_ids:
+                continue
+            for concept in concepts:
+                key = (concept.get("en"), concept.get("zh"))
+                if key not in seen_concepts:
+                    seen_concepts.add(key)
+                    required_concepts.append(concept)
         prompt = scenario_json(
             scenario,
             required_concepts=required_concepts,
         )
-        if triggers:
-            prompt["evaluation_trigger"] = triggers[0]
-            if triggers[0] not in covered_triggers:
-                covered_triggers.append(triggers[0])
-        effective_prompt = ", ".join([*triggers, prompt["prompt"]])
+        base_prompt = prompt["prompt"]
+        flat_triggers = [
+            trigger
+            for group in trigger_groups
+            for trigger in group
+        ]
+        trigger_payload = [
+            {
+                "lora_id": target["id"],
+                "triggers": triggers,
+            }
+            for target, triggers in zip(
+                targets,
+                trigger_groups,
+                strict=True,
+            )
+        ]
+        if flat_triggers:
+            prompt["evaluation_trigger"] = flat_triggers[0]
+            prompt["evaluation_triggers"] = trigger_payload
+            for target, triggers in zip(
+                targets,
+                trigger_groups,
+                strict=True,
+            ):
+                for trigger in triggers:
+                    if trigger not in covered_triggers[target["id"]]:
+                        covered_triggers[target["id"]].append(trigger)
+        effective_prompt = ", ".join([*flat_triggers, base_prompt])
         prompt["prompt"] = effective_prompt
         scenario_index = scenario_positions[scenario.scenario_id]
         seed = stable_seed(scenario_index)
         case_sampler, case_scheduler = pairs[scenario_index % len(pairs)]
         variants: list[dict[str, Any]] = []
-        specs: list[tuple[str, str, list[dict[str, Any]]]] = [
-            ("baseline", base_model, []),
+        specs: list[dict[str, Any]] = [
+            {
+                "id": "baseline",
+                "label": "Baseline",
+                "model": base_model,
+                "loras": [],
+                "active_count": 0,
+            },
         ]
         if kind == "model":
-            specs.append(("target", target_model or "", []))
-        else:
+            specs.append(
+                {
+                    "id": "target",
+                    "label": target_label,
+                    "model": target_model or "",
+                    "loras": [],
+                    "active_count": 0,
+                }
+            )
+        elif len(targets) == 1:
+            target = targets[0]
             specs.extend(
-                (
-                    f"strength-{strength:g}",
-                    base_model,
-                    [
+                {
+                    "id": f"strength-{strength:g}",
+                    "label": f"{target_label} · {strength:g}",
+                    "model": base_model,
+                    "loras": [
                         {
                             "name": target["id"],
                             "strength": strength,
-                            "triggers": triggers,
+                            "triggers": trigger_groups[0],
                         }
                     ],
-                )
-                for strength in strengths
+                    "active_count": 1,
+                }
+                for strength in target["_strengths"]
             )
+        else:
+            for target_index, target in enumerate(targets):
+                active_count = target_index + 1
+                specs.append(
+                    {
+                        "id": f"stack-{active_count}",
+                        "label": (
+                            f"Full stack · {len(targets)} LoRAs"
+                            if active_count == len(targets)
+                            else f"+ {target['label']}"
+                        ),
+                        "model": base_model,
+                        "loras": [
+                            {
+                                "name": member["id"],
+                                "strength": member["_strengths"][0],
+                                "triggers": trigger_groups[member_index],
+                            }
+                            for member_index, member in enumerate(
+                                targets[:active_count]
+                            )
+                        ],
+                        "active_count": active_count,
+                    }
+                )
         trigger_suffix = (
-            f"-{_variant_slug(triggers[0])}" if triggers else ""
+            f"-{_variant_slug(flat_triggers[0])}"
+            if len(targets) <= 1 and flat_triggers
+            else ""
         )
         case_id = (
             f"{case_index + 1:02d}-{scenario.scenario_id}{trigger_suffix}"
         )
-        for variant_index, (variant_id, model, loras) in enumerate(specs):
-            if variant_id == "baseline":
-                variant_label = "Baseline"
-            elif kind == "model":
-                variant_label = target_label
-            else:
-                strength = loras[0]["strength"]
-                variant_label = f"{target_label} · {strength:g}"
+        for variant_index, spec in enumerate(specs):
             subdir = (
-                f"comparisons/{run_id}/{case_id}/"
-                f"{variant_index + 1:02d}-{_variant_slug(variant_label)}"
+                f"{COMPARISON_OUTPUT_DIRECTORY}/{run_id}/{case_id}/"
+                f"{variant_index + 1:02d}-{_variant_slug(spec['label'])}"
             )
+            active_count = spec["active_count"]
+            inactive_triggers = [
+                trigger
+                for group in trigger_groups[active_count:]
+                for trigger in group
+            ]
             request = {
                 "prompt": (
-                    scenario_json(
-                        scenario,
-                        required_concepts=required_concepts,
-                    )["prompt"]
-                    if loras and triggers
+                    ", ".join([*inactive_triggers, base_prompt])
+                    if spec["loras"]
                     else effective_prompt
                 ),
                 "params": {
                     **common_params,
                     "seed": seed,
-                    "model": model,
+                    "model": spec["model"],
                     "sampler": case_sampler,
                     "scheduler": case_scheduler,
-                    "loras": loras,
+                    "loras": spec["loras"],
                 },
                 "enhancement": {"preset": "base-only", "revision": 1},
                 "output": {"subdir": subdir, "format": "webp"},
@@ -686,13 +1014,23 @@ def plan_comparison(
             requests.append(request)
             variants.append(
                 {
-                    "id": variant_id,
-                    "label": variant_label,
-                    "model": model,
-                    "loras": loras,
+                    "id": spec["id"],
+                    "label": spec["label"],
+                    "model": spec["model"],
+                    "loras": spec["loras"],
+                    "active_lora_count": active_count,
                     "job_id": None,
                 }
             )
+        trigger_reasons = [
+            f"trigger:{target['id']}={trigger}"
+            for target, triggers in zip(
+                targets,
+                trigger_groups,
+                strict=True,
+            )
+            for trigger in triggers
+        ]
         cases.append(
             {
                 "id": case_id,
@@ -703,42 +1041,59 @@ def plan_comparison(
                 "coverage_reason": coverage["reasons"].get(
                     scenario.scenario_id,
                     [],
-                ) + ([f"trigger={triggers[0]}"] if triggers else []),
-                "trigger": triggers[0] if triggers else None,
+                ) + trigger_reasons,
+                "trigger": flat_triggers[0] if len(flat_triggers) == 1 else None,
+                "triggers": trigger_payload,
                 "seed": seed,
                 "sampler": case_sampler,
                 "scheduler": case_scheduler,
                 "variants": variants,
             }
         )
-    target_payload = (
-        {
+    target_payloads = []
+    for target in targets:
+        payload = {
             key: item
             for key, item in target.items()
-            if key != "_evaluation_contract"
+            if key not in {"_evaluation_contract", "_strengths"}
         }
-        if target is not None
-        else None
-    )
-    if covered_triggers:
-        coverage["triggers"] = covered_triggers
-        coverage["trigger_count"] = len(covered_triggers)
+        payload["strengths"] = list(target["_strengths"])
+        target_payloads.append(payload)
+    trigger_coverage = [
+        {
+            "lora_id": target["id"],
+            "triggers": covered_triggers[target["id"]],
+        }
+        for target in targets
+        if covered_triggers[target["id"]]
+    ]
+    if trigger_coverage:
+        coverage["lora_triggers"] = trigger_coverage
+        coverage["trigger_count"] = sum(
+            len(item["triggers"])
+            for item in trigger_coverage
+        )
+        if len(targets) == 1:
+            coverage["triggers"] = trigger_coverage[0]["triggers"]
     fingerprint = plan_fingerprint(
         {
             "catalog_version": EVALUATION_CATALOG_VERSION,
             "profile": profile.as_json(),
-            "evaluation_contract": contract,
+            "evaluation_contracts": [
+                target["_evaluation_contract"]
+                for target in targets
+            ],
             "protocol": protocol,
             "base_model": base_model,
             "target_model": target_model,
-            "target_lora": (
+            "target_loras": [
                 {
                     "id": target["id"],
                     "source_sha256": target.get("source_sha256"),
+                    "strengths": target["_strengths"],
                 }
-                if target is not None
-                else None
-            ),
+                for target in targets
+            ],
             "sampling_profile": sampling_profile,
             "width": width,
             "height": height,
@@ -784,15 +1139,17 @@ def plan_comparison(
             "catalog_version": EVALUATION_CATALOG_VERSION,
             "profile": profile.as_json(),
             "effect_mode": (
-                contract["effect_mode"]
-                if contract is not None
+                "stack-interaction"
+                if len(targets) > 1
+                else primary_contract["effect_mode"]
+                if primary_contract is not None
                 else profile.effect_mode
             ),
             "coverage": coverage,
             "fingerprint": fingerprint,
             "base_model": base_model,
             "target_model": target_model,
-            "target_lora": target_payload,
+            "target_loras": target_payloads,
             "include_sensitive": include_sensitive,
             "sampling_profile": sampling_profile,
             "width": width,
@@ -969,6 +1326,55 @@ class ComparisonStore:
             raise ComparisonNotFoundError("comparison run not found")
         return self._decode(row[0])
 
+    def rename(self, run_id: str, name: object) -> dict[str, Any]:
+        """Change only the mutable display name of an immutable run."""
+
+        normalized_name = _text(name, "name", MAX_COMPARISON_NAME)
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if row is None:
+                raise ComparisonNotFoundError("comparison run not found")
+            run = self._decode(row[0])
+            run["name"] = normalized_name
+            connection.execute(
+                """
+                UPDATE comparison_runs
+                SET run_json = ?
+                WHERE run_id = ?
+                """,
+                (
+                    json.dumps(
+                        run,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                    run_id,
+                ),
+            )
+        return self._copy(run)
+
+    def delete(self, run_id: str) -> dict[str, Any]:
+        """Delete one retained run definition and return its snapshot."""
+
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if row is None:
+                raise ComparisonNotFoundError("comparison run not found")
+            run = self._decode(row[0])
+            connection.execute(
+                "DELETE FROM comparison_runs WHERE run_id = ?",
+                (run_id,),
+            )
+        return self._copy(run)
+
     def list_recent(self, limit: int = 20) -> list[dict[str, Any]]:
         if not 1 <= limit <= 100:
             raise InvalidComparisonRequest("limit must be between 1 and 100")
@@ -986,6 +1392,10 @@ class ComparisonStore:
 
 
 def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
+    target_loras = run.get("target_loras")
+    if not isinstance(target_loras, list):
+        legacy_target = run.get("target_lora")
+        target_loras = [legacy_target] if isinstance(legacy_target, dict) else []
     summary = {
         key: run[key]
         for key in (
@@ -996,7 +1406,6 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
             "suite",
             "base_model",
             "target_model",
-            "target_lora",
             "include_sensitive",
             "sampling_profile",
             "width",
@@ -1005,6 +1414,7 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
             "created_at",
         )
     }
+    summary["target_loras"] = target_loras
     summary.update(
         {
             key: run[key]

@@ -2337,6 +2337,7 @@ function CreateViewComponent({
     try {
       const response = await api.submitJob(nextValidation.payload);
       onNotify({
+        key: `job:${response.job.id}`,
         tone: "success",
         title: c("Queued for generation"),
         description: c("You will be notified the moment it is ready."),
