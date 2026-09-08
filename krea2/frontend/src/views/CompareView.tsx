@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -30,6 +31,11 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
+import {
+  GRID_THUMBNAIL_SIDES,
+  thumbnailSrcSet,
+  thumbnailUrl,
+} from "../lib/images";
 import type {
   ComparisonCategory,
   ComparisonCase,
@@ -148,7 +154,7 @@ function runSummary(run: ComparisonRun): ComparisonRunSummary {
   };
 }
 
-function ResultGrid({
+const ResultGrid = memo(function ResultGrid({
   run,
   onOpen,
 }: {
@@ -182,9 +188,16 @@ function ResultGrid({
                   })}
                 >
                   <img
-                    src={`${variant.image.urls.thumbnail}?max_side=1024&rev=${encodeURIComponent(variant.image.revision)}`}
+                    src={thumbnailUrl(
+                      variant.image,
+                      GRID_THUMBNAIL_SIDES[1],
+                    )}
+                    srcSet={thumbnailSrcSet(variant.image)}
+                    sizes="(max-width: 420px) 100vw, (max-width: 720px) 50vw, 25vw"
                     alt={variant.label}
                     loading="lazy"
+                    decoding="async"
+                    draggable={false}
                   />
                 </button>
               ) : (
@@ -270,7 +283,7 @@ function ResultGrid({
       </div>
     </div>
   );
-}
+});
 
 function FullscreenResult({
   result,
@@ -340,7 +353,6 @@ export function CompareView({
   const [runActionError, setRunActionError] = useState<string | null>(null);
   const [runBusy, setRunBusy] = useState(false);
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
-  const resultsRef = useRef<HTMLElement>(null);
   const restoreSidebarFocusRef = useRef(false);
   const runMenuRef = useRef<HTMLDivElement>(null);
   const runMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -410,32 +422,6 @@ export function CompareView({
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [runMenuOpen]);
-
-  useEffect(() => {
-    const results = resultsRef.current;
-    if (!results) return;
-    const handleWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.deltaY === 0) return;
-      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? 16
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? results.clientHeight
-          : 1;
-      const maximum = Math.max(
-        0,
-        results.scrollHeight - results.clientHeight,
-      );
-      const next = Math.max(
-        0,
-        Math.min(maximum, results.scrollTop + event.deltaY * unit),
-      );
-      if (next === results.scrollTop) return;
-      results.scrollTop = next;
-      event.preventDefault();
-    };
-    results.addEventListener("wheel", handleWheel, { passive: false });
-    return () => results.removeEventListener("wheel", handleWheel);
-  }, []);
 
   useEffect(() => {
     if (!focus) return;
@@ -717,6 +703,10 @@ export function CompareView({
     );
     setCustomStrength(false);
   };
+
+  const openResult = useCallback((variant: ComparisonVariant) => {
+    setSelectedResult({ variant });
+  }, []);
 
   const useRunSettings = () => {
     if (!run || !options) return;
@@ -1645,7 +1635,6 @@ export function CompareView({
       )}
 
       <section
-        ref={resultsRef}
         className="comparison__results"
         data-scroll-region="results"
       >
@@ -1689,10 +1678,7 @@ export function CompareView({
             </button>
           </div>
         ) : (
-          <ResultGrid
-            run={run}
-            onOpen={(variant) => setSelectedResult({ variant })}
-          />
+          <ResultGrid run={run} onOpen={openResult} />
         )}
       </section>
       </div>
