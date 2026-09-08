@@ -1210,7 +1210,10 @@ def test_http_api_serves_bundled_ui_with_restricted_assets(tmp_path):
                 assert response.headers["Cache-Control"] == (
                     "public, max-age=31536000, immutable"
                 )
-                assert response.read()
+                content = response.read()
+                assert content
+                if asset.endswith(".css"):
+                    assert b"data:font" not in content
 
         code, _content_type, body = _request(base, "/assets/missing.js")
         assert code == HTTPStatus.NOT_FOUND
