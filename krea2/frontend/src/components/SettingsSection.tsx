@@ -1,6 +1,8 @@
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Tooltip } from "./Tooltip";
+
 const SECTION_ORDER: Record<string, number> = {
   "settings-upscale": 0,
   "settings-model": 1,
@@ -40,19 +42,21 @@ export function SettingsSection({
       style={{ order: SECTION_ORDER[id] }}
     >
       <h3 id={`${id}-heading`}>
-        <button
-          type="button"
-          className="settings-section__toggle"
-          aria-expanded={open}
-          aria-controls={`${id}-content`}
-          onClick={onToggle}
-        >
-          <span className="settings-section__title">
-            <span>{title}</span>
-            <small title={summary}>{summary}</small>
-          </span>
-          <ChevronDown size={15} aria-hidden="true" />
-        </button>
+        <Tooltip label={summary} placement="left">
+          <button
+            type="button"
+            className="settings-section__toggle"
+            aria-expanded={open}
+            aria-controls={`${id}-content`}
+            onClick={onToggle}
+          >
+            <span className="settings-section__title">
+              <span>{title}</span>
+              <small>{summary}</small>
+            </span>
+            <ChevronDown size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
       </h3>
       <div id={`${id}-content`} hidden={!open} className="settings-section__body">
         {open && children}

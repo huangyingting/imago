@@ -433,33 +433,44 @@ function LabelPreview({
               </span>
             </button>
             {hasFullResolution(image) && !fullResolution && (
+              <Tooltip
+                label={t("Load full resolution")}
+                placement="bottom"
+              >
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setFullResolution(true)}
+                  aria-label={t("Load full resolution")}
+                >
+                  <Maximize2 size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip
+              label={t("Open original in new tab")}
+              placement="bottom"
+            >
+              <a
+                className="icon-button"
+                href={image.urls.image}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("Open original in new tab")}
+              >
+                <ExternalLink size={17} aria-hidden="true" />
+              </a>
+            </Tooltip>
+            <Tooltip label={t("Close image preview")} placement="left">
               <button
                 type="button"
-                className="button button--secondary"
-                onClick={() => setFullResolution(true)}
-                aria-label={t("Load full resolution")}
+                className="icon-button"
+                onClick={onClose}
+                aria-label={t("Close image preview")}
               >
-                <Maximize2 size={16} aria-hidden="true" />
-                <span>{t("Load full resolution")}</span>
+                <X size={18} aria-hidden="true" />
               </button>
-            )}
-            <a
-              className="icon-button"
-              href={image.urls.image}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={t("Open original in new tab")}
-            >
-              <ExternalLink size={17} aria-hidden="true" />
-            </a>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={onClose}
-              aria-label={t("Close image preview")}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
+            </Tooltip>
           </div>
         </header>
         <div className="labelling-preview__stage">

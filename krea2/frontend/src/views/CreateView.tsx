@@ -2803,69 +2803,80 @@ function CreateViewComponent({
                     if (item.trigger_policy === "required_one") {
                       return [
                         available.length === 1 ? (
-                          <span
-                            className="prompt-trigger-tag"
+                          <Tooltip
+                            label={item.label}
+                            placement="top"
                             key={entry.name}
-                            title={item.label}
                           >
-                            {available[0]}
-                          </span>
+                            <span
+                              className="prompt-trigger-tag"
+                              tabIndex={0}
+                            >
+                              {available[0]}
+                            </span>
+                          </Tooltip>
                         ) : (
-                          <div
-                            className="prompt-trigger-select"
+                          <Tooltip
+                            label={item.label}
+                            placement="top"
                             key={entry.name}
-                            title={item.label}
                           >
-                            <Select
-                              id={`prompt-trigger-${item.id}`}
-                              compact
-                              ariaLabel={c("Prompt concept for {label}", {
-                                label: item.label,
-                              })}
-                              value={active[0] ?? ""}
-                              placeholder={c("Required trigger")}
-                              onChange={(trigger) =>
-                                setLoraTriggers(entry.name, [trigger])
-                              }
-                              options={available.map((trigger) => ({
-                                value: trigger,
-                                label: trigger.split(",", 1)[0],
-                                hint: trigger,
-                              }))}
-                            />
-                          </div>
+                            <div className="prompt-trigger-select">
+                              <Select
+                                id={`prompt-trigger-${item.id}`}
+                                compact
+                                ariaLabel={c("Prompt concept for {label}", {
+                                  label: item.label,
+                                })}
+                                value={active[0] ?? ""}
+                                placeholder={c("Required trigger")}
+                                onChange={(trigger) =>
+                                  setLoraTriggers(entry.name, [trigger])
+                                }
+                                options={available.map((trigger) => ({
+                                  value: trigger,
+                                  label: trigger.split(",", 1)[0],
+                                  hint: trigger,
+                                }))}
+                              />
+                            </div>
+                          </Tooltip>
                         ),
                       ];
                     }
                     return available.map((trigger) => {
                       const enabled = active.includes(trigger);
                       return (
-                        <button
+                        <Tooltip
+                          label={item.label}
+                          placement="top"
                           key={`${entry.name}:${trigger}`}
-                          type="button"
-                          className="prompt-trigger-chip"
-                          aria-pressed={enabled}
-                          aria-label={c(
-                            enabled
-                              ? "Disable {trigger}"
-                              : "Enable {trigger}",
-                            { trigger },
-                          )}
-                          title={item.label}
-                          onClick={() =>
-                            setLoraTriggers(
-                              entry.name,
-                              enabled
-                                ? entry.triggers.filter(
-                                    (candidate) => candidate !== trigger,
-                                  )
-                                : [...entry.triggers, trigger],
-                            )
-                          }
                         >
-                          {enabled && <Check size={12} aria-hidden="true" />}
-                          {trigger}
-                        </button>
+                          <button
+                            type="button"
+                            className="prompt-trigger-chip"
+                            aria-pressed={enabled}
+                            aria-label={c(
+                              enabled
+                                ? "Disable {trigger}"
+                                : "Enable {trigger}",
+                              { trigger },
+                            )}
+                            onClick={() =>
+                              setLoraTriggers(
+                                entry.name,
+                                enabled
+                                  ? entry.triggers.filter(
+                                      (candidate) => candidate !== trigger,
+                                    )
+                                  : [...entry.triggers, trigger],
+                              )
+                            }
+                          >
+                            {enabled && <Check size={12} aria-hidden="true" />}
+                            {trigger}
+                          </button>
+                        </Tooltip>
                       );
                     });
                   })}
@@ -3589,13 +3600,15 @@ function CreateViewComponent({
                                     </span>
                                   </Tooltip>
                                 ) : (
-                                  <span
-                                    className="lora-row__name"
-                                    title={entry.name}
-                                  >
-                                    {item?.label ??
-                                      entry.name.replace(/\.[^.]+$/, "")}
-                                  </span>
+                                  <Tooltip label={entry.name} placement="top">
+                                    <span
+                                      className="lora-row__name"
+                                      tabIndex={0}
+                                    >
+                                      {item?.label ??
+                                        entry.name.replace(/\.[^.]+$/, "")}
+                                    </span>
+                                  </Tooltip>
                                 )}
                                 <span className="lora-row__strength">
                                   {entry.strength.toFixed(2)}

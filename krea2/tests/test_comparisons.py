@@ -56,8 +56,11 @@ def _control_lora(
     trigger_words=None,
     trigger_policy="optional",
     default_strength=1,
+    min_strength=-3,
+    max_strength=4,
     recommended_min_strength=-2,
     recommended_max_strength=3,
+    strength_step=0.1,
     strength_protocol="recommended-endpoints",
 ):
     collection = Path(cfg.model_root) / "loras" / "controls"
@@ -86,11 +89,11 @@ def _control_lora(
             "description": "A purpose-specific control.",
             "category": category,
             "default_strength": default_strength,
-            "min_strength": -3,
-            "max_strength": 4,
+            "min_strength": min_strength,
+            "max_strength": max_strength,
             "recommended_min_strength": recommended_min_strength,
             "recommended_max_strength": recommended_max_strength,
-            "step": 0.1,
+            "step": strength_step,
             "low_label": "Less",
             "high_label": "More",
             "sensitive": sensitive,
@@ -491,6 +494,7 @@ def test_control_plan_uses_published_low_and_high_strengths(tmp_path):
 
     options = comparison_options(cfg)
     assert options["loras"][0]["category"] == "image-control"
+    assert options["loras"][0]["strength_step"] == 0.1
     plan, requests = plan_comparison(
         {
             "kind": "lora",
@@ -521,6 +525,132 @@ def test_control_plan_uses_published_low_and_high_strengths(tmp_path):
                 == low["params"][key]
                 == high["params"][key]
             )
+
+
+@pytest.mark.parametrize(
+    ("protocol", "expected"),
+    (
+        ("quick", [0.8, 1.2]),
+        ("standard", [0.8, 1.2, 1.5]),
+        ("deep", [0.8, 1.0, 1.2, 1.5]),
+    ),
+)
+def test_strength_ladder_prioritizes_recommendations_and_covers_extreme(
+    tmp_path,
+    protocol,
+    expected,
+):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id=f"positive-{protocol}",
+        min_strength=0,
+        max_strength=1.5,
+        recommended_min_strength=0.8,
+        recommended_max_strength=1.2,
+    )
+
+    plan, _requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [{"id": target}],
+            "protocol": protocol,
+        },
+        cfg,
+    )
+
+    assert plan["target_loras"][0]["strengths"] == expected
+
+
+def test_deep_strength_ladder_covers_both_published_extremes(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(cfg)
+
+    plan, _requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [{"id": target}],
+            "protocol": "deep",
+        },
+        cfg,
+    )
+
+    assert plan["target_loras"][0]["strengths"] == [-3, -2, 3, 4]
+
+
+def test_strength_ladder_preserves_non_aligned_published_bounds(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="non-aligned",
+        min_strength=0.05,
+        max_strength=1.25,
+        recommended_min_strength=0.83,
+        recommended_max_strength=1.17,
+        strength_step=0.1,
+    )
+
+    plan, _requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [{"id": target}],
+            "protocol": "quick",
+        },
+        cfg,
+    )
+
+    assert plan["target_loras"][0]["strengths"] == [0.83, 1.17]
+
+
+def test_strength_ladder_replaces_zero_and_rounds_to_published_step(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="rounded-bidirectional",
+        default_strength=0,
+        min_strength=-1,
+        max_strength=1,
+        recommended_min_strength=-1,
+        recommended_max_strength=1,
+        strength_step=0.1,
+        strength_protocol="bidirectional-endpoints",
+    )
+
+    plan, _requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [{"id": target}],
+            "protocol": "deep",
+        },
+        cfg,
+    )
+
+    assert plan["target_loras"][0]["strengths"] == [-1, -0.3, 0.3, 1]
+    assert 0 not in plan["target_loras"][0]["strengths"]
+
+
+def test_single_point_recommendation_fills_from_full_range(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="single-recommendation",
+        default_strength=0.8,
+        min_strength=0,
+        max_strength=1.5,
+        recommended_min_strength=0.8,
+        recommended_max_strength=0.8,
+    )
+
+    plan, _requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [{"id": target}],
+            "protocol": "deep",
+        },
+        cfg,
+    )
+
+    assert plan["target_loras"][0]["strengths"] == [0.5, 0.8, 1.0, 1.5]
 
 
 @pytest.mark.parametrize(
@@ -559,6 +689,36 @@ def test_off_default_plan_activates_zero_default_lora(
     assert plan["target_loras"][0]["strengths"] == [expected]
     assert all(
         request["params"]["loras"][0]["strength"] == expected
+        for request in requests[1::2]
+    )
+
+
+def test_off_default_quick_plan_preserves_tiny_non_zero_default(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="tiny-negative-default",
+        default_strength=-0.05,
+        min_strength=-1,
+        max_strength=1,
+        recommended_min_strength=-0.06,
+        recommended_max_strength=0,
+        strength_step=0.25,
+        strength_protocol="off-default",
+    )
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [{"id": target}],
+            "protocol": "quick",
+        },
+        cfg,
+    )
+
+    assert plan["target_loras"][0]["strengths"] == [-0.05]
+    assert all(
+        request["params"]["loras"][0]["strength"] == -0.05
         for request in requests[1::2]
     )
 
