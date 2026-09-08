@@ -423,44 +423,46 @@ function FullscreenResult({
           )}
         </div>
         <aside className="comparison-image-viewer__info">
-          <header>
-            <span className="comparison-image-viewer__index">
-              {position} / {total}
-            </span>
-            <h2 id="comparison-image-title">{variant.label}</h2>
-            <span
-              className="comparison-image-viewer__state"
-              data-state={variant.state}
+          <div className="comparison-image-viewer__content">
+            <header>
+              <span className="comparison-image-viewer__index">
+                {position} / {total}
+              </span>
+              <h2 id="comparison-image-title">{variant.label}</h2>
+              <span
+                className="comparison-image-viewer__state"
+                data-state={variant.state}
+              >
+                {stateLabel(variant.state, t)}
+              </span>
+              <button
+                ref={closeRef}
+                type="button"
+                className="comparison-image-viewer__close"
+                aria-label={t("Close image detail")}
+                onClick={onClose}
+              >
+                <X size={19} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="comparison-image-viewer__meta">
+              <span>{String(caseIndex + 1).padStart(2, "0")}</span>
+              <span>{promptLabel(item.prompt, locale)}</span>
+              {item.trigger && <span>{item.trigger}</span>}
+              <span>{variantRoleLabel(run, variant, variantIndex, t)}</span>
+              <span>{item.sampler}/{item.scheduler}</span>
+              <span>
+                {variant.image.width} × {variant.image.height}
+              </span>
+            </div>
+            <p
+              id="comparison-image-prompt"
+              className="comparison-image-viewer__prompt"
+              lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
             >
-              {stateLabel(variant.state, t)}
-            </span>
-            <button
-              ref={closeRef}
-              type="button"
-              className="comparison-image-viewer__close"
-              aria-label={t("Close image detail")}
-              onClick={onClose}
-            >
-              <X size={19} aria-hidden="true" />
-            </button>
-          </header>
-          <div className="comparison-image-viewer__meta">
-            <span>{String(caseIndex + 1).padStart(2, "0")}</span>
-            <span>{promptLabel(item.prompt, locale)}</span>
-            {item.trigger && <span>{item.trigger}</span>}
-            <span>{variantRoleLabel(run, variant, variantIndex, t)}</span>
-            <span>{item.sampler}/{item.scheduler}</span>
-            <span>
-              {variant.image.width} × {variant.image.height}
-            </span>
+              {item.prompt.prompt}
+            </p>
           </div>
-          <p
-            id="comparison-image-prompt"
-            className="comparison-image-viewer__prompt"
-            lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
-          >
-            {item.prompt.prompt}
-          </p>
         </aside>
       </section>
     </div>,
