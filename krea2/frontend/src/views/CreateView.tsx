@@ -2357,10 +2357,11 @@ function CreateViewComponent({
         noValidate
         ref={formRef}
       >
-        <section
-          className={`recipe-bar${templateEditorOpen ? " is-editing" : ""}`}
-          aria-label={c("Generation recipes")}
-        >
+        <section className="composer__canvas">
+          <section
+            className={`recipe-bar${templateEditorOpen ? " is-editing" : ""}`}
+            aria-label={c("Generation recipes")}
+          >
             <div className="recipe-bar__identity">
               <span className="recipe-bar__mark">
                 <BookmarkPlus size={17} aria-hidden="true" />
@@ -2657,9 +2658,8 @@ function CreateViewComponent({
                 )}
               </div>
             )}
-        </section>
+          </section>
 
-        <section className="composer__canvas">
           {initialRemix && (
             <div className="composer__remix" role="status">
               <Sparkles size={17} aria-hidden="true" />
@@ -2735,28 +2735,27 @@ function CreateViewComponent({
                 className="prompt-trigger-buckets"
                 aria-label={c("Automatic LoRA triggers")}
               >
-                <div className="prompt-trigger-buckets__intro">
-                  <strong>{c("Automatic LoRA triggers")}</strong>
-                  <span>
-                    {c(
-                      "These prefixes are added only when you generate. Your prompt stays unchanged.",
-                    )}
-                  </span>
-                </div>
-                {triggerBuckets.map(({ entry, item }) => {
+                {triggerBuckets.flatMap(({ entry, item }) => {
                   const available = item.trigger_words ?? [];
                   const active = entry.triggers.filter((trigger) =>
                     available.includes(trigger),
                   );
-                  return (
-                    <div className="prompt-trigger-bucket" key={entry.name}>
-                      <span className="prompt-trigger-bucket__label">
-                        {item.label}
-                      </span>
-                      {item.trigger_policy === "required_one" ? (
-                        available.length === 1 ? (
-                          <code>{available[0]}</code>
-                        ) : (
+                  if (item.trigger_policy === "required_one") {
+                    return [
+                      available.length === 1 ? (
+                        <span
+                          className="prompt-trigger-tag"
+                          key={entry.name}
+                          title={item.label}
+                        >
+                          {available[0]}
+                        </span>
+                      ) : (
+                        <div
+                          className="prompt-trigger-select"
+                          key={entry.name}
+                          title={item.label}
+                        >
                           <Select
                             id={`prompt-trigger-${item.id}`}
                             compact
@@ -2764,6 +2763,7 @@ function CreateViewComponent({
                               label: item.label,
                             })}
                             value={active[0] ?? ""}
+                            placeholder={c("Required trigger")}
                             onChange={(trigger) =>
                               setLoraTriggers(entry.name, [trigger])
                             }
@@ -2773,45 +2773,41 @@ function CreateViewComponent({
                               hint: trigger,
                             }))}
                           />
-                        )
-                      ) : (
-                        <div className="prompt-trigger-bucket__options">
-                          {available.map((trigger) => {
-                            const enabled = active.includes(trigger);
-                            return (
-                              <button
-                                key={trigger}
-                                type="button"
-                                className="prompt-trigger-chip"
-                                aria-pressed={enabled}
-                                aria-label={c(
-                                  enabled
-                                    ? "Disable {trigger}"
-                                    : "Enable {trigger}",
-                                  { trigger },
-                                )}
-                                onClick={() =>
-                                  setLoraTriggers(
-                                    entry.name,
-                                    enabled
-                                      ? entry.triggers.filter(
-                                          (candidate) => candidate !== trigger,
-                                        )
-                                      : [...entry.triggers, trigger],
-                                  )
-                                }
-                              >
-                                {enabled && (
-                                  <Check size={12} aria-hidden="true" />
-                                )}
-                                {trigger}
-                              </button>
-                            );
-                          })}
                         </div>
-                      )}
-                    </div>
-                  );
+                      ),
+                    ];
+                  }
+                  return available.map((trigger) => {
+                    const enabled = active.includes(trigger);
+                    return (
+                      <button
+                        key={`${entry.name}:${trigger}`}
+                        type="button"
+                        className="prompt-trigger-chip"
+                        aria-pressed={enabled}
+                        aria-label={c(
+                          enabled
+                            ? "Disable {trigger}"
+                            : "Enable {trigger}",
+                          { trigger },
+                        )}
+                        title={item.label}
+                        onClick={() =>
+                          setLoraTriggers(
+                            entry.name,
+                            enabled
+                              ? entry.triggers.filter(
+                                  (candidate) => candidate !== trigger,
+                                )
+                              : [...entry.triggers, trigger],
+                          )
+                        }
+                      >
+                        {enabled && <Check size={12} aria-hidden="true" />}
+                        {trigger}
+                      </button>
+                    );
+                  });
                 })}
               </div>
             )}
