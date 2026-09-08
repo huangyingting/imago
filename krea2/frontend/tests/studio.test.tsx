@@ -65,7 +65,7 @@ const DEFAULTS: GenerationDefaults = {
       orientation: "square",
     }],
     models: ["base.safetensors"],
-    loras: [],
+    lora_collections: [],
     identity_edit: {
       available: true,
       sizes: [{

@@ -69,7 +69,6 @@ from .labels import (
 )
 from .loaders import (
     available_lora_collections,
-    available_loras,
     available_models,
 )
 from .metadata import manifest_from_image, read_generation_manifest
@@ -141,17 +140,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     adapter would only invite a selection the pipeline overrides.
     """
     lora_collections = available_lora_collections(cfg.model_root)
-    loras = sorted(
-        {
-            *available_loras(cfg.model_root),
-            *(
-                item["path"]
-                for collection in lora_collections
-                for item in collection["items"]
-            ),
-        },
-        key=str.casefold,
-    )
     presets = []
     for option in enhancement_preset_options():
         base_profile_name = option.get("base_profile")
@@ -200,11 +188,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     return {
         "sizes": aspect_ratio_presets(),
         "models": available_models("diffusion_models", cfg.model_root),
-        "loras": [
-            name
-            for name in loras
-            if name != cfg.edit_lora_name
-        ],
         "lora_collections": lora_collections,
         "identity_edit": {
             "available": identity_edit_models_available(cfg),

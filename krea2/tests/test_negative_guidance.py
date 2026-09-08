@@ -326,7 +326,7 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
 
 
 def test_profile_cli_validation_and_metadata_expose_negative_conditioning_guidance():
-    profile = resolve_profile("seedvr2-blend")
+    profile = resolve_profile("balanced")
     assert profile["negative-guidance-strength"] == 0.0
     assert profile["negative-guidance-steps"] == 5
 

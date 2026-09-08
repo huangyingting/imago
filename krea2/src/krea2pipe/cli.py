@@ -41,7 +41,6 @@ from .profiles import (
     identity_edit_values,
     latest_revision,
     profile_names,
-    profile_with_identity_edit,
     resolve_profile,
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
@@ -1440,7 +1439,6 @@ def main(argv: list[str] | None = None) -> int:
                     "name": profile.name,
                     "revision": profile.revision,
                     "description": profile.description,
-                    "identity_edit": profile.identity_edit,
                     "settings": resolve_profile(
                         profile.name,
                         profile.revision,
@@ -1475,19 +1473,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(
                     "--upgrade-profile requires a config that already selects a profile"
                 )
-        try:
-            if args.identity_reference or args.enable_identity_edit:
-                profile_name = profile_with_identity_edit(
-                    profile_name or DEFAULT_PROFILE,
-                    True,
-                )
-            elif args.disable_identity_edit:
-                profile_name = profile_with_identity_edit(
-                    profile_name or DEFAULT_PROFILE,
-                    False,
-                )
-        except ValueError as exc:
-            raise SystemExit(str(exc)) from exc
+        profile_name = profile_name or DEFAULT_PROFILE
         revision = (
             latest_revision(profile_name)
             if args.apply_profile or args.upgrade_profile

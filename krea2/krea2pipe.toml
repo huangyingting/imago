@@ -37,7 +37,7 @@
 # Configuration schema version; must be 3
 config-schema = 3
 # Versioned packaged profile controlling pixel-affecting settings
-pipeline-profile = "seedvr2-blend"
+pipeline-profile = "balanced"
 # Pinned packaged profile revision
 profile-revision = 1
 # Enable the Identity Edit layer; requires edit-subject-image
@@ -251,7 +251,7 @@ log-level = "INFO"
 verbose = false
 
 # --- Pipeline overrides ---
-# Effective packaged profile: seedvr2-blend@1.
+# Effective packaged profile: balanced@1.
 # 2048-class base generation, no tiled redraw, SeedVR2 to 4096, then Nomos plus skin-refiner blend.
 # Uncomment only settings that should intentionally differ from the profile.
 # Run `krea2pipe --config FILE --show-effective-config` to inspect the merge.

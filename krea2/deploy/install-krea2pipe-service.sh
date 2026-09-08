@@ -583,16 +583,6 @@ runuser -u "${SERVICE_USER}" -- env \
         --frozen \
         --no-dev
 
-runuser -u "${SERVICE_USER}" -- env \
-    HOME="${APP_HOME}" \
-    "${APP_HOME}/.venv/bin/python" \
-    -c 'import sys
-from krea2pipe.config import migrate_service_config
-
-for change in migrate_service_config(sys.argv[1]):
-    print(f"{change}: {sys.argv[1]}")' \
-    "${CONFIG_PATH}"
-
 PROFILE_COMMAND=(
     "${APP_HOME}/.venv/bin/krea2pipe"
     --config "${CONFIG_PATH}"

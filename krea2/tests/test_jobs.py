@@ -462,6 +462,21 @@ def test_enhancement_preset_is_normalized_and_snapshotted(tmp_path):
     assert render.run_blend is False
 
 
+def test_schema3_enhancement_preset_remains_loadable_for_queued_jobs():
+    enhancement = JobEnhancement.from_json(
+        {
+            "preset": "compat-tiled-redraw-seedvr2-blend",
+            "revision": 1,
+        },
+        WorkflowConfig(),
+    )
+
+    assert enhancement.tiled_redraw.enabled is True
+    assert enhancement.color_match.enabled is False
+    assert enhancement.seedvr2.enabled is True
+    assert enhancement.blend.enabled is True
+
+
 def test_custom_enhancement_rejects_invalid_stage_dependencies():
     base = WorkflowConfig()
     payload = JobEnhancement.from_config(base).as_json()

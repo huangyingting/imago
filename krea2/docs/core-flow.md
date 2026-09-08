@@ -238,7 +238,7 @@ into the SeedVR2 result.
 
 ### Default profile
 
-`seedvr2-blend@1` runs:
+`balanced@1` runs:
 
 1. Resolve a 4 Mi-pixel square base, exactly `2048 x 2048`.
 2. Stable-deduplicate the ordered per-LoRA trigger buckets, prepend them to the
@@ -254,8 +254,8 @@ into the SeedVR2 result.
 
 Tiled redraw and standalone color matching are disabled in this profile.
 
-`identity-seedvr2-blend@1` uses the same post-processing flow but replaces the
-base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
+`balanced@1` with Identity Edit uses the same post-processing flow but replaces
+the base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
 Euler/simple, no style LoRAs, the v1.2 edit adapter, fit geometry, 512 px
 grounding, and neutral reference boost. It requires a top-level
 `edit-subject-image`; an optional `edit-scene-image` is ordered before the
@@ -316,9 +316,9 @@ semantics:
 8. Continue through enabled post-processing stages.
 
 Identity Edit and tiled redraw are intentionally rejected together in the current
-configuration. Applying identity profile commands selects
-`identity-seedvr2-blend`; disabling selects `seedvr2-blend` and retains the
-subject and scene paths.
+configuration. Identity profile commands preserve the selected service profile
+and toggle the independent Identity Edit layer while retaining subject and scene
+paths.
 
 ## Output flow
 

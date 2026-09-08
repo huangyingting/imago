@@ -183,10 +183,9 @@ Model keys are `dit-model` and `text-encoder-model`.
 Identity Edit accepts only role-based `edit-subject-*` and `edit-scene-*`
 keys, which propagate unchanged into the workflow.
 
-Three profiles are exposed publicly. `identity-seedvr2-blend@1` is a
-first-class profile whose implementation composes the shared settings that
-omit tiled redraw with the Identity Edit layer. Profile-management commands map between it and
-`seedvr2-blend`; the tiled redraw profile has no identity variant.
+Three profiles are exposed publicly: `fast`, `balanced`, and
+`maximum-detail`. Identity Edit is an independent layer that can be enabled on
+`fast` or `balanced`; the tiled-redraw profile rejects it.
 
 ### Validation and preflight
 
