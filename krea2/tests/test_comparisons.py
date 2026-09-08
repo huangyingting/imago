@@ -325,50 +325,36 @@ def test_model_plan_pairs_every_generation_variable(tmp_path):
         )
 
 
-def test_target_model_and_lora_form_one_cumulative_comparison(tmp_path):
+def test_model_and_lora_targets_must_be_evaluated_separately(tmp_path):
     cfg = _config(tmp_path)
     target = _control_lora(cfg)
 
-    plan, requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_model": "target.safetensors",
-            "target_loras": [{"id": target, "strength": 1}],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-
-    assert plan["target_model"] == "target.safetensors"
-    assert plan["effect_mode"] == "model-and-lora"
-    assert plan["name"].startswith("target.safetensors + Brightness")
-    assert len(requests) == len(plan["cases"]) * 3
-    for case, baseline, target_model, target_lora in zip(
-        plan["cases"],
-        requests[::3],
-        requests[1::3],
-        requests[2::3],
-        strict=True,
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="target_model is only valid for model comparisons",
     ):
-        assert [variant["model"] for variant in case["variants"]] == [
-            "base.safetensors",
-            "target.safetensors",
-            "target.safetensors",
-        ]
-        assert [
-            variant["active_lora_count"]
-            for variant in case["variants"]
-        ] == [0, 0, 1]
-        assert baseline["params"]["loras"] == []
-        assert target_model["params"]["loras"] == []
-        assert target_lora["params"]["loras"][0]["name"] == target
-        assert baseline["prompt"] == target_model["prompt"]
-        for key in ("seed", "width", "height", "steps", "sampler", "scheduler"):
-            assert (
-                baseline["params"][key]
-                == target_model["params"][key]
-                == target_lora["params"][key]
-            )
+        plan_comparison(
+            {
+                "kind": "lora",
+                "target_model": "target.safetensors",
+                "target_loras": [{"id": target, "strength": 1}],
+                "protocol": "quick",
+            },
+            cfg,
+        )
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="target_loras is only valid for LoRA comparisons",
+    ):
+        plan_comparison(
+            {
+                "kind": "model",
+                "target_model": "target.safetensors",
+                "target_loras": [{"id": target, "strength": 1}],
+                "protocol": "quick",
+            },
+            cfg,
+        )
 
 
 def test_robustness_sampling_rejects_pair_overrides(tmp_path):

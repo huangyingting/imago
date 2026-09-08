@@ -39,6 +39,7 @@ import {
 import type {
   ComparisonCategory,
   ComparisonCase,
+  ComparisonKind,
   ComparisonLoraTarget,
   ComparisonOptions,
   ComparisonPlan,
@@ -358,6 +359,7 @@ export function CompareView({
   const runMenuButtonRef = useRef<HTMLButtonElement>(null);
   const runNameRef = useRef<HTMLInputElement>(null);
 
+  const [kind, setKind] = useState<ComparisonKind>("lora");
   const [baseModel, setBaseModel] = useState("");
   const [targetModel, setTargetModel] = useState("");
   const [targetLoras, setTargetLoras] = useState<Array<{
@@ -471,9 +473,9 @@ export function CompareView({
       : (options.models[0] ?? "");
     setBaseModel(resolvedBase);
     setTargetModel((current) =>
-      options.models.includes(current)
+      options.models.includes(current) && current !== resolvedBase
         ? current
-        : resolvedBase,
+        : (options.models.find((model) => model !== resolvedBase) ?? ""),
     );
   }, [baseModel, options]);
 
@@ -567,41 +569,27 @@ export function CompareView({
     );
   }, [availableStackTargets]);
 
-  const sensitiveRequired = selectedTargets.some(
-    (target) =>
-      target.sensitive || target.evaluation.profile?.requires_sensitive,
-  );
+  const sensitiveRequired = kind === "lora"
+    && selectedTargets.some(
+      (target) =>
+        target.sensitive || target.evaluation.profile?.requires_sensitive,
+    );
   const includeSensitive = sensitiveRequired || sensitiveOptIn;
-  const modelChanged = Boolean(
-    baseModel && targetModel && targetModel !== baseModel,
-  );
-  const kind = selectedTargets.length ? "lora" : "model";
 
   const draft = useMemo<ComparisonSubmission | null>(() => {
     if (
       !options
       || !baseModel
-      || !targetModel
-      || (!modelChanged && !targetLoras.length)
+      || (
+        kind === "model"
+          ? !targetModel || targetModel === baseModel
+          : !targetLoras.length
+      )
     ) {
       return null;
     }
-    return {
-      kind,
+    const common = {
       base_model: baseModel,
-      ...(modelChanged ? { target_model: targetModel } : {}),
-      ...(targetLoras.length
-        ? {
-            target_loras: targetLoras.map((selection) => ({
-              id: selection.id,
-              ...(
-                customStrength || targetLoras.length > 1
-                  ? { strength: selection.strength }
-                  : {}
-              ),
-            })),
-          }
-        : {}),
       protocol,
       sampling_profile: samplingProfile,
       width: size,
@@ -611,12 +599,30 @@ export function CompareView({
         ? { sampler, scheduler, steps }
         : {}),
     };
+    if (kind === "model") {
+      return {
+        ...common,
+        kind,
+        target_model: targetModel,
+      };
+    }
+    return {
+      ...common,
+      kind,
+      target_loras: targetLoras.map((selection) => ({
+        id: selection.id,
+        ...(
+          customStrength || targetLoras.length > 1
+            ? { strength: selection.strength }
+            : {}
+        ),
+      })),
+    };
   }, [
     baseModel,
     customStrength,
     includeSensitive,
     kind,
-    modelChanged,
     options,
     overrideSampling,
     protocol,
@@ -665,8 +671,13 @@ export function CompareView({
   }, [draft, draftKey, locale]);
 
   const selectBaseModel = (value: string) => {
-    setTargetModel((current) => current === baseModel ? value : current);
     setBaseModel(value);
+  };
+
+  const selectKind = (value: ComparisonKind) => {
+    if (value === kind) return;
+    setKind(value);
+    setSensitiveOptIn(false);
   };
 
   const addStackLora = () => {
@@ -733,9 +744,20 @@ export function CompareView({
         });
         return;
       }
+      setKind("model");
       setTargetModel(run.target_model);
       setTargetLoras([]);
     } else {
+      if (run.target_model !== null) {
+        onNotify({
+          tone: "error",
+          title: t("Comparison settings unavailable"),
+          description: t(
+            "Combined comparisons must be recreated as separate runs.",
+          ),
+        });
+        return;
+      }
       const resolved = run.target_loras.map((selection) => ({
         selection,
         target: options.loras.find(
@@ -753,7 +775,7 @@ export function CompareView({
       }
       const first = resolved[0];
       if (!first?.target) return;
-      setTargetModel(run.target_model ?? run.base_model);
+      setKind("lora");
       setCustomStrength(
         resolved.length === 1
         && first.selection.strengths?.length === 1,
@@ -892,9 +914,12 @@ export function CompareView({
   };
 
   const profile = preview?.profile
-    ?? selectedTargets[0]?.evaluation.profile
-    ?? options?.profiles.find((item) => item.id === "model.general@1");
-  const supportedProtocols = selectedTargets.length === 0
+    ?? (
+      kind === "lora"
+        ? selectedTargets[0]?.evaluation.profile
+        : options?.profiles.find((item) => item.id === "model.general@1")
+    );
+  const supportedProtocols = kind === "model"
     ? (["quick", "standard", "deep"] as ComparisonSuite[])
     : preview?.profile?.protocols
       ?? (["quick", "standard", "deep"] as ComparisonSuite[]).filter(
@@ -915,29 +940,33 @@ export function CompareView({
   });
   useEffect(() => {
     if (
-      selectedTargets.length > 0
+      kind === "lora"
       && supportedProtocols.length
       && !supportedProtocols.includes(protocol)
     ) {
       setProtocol(supportedProtocols[0]);
     }
-  }, [protocol, selectedTargets.length, supportedProtocols]);
+  }, [kind, protocol, supportedProtocols]);
   const canSubmit = Boolean(
     draft
     && preview?.fingerprint
     && previewDraftKey === draftKey
     && !previewError
     && (
-      !selectedTargets.some((target) =>
+      kind === "model"
+      || !selectedTargets.some((target) =>
           target.sensitive || target.evaluation.profile?.requires_sensitive
         )
       || includeSensitive
     )
-    && selectedTargets.every(
-      (target) => target.evaluation.status !== "invalid",
+    && (
+      kind === "model"
+      || selectedTargets.every(
+        (target) => target.evaluation.status !== "invalid",
+      )
     )
     && (
-      selectedTargets.length === 0
+      kind === "model"
       || (selectedTargets.length === 1 && !customStrength)
       || stackStrengthsValid
     )
@@ -1099,26 +1128,50 @@ export function CompareView({
           </header>
 
           <div className="comparison-planner__body">
+            <div
+              className="segmented comparison-planner__mode"
+              role="group"
+              aria-label={t("Comparison type")}
+            >
+              {(["model", "lora"] as ComparisonKind[]).map((value) => (
+                <button
+                  type="button"
+                  className={`segmented__option ${kind === value ? "is-active" : ""}`}
+                  aria-pressed={kind === value}
+                  onClick={() => selectKind(value)}
+                  key={value}
+                >
+                  {value === "model" ? t("Models") : t("LoRA")}
+                </button>
+              ))}
+            </div>
             <section
               className="comparison-target-config"
               aria-labelledby="comparison-target-config-title"
             >
               <header>
                 <strong id="comparison-target-config-title">
-                  {t("Target configuration")}
+                  {kind === "model"
+                    ? t("Model comparison")
+                    : t("LoRA comparison")}
                 </strong>
                 <small>
-                  {t("Change the model, add LoRAs, or do both in one comparison.")}
+                  {kind === "model"
+                    ? t("Compare two checkpoints with matched renders.")
+                    : t("Evaluate one or more LoRAs on a fixed model.")}
                 </small>
               </header>
               <div className="field">
                 <div className="field__label-row">
-                  <label htmlFor="comparison-base-model">{t("Base model")}</label>
+                  <label htmlFor="comparison-base-model">
+                    {kind === "model" ? t("Base model") : t("Model")}
+                  </label>
                 </div>
                 <Select
                   id="comparison-base-model"
                   value={baseModel}
                   onChange={selectBaseModel}
+                  compact
                   disabled={!options?.models.length}
                   options={(options?.models ?? []).map((model) => ({
                     value: model,
@@ -1126,25 +1179,30 @@ export function CompareView({
                   }))}
                 />
               </div>
-              <div className="field">
-                <div className="field__label-row">
-                  <label htmlFor="comparison-target-model">{t("Target model")}</label>
+              {kind === "model" && (
+                <div className="field">
+                  <div className="field__label-row">
+                    <label htmlFor="comparison-target-model">{t("Target model")}</label>
+                  </div>
+                  <Select
+                    id="comparison-target-model"
+                    value={targetModel}
+                    onChange={setTargetModel}
+                    compact
+                    disabled={(options?.models.length ?? 0) < 2}
+                    options={(options?.models ?? [])
+                      .filter((model) => model !== baseModel)
+                      .map((model) => ({
+                        value: model,
+                        label: model,
+                      }))}
+                  />
                 </div>
-                <Select
-                  id="comparison-target-model"
-                  value={targetModel}
-                  onChange={setTargetModel}
-                  disabled={!options?.models.length}
-                  options={(options?.models ?? []).map((model) => ({
-                    value: model,
-                    label: model,
-                    hint: model === baseModel ? t("Same as base model") : undefined,
-                  }))}
-                />
-              </div>
+              )}
             </section>
 
-            <div className="field comparison-lora-targets">
+            {kind === "lora" && (
+              <div className="field comparison-lora-targets">
               <div className="field__label-row">
                 <label>{t("LoRA stack")}</label>
                 <small>{selectedTargets.length}/4</small>
@@ -1209,9 +1267,7 @@ export function CompareView({
                     );
                   })}
                   <small>
-                    {modelChanged
-                      ? t("The model changes first, then each LoRA is added in order.")
-                      : t("Each column adds the next LoRA in order.")}
+                    {t("Each column adds the next LoRA in order.")}
                   </small>
                 </div>
               )}
@@ -1221,6 +1277,7 @@ export function CompareView({
                     id="comparison-add-lora"
                     value={stackCandidate}
                     onChange={setStackCandidate}
+                    compact
                     options={availableStackTargets.map((target) => ({
                       value: target.id,
                       label: targetLabel(target, locale),
@@ -1237,12 +1294,13 @@ export function CompareView({
                   </button>
                 </div>
               )}
-              {selectedTargets.length === 0 && !modelChanged && (
+              {selectedTargets.length === 0 && (
                 <p className="field__hint">
-                  {t("Choose a different target model or add a LoRA.")}
+                  {t("Choose a LoRA to continue.")}
                 </p>
               )}
-            </div>
+              </div>
+            )}
 
             <div className="field">
               <div className="field__label-row">
@@ -1268,7 +1326,8 @@ export function CompareView({
               <div
                 className="comparison-profile"
                 data-status={
-                  selectedTargets.some(
+                  kind === "lora"
+                  && selectedTargets.some(
                     (target) => target.evaluation.status === "invalid",
                   )
                     ? "invalid"
@@ -1325,6 +1384,7 @@ export function CompareView({
                   <Select
                     id="comparison-sampling"
                     value={samplingProfile}
+                    compact
                     onChange={(value) => {
                       const next = value as ComparisonSamplingProfile;
                       setSamplingProfile(next);
@@ -1358,6 +1418,7 @@ export function CompareView({
                         <Select
                           id="comparison-sampler"
                           value={sampler}
+                          compact
                           onChange={(value) => setSampler(value as Sampler)}
                           options={(["euler", "er_sde", "euler_ancestral", "heunpp2"] as Sampler[])
                             .map((value) => ({ value, label: value }))}
@@ -1370,6 +1431,7 @@ export function CompareView({
                         <Select
                           id="comparison-scheduler"
                           value={scheduler}
+                          compact
                           onChange={(value) => setScheduler(value as Scheduler)}
                           options={(["beta", "simple", "normal", "sgm_uniform"] as Scheduler[])
                             .map((value) => ({ value, label: value }))}
@@ -1409,7 +1471,9 @@ export function CompareView({
                     ))}
                   </div>
                 </div>
-                {selectedTargets.length === 1 && selectedTargets[0] && (
+                {kind === "lora"
+                  && selectedTargets.length === 1
+                  && selectedTargets[0] && (
                   <div className="field">
                     <label className="field__switch">
                       <input
@@ -1442,8 +1506,11 @@ export function CompareView({
                 )}
                 {(
                   profile?.supports_sensitive
-                  || selectedTargets.some((target) =>
-                    target.evaluation.profile?.supports_sensitive
+                  || (
+                    kind === "lora"
+                    && selectedTargets.some((target) =>
+                      target.evaluation.profile?.supports_sensitive
+                    )
                   )
                 ) && (
                   <label className="field__switch">
@@ -1663,7 +1730,7 @@ export function CompareView({
             </span>
             <h2>{t("A controlled comparison starts here")}</h2>
             <p>
-              {t("Choose a target model, add an ordered LoRA stack, or combine both.")}
+              {t("Choose Models or LoRA in the sidebar to start a controlled comparison.")}
             </p>
             <button
               type="button"
