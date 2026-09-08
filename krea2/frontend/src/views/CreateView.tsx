@@ -95,7 +95,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Disable {trigger}": "停用触发词 {trigger}",
   "Trigger: {trigger}": "触发短语：{trigger}",
   "Concept trigger required": "需要选择概念触发短语",
-  "Uncategorized adapter.": "未分类的适配器。",
   Other: "其他",
   "Face transfer is unavailable because its local models are not ready.":
     "本地换脸模型尚未就绪，暂时无法使用换脸。",
@@ -347,9 +346,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "2x tiled redraw, then ColorMatch": "2 倍分块重绘，然后执行 ColorMatch",
   "Tiled redraw, ColorMatch, SeedVR2, then conventional blend":
     "依次执行分块重绘、ColorMatch、SeedVR2 和常规混合",
-  "Legacy tiled redraw + SeedVR2 + Blend": "旧版分块重绘 + SeedVR2 + 混合",
-  "Schema-3 compatibility settings without ColorMatch":
-    "不含 ColorMatch 的 Schema 3 兼容设置",
 };
 
 function composerText(
@@ -497,18 +493,6 @@ function finalOutputSize(
   return { width, height };
 }
 
-const LEGACY_LORA_PATHS: Record<string, string> = {
-  "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
-    "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
-};
-
-function migrateLoraPaths(entries: LoraSelection[]): LoraSelection[] {
-  return entries.map((entry) => ({
-    ...entry,
-    name: LEGACY_LORA_PATHS[entry.name] ?? entry.name,
-  }));
-}
-
 function matchingSize(
   sizes: SizePresetOption[],
   width: string,
@@ -570,7 +554,7 @@ function formFromDefaults(
     anatomyReview: params.anatomy_review,
     outputSubdir: defaults.output.subdir,
     outputFormat: defaults.output.format,
-    loras: migrateLoraPaths(params.loras),
+    loras: params.loras,
     ...(defaults.enhancement
       ? generationFormFromEnhancement(defaults.enhancement)
       : {}),
@@ -598,7 +582,7 @@ function formFromRecipe(
     anatomyReview: params.anatomy_review,
     outputSubdir: recipe.output.subdir,
     outputFormat: recipe.output.format ?? current.outputFormat,
-    loras: migrateLoraPaths(params.loras),
+    loras: params.loras,
     ...(recipe.enhancement
       ? generationFormFromEnhancement(recipe.enhancement)
       : {}),
@@ -1113,12 +1097,7 @@ function CreateViewComponent({
       ? initialOverrides.seed
       : null,
   );
-  const overridesRef = useRef<Partial<GenerationFormValues>>({
-    ...initialOverrides,
-    ...(initialOverrides.loras
-      ? { loras: migrateLoraPaths(initialOverrides.loras) }
-      : {}),
-  });
+  const overridesRef = useRef<Partial<GenerationFormValues>>(initialOverrides);
   const [values, setValues] = useState<GenerationFormValues>(() => ({
     ...INITIAL_GENERATION_FORM,
     ...overridesRef.current,
@@ -1781,28 +1760,9 @@ function CreateViewComponent({
   const controlItems = allControlItems.filter(
     (item) => item.topCategory !== "Image controls",
   );
-  const publishedStyleItems = semanticItems.filter(
+  const styleItems = semanticItems.filter(
     (item) => item.kind === "style",
   );
-  const legacyStyleItems = (
-    options && options.lora_collections === undefined ? options.loras : []
-  ).map<LoraCollectionItem>((path) => ({
-    id: path,
-    label: path.replace(/\.[^.]+$/, ""),
-    path,
-    version: "",
-    description: c("Uncategorized adapter."),
-    default_strength: 0.5,
-    min_strength: -MAX_LORA_STRENGTH,
-    max_strength: MAX_LORA_STRENGTH,
-    recommended_min_strength: -MAX_LORA_STRENGTH,
-    recommended_max_strength: MAX_LORA_STRENGTH,
-    step: 0.05,
-    default_visible: true,
-    sensitive: false,
-    compatibility: {},
-  }));
-  const styleItems = [...publishedStyleItems, ...legacyStyleItems];
   const characterPaths = new Set(characterItems.map((item) => item.path));
   const imageControlPaths = new Set(imageControlItems.map((item) => item.path));
   const humanControlPaths = new Set(controlItems.map((item) => item.path));

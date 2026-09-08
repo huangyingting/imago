@@ -33,7 +33,7 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
-  loras: ["grain.safetensors", "skin.safetensors"],
+  lora_collections: [],
   identity_edit: {
     available: true,
     sizes: [{

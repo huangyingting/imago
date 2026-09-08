@@ -269,12 +269,10 @@ base = result.stages["base"]    # every intermediate stage is kept
 LoRA files use
 `<publisher>-<adapter>__vMAJOR.MINOR.PATCH.safetensors`: lowercase ASCII
 kebab-case identifies the publisher and adapter, and a complete semantic
-version makes upgrades explicit and sortable. Versioned files directly under
-`loras/` are public. Subdirectories are private by default and only enter the
-Studio selector when that directory contains a `.krea2-public` marker.
-Directories beginning with `.` or `_` are always private, even if a marker is
-present. Public collection directories are exactly one level below `loras/`; nested
-directories are never scanned. The installed layout uses
+version makes upgrades explicit and sortable. Studio discovers LoRAs only
+through valid `.krea2-collection.json` manifests in non-reserved directories
+exactly one level below `loras/`; root files and nested directories are never
+published. The installed layout uses
 `characters/`, `human-controls/`, `image-controls/`, and `styles/`, while
 `_internal/` holds service-owned adapters. The two-level display taxonomy is
 declared by collection and item categories in the sibling manifest rather
@@ -282,8 +280,7 @@ than additional folders. Publisher identity stays in the filename (`girlslike-*`
 `loraholic-*`) rather than creating another directory layer. Moving a file into
 a public directory does not make its tensor layout compatible.
 
-A non-reserved directory can also publish a semantic
-`.krea2-collection.json` manifest. Schema 1 identifies the collection as
+A collection manifest uses schema 1 to identify the collection as
 `style`, `character`, or `control`, fixes its selection behavior, and gives
 each versioned local file a stable id, human label, description, compatible
 base-model metadata, strength range, and optional subcategory. The
@@ -294,10 +291,8 @@ recommended bounds within the full range, and whether they are visible by
 default. Missing recommended bounds use the full range, and missing
 `default_visible` uses `true` for compatibility. Disabled items remain
 documented in the manifest but are omitted from the API. The service validates
-each manifest
-against the files on disk and publishes valid entries through
-`options.lora_collections`; `options.loras` remains the flattened compatibility
-list used by older clients.
+each manifest against the files on disk and publishes valid entries through
+`options.lora_collections`.
 
 ```json
 {
@@ -745,8 +740,7 @@ krea2pipe --config FILE \
 `--identity-reference`, `--enable-identity-edit`, and
 `--disable-identity-edit` are profile-management shortcuts. Identity can be
 enabled on `fast` or `balanced` while retaining the configured reference path
-when disabled; tiled-redraw bundles are rejected. The
-`identity-seedvr2-blend` name remains a schema-3 compatibility alias.
+when disabled; tiled-redraw bundles are rejected.
 
 In two-reference mode, `edit-scene-image` is optional and
 `edit-subject-image` remains required. The runtime orders the scene first and
@@ -1045,13 +1039,17 @@ Deployment does not change the selected pipeline unless requested. To switch
 profiles after installing the new code:
 
 ```bash
-sudo deploy/install-krea2pipe-service.sh --pipeline seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh --pipeline balanced
 sudo deploy/install-krea2pipe-service.sh \
-  --pipeline identity-seedvr2-blend \
+  --pipeline balanced \
   --identity-reference /data/krea2/faces/reference.jpg
 sudo deploy/install-krea2pipe-service.sh --pipeline maximum-detail
 sudo deploy/install-krea2pipe-service.sh --upgrade-profile
 ```
+
+If the configured profile is no longer packaged, pass `--pipeline` with one of
+the current profile names. Explicit profile application replaces invalid
+profile metadata before validating the resulting configuration.
 
 Profile application is atomic, creates a timestamped TOML backup, preserves
 operational settings, validates the effective configuration, and only then
@@ -1726,17 +1724,14 @@ preset:
 | `balanced@1` | `seedvr2-blend@1` |
 | `maximum-detail@3` | `tiled-redraw-seedvr2-blend@2` |
 
-The older `seedvr2-blend`, `identity-seedvr2-blend`, and
-`tiled-redraw-seedvr2-blend` service-profile names remain supported as
-schema-3 compatibility aliases. Historical revisions remain addressable for
-exact replay; new interactive jobs use the 1.5 MP source-workflow path in
-`maximum-detail@3`.
+Historical revisions remain addressable for exact replay; new interactive jobs
+use the 1.5 MP source-workflow path in `maximum-detail@3`.
 Identity Edit is a separate overlay and cannot be combined with tiled redraw.
-The deployed compatibility default remains:
+The deployed default is:
 
 ```toml
 config-schema = 3
-pipeline-profile = "seedvr2-blend"
+pipeline-profile = "balanced"
 profile-revision = 1
 identity-edit = false
 ```
@@ -1752,8 +1747,8 @@ with:
 
 ```bash
 krea2pipe --list-profiles
-krea2pipe --show-profile seedvr2-blend
-krea2pipe --show-profile identity-seedvr2-blend
+krea2pipe --show-profile balanced
+krea2pipe --show-profile maximum-detail
 krea2pipe --config krea2pipe.toml --show-effective-config
 ```
 

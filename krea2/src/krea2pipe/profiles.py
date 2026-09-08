@@ -9,13 +9,8 @@ CONFIG_SCHEMA = 3
 DEFAULT_BASE_PROFILE = "krea2-default"
 ORIGINAL_WORKFLOW_BASE_PROFILE = "krea2-original-1.5mp"
 DEFAULT_ENHANCEMENT_PRESET = "seedvr2-blend"
-DEFAULT_SERVICE_PROFILE = "balanced"
-
-# Keep the deployed schema-3 profile identifiers readable. They resolve
-# through the same composable registries as the newer service bundle names.
-DEFAULT_PROFILE = "seedvr2-blend"
+DEFAULT_PROFILE = "balanced"
 DEFAULT_PROFILE_REVISION = 1
-IDENTITY_PROFILE = "identity-seedvr2-blend"
 
 
 @dataclass(frozen=True)
@@ -52,18 +47,16 @@ class ServiceProfile:
     base_revision: int
     enhancement_preset: str
     enhancement_revision: int
-    identity_edit: bool = False
 
 
 @dataclass(frozen=True)
-class PipelineProfile:
-    """Compatibility view of one fully resolved service profile."""
+class ResolvedProfile:
+    """One service profile resolved into concrete pipeline settings."""
 
     name: str
     revision: int
     description: str
     values: dict[str, Any]
-    identity_edit: bool = False
     base_profile: str = DEFAULT_BASE_PROFILE
     base_revision: int = 1
     enhancement_preset: str = DEFAULT_ENHANCEMENT_PRESET
@@ -276,6 +269,8 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
             listed=False,
         ),
     },
+    # Submitted schema-3 jobs can reference this hidden preset by id. Keep the
+    # exact revision until the durable job queue no longer accepts that schema.
     "compat-tiled-redraw-seedvr2-blend": {
         1: EnhancementPreset(
             name="compat-tiled-redraw-seedvr2-blend",
@@ -356,49 +351,6 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
             enhancement_revision=2,
         ),
     },
-    # Schema-3 compatibility aliases.
-    "seedvr2-blend": {
-        1: ServiceProfile(
-            name="seedvr2-blend",
-            revision=1,
-            description=(
-                "2048-class base generation, no tiled redraw, SeedVR2 to "
-                "4096, then Nomos plus skin-refiner blend"
-            ),
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="seedvr2-blend",
-            enhancement_revision=1,
-        ),
-    },
-    "identity-seedvr2-blend": {
-        1: ServiceProfile(
-            name="identity-seedvr2-blend",
-            revision=1,
-            description=(
-                "Compatibility Identity Edit bundle with SeedVR2 and blend"
-            ),
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="seedvr2-blend",
-            enhancement_revision=1,
-            identity_edit=True,
-        ),
-    },
-    "tiled-redraw-seedvr2-blend": {
-        1: ServiceProfile(
-            name="tiled-redraw-seedvr2-blend",
-            revision=1,
-            description=(
-                "Compatibility maximum-detail bundle with tiled redraw, "
-                "ColorMatch, SeedVR2, and blend"
-            ),
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="compat-tiled-redraw-seedvr2-blend",
-            enhancement_revision=1,
-        ),
-    },
 }
 
 
@@ -466,7 +418,7 @@ def get_service_profile(
 
 
 def profile_names() -> tuple[str, ...]:
-    """Return stable service profile names, including compatibility aliases."""
+    """Return stable service profile names."""
     return service_profile_names()
 
 
@@ -479,20 +431,19 @@ def latest_revision(name: str) -> int:
     return max(revisions)
 
 
-def get_profile(name: str, revision: int | None = None) -> PipelineProfile:
-    """Resolve a service bundle into the compatibility profile view."""
+def get_profile(name: str, revision: int | None = None) -> ResolvedProfile:
+    """Resolve a service bundle into concrete pipeline settings."""
     service = get_service_profile(name, revision)
     base = get_base_profile(service.base_profile, service.base_revision)
     enhancement = get_enhancement_preset(
         service.enhancement_preset,
         service.enhancement_revision,
     )
-    return PipelineProfile(
+    return ResolvedProfile(
         name=service.name,
         revision=service.revision,
         description=service.description,
         values={**base.values, **enhancement.values},
-        identity_edit=service.identity_edit,
         base_profile=base.name,
         base_revision=base.revision,
         enhancement_preset=enhancement.name,
@@ -535,25 +486,16 @@ def enhancement_preset_options() -> list[dict[str, Any]]:
     ]
 
 
-def profile_uses_identity_edit(name: str, revision: int | None = None) -> bool:
-    """Return whether Identity Edit is intrinsic to a compatibility profile."""
-    return get_service_profile(name, revision).identity_edit
-
-
-def profile_with_identity_edit(name: str, enabled: bool) -> str:
-    """Return the legacy profile variant used by schema-3 config management."""
-    profile = get_profile(name)
-    if enabled:
-        if profile.values["run-tiled-redraw"]:
-            raise ValueError(
-                f"pipeline profile {name!r} does not support Identity Edit"
-            )
-        if name in {DEFAULT_PROFILE, IDENTITY_PROFILE}:
-            return IDENTITY_PROFILE
-        return name
-    if name == IDENTITY_PROFILE:
-        return DEFAULT_PROFILE
-    return name
+def validate_identity_edit_profile(
+    name: str,
+    revision: int | None = None,
+) -> None:
+    """Reject profiles whose enhancement path cannot run Identity Edit."""
+    profile = get_profile(name, revision)
+    if profile.values["run-tiled-redraw"]:
+        raise ValueError(
+            f"pipeline profile {name!r} does not support Identity Edit"
+        )
 
 
 def identity_edit_values() -> dict[str, Any]:

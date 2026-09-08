@@ -34,7 +34,7 @@ def test_model_root_expands_home(monkeypatch):
     )
 
 
-def test_moved_adult_detail_lora_keeps_legacy_path_compatibility():
+def test_queued_lora_path_alias_resolves_to_its_current_location():
     old = "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
     assert loaders.resolve_model("loras", old, "/srv/models") == (
         "/srv/models/loras/image-controls/"
@@ -68,32 +68,6 @@ def test_available_models_recursively_returns_relative_posix_ids(tmp_path):
     ) == [
         "girlslike/character.safetensors",
         "top.safetensors",
-    ]
-
-
-def test_available_loras_hides_subdirectories_unless_marked_public(tmp_path):
-    directory = tmp_path / "loras"
-    public = directory / "characters"
-    nested = public / "vendor"
-    private = directory / "vendor"
-    internal = directory / "_internal"
-    public.mkdir(parents=True)
-    nested.mkdir()
-    private.mkdir()
-    internal.mkdir()
-    (directory / "krea2-top__v1.0.0.safetensors").write_bytes(b"")
-    (directory / "legacy.safetensors").write_bytes(b"")
-    (public / loaders.PUBLIC_LORA_MARKER).touch()
-    (public / "girlslike-iu__v1.0.0.safetensors").write_bytes(b"")
-    (public / "legacy.safetensors").write_bytes(b"")
-    (nested / "nested-hidden__v1.0.0.safetensors").write_bytes(b"")
-    (private / "vendor-hidden__v1.0.0.safetensors").write_bytes(b"")
-    (internal / loaders.PUBLIC_LORA_MARKER).touch()
-    (internal / "internal-hidden__v1.0.0.safetensors").write_bytes(b"")
-
-    assert loaders.available_loras(str(tmp_path)) == [
-        "characters/girlslike-iu__v1.0.0.safetensors",
-        "krea2-top__v1.0.0.safetensors",
     ]
 
 
