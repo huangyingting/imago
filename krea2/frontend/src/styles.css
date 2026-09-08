@@ -6474,17 +6474,16 @@ textarea {
   place-items: center;
   padding: 0;
   color: var(--media-ink);
-  background: var(--media-control);
-  border: 1px solid var(--media-line);
-  border-radius: 50%;
-  backdrop-filter: blur(12px);
+  background: transparent;
+  border: 0;
   cursor: pointer;
-  transition: background-color 0.16s var(--ease), transform 0.16s var(--ease);
+  filter: drop-shadow(0 1px 3px var(--shadow));
+  transition: color 0.16s var(--ease), transform 0.16s var(--ease);
 }
 
 .comparison-grid__info-toggle:hover,
 .comparison-grid__info-toggle[aria-expanded="true"] {
-  background: var(--media-control-hover);
+  color: var(--accent-soft);
   transform: scale(1.04);
 }
 
