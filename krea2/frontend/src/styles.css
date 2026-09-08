@@ -6432,6 +6432,7 @@ textarea {
   flex: none;
   overflow: hidden;
   background: var(--mat);
+  container: comparison-result-media / size;
 }
 
 .comparison-grid__image,
@@ -6464,50 +6465,47 @@ textarea {
 }
 
 .comparison-grid__info-toggle {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  z-index: 3;
   display: grid;
-  width: 28px;
-  height: 28px;
+  flex: none;
+  width: 20px;
+  height: 20px;
   place-items: center;
   padding: 0;
-  color: var(--media-ink);
+  color: var(--muted);
   background: transparent;
   border: 0;
   cursor: pointer;
-  filter: drop-shadow(0 1px 3px var(--shadow));
-  transition: color 0.16s var(--ease), transform 0.16s var(--ease);
+  transition: color 0.16s var(--ease);
 }
 
-.comparison-grid__info-toggle:hover,
+.comparison-grid__info-toggle:hover {
+  color: var(--ink);
+}
+
 .comparison-grid__info-toggle[aria-expanded="true"] {
-  color: var(--accent-soft);
-  transform: scale(1.04);
+  color: var(--accent);
 }
 
 .comparison-grid__info-toggle:focus-visible {
-  outline-color: var(--media-ink);
+  outline-color: var(--accent);
   outline-offset: 2px;
 }
 
 .comparison-grid__details {
   position: absolute;
-  inset: 42px 7px 7px;
+  inset: 0;
   z-index: 2;
   display: grid;
   align-content: start;
   gap: 7px;
-  padding: 10px;
-  overflow: auto;
+  padding: clamp(10px, 5cqi, 18px);
+  overflow: hidden;
   color: var(--media-ink);
-  background: var(--media-control);
-  border: 1px solid var(--media-line);
-  border-radius: var(--radius-sm);
-  backdrop-filter: blur(18px);
+  background: var(--media-control-hover);
+  border: 1px solid var(--media-line-strong);
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
   animation: fade 0.16s var(--ease);
-  scrollbar-width: thin;
 }
 
 .comparison-grid__details strong {
@@ -6525,9 +6523,34 @@ textarea {
 }
 
 .comparison-grid__details p {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: 0.58rem;
   line-height: 1.45;
+  text-overflow: ellipsis;
   white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  line-clamp: 7;
+}
+
+@container comparison-result-media (max-height: 220px) {
+  .comparison-grid__details {
+    gap: 4px;
+    padding: 9px;
+  }
+
+  .comparison-grid__details p {
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+}
+
+@container comparison-result-media (min-height: 360px) {
+  .comparison-grid__details p {
+    -webkit-line-clamp: 14;
+    line-clamp: 14;
+  }
 }
 
 .comparison-grid__pending {
