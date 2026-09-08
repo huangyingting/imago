@@ -10,6 +10,7 @@ from PIL import Image
 from safetensors.torch import save_file
 
 from krea2pipe import batch, cli, jobs as jobs_module
+from krea2pipe.comparisons import ComparisonNotFoundError, ComparisonStore
 from krea2pipe.identity_references import IdentityReferenceStore
 from krea2pipe.jobs import (
     InvalidJobRequest,
@@ -54,6 +55,51 @@ def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):
         assert failed.state == "failed"
         assert failed.error == "render failed"
         assert queue.claim_next() is None
+
+
+def test_submitted_job_queue_validates_batches_before_enqueuing(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="must not be empty"):
+            queue.submit_many(
+                [
+                    {"prompt": "valid prompt"},
+                    {"prompt": "  "},
+                ]
+            )
+
+        assert queue.counts() == {
+            "queued": 0,
+            "running": 0,
+            "succeeded": 0,
+            "failed": 0,
+        }
+
+
+def test_submitted_job_queue_rolls_back_when_batch_plan_fails(tmp_path):
+    state = tmp_path / "state"
+    with SubmittedJobQueue(state) as queue:
+        store = ComparisonStore(state, database_path=queue.path)
+        plan = {
+            "schema": 1,
+            "id": "a" * 32,
+            "created_at": "2026-01-01T00:00:00Z",
+            "cases": [],
+        }
+
+        def reject(_jobs, connection):
+            store.create(plan, connection=connection)
+            raise OSError("comparison store is unavailable")
+
+        with pytest.raises(OSError, match="comparison store"):
+            queue.submit_many(
+                [{"prompt": "first"}, {"prompt": "second"}],
+                before_commit=reject,
+            )
+
+        assert queue.list_recent()[0] == []
+        assert queue.has_queued() is False
+        with pytest.raises(ComparisonNotFoundError):
+            store.get(plan["id"])
 
 
 def test_submitted_job_queue_lists_recent_jobs_with_stable_cursor(tmp_path):

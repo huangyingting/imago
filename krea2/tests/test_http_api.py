@@ -10,6 +10,7 @@ import zipfile
 import os
 import re
 import socket
+import sqlite3
 import threading
 import tomllib
 from http.client import HTTPConnection, IncompleteRead
@@ -1338,6 +1339,150 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         )
         assert code == HTTPStatus.NOT_FOUND
         assert json.loads(body)["error"]["code"] == "job_not_found"
+
+
+def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    output = tmp_path / "output"
+    job_output = tmp_path / "job-output"
+    model_root = tmp_path / "models"
+    models = model_root / "diffusion_models"
+    models.mkdir(parents=True)
+    for name in ("base.safetensors", "target.safetensors"):
+        (models / name).touch()
+    catalog = ImageCatalog(output, state, job_output)
+    config = WorkflowConfig(
+        output_dir=str(output),
+        job_output_dir=str(job_output),
+        model_root=str(model_root),
+        dit_model_name="base.safetensors",
+        seed=100,
+        width=1024,
+        height=1024,
+    )
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+            backfill_thumbnails=False,
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, content_type, body = _request(
+            base,
+            "/v1/comparisons",
+            method="POST",
+            data=json.dumps(
+                {
+                    "kind": "model",
+                    "target_model": "target.safetensors",
+                    "suite": "quick",
+                    "sampling_profile": "varied",
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert (code, content_type) == (
+            HTTPStatus.ACCEPTED,
+            "application/json",
+        )
+        run = json.loads(body)["run"]
+        assert run["progress"] == {
+            "state": "queued",
+            "completed": 0,
+            "total": 8,
+            "succeeded": 0,
+            "failed": 0,
+        }
+        assert len(run["cases"]) == 4
+        first_case = run["cases"][0]
+        assert [variant["state"] for variant in first_case["variants"]] == [
+            "queued",
+            "queued",
+        ]
+        assert {
+            variant["job"]["effective"]["params"]["seed"]
+            for variant in first_case["variants"]
+        } == {first_case["seed"]}
+        assert {
+            variant["job"]["effective"]["params"]["sampler"]
+            for variant in first_case["variants"]
+        } == {first_case["sampler"]}
+        assert all(
+            variant["job"]["effective"]["output"]["format"] == "webp"
+            for case in run["cases"]
+            for variant in case["variants"]
+        )
+
+        first_variant = first_case["variants"][0]
+        submitted = jobs.get(first_variant["job_id"])
+        result = (
+            job_output
+            / submitted.output_subdir
+            / "comparison-result.webp"
+        )
+        result.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (1024, 1024), "navy").save(
+            result,
+            format="WEBP",
+        )
+        claimed = jobs.claim_next()
+        assert claimed is not None
+        assert claimed.job_id == submitted.job_id
+        jobs.complete(submitted.job_id, [str(result)])
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+        )
+        assert code == HTTPStatus.OK
+        detail = json.loads(body)["run"]
+        completed = detail["cases"][0]["variants"][0]
+        assert completed["state"] == "succeeded"
+        assert completed["image"]["format"] == "webp"
+        assert completed["image"]["path"].endswith(
+            "comparison-result.webp"
+        )
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/comparisons",
+        )
+        listing = json.loads(body)
+        assert code == HTTPStatus.OK
+        assert listing["options"]["models"] == [
+            "base.safetensors",
+            "target.safetensors",
+        ]
+        assert listing["runs"][0]["id"] == run["id"]
+        assert listing["runs"][0]["progress"]["succeeded"] == 1
+
+        result.unlink()
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+        )
+        missing = json.loads(body)["run"]
+        assert code == HTTPStatus.OK
+        assert missing["cases"][0]["variants"][0]["state"] == "missing"
+        assert missing["progress"]["failed"] == 1
+
+    with sqlite3.connect(jobs.path) as connection:
+        persisted = json.loads(
+            connection.execute(
+                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
+                (run["id"],),
+            ).fetchone()[0]
+        )
+    assert persisted["id"] == run["id"]
 
 
 def test_http_api_prepares_and_queues_identity_references(tmp_path):

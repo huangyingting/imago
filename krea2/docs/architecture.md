@@ -134,6 +134,11 @@ overrides, safe output subdirectory, and a JSON-safe snapshot of the complete
 pixel-affecting `WorkflowConfig`. Server-owned runtime paths and output policy
 are applied from the current service configuration when the worker claims the
 job. A submission also wakes the source watcher or idle theme worker.
+Paired comparison runs use `submit_many()` so every request is validated before
+one SQLite transaction inserts both the batch and its immutable evaluation
+plan. The plan stores durable job ids in the submitted-job database and prunes
+the oldest record after 200 runs. Comparison reads derive progress from the
+queue and images from `ImageCatalog`, avoiding a second mutable result state.
 
 The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
@@ -391,7 +396,7 @@ The supplied installer targets a Debian/Ubuntu systemd host:
   src/krea2pipe/         deployed source
     web/                  prebuilt Krea2 Studio static bundle
   krea2pipe.toml         preserved installation config
-  state/                 queue and API state
+  state/                 queue and API state, including comparison plans
   prompts/               default source root
   output/                source/theme images
   job-output/            submitted-job images
