@@ -147,6 +147,23 @@ product. Quick is nested in Standard, and Standard is nested in Deep.
 Canonical runs isolate the target effect; robustness runs repeat the same
 semantic cases across the supported sampling matrix.
 
+Compare accepts one to four ordered LoRA selections. A single member uses its
+published strength protocol. Multiple members use one fixed strength each and
+produce adapter-off, cumulative-prefix, and complete-stack columns. The
+composite profile round-robins nested selections from every member profile;
+applicable required concepts and automatic trigger choices are unioned
+deterministically. Stack order, strengths, contracts, sources, prompts, and
+variants are all fingerprinted.
+
+Adult profiles are opt-in and use explicit adult ages. The shared adult catalog
+covers language, subject count, distance, framing, era, wardrobe, time, scene,
+occasion, viewpoint, lighting, and aesthetic/erotic/explicit intensity. Quick
+uses representative style, organ-detail, partnered, and clothed anchors;
+Standard expands male, group, bondage, era, wardrobe, and angle coverage; Deep
+uses the complete set. Dedicated female-genital, male-genital, breast, anal,
+bondage, adult-style, and adult-detail profiles keep specialized adapters tied
+to scenes where their intended effect is visible.
+
 `POST /v1/comparisons/preview` resolves the complete immutable plan without
 creating jobs. It returns the semantic coverage, exact compiled prompts,
 sampling and strength schedule, render and pixel budgets, and a fingerprint.
@@ -157,6 +174,12 @@ Character evaluation without a licensed reference set measures identity
 **consistency** across scenarios, not identity **fidelity** to a real person.
 The latter may be reported only when the contract declares a valid reference
 set. Manual rubric judgments, when added, belong in a mutable assessment store
+
+Comparison renders are WebP files in
+`job-output-dir/comparisons/<run-id>/<case-id>/<variant>/`. They stay
+addressable through comparison details, including thumbnails and generation
+metadata, but do not enter Gallery browsing, search, labelling samples, or
+Gallery thumbnail prewarming. Manual rubric judgments, when added, belong in a mutable assessment store
 separate from immutable run snapshots.
 
 ## Installed collection audit

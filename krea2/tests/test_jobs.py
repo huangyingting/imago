@@ -693,6 +693,10 @@ def test_submitted_job_restores_legacy_loras_without_triggers(
             "hidden path components",
         ),
         (
+            {"prompt": "ok", "output": {"subdir": "comparisons/manual"}},
+            "reserved for evaluations",
+        ),
+        (
             {"prompt": "ok", "output": {"path": "elsewhere"}},
             "unknown output field",
         ),

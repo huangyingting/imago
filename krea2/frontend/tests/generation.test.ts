@@ -319,6 +319,17 @@ describe("validateGenerationForm", () => {
     expect(result.errors.outputSubdir).toMatch(/cannot contain/i);
   });
 
+  it("reserves the comparison output tree for evaluations", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      outputSubdir: "comparisons/manual",
+    });
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.outputSubdir).toMatch(/reserved for evaluations/i);
+  });
+
   it("requires an explicit negative prompt when guidance is enabled", () => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM,

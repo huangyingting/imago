@@ -6,7 +6,10 @@ import type {
   ComparisonOptions,
   ComparisonRun,
 } from "../src/types/api";
-import { CompareView } from "../src/views/CompareView";
+import {
+  CompareView,
+  type ComparisonFocus,
+} from "../src/views/CompareView";
 import { render, type RenderHarness } from "./harness";
 
 const target: ComparisonLoraTarget = {
@@ -36,6 +39,7 @@ const target: ComparisonLoraTarget = {
       effect_mode: "identity-triggered",
       protocols: ["quick", "standard", "deep"],
       supports_sensitive: false,
+      requires_sensitive: false,
       target_metrics: ["identity_consistency"],
       invariants: ["composition"],
       artifact_checks: ["anatomy"],
@@ -51,6 +55,31 @@ const target: ComparisonLoraTarget = {
   },
 };
 
+const detailTarget: ComparisonLoraTarget = {
+  ...target,
+  id: "controls/detail__v1.0.0.safetensors",
+  item_id: "detail",
+  label: "Detail",
+  native_label: "细节",
+  collection_id: "controls",
+  collection_label: "Controls",
+  category: "image-control",
+  description: "Image detail control.",
+  default_strength: 0.8,
+  min_strength: -1,
+  trigger_words: ["detail-control"],
+  evaluation: {
+    ...target.evaluation,
+    profile: {
+      ...target.evaluation.profile!,
+      id: "image.material-texture@1",
+      label: "Material detail",
+      native_label: "材质细节",
+      category: "image-control",
+    },
+  },
+};
+
 const scenario = {
   id: "portrait.contemporary-headshot@1",
   label: "Contemporary headshot",
@@ -62,6 +91,11 @@ const scenario = {
   framing: "headshot" as const,
   era: "contemporary" as const,
   wardrobe: "clothed" as const,
+  time: "day" as const,
+  scene: "studio",
+  occasion: "portrait",
+  viewpoint: "eye-level",
+  intensity: "neutral" as const,
   sensitive: false,
   blueprint: "portrait.person@1",
   components: {
@@ -109,7 +143,7 @@ const run: ComparisonRun = {
   fingerprint: "preview-fingerprint",
   base_model: "base.safetensors",
   target_model: null,
-  target_lora: target,
+  target_loras: [{ ...target, strengths: [0.8, 1.2] }],
   include_sensitive: false,
   sampling_profile: "canonical",
   width: 1024,
@@ -172,9 +206,12 @@ const preview = {
   fingerprint: "preview-fingerprint",
 };
 
-async function mount(locale: "en-US" | "zh-CN" = "en-US") {
+async function mount(
+  locale: "en-US" | "zh-CN" = "en-US",
+  focus?: ComparisonFocus,
+) {
   const harness = render(
-    <CompareView onNotify={vi.fn()} />,
+    <CompareView onNotify={vi.fn()} focus={focus} />,
     { locale },
   );
   await harness.act(async () => {
@@ -188,8 +225,26 @@ async function mount(locale: "en-US" | "zh-CN" = "en-US") {
 }
 
 function button(harness: RenderHarness, text: string) {
-  return [...harness.container.querySelectorAll<HTMLButtonElement>("button")]
-    .find((item) => item.textContent?.includes(text));
+  return [
+    ...harness.container.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((item) => item.textContent?.includes(text))
+    ?? [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((item) => item.textContent?.includes(text));
+}
+
+function setNativeValue(node: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  setter?.call(node, value);
+  node.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+async function openControls(harness: RenderHarness, text = "New comparison") {
+  await harness.act(async () => {
+    button(harness, text)?.click();
+  });
 }
 
 afterEach(() => {
@@ -207,14 +262,17 @@ describe("CompareView", () => {
 
     const harness = await mount();
 
-    expect(harness.container.querySelector("#comparison-base-model")?.textContent)
+    expect(harness.container.querySelector(".comparison__rail")).toBeNull();
+    await openControls(harness);
+    expect(document.querySelector(".comparison-control-modal")).not.toBeNull();
+    expect(document.querySelector("#comparison-base-model")?.textContent)
       .toContain("base.safetensors");
-    expect(harness.container.querySelector("#comparison-target-lora")?.textContent)
+    expect(document.querySelector("#comparison-target-lora")?.textContent)
       .toContain("IU");
     expect(previewComparison).toHaveBeenCalled();
     expect(button(harness, "Queue comparison")?.disabled).toBe(false);
     expect(
-      harness.container.querySelector<HTMLDetailsElement>(".comparison-advanced")
+      document.querySelector<HTMLDetailsElement>(".comparison-advanced")
         ?.open,
     ).toBe(false);
     expect(harness.container.textContent).toContain(
@@ -232,17 +290,19 @@ describe("CompareView", () => {
     const create = vi.spyOn(api, "createComparison").mockResolvedValue({ run });
     vi.spyOn(api, "comparison").mockResolvedValue({ run });
     const harness = await mount();
+    await openControls(harness);
 
     await harness.act(async () => {
       button(harness, "Queue comparison")?.click();
       await Promise.resolve();
       await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
     });
 
     expect(create).toHaveBeenCalledWith({
       kind: "lora",
       base_model: "base.safetensors",
-      target_lora: target.id,
+      target_loras: [{ id: target.id }],
       protocol: "quick",
       sampling_profile: "canonical",
       width: 1024,
@@ -253,6 +313,56 @@ describe("CompareView", () => {
     expect(harness.container.textContent).toContain("IU · Quick");
     expect(harness.container.textContent).toContain("0/2");
     expect(harness.container.textContent).toContain("Waiting for a slot");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    harness.unmount();
+  });
+
+  it("queues an ordered LoRA stack with per-member strengths", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: {
+        ...options,
+        loras: [target, detailTarget],
+      },
+      runs: [],
+    });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    const create = vi.spyOn(api, "createComparison").mockResolvedValue({ run });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run });
+    const harness = await mount();
+    await openControls(harness);
+
+    await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+
+    expect(document.querySelectorAll(".comparison-stack__member")).toHaveLength(2);
+    expect(
+      document.querySelector<HTMLInputElement>(
+        'input[aria-label="Strength for Detail"]',
+      )?.value,
+    ).toBe("0.8");
+
+    await harness.act(async () => {
+      button(harness, "Queue comparison")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      kind: "lora",
+      base_model: "base.safetensors",
+      target_loras: [
+        { id: target.id, strength: 1 },
+        { id: detailTarget.id, strength: 0.8 },
+      ],
+      protocol: "quick",
+      sampling_profile: "canonical",
+      width: 1024,
+      height: 1024,
+      include_sensitive: false,
+      preview_fingerprint: "preview-fingerprint",
+    });
     harness.unmount();
   });
 
@@ -274,6 +384,7 @@ describe("CompareView", () => {
     const create = vi.spyOn(api, "createComparison")
       .mockResolvedValue({ run });
     const harness = await mount();
+    await openControls(harness);
 
     await harness.act(async () => {
       button(harness, "2048")?.click();
@@ -310,10 +421,47 @@ describe("CompareView", () => {
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
 
     const harness = await mount("zh-CN");
+    await openControls(harness, "新建对比");
 
-    expect(harness.container.textContent).toContain("新建对比");
-    expect(harness.container.textContent).toContain("李知恩");
-    expect(harness.container.textContent).toContain("开始对比");
+    expect(document.body.textContent).toContain("新建对比");
+    expect(document.body.textContent).toContain("李知恩");
+    expect(document.body.textContent).toContain("开始对比");
+    harness.unmount();
+  });
+
+  it("opens the exact run carried by a notification focus", async () => {
+    const newerRun: ComparisonRun = {
+      ...run,
+      id: "newer-run",
+      name: "Newer comparison",
+    };
+    const focusedRun: ComparisonRun = {
+      ...run,
+      id: "focused-run",
+      name: "Focused comparison",
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [
+        { ...newerRun, case_count: 1, job_count: 2 },
+        { ...focusedRun, case_count: 1, job_count: 2 },
+      ],
+    });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    const loadRun = vi.spyOn(api, "comparison").mockImplementation(
+      async (id) => ({ run: id === focusedRun.id ? focusedRun : newerRun }),
+    );
+
+    const harness = await mount("en-US", {
+      runId: focusedRun.id,
+      token: 1,
+    });
+
+    expect(loadRun).toHaveBeenCalledWith(
+      focusedRun.id,
+      expect.any(AbortSignal),
+    );
+    expect(harness.container.textContent).toContain("Focused comparison");
     harness.unmount();
   });
 
@@ -378,9 +526,120 @@ describe("CompareView", () => {
     expect(result?.getAttribute("href")).toBe("/v1/images/image-0/file");
     expect(result?.querySelector("img")?.getAttribute("alt")).toBe("Baseline");
     expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
+    const cell = harness.container.querySelector(".comparison-grid__cell");
+    expect(cell?.children[0]?.classList.contains("comparison-grid__image")).toBe(true);
+    expect(cell?.children[1]?.classList.contains("comparison-grid__caption")).toBe(true);
     expect(harness.container.textContent).toContain(
       "Only the target changes",
     );
+
+    await openControls(harness);
+    await harness.act(async () => {
+      button(harness, completedRun.name)?.click();
+    });
+    expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
+    harness.unmount();
+  });
+
+  it("renames a retained run and reuses its settings without crowding the grid", async () => {
+    const completedRun: ComparisonRun = {
+      ...run,
+      progress: {
+        state: "succeeded",
+        completed: 2,
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+      },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
+    });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    const rename = vi.spyOn(api, "renameComparison").mockResolvedValue({
+      run: { ...completedRun, name: "Identity reference" },
+    });
+
+    const harness = await mount();
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Manage comparison"]',
+      )?.click();
+    });
+    await harness.act(async () => {
+      button(harness, "Rename comparison")?.click();
+    });
+    const input = document.querySelector<HTMLInputElement>(
+      "#comparison-run-name",
+    )!;
+    await harness.act(() => setNativeValue(input, "Identity reference"));
+    await harness.act(async () => {
+      button(harness, "Rename")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(rename).toHaveBeenCalledWith(completedRun.id, "Identity reference");
+    expect(harness.container.textContent).toContain("Identity reference");
+    expect(harness.container.querySelector(".comparison__rail")).toBeNull();
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Manage comparison"]',
+      )?.click();
+    });
+    await harness.act(async () => {
+      button(harness, "Use settings for new comparison")?.click();
+    });
+    expect(document.querySelector(".comparison-control-modal")).not.toBeNull();
+    expect(document.querySelector("#comparison-target-lora")?.textContent)
+      .toContain("IU");
+    harness.unmount();
+  });
+
+  it("guards deletion and selects the empty state after deleting the last run", async () => {
+    const completedRun: ComparisonRun = {
+      ...run,
+      progress: {
+        state: "succeeded",
+        completed: 2,
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+      },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
+    });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    const remove = vi.spyOn(api, "deleteComparison").mockResolvedValue();
+
+    const harness = await mount();
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Manage comparison"]',
+      )?.click();
+    });
+    await harness.act(async () => {
+      button(harness, "Delete comparison")?.click();
+    });
+    expect(document.querySelector('[role="dialog"]')?.textContent)
+      .toContain("This cannot be undone.");
+    await harness.act(async () => {
+      button(harness, "Delete")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(remove).toHaveBeenCalledWith(completedRun.id);
+    expect(harness.container.textContent).toContain(
+      "A controlled comparison starts here",
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     harness.unmount();
   });
 });

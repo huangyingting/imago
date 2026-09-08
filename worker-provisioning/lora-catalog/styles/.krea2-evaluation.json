@@ -57,9 +57,17 @@
     },
     {
       "id": "bondage-gags-megapack",
-      "profile": "style.adult-concept@1",
+      "profile": "style.adult-bondage@1",
       "effect_mode": "amplify",
-      "target_axis": "style.adult-concept"
+      "target_axis": "style.adult-bondage",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "consensual adult bondage with clearly visible gag construction and strap routing",
+            "zh": "自愿成年束缚，口塞结构和束带走向清晰可见"
+          }
+        ]
+      }
     },
     {
       "id": "wetness",

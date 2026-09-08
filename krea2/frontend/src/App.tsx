@@ -25,7 +25,10 @@ import type {
   ServiceStatus,
 } from "./types/api";
 import { CreateView } from "./views/CreateView";
-import { CompareView } from "./views/CompareView";
+import {
+  CompareView,
+  type ComparisonFocus,
+} from "./views/CompareView";
 import {
   GalleryView,
   type GalleryFocus,
@@ -40,6 +43,12 @@ function jobLabel(job: Job): string {
     return job.id.slice(0, 8);
   }
   return prompt.length > 72 ? `${prompt.slice(0, 71)}…` : prompt;
+}
+
+function comparisonRunId(job: Job): string | null {
+  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
+  return /^comparisons\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
+    ?? null;
 }
 
 export default function App() {
@@ -68,6 +77,9 @@ export default function App() {
   });
   const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
   const galleryFocusSequence = useRef(0);
+  const [comparisonFocus, setComparisonFocus] =
+    useState<ComparisonFocus | null>(null);
+  const comparisonFocusSequence = useRef(0);
   const [studioRemix, setStudioRemix] =
     useState<PendingGenerationRemix | null>(null);
   const studioRemixSequence = useRef(0);
@@ -88,6 +100,22 @@ export default function App() {
     },
     [setView],
   );
+
+  const handleOpenComparison = useCallback((runId: string) => {
+    comparisonFocusSequence.current += 1;
+    setComparisonFocus({
+      runId,
+      token: comparisonFocusSequence.current,
+    });
+    setQueueOpen(false);
+    setView("compare");
+  }, [setView]);
+
+  const handleComparisonFocusHandled = useCallback((token: number) => {
+    setComparisonFocus((current) =>
+      current?.token === token ? null : current,
+    );
+  }, []);
 
   const handleStatus = useCallback((next: ServiceStatus) => {
     setStatus(next);
@@ -164,6 +192,43 @@ export default function App() {
     [handleRemix],
   );
 
+  const refreshComparisonNotification = useCallback((runId: string) => {
+    void api.comparison(runId).then(({ run }) => {
+      const { progress } = run;
+      const terminal = progress.state === "succeeded"
+        || progress.state === "failed";
+      const statePriority = terminal
+        ? 2
+        : progress.state === "running"
+          ? 1
+          : 0;
+      notify({
+        key: `comparison:${runId}`,
+        priority: progress.completed * 4 + statePriority,
+        tone: progress.state === "succeeded"
+          ? "success"
+          : progress.state === "failed"
+            ? "error"
+            : "progress",
+        title: progress.state === "succeeded"
+          ? t("Comparison ready")
+          : progress.state === "failed"
+            ? t("Comparison incomplete")
+            : t("Generating comparison"),
+        description: t("{completed} of {total} prompts rendered", {
+          completed: progress.completed,
+          total: progress.total,
+        }),
+        action: {
+          label: t("Compare"),
+          onSelect: () => handleOpenComparison(runId),
+        },
+      });
+    }).catch((error: unknown) => {
+      console.warn(`Could not refresh comparison ${runId}`, error);
+    });
+  }, [handleOpenComparison, notify, t]);
+
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
       if (event.counts) {
@@ -176,15 +241,30 @@ export default function App() {
         return;
       }
       if (!job || event.event === "cancelled") {
-        if (job) setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
+        if (job) {
+          setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
+          const runId = comparisonRunId(job);
+          if (runId) {
+            refreshComparisonNotification(runId);
+          }
+        }
         setJobsVersion((version) => version + 1);
         return;
       }
       setAcceptedJobs((current) => rememberJob(current, job));
       const label = jobLabel(job);
+      const runId = comparisonRunId(job);
+      if (runId) {
+        refreshComparisonNotification(runId);
+        return;
+      }
+      const notificationKey = runId
+        ? `comparison:${runId}`
+        : `job:${job.id}`;
       if (event.event === "running") {
         notify({
-          key: `job:${job.id}`,
+          key: notificationKey,
+          priority: 1,
           tone: "progress",
           title: t("Generating"),
           description: label,
@@ -194,7 +274,8 @@ export default function App() {
       if (event.event === "succeeded") {
         const output = job.result?.paths?.[0] ?? null;
         notify({
-          key: `job:${job.id}`,
+          key: notificationKey,
+          priority: 2,
           tone: "success",
           title: t("Image ready"),
           description: label,
@@ -209,14 +290,15 @@ export default function App() {
       }
       if (event.event === "failed") {
         notify({
-          key: `job:${job.id}`,
+          key: notificationKey,
+          priority: 2,
           tone: "error",
           title: t("Generation failed"),
           description: job.error ?? label,
         });
       }
     },
-    [handleOpenGallery, notify, t],
+    [handleOpenGallery, notify, refreshComparisonNotification, t],
   );
 
   const handleImages = useCallback((event: ImagesEvent) => {
@@ -335,7 +417,13 @@ export default function App() {
           onNotify={notify}
         />
       )}
-      {view === "compare" && <CompareView onNotify={notify} />}
+      {view === "compare" && (
+        <CompareView
+          onNotify={notify}
+          focus={comparisonFocus}
+          onFocusHandled={handleComparisonFocusHandled}
+        />
+      )}
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}

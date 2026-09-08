@@ -516,10 +516,11 @@ export type ComparisonCategory =
   | "character"
   | "human-control"
   | "image-control"
+  | "stack"
   | "other";
 export type ComparisonSuite = "quick" | "standard" | "deep";
 export type ComparisonSamplingProfile = "canonical" | "robustness";
-export type ComparisonRunState = JobState | "missing";
+export type ComparisonRunState = JobState | "cancelled" | "missing";
 
 export interface ComparisonPrompt {
   id: string;
@@ -529,9 +530,14 @@ export interface ComparisonPrompt {
   language: "en" | "zh";
   people: "one" | "two" | "group";
   shot: "close" | "medium" | "wide";
-  framing: "headshot" | "half-body" | "full-body";
+  framing: "detail" | "headshot" | "half-body" | "full-body";
   era: "ancient" | "early-modern" | "contemporary";
-  wardrobe: "clothed" | "nude";
+  wardrobe: "bondage" | "clothed" | "lingerie" | "nude" | "partial";
+  time: "dawn" | "day" | "afternoon" | "dusk" | "night";
+  scene: string;
+  occasion: string;
+  viewpoint: string;
+  intensity: "neutral" | "aesthetic" | "erotic" | "explicit";
   sensitive: boolean;
   blueprint: string;
   components: Record<string, string>;
@@ -549,6 +555,7 @@ export interface ComparisonEvaluationProfile {
   effect_mode: string;
   protocols: ComparisonSuite[];
   supports_sensitive: boolean;
+  requires_sensitive: boolean;
   target_metrics: string[];
   invariants: string[];
   artifact_checks: string[];
@@ -586,7 +593,7 @@ export interface ComparisonLoraTarget {
   native_label?: string;
   collection_id: string;
   collection_label: string;
-  category: Exclude<ComparisonCategory, "model">;
+  category: Exclude<ComparisonCategory, "model" | "stack">;
   description: string;
   default_strength: number;
   min_strength: number;
@@ -608,6 +615,10 @@ export interface ComparisonLoraTarget {
   >;
 }
 
+export interface ComparisonRunLoraTarget extends ComparisonLoraTarget {
+  strengths?: number[];
+}
+
 export interface ComparisonProgress {
   state: ComparisonRunState;
   completed: number;
@@ -621,6 +632,7 @@ export interface ComparisonVariant {
   label: string;
   model: string;
   loras: LoraSelection[];
+  active_lora_count?: number;
   job_id: string | null;
   state: ComparisonRunState;
   job: Job | null;
@@ -635,6 +647,10 @@ export interface ComparisonCase {
   checks?: string[];
   coverage_reason?: string[];
   trigger?: string | null;
+  triggers?: Array<{
+    lora_id: string;
+    triggers: string[];
+  }>;
   seed: number | string;
   sampler: Sampler;
   scheduler: Scheduler;
@@ -655,11 +671,21 @@ export interface ComparisonRunSummary {
     axes: Record<string, string[]>;
     pair_count: number;
     reasons: Record<string, string[]>;
+    member_profiles?: Array<{
+      id: string;
+      scenarios: string[];
+    }>;
+    lora_triggers?: Array<{
+      lora_id: string;
+      triggers: string[];
+    }>;
+    trigger_count?: number;
+    triggers?: string[];
   };
   fingerprint?: string;
   base_model: string;
   target_model: string | null;
-  target_lora: ComparisonLoraTarget | null;
+  target_loras: ComparisonRunLoraTarget[];
   include_sensitive: boolean;
   sampling_profile: ComparisonSamplingProfile;
   width: number;
@@ -733,11 +759,13 @@ export interface ComparisonSubmission {
   kind: ComparisonKind;
   base_model: string;
   target_model?: string;
-  target_lora?: string;
+  target_loras?: Array<{
+    id: string;
+    strength?: number;
+  }>;
   protocol: ComparisonSuite;
   scenario_ids?: string[];
   include_sensitive?: boolean;
-  strengths?: number[];
   sampling_profile?: ComparisonSamplingProfile;
   sampler?: Sampler;
   scheduler?: Scheduler;

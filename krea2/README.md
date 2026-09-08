@@ -1192,14 +1192,19 @@ Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
-The **Compare** workspace evaluates one variable at a time. A model run pairs a
-base checkpoint with one target checkpoint; a LoRA run pairs the selected base
-checkpoint with the adapter disabled and enabled. Every variant in one case
-uses the same effective prompt, browser-safe stable seed, dimensions, step
-count, sampler, and scheduler. The planner explicitly selects `base-only@1`,
-clears unrelated LoRAs and negative guidance, and submits the complete run
-through one atomic `SubmittedJobQueue.submit_many()` transaction, including
-the persistent run plan.
+The **Compare** workspace evaluates one checkpoint or an ordered stack of up to
+four LoRAs. A model run pairs a base checkpoint with one target checkpoint. A
+single-LoRA run compares the published strength schedule against an adapter-off
+baseline. A stack run fixes one strength per member and renders the baseline,
+then cumulative prefixes in the chosen order, ending with the complete stack.
+This makes each column explain the contribution of the newly added adapter
+without expanding every possible subset. Every variant in one case uses the
+same effective prompt, browser-safe stable seed, dimensions, step count,
+sampler, and scheduler. Required trigger words stay prompt-equivalent across
+the adapter-off and cumulative variants. The planner explicitly selects
+`base-only@1`, clears unrelated LoRAs and negative guidance, and submits the
+complete run through one atomic `SubmittedJobQueue.submit_many()` transaction,
+including the persistent run plan.
 
 Every LoRA can own an independent `.krea2-evaluation.json` contract that
 selects a versioned profile, effect mode, strength schedule, trigger strategy,
@@ -1218,21 +1223,47 @@ isolates the target effect. Sampling robustness rotates Euler/beta,
 ER-SDE/simple, Euler ancestral/normal, and Heun++/SGM uniform while preserving
 the paired invariant inside every case.
 
+For a LoRA stack, the planner forms a deterministic composite profile and
+round-robins the member profiles' nested selections. Every purpose-specific
+member therefore contributes relevant cases instead of being judged only by
+the primary LoRA's suite. Member contracts, source hashes, fixed strengths,
+order, trigger choices, and applicable required concepts all enter the plan
+fingerprint. Required concepts are injected only into scenarios supported by
+that member's profile, avoiding female-, male-, or equipment-specific
+instructions in unrelated cases.
+
 The planner previews semantic coverage, compiled prompts, strength and sampling
 schedules, render count, pixel budget, and a stable fingerprint before
 submission. The submitted fingerprint must still match the resolved plan, so
 metadata changes cannot silently queue work different from the preview. Results
 form an edge-to-edge case-by-variant matrix with no card gaps; purpose, target,
 strength, sampler, scheduler, seed, and fixed comparison invariants are
-overlaid directly on each image.
+shown in compact captions below each image so evaluation pixels remain
+unobstructed.
 
-Clinical, non-erotic adult anatomy prompts are marked sensitive and never enter
-a run unless `include_sensitive` is explicitly true. Sensitive LoRAs require
-that opt-in. Results are always WebP under
-`job-output-dir/comparisons/<run-id>/<case-id>/<variant>/`, so they enter the
-normal image catalog and retain generation metadata. Run definitions and
-durable job IDs live beside their jobs in the submitted-job SQLite database;
-the oldest plan is pruned after 200 retained runs. `GET
+Adult evaluation is an explicit opt-in. Its bilingual scenarios state
+unambiguous adult ages and cover clothed, lingerie, partially clothed, nude, and
+bondage states; aesthetic, erotic, and explicit intensity; female and male
+sexual-organ detail; front, side, rear, low, and overhead viewpoints; dawn
+through night; ancient, early-modern, and contemporary settings; and solo,
+couple, and group compositions. Partnered and group scenarios explicitly state
+consent. Quick uses four fixed diagnostic anchors, Standard broadens the
+coverage without queueing the whole catalog, and Deep exhausts all adult
+scenarios. Female-genital, male-genital, breast, anal, bondage, adult-style, and
+adult-detail profiles keep purpose-specific prompts and checks. Sensitive LoRAs
+and profiles containing only adult scenarios require `include_sensitive=true`.
+Results are always WebP under
+`job-output-dir/comparisons/<run-id>/<case-id>/<variant>/`. Compare resolves
+them through the image catalog so thumbnails and generation metadata remain
+available, but this dedicated evaluation tree is excluded from Gallery search,
+browsing, labelling samples, and Gallery thumbnail prewarming. The
+`comparisons/` top-level job subdirectory is reserved for this purpose and is
+rejected in ordinary jobs and recipes. Comparison notifications reconcile
+aggregate run progress, so one variant cannot report the entire run as complete
+or failed. Run
+definitions and durable job IDs live
+beside their jobs in the submitted-job SQLite database; the oldest plan is
+pruned after 200 retained runs. `GET
 /v1/comparisons/{id}` reconciles current queue state and resolves completed
 images dynamically, so restarts do not require a second result database.
 
@@ -1394,10 +1425,10 @@ their independent migration guarantees.
 
 Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
-and filters. Compare keeps target, base model, and Quick/Standard/Deep choices
-in a narrow planner, with strength, sampling, size, and sensitive controls
-behind progressive disclosure; run history and the zero-gap result matrix
-remain on the same page.
+and filters. Compare gives the result matrix the full workspace; its target,
+base model, Quick/Standard/Deep choices, advanced settings, and run history live
+in one focused planning dialog. Result annotations use a compact caption below
+each image rather than covering evaluation pixels.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
@@ -1426,7 +1457,9 @@ the active render to finish, then runs before the next background source/theme
 item so a continuous queue cannot starve the interactive action. The
 interface subscribes to `GET /v1/events`, so worker progress, queue
 transitions, and new images are pushed rather than polled; job outcomes surface
-as keyed notifications. Polling resumes
+as keyed notifications. A normal job replaces its queued notification through
+generation and completion, while every image in one comparison run updates one
+shared comparison notification. Polling resumes
 automatically only when the stream is unavailable. Gallery tiles stream 256/512
 px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
 preview, and the original file is fetched only when the full resolution or a

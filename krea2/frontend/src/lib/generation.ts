@@ -741,6 +741,9 @@ function validateOutputSubdir(
     } else if (parts.some((part) => part.startsWith("."))) {
       errors.outputSubdir =
         "Output subdirectory cannot contain hidden path components.";
+    } else if (parts[0] === "comparisons") {
+      errors.outputSubdir =
+        "The comparisons directory is reserved for evaluations.";
     }
   }
   return errors.outputSubdir ? null : value;
@@ -1033,6 +1036,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "输出子目录不能包含“..”。",
   "Output subdirectory cannot contain hidden path components.":
     "输出子目录不能包含隐藏路径组件。",
+  "The comparisons directory is reserved for evaluations.":
+    "comparisons 目录由评测系统专用。",
   [`Use at most ${MAX_LORAS} LoRAs.`]: `最多可使用 ${MAX_LORAS} 个 LoRA。`,
   "Use a safe LoRA library identifier.": "请输入安全的 LoRA 库标识符。",
   [`LoRA strength must be between -${MAX_LORA_STRENGTH} and ${MAX_LORA_STRENGTH}.`]:
