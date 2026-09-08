@@ -4915,8 +4915,9 @@ textarea {
 
 .notification-stack {
   position: fixed;
+  top: calc(var(--topbar-h) + clamp(10px, 1.5vw, 18px));
   right: clamp(12px, 2vw, 26px);
-  bottom: clamp(12px, 2vw, 26px);
+  bottom: auto;
   z-index: 160;
   display: grid;
   gap: 10px;
@@ -5052,7 +5053,7 @@ textarea {
 @keyframes notification-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(-10px) scale(0.98);
   }
   to {
     opacity: 1;
@@ -5415,6 +5416,10 @@ textarea {
 }
 
 @media (max-width: 760px) {
+  :root {
+    --topbar-h: 95px;
+  }
+
   .topbar__inner {
     flex-wrap: wrap;
     gap: 8px 12px;
@@ -5445,12 +5450,6 @@ textarea {
     font-size: var(--step-1);
   }
 
-  .toast-region {
-    right: 12px;
-    left: 12px;
-    bottom: 14px;
-    width: auto;
-  }
 }
 
 @media (max-width: 430px) {
