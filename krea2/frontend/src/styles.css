@@ -1,7 +1,7 @@
 /* Krea2 Studio — an image lab in paper, graphite, and deep green.
    Flat work surfaces and fine rules keep the content in focus. Inter handles
-   the interface; Space Mono is reserved for measurements and small indices.
-   Both fonts are vendored locally. */
+   the interface, Space Mono is reserved for measurements and small indices,
+   and Noto Sans SC provides consistent Chinese glyphs in both contexts. */
 
 @font-face {
   font-family: "Inter Variable";
@@ -51,9 +51,11 @@
 /* ------------------------------------------------------------------ tokens */
 
 :root {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", sans-serif;
-  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-cjk: "Noto Sans SC Variable";
+  --font-sans: "Inter Variable", var(--font-cjk), ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Space Mono", var(--font-cjk), ui-monospace, SFMono-Regular,
+    Menlo, monospace;
 
   --gutter: clamp(16px, 2.8vw, 40px);
   --topbar-h: 64px;
