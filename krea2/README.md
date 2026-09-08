@@ -1192,19 +1192,23 @@ Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
-The **Compare** workspace evaluates one checkpoint or an ordered stack of up to
-four LoRAs. A model run pairs a base checkpoint with one target checkpoint. A
-single-LoRA run compares the published strength schedule against an adapter-off
-baseline. A stack run fixes one strength per member and renders the baseline,
-then cumulative prefixes in the chosen order, ending with the complete stack.
-This makes each column explain the contribution of the newly added adapter
-without expanding every possible subset. Every variant in one case uses the
-same effective prompt, browser-safe stable seed, dimensions, step count,
-sampler, and scheduler. Required trigger words stay prompt-equivalent across
-the adapter-off and cumulative variants. The planner explicitly selects
-`base-only@1`, clears unrelated LoRAs and negative guidance, and submits the
-complete run through one atomic `SubmittedJobQueue.submit_many()` transaction,
-including the persistent run plan.
+The **Compare** workspace evaluates one unified target configuration against a
+base checkpoint. The target checkpoint may remain the same, change to another
+installed model, add an ordered stack of up to four LoRAs, or combine a model
+change with that stack. A model-only run pairs the base and target checkpoints.
+A single-LoRA run compares the published strength schedule against an
+adapter-off baseline. A stack run fixes one strength per member. Combined runs
+render the base checkpoint first, then the target checkpoint without adapters,
+then cumulative LoRA prefixes in the chosen order, ending with the complete
+target configuration. This isolates the model change before showing each
+adapter's contribution without expanding every possible subset. Every variant
+in one case uses the same effective prompt, browser-safe stable seed,
+dimensions, step count, sampler, and scheduler. Required trigger words stay
+prompt-equivalent across the adapter-off and cumulative variants. The planner
+explicitly selects `base-only@1`, clears unrelated LoRAs and negative guidance,
+and submits the complete run through one atomic
+`SubmittedJobQueue.submit_many()` transaction, including the persistent run
+plan.
 
 Every LoRA can own an independent `.krea2-evaluation.json` contract that
 selects a versioned profile, effect mode, strength schedule, trigger strategy,
@@ -1427,12 +1431,15 @@ their independent migration guarantees.
 
 Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
-and filters. Compare keeps target, base model, Quick/Standard/Deep choices,
-advanced settings, and run history in a collapsible left sidebar. New and
-recent work share that sidebar through tabs, while the result surface uses four
-edge-to-edge images per desktop row. Result annotations use a compact caption
-below each image rather than covering evaluation pixels; selecting an image
-opens a focused, full-size preview dialog.
+and filters. Compare groups the base model, target model, one ordered LoRA list,
+Quick/Standard/Deep choices, advanced settings, and run history in a
+collapsible left sidebar. The only LoRA entry action appends to that list. New
+and recent work share the sidebar through tabs. The left sidebar and right
+result surface are independent scroll regions, including while the sidebar is
+collapsed, and the result surface uses four edge-to-edge images per desktop
+row. Result annotations use a compact caption below each image rather than
+covering evaluation pixels; selecting an image opens the original image in a
+full-screen viewer containing only the image and its close button.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
@@ -1645,7 +1652,7 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
 | `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
 | `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
-| `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled model/LoRA evaluation; an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
+| `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled target-configuration evaluation; model changes and ordered LoRA stacks may be combined, an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |

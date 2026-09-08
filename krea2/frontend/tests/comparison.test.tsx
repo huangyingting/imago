@@ -234,9 +234,10 @@ const preview = {
 async function mount(
   locale: "en-US" | "zh-CN" = "en-US",
   focus?: ComparisonFocus,
+  onNotify = vi.fn(),
 ) {
   const harness = render(
-    <CompareView onNotify={vi.fn()} focus={focus} />,
+    <CompareView onNotify={onNotify} focus={focus} />,
     { locale },
   );
   await harness.act(async () => {
@@ -286,7 +287,7 @@ afterEach(() => {
 });
 
 describe("CompareView", () => {
-  it("starts with a turnkey LoRA workflow and keeps advanced controls collapsed", async () => {
+  it("starts with one unified target configuration and independent panes", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
       options,
       runs: [],
@@ -300,9 +301,37 @@ describe("CompareView", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(harness.container.querySelector("#comparison-base-model")?.textContent)
       .toContain("base.safetensors");
-    expect(harness.container.querySelector("#comparison-target-lora")?.textContent)
-      .toContain("IU");
-    expect(previewComparison).toHaveBeenCalled();
+    expect(harness.container.querySelector("#comparison-target-model")?.textContent)
+      .toContain("base.safetensors");
+    expect(harness.container.querySelector("#comparison-target-lora")).toBeNull();
+    expect(button(harness, "Queue comparison")?.disabled).toBe(true);
+    expect(previewComparison).not.toHaveBeenCalled();
+    expect(
+      [...harness.container.querySelectorAll("button")]
+        .filter((item) => item.textContent?.includes("Add LoRA")),
+    ).toHaveLength(1);
+    expect(
+      harness.container.querySelector(".comparison-sidebar")
+        ?.getAttribute("data-scroll-region"),
+    ).toBe("sidebar");
+    expect(
+      harness.container.querySelector(".comparison__results")
+        ?.getAttribute("data-scroll-region"),
+    ).toBe("results");
+    await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    expect(harness.container.querySelectorAll(".comparison-stack__member"))
+      .toHaveLength(1);
+    expect(previewComparison).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "lora",
+        base_model: "base.safetensors",
+        target_loras: [{ id: target.id }],
+      }),
+      expect.any(AbortSignal),
+    );
     expect(button(harness, "Queue comparison")?.disabled).toBe(false);
     expect(
       harness.container.querySelector<HTMLDetailsElement>(".comparison-advanced")
@@ -334,6 +363,10 @@ describe("CompareView", () => {
     await openControls(harness);
 
     await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    await harness.act(async () => {
       button(harness, "Queue comparison")?.click();
       await Promise.resolve();
       await Promise.resolve();
@@ -358,6 +391,62 @@ describe("CompareView", () => {
     harness.unmount();
   });
 
+  it("combines a target model and LoRA in one cumulative plan", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [],
+    });
+    const previewComparison = vi.spyOn(api, "previewComparison")
+      .mockResolvedValue({ preview });
+    const create = vi.spyOn(api, "createComparison").mockResolvedValue({
+      run: { ...run, target_model: "target.safetensors" },
+    });
+    vi.spyOn(api, "comparison").mockResolvedValue({
+      run: { ...run, target_model: "target.safetensors" },
+    });
+    const harness = await mount();
+
+    await harness.act(async () => {
+      document.querySelector<HTMLButtonElement>("#comparison-target-model")
+        ?.click();
+    });
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.includes("target.safetensors"))
+        ?.click();
+    });
+    await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+
+    expect(previewComparison.mock.calls.at(-1)?.[0]).toMatchObject({
+      kind: "lora",
+      base_model: "base.safetensors",
+      target_model: "target.safetensors",
+      target_loras: [{ id: target.id }],
+    });
+
+    await harness.act(async () => {
+      button(harness, "Queue comparison")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(create).toHaveBeenCalledWith({
+      kind: "lora",
+      base_model: "base.safetensors",
+      target_model: "target.safetensors",
+      target_loras: [{ id: target.id }],
+      protocol: "quick",
+      sampling_profile: "canonical",
+      width: 1024,
+      height: 1024,
+      include_sensitive: false,
+      preview_fingerprint: "preview-fingerprint",
+    });
+    harness.unmount();
+  });
+
   it("queues an ordered LoRA stack with per-member strengths", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
       options: {
@@ -372,6 +461,10 @@ describe("CompareView", () => {
     const harness = await mount();
     await openControls(harness);
 
+    await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
     await harness.act(async () => {
       button(harness, "Add LoRA")?.click();
       await new Promise((resolve) => window.setTimeout(resolve, 120));
@@ -421,13 +514,16 @@ describe("CompareView", () => {
     await openControls(harness);
 
     await harness.act(async () => {
-      document.querySelector<HTMLButtonElement>("#comparison-target-lora")
+      document.querySelector<HTMLButtonElement>("#comparison-add-lora")
         ?.click();
     });
     await harness.act(async () => {
       [...document.querySelectorAll<HTMLElement>('[role="option"]')]
         .find((item) => item.textContent?.includes("Adult detail"))
         ?.click();
+    });
+    await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     const adultToggle = [
@@ -439,9 +535,18 @@ describe("CompareView", () => {
     expect(adultToggle?.disabled).toBe(true);
 
     await harness.act(async () => {
-      [...document.querySelectorAll<HTMLButtonElement>(
-        ".comparison-planner__kind button",
-      )].find((item) => item.textContent?.includes("Models"))?.click();
+      document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove Adult detail"]',
+      )?.click();
+    });
+    await harness.act(async () => {
+      document.querySelector<HTMLButtonElement>("#comparison-target-model")
+        ?.click();
+    });
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.includes("target.safetensors"))
+        ?.click();
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
 
@@ -451,8 +556,7 @@ describe("CompareView", () => {
       kind: "model",
       include_sensitive: false,
     });
-    expect(adultToggle?.checked).toBe(false);
-    expect(adultToggle?.disabled).toBe(false);
+    expect(document.body.textContent).not.toContain("Include adult evaluations");
     expect(button(harness, "Queue comparison")?.disabled).toBe(false);
     harness.unmount();
   });
@@ -477,6 +581,10 @@ describe("CompareView", () => {
     const harness = await mount();
     await openControls(harness);
 
+    await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
     await harness.act(async () => {
       button(harness, "2048")?.click();
       await Promise.resolve();
@@ -623,14 +731,14 @@ describe("CompareView", () => {
         ".comparison-grid__image",
       )?.click();
     });
-    expect(document.querySelector(".comparison-image-dialog")).not.toBeNull();
+    expect(document.querySelector(".comparison-image-viewer")).not.toBeNull();
 
     await harness.act(async () => {
       updateFocus({ runId: nextRun.id, token: 2 });
       await Promise.resolve();
     });
 
-    expect(document.querySelector(".comparison-image-dialog")).toBeNull();
+    expect(document.querySelector(".comparison-image-viewer")).toBeNull();
     expect(harness.container.textContent).toContain("Next comparison");
     expect(document.activeElement?.getAttribute("aria-label")).toBe(
       "Open comparison sidebar",
@@ -713,13 +821,16 @@ describe("CompareView", () => {
     await harness.act(async () => {
       result?.click();
     });
-    const imageDialog = document.querySelector(".comparison-image-dialog");
+    const imageDialog = document.querySelector(".comparison-image-viewer");
     expect(imageDialog).not.toBeNull();
     expect(
       imageDialog?.querySelector<HTMLImageElement>(
-        ".comparison-image-dialog__stage img",
+        "img",
       )?.getAttribute("src"),
     ).toBe("/v1/images/image-0/file");
+    expect(imageDialog?.querySelector("header")).toBeNull();
+    expect(imageDialog?.querySelector("footer")).toBeNull();
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(1);
     await harness.act(async () => {
       document.querySelector<HTMLButtonElement>(
         'button[aria-label="Close image detail"]',
@@ -800,8 +911,49 @@ describe("CompareView", () => {
       harness.container.querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent,
     ).toContain("New comparison");
-    expect(harness.container.querySelector("#comparison-target-lora")?.textContent)
+    expect(harness.container.querySelector("#comparison-target-model")?.textContent)
+      .toContain("base.safetensors");
+    expect(harness.container.querySelector(".comparison-stack__member")?.textContent)
       .toContain("IU");
+    harness.unmount();
+  });
+
+  it("rejects reuse when a combined run model is no longer installed", async () => {
+    const missingModelRun: ComparisonRun = {
+      ...run,
+      target_model: "removed.safetensors",
+      progress: {
+        state: "succeeded",
+        completed: 2,
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+      },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...missingModelRun, case_count: 1, job_count: 2 }],
+    });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run: missingModelRun });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    const notify = vi.fn();
+    const harness = await mount("en-US", undefined, notify);
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Manage comparison"]',
+      )?.click();
+    });
+    await harness.act(async () => {
+      button(harness, "Use settings for new comparison")?.click();
+    });
+
+    expect(notify).toHaveBeenCalledWith({
+      tone: "error",
+      title: "Comparison settings unavailable",
+      description: "One or more models are no longer installed.",
+    });
+    expect(harness.container.querySelector(".comparison-stack__member")).toBeNull();
     harness.unmount();
   });
 

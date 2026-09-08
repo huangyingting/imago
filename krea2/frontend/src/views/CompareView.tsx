@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Settings2,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   useCallback,
@@ -21,16 +22,17 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import type { NotificationInput } from "../hooks/useNotifications";
+import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type {
   ComparisonCategory,
   ComparisonCase,
-  ComparisonKind,
   ComparisonLoraTarget,
   ComparisonOptions,
   ComparisonPlan,
@@ -61,9 +63,7 @@ interface CompareViewProps {
 }
 
 interface SelectedComparisonResult {
-  item: ComparisonCase;
   variant: ComparisonVariant;
-  caseIndex: number;
 }
 
 function targetLabel(
@@ -153,11 +153,7 @@ function ResultGrid({
   onOpen,
 }: {
   run: ComparisonRun;
-  onOpen: (
-    item: ComparisonCase,
-    variant: ComparisonVariant,
-    caseIndex: number,
-  ) => void;
+  onOpen: (variant: ComparisonVariant) => void;
 }) {
   const { locale, t } = useI18n();
   const profileName = (
@@ -180,7 +176,7 @@ function ResultGrid({
                 <button
                   type="button"
                   className="comparison-grid__image"
-                  onClick={() => onOpen(item, variant, caseIndex)}
+                  onClick={() => onOpen(variant)}
                   aria-label={t("Open {label} result", {
                     label: variant.label,
                   })}
@@ -229,11 +225,12 @@ function ResultGrid({
                   <b>{purposeLabel(item.prompt, locale)}</b>
                   <span>
                     {variantIndex === 0
-                      ? (
-                        run.kind === "lora"
-                          ? t("Baseline · LoRA off")
-                          : t("Base checkpoint")
-                      )
+                      ? (run.target_model
+                          ? t("Base checkpoint")
+                          : t("Baseline · LoRA off"))
+                      : run.target_model
+                        && (variant.active_lora_count ?? 0) === 0
+                        ? t("Target checkpoint")
                       : run.category === "stack"
                         ? t("Cumulative LoRA stack step")
                         : t("Only the target changes")}
@@ -275,6 +272,44 @@ function ResultGrid({
   );
 }
 
+function FullscreenResult({
+  result,
+  onClose,
+}: {
+  result: ComparisonVariant;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useScrollLock(true);
+  useDialogFocus(true, onClose, dialogRef, closeRef);
+
+  if (!result.image) return null;
+  return createPortal(
+    <div className="comparison-image-viewer">
+      <section
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={result.label}
+      >
+        <img src={result.image.urls.image} alt={result.label} />
+        <button
+          ref={closeRef}
+          type="button"
+          className="comparison-image-viewer__close"
+          aria-label={t("Close image detail")}
+          onClick={onClose}
+        >
+          <X size={22} aria-hidden="true" />
+        </button>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
 export function CompareView({
   onNotify,
   focus,
@@ -310,11 +345,9 @@ export function CompareView({
   const runMenuButtonRef = useRef<HTMLButtonElement>(null);
   const runNameRef = useRef<HTMLInputElement>(null);
 
-  const [kind, setKind] = useState<ComparisonKind>("lora");
   const [baseModel, setBaseModel] = useState("");
   const [targetModel, setTargetModel] = useState("");
-  const [targetLora, setTargetLora] = useState("");
-  const [additionalLoras, setAdditionalLoras] = useState<Array<{
+  const [targetLoras, setTargetLoras] = useState<Array<{
     id: string;
     strength: number;
   }>>([]);
@@ -329,7 +362,6 @@ export function CompareView({
   const [steps, setSteps] = useState(8);
   const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
   const [customStrength, setCustomStrength] = useState(false);
-  const [strength, setStrength] = useState(1);
 
   const closeSidebar = useCallback((restoreFocus = false) => {
     restoreSidebarFocusRef.current = restoreFocus;
@@ -426,19 +458,9 @@ export function CompareView({
       : (options.models[0] ?? "");
     setBaseModel(resolvedBase);
     setTargetModel((current) =>
-      options.models.includes(current) && current !== resolvedBase
+      options.models.includes(current)
         ? current
-        : (options.models.find((model) => model !== resolvedBase) ?? ""),
-    );
-    setTargetLora((current) =>
-      options.loras.some((target) => target.id === current)
-        ? current
-        : (options.loras.find((target) =>
-            !target.sensitive
-            && target.evaluation.status !== "invalid"
-          )?.id
-          ?? options.loras[0]?.id
-          ?? ""),
+        : resolvedBase,
     );
   }, [baseModel, options]);
 
@@ -492,21 +514,15 @@ export function CompareView({
     };
   }, [locale, selectedRunId]);
 
-  const selectedTarget = useMemo(
-    () => options?.loras.find((target) => target.id === targetLora) ?? null,
-    [options, targetLora],
-  );
   const selectedTargets = useMemo(
-    () => [
-      ...(selectedTarget ? [selectedTarget] : []),
-      ...additionalLoras.flatMap((selection) => {
+    () =>
+      targetLoras.flatMap((selection) => {
         const target = options?.loras.find(
           (item) => item.id === selection.id,
         );
         return target ? [target] : [];
       }),
-    ],
-    [additionalLoras, options, selectedTarget],
+    [options, targetLoras],
   );
   const availableStackTargets = useMemo(
     () => {
@@ -521,15 +537,14 @@ export function CompareView({
   );
 
   useEffect(() => {
-    setAdditionalLoras((current) =>
+    setTargetLoras((current) =>
       current.filter(
         (selection, index) =>
-          selection.id !== targetLora
-          && current.findIndex((item) => item.id === selection.id) === index
+          current.findIndex((item) => item.id === selection.id) === index
           && options?.loras.some((target) => target.id === selection.id),
       )
     );
-  }, [options, targetLora]);
+  }, [options]);
 
   useEffect(() => {
     setStackCandidate((current) =>
@@ -539,38 +554,41 @@ export function CompareView({
     );
   }, [availableStackTargets]);
 
-  const sensitiveRequired = kind === "lora"
-    && selectedTargets.some((target) =>
-      target.sensitive || target.evaluation.profile?.requires_sensitive
-    );
+  const sensitiveRequired = selectedTargets.some(
+    (target) =>
+      target.sensitive || target.evaluation.profile?.requires_sensitive,
+  );
   const includeSensitive = sensitiveRequired || sensitiveOptIn;
+  const modelChanged = Boolean(
+    baseModel && targetModel && targetModel !== baseModel,
+  );
+  const kind = selectedTargets.length ? "lora" : "model";
 
   const draft = useMemo<ComparisonSubmission | null>(() => {
     if (
       !options
       || !baseModel
-      || (kind === "model" ? !targetModel : !targetLora)
+      || !targetModel
+      || (!modelChanged && !targetLoras.length)
     ) {
       return null;
     }
     return {
       kind,
       base_model: baseModel,
-      ...(kind === "model"
-        ? { target_model: targetModel }
-        : {
-            target_loras: [
-              {
-                id: targetLora,
-                ...(
-                  customStrength || additionalLoras.length
-                    ? { strength }
-                    : {}
-                ),
-              },
-              ...additionalLoras,
-            ],
-          }),
+      ...(modelChanged ? { target_model: targetModel } : {}),
+      ...(targetLoras.length
+        ? {
+            target_loras: targetLoras.map((selection) => ({
+              id: selection.id,
+              ...(
+                customStrength || targetLoras.length > 1
+                  ? { strength: selection.strength }
+                  : {}
+              ),
+            })),
+          }
+        : {}),
       protocol,
       sampling_profile: samplingProfile,
       width: size,
@@ -582,10 +600,10 @@ export function CompareView({
     };
   }, [
     baseModel,
-    additionalLoras,
     customStrength,
     includeSensitive,
     kind,
+    modelChanged,
     options,
     overrideSampling,
     protocol,
@@ -594,8 +612,7 @@ export function CompareView({
     scheduler,
     size,
     steps,
-    strength,
-    targetLora,
+    targetLoras,
     targetModel,
   ]);
   const draftKey = useMemo(
@@ -634,14 +651,9 @@ export function CompareView({
     };
   }, [draft, draftKey, locale]);
 
-  const selectTargetLora = (value: string) => {
-    setTargetLora(value);
-    const target = options?.loras.find((item) => item.id === value);
-    if (target) setStrength(target.default_strength);
-    const protocols = target?.evaluation.profile?.protocols;
-    if (protocols && !protocols.includes(protocol)) {
-      setProtocol(protocols[0] ?? "quick");
-    }
+  const selectBaseModel = (value: string) => {
+    setTargetModel((current) => current === baseModel ? value : current);
+    setBaseModel(value);
   };
 
   const addStackLora = () => {
@@ -649,17 +661,21 @@ export function CompareView({
       (item) => item.id === stackCandidate,
     );
     if (!target || selectedTargets.length >= 4) return;
-    setAdditionalLoras((current) => [
+    setTargetLoras((current) => [
       ...current,
       {
         id: target.id,
         strength: target.default_strength,
       },
     ]);
+    const protocols = target.evaluation.profile?.protocols;
+    if (protocols && !protocols.includes(protocol)) {
+      setProtocol(protocols[0] ?? "quick");
+    }
   };
 
   const updateStackStrength = (id: string, value: number) => {
-    setAdditionalLoras((current) =>
+    setTargetLoras((current) =>
       current.map((selection) =>
         selection.id === id
           ? { ...selection, strength: value }
@@ -668,13 +684,31 @@ export function CompareView({
     );
   };
 
+  const removeStackLora = (id: string) => {
+    setTargetLoras((current) =>
+      current.filter((selection) => selection.id !== id)
+    );
+    setCustomStrength(false);
+  };
+
   const useRunSettings = () => {
     if (!run || !options) return;
+    if (
+      !options.models.includes(run.base_model)
+      || (
+        run.target_model !== null
+        && !options.models.includes(run.target_model)
+      )
+    ) {
+      onNotify({
+        tone: "error",
+        title: t("Comparison settings unavailable"),
+        description: t("One or more models are no longer installed."),
+      });
+      return;
+    }
     if (run.kind === "model") {
-      if (
-        !run.target_model
-        || !options.models.includes(run.target_model)
-      ) {
+      if (!run.target_model) {
         onNotify({
           tone: "error",
           title: t("Comparison settings unavailable"),
@@ -682,9 +716,8 @@ export function CompareView({
         });
         return;
       }
-      setKind("model");
       setTargetModel(run.target_model);
-      setAdditionalLoras([]);
+      setTargetLoras([]);
     } else {
       const resolved = run.target_loras.map((selection) => ({
         selection,
@@ -703,17 +736,13 @@ export function CompareView({
       }
       const first = resolved[0];
       if (!first?.target) return;
-      setKind("lora");
-      setTargetLora(first.target.id);
-      const firstStrength = first.selection.strengths?.[0]
-        ?? first.target.default_strength;
-      setStrength(firstStrength);
+      setTargetModel(run.target_model ?? run.base_model);
       setCustomStrength(
         resolved.length === 1
         && first.selection.strengths?.length === 1,
       );
-      setAdditionalLoras(
-        resolved.slice(1).map(({ selection, target }) => ({
+      setTargetLoras(
+        resolved.map(({ selection, target }) => ({
           id: selection.id,
           strength: selection.strengths?.[0]
             ?? target?.default_strength
@@ -727,8 +756,7 @@ export function CompareView({
     setSize(run.width === 2048 && run.height === 2048 ? 2048 : 1024);
     setSteps(run.steps);
     setOverrideSampling(false);
-    const runRequiresSensitive = run.kind === "lora"
-      && run.target_loras.some((target) =>
+    const runRequiresSensitive = run.target_loras.some((target) =>
         target.sensitive || target.evaluation.profile?.requires_sensitive
       );
     setSensitiveOptIn(
@@ -846,8 +874,10 @@ export function CompareView({
     }
   };
 
-  const profile = preview?.profile ?? selectedTarget?.evaluation.profile;
-  const supportedProtocols = kind === "model"
+  const profile = preview?.profile
+    ?? selectedTargets[0]?.evaluation.profile
+    ?? options?.profiles.find((item) => item.id === "model.general@1");
+  const supportedProtocols = selectedTargets.length === 0
     ? (["quick", "standard", "deep"] as ComparisonSuite[])
     : preview?.profile?.protocols
       ?? (["quick", "standard", "deep"] as ComparisonSuite[]).filter(
@@ -858,9 +888,7 @@ export function CompareView({
           ),
       );
   const stackStrengthsValid = selectedTargets.every((target, index) => {
-    const candidate = index === 0
-      ? strength
-      : additionalLoras[index - 1]?.strength;
+    const candidate = targetLoras[index]?.strength;
     return (
       Number.isFinite(candidate)
       && candidate !== 0
@@ -870,37 +898,30 @@ export function CompareView({
   });
   useEffect(() => {
     if (
-      kind === "lora"
+      selectedTargets.length > 0
       && supportedProtocols.length
       && !supportedProtocols.includes(protocol)
     ) {
       setProtocol(supportedProtocols[0]);
     }
-  }, [kind, protocol, supportedProtocols]);
+  }, [protocol, selectedTargets.length, supportedProtocols]);
   const canSubmit = Boolean(
     draft
     && preview?.fingerprint
     && previewDraftKey === draftKey
     && !previewError
     && (
-      kind === "model"
-      || !selectedTargets.some((target) =>
+      !selectedTargets.some((target) =>
           target.sensitive || target.evaluation.profile?.requires_sensitive
         )
       || includeSensitive
     )
-    && (
-      kind === "model"
-      || selectedTargets.every(
-        (target) => target.evaluation.status !== "invalid",
-      )
+    && selectedTargets.every(
+      (target) => target.evaluation.status !== "invalid",
     )
     && (
-      kind === "model"
-      || (
-        !customStrength
-        && additionalLoras.length === 0
-      )
+      selectedTargets.length === 0
+      || (selectedTargets.length === 1 && !customStrength)
       || stackStrengthsValid
     )
     && (
@@ -1015,6 +1036,7 @@ export function CompareView({
         <aside
           className="comparison-sidebar"
           id="comparison-sidebar"
+          data-scroll-region="sidebar"
           aria-label={t("Comparison controls")}
         >
           <div
@@ -1045,6 +1067,7 @@ export function CompareView({
           {sidebarTab === "new" ? (
         <section
           className="comparison-planner"
+          data-scroll-region="sidebar-panel"
           role="tabpanel"
           aria-labelledby="comparison-planner-title"
         >
@@ -1059,42 +1082,33 @@ export function CompareView({
           </header>
 
           <div className="comparison-planner__body">
-            <div className="field">
-              <div className="field__label-row">
-                <label>{t("Compare")}</label>
+            <section
+              className="comparison-target-config"
+              aria-labelledby="comparison-target-config-title"
+            >
+              <header>
+                <strong id="comparison-target-config-title">
+                  {t("Target configuration")}
+                </strong>
+                <small>
+                  {t("Change the model, add LoRAs, or do both in one comparison.")}
+                </small>
+              </header>
+              <div className="field">
+                <div className="field__label-row">
+                  <label htmlFor="comparison-base-model">{t("Base model")}</label>
+                </div>
+                <Select
+                  id="comparison-base-model"
+                  value={baseModel}
+                  onChange={selectBaseModel}
+                  disabled={!options?.models.length}
+                  options={(options?.models ?? []).map((model) => ({
+                    value: model,
+                    label: model,
+                  }))}
+                />
               </div>
-              <div className="segmented comparison-planner__kind">
-                {(["lora", "model"] as ComparisonKind[]).map((value) => (
-                  <button
-                    type="button"
-                    className={`segmented__option ${kind === value ? "is-active" : ""}`}
-                    aria-pressed={kind === value}
-                    onClick={() => setKind(value)}
-                    key={value}
-                  >
-                    {value === "lora" ? t("LoRA") : t("Models")}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="field">
-              <div className="field__label-row">
-                <label htmlFor="comparison-base-model">{t("Base model")}</label>
-              </div>
-              <Select
-                id="comparison-base-model"
-                value={baseModel}
-                onChange={setBaseModel}
-                disabled={!options?.models.length}
-                options={(options?.models ?? []).map((model) => ({
-                  value: model,
-                  label: model,
-                }))}
-              />
-            </div>
-
-            {kind === "model" ? (
               <div className="field">
                 <div className="field__label-row">
                   <label htmlFor="comparison-target-model">{t("Target model")}</label>
@@ -1104,66 +1118,49 @@ export function CompareView({
                   value={targetModel}
                   onChange={setTargetModel}
                   disabled={!options?.models.length}
-                  options={(options?.models ?? [])
-                    .filter((model) => model !== baseModel)
-                    .map((model) => ({ value: model, label: model }))}
-                />
-              </div>
-            ) : (
-              <div className="field">
-                <div className="field__label-row">
-                  <label htmlFor="comparison-target-lora">{t("Target LoRA")}</label>
-                </div>
-                <Select
-                  id="comparison-target-lora"
-                  value={targetLora}
-                  onChange={selectTargetLora}
-                  disabled={!options?.loras.length}
-                  options={(options?.loras ?? []).map((target) => ({
-                    value: target.id,
-                    label: targetLabel(target, locale),
-                    hint: `${
-                      categoryLabel(target.category, t)
-                    } · ${
-                      target.evaluation.profile?.[
-                        locale === "zh-CN" ? "native_label" : "label"
-                      ] ?? t("Unprofiled")
-                    }`,
+                  options={(options?.models ?? []).map((model) => ({
+                    value: model,
+                    label: model,
+                    hint: model === baseModel ? t("Same as base model") : undefined,
                   }))}
                 />
-                {selectedTarget && (
-                  <p className="field__hint">
-                    {selectedTarget.translations?.[locale]?.description
-                      || selectedTarget.description}
-                  </p>
-                )}
-                {additionalLoras.length > 0 && (
-                  <div
-                    className="comparison-stack"
-                    aria-label={t("LoRA stack")}
-                  >
-                    {selectedTargets.map((target, index) => {
-                      const value = index === 0
-                        ? strength
-                        : additionalLoras[index - 1]?.strength
-                          ?? target.default_strength;
-                      return (
-                        <div className="comparison-stack__member" key={target.id}>
+              </div>
+            </section>
+
+            <div className="field comparison-lora-targets">
+              <div className="field__label-row">
+                <label>{t("LoRA stack")}</label>
+                <small>{selectedTargets.length}/4</small>
+              </div>
+              {selectedTargets.length > 0 && (
+                <div
+                  className="comparison-stack"
+                  aria-label={t("LoRA stack")}
+                >
+                  {selectedTargets.map((target, index) => {
+                    const value = targetLoras[index]?.strength
+                      ?? target.default_strength;
+                    const fixedStrength = targetLoras.length > 1;
+                    return (
+                      <div
+                        className="comparison-stack__member"
+                        data-fixed-strength={fixedStrength || undefined}
+                        key={target.id}
+                      >
+                        <span>
+                          <b>{index + 1}</b>
                           <span>
-                            <b>{index + 1}</b>
-                            <span>
-                              <strong>{targetLabel(target, locale)}</strong>
-                              <small>
-                                {index === 0
-                                  ? t("Primary LoRA")
-                                  : target.evaluation.profile?.[
-                                    locale === "zh-CN"
-                                      ? "native_label"
-                                      : "label"
-                                  ]}
-                              </small>
-                            </span>
+                            <strong>{targetLabel(target, locale)}</strong>
+                            <small>
+                              {target.evaluation.profile?.[
+                                locale === "zh-CN"
+                                  ? "native_label"
+                                  : "label"
+                              ] ?? categoryLabel(target.category, t)}
+                            </small>
                           </span>
+                        </span>
+                        {fixedStrength && (
                           <input
                             type="number"
                             min={target.min_strength}
@@ -1173,63 +1170,62 @@ export function CompareView({
                             aria-label={t("Strength for {label}", {
                               label: targetLabel(target, locale),
                             })}
-                            onChange={(event) => {
-                              const next = Number(event.target.value);
-                              if (index === 0) {
-                                setStrength(next);
-                              } else {
-                                updateStackStrength(target.id, next);
-                              }
-                            }}
+                            onChange={(event) =>
+                              updateStackStrength(
+                                target.id,
+                                Number(event.target.value),
+                              )
+                            }
                           />
-                          {index > 0 && (
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={t("Remove {label}", {
-                                label: targetLabel(target, locale),
-                              })}
-                              onClick={() => {
-                                setAdditionalLoras((current) =>
-                                  current.filter(
-                                    (selection) => selection.id !== target.id,
-                                  )
-                                );
-                              }}
-                            >
-                              <Trash2 size={14} aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                    <small>{t("Each column adds the next LoRA in order.")}</small>
-                  </div>
-                )}
-                {selectedTargets.length < 4 && availableStackTargets.length > 0 && (
-                  <div className="comparison-stack__add">
-                    <Select
-                      id="comparison-add-lora"
-                      value={stackCandidate}
-                      onChange={setStackCandidate}
-                      options={availableStackTargets.map((target) => ({
-                        value: target.id,
-                        label: targetLabel(target, locale),
-                        hint: categoryLabel(target.category, t),
-                      }))}
-                    />
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={addStackLora}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                      {t("Add LoRA")}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+                        )}
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={t("Remove {label}", {
+                            label: targetLabel(target, locale),
+                          })}
+                          onClick={() => removeStackLora(target.id)}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <small>
+                    {modelChanged
+                      ? t("The model changes first, then each LoRA is added in order.")
+                      : t("Each column adds the next LoRA in order.")}
+                  </small>
+                </div>
+              )}
+              {selectedTargets.length < 4 && availableStackTargets.length > 0 && (
+                <div className="comparison-stack__add">
+                  <Select
+                    id="comparison-add-lora"
+                    value={stackCandidate}
+                    onChange={setStackCandidate}
+                    options={availableStackTargets.map((target) => ({
+                      value: target.id,
+                      label: targetLabel(target, locale),
+                      hint: categoryLabel(target.category, t),
+                    }))}
+                  />
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    onClick={addStackLora}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    {t("Add LoRA")}
+                  </button>
+                </div>
+              )}
+              {selectedTargets.length === 0 && !modelChanged && (
+                <p className="field__hint">
+                  {t("Choose a different target model or add a LoRA.")}
+                </p>
+              )}
+            </div>
 
             <div className="field">
               <div className="field__label-row">
@@ -1251,45 +1247,53 @@ export function CompareView({
               </div>
             </div>
 
-            <div
-              className="comparison-profile"
-              data-status={selectedTarget?.evaluation.status}
-            >
-              {previewing ? (
-                <span>
-                  <LoaderCircle className="spin" size={14} aria-hidden="true" />
-                  {t("Building evaluation plan…")}
-                </span>
-              ) : preview ? (
-                <>
-                  <strong>
-                    {locale === "zh-CN"
-                      ? preview.profile?.native_label
-                      : preview.profile?.label}
-                  </strong>
+            {(previewing || preview || previewError) && (
+              <div
+                className="comparison-profile"
+                data-status={
+                  selectedTargets.some(
+                    (target) => target.evaluation.status === "invalid",
+                  )
+                    ? "invalid"
+                    : undefined
+                }
+              >
+                {previewing ? (
                   <span>
-                    {preview.cases.length} {t("scenarios")}
-                    {" · "}
-                    {preview.render_count} {t("renders")}
-                    {" · "}
-                    {((preview.pixel_count ?? 0) / 1_000_000).toFixed(1)} MP
+                    <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                    {t("Building evaluation plan…")}
                   </span>
-                  <small>
-                    {t("Coverage")}: {
-                      Object.entries(preview.coverage?.axes ?? {})
-                        .filter(([, values]) => values.length > 1)
-                        .map(([axis, values]) => `${axis} ${values.length}`)
-                        .join(" · ")
-                    }
-                  </small>
-                </>
-              ) : previewError ? (
-                <>
-                  <strong>{t("Evaluation plan unavailable")}</strong>
-                  <small>{previewError}</small>
-                </>
-              ) : null}
-            </div>
+                ) : preview ? (
+                  <>
+                    <strong>
+                      {locale === "zh-CN"
+                        ? preview.profile?.native_label
+                        : preview.profile?.label}
+                    </strong>
+                    <span>
+                      {preview.cases.length} {t("scenarios")}
+                      {" · "}
+                      {preview.render_count} {t("renders")}
+                      {" · "}
+                      {((preview.pixel_count ?? 0) / 1_000_000).toFixed(1)} MP
+                    </span>
+                    <small>
+                      {t("Coverage")}: {
+                        Object.entries(preview.coverage?.axes ?? {})
+                          .filter(([, values]) => values.length > 1)
+                          .map(([axis, values]) => `${axis} ${values.length}`)
+                          .join(" · ")
+                      }
+                    </small>
+                  </>
+                ) : previewError ? (
+                  <>
+                    <strong>{t("Evaluation plan unavailable")}</strong>
+                    <small>{previewError}</small>
+                  </>
+                ) : null}
+              </div>
+            )}
 
             <details className="comparison-advanced">
               <summary>
@@ -1388,7 +1392,7 @@ export function CompareView({
                     ))}
                   </div>
                 </div>
-                {kind === "lora" && selectedTarget && !additionalLoras.length && (
+                {selectedTargets.length === 1 && selectedTargets[0] && (
                   <div className="field">
                     <label className="field__switch">
                       <input
@@ -1402,11 +1406,19 @@ export function CompareView({
                       <input
                         aria-label={t("Custom LoRA strength")}
                         type="number"
-                        min={selectedTarget.min_strength}
-                        max={selectedTarget.max_strength}
+                        min={selectedTargets[0].min_strength}
+                        max={selectedTargets[0].max_strength}
                         step={0.05}
-                        value={strength}
-                        onChange={(event) => setStrength(Number(event.target.value))}
+                        value={
+                          targetLoras[0]?.strength
+                          ?? selectedTargets[0].default_strength
+                        }
+                        onChange={(event) =>
+                          updateStackStrength(
+                            selectedTargets[0].id,
+                            Number(event.target.value),
+                          )
+                        }
                       />
                     )}
                   </div>
@@ -1455,6 +1467,7 @@ export function CompareView({
           ) : (
         <section
           className="comparison-history"
+          data-scroll-region="sidebar-panel"
           role="tabpanel"
           aria-labelledby="comparison-history-title"
         >
@@ -1604,7 +1617,10 @@ export function CompareView({
         </Modal>
       )}
 
-      <section className="comparison__results">
+      <section
+        className="comparison__results"
+        data-scroll-region="results"
+      >
         {loading ? (
           <div className="comparison-empty">
             <LoaderCircle className="spin" size={22} aria-hidden="true" />
@@ -1630,7 +1646,7 @@ export function CompareView({
             </span>
             <h2>{t("A controlled comparison starts here")}</h2>
             <p>
-              {t("Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.")}
+              {t("Choose a target model, add an ordered LoRA stack, or combine both.")}
             </p>
             <button
               type="button"
@@ -1647,54 +1663,17 @@ export function CompareView({
         ) : (
           <ResultGrid
             run={run}
-            onOpen={(item, variant, caseIndex) =>
-              setSelectedResult({ item, variant, caseIndex })
-            }
+            onOpen={(variant) => setSelectedResult({ variant })}
           />
         )}
       </section>
       </div>
 
       {selectedResult?.variant.image && (
-        <Modal
-          title={selectedResult.variant.label}
+        <FullscreenResult
+          result={selectedResult.variant}
           onClose={() => setSelectedResult(null)}
-          closeLabel={t("Close image detail")}
-          className="comparison-image-dialog"
-        >
-          <div className="comparison-image-dialog__body">
-            <div className="comparison-image-dialog__stage">
-              <img
-                src={selectedResult.variant.image.urls.image}
-                alt={selectedResult.variant.label}
-              />
-            </div>
-            <footer>
-              <div>
-                <strong>
-                  {String(selectedResult.caseIndex + 1).padStart(2, "0")}
-                  {" · "}
-                  {promptLabel(selectedResult.item.prompt, locale)}
-                </strong>
-                <span>{purposeLabel(selectedResult.item.prompt, locale)}</span>
-                <small>
-                  {selectedResult.item.sampler}/
-                  {selectedResult.item.scheduler}
-                  {" · "}
-                  {t("seed {seed}", { seed: selectedResult.item.seed })}
-                </small>
-              </div>
-              <a
-                className="button button--secondary button--small"
-                href={selectedResult.variant.image.urls.image}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("Open image")}
-              </a>
-            </footer>
-          </div>
-        </Modal>
+        />
       )}
     </div>
   );
