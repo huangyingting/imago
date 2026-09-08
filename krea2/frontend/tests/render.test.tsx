@@ -192,7 +192,7 @@ describe("ImageDetailDrawer", () => {
 
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=512");
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=1024");
-    // The header states the file's own size; a badge says which layer loaded.
+    // The information panel states file size and which image layer loaded.
     expect(html).toContain('class="image-detail__layer">Preview');
     expect(html).toContain("2048");
     expect(html).not.toContain('class="viewer__layer viewer__layer--full');
@@ -206,17 +206,20 @@ describe("ImageDetailDrawer", () => {
     expect(html).not.toContain("viewer__count");
   });
 
-  it("keeps every control on a bar instead of over the image", () => {
+  it("keeps identity and controls in the compact information panel", () => {
     const html = drawerHtml();
 
-    expect(html).toContain('class="image-detail__bar"');
+    expect(html).not.toContain('class="image-detail__bar"');
+    expect(html).toContain('class="image-detail__head"');
     expect(html).toContain('aria-label="Download original"');
     expect(html).toContain('aria-label="Delete image"');
     expect(html).toContain('aria-label="Close image detail"');
-    // Nothing may float above the artwork any more.
     expect(html).not.toContain("viewer__bar");
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("image-detail__visual-meta");
+    const drawer = html.slice(html.indexOf('class="image-detail__drawer"'));
+    expect(drawer).toContain('class="image-detail__head"');
+    expect(drawer).toContain('class="image-detail__tools"');
   });
 
   it("offers previous and next browsing with a position readout", () => {
@@ -232,19 +235,16 @@ describe("ImageDetailDrawer", () => {
     const nextIndex = html.indexOf('aria-label="Next image"');
     expect(html.slice(nextIndex - 200, nextIndex)).toContain("disabled");
 
-    // Browsing sits on the left and right edges of the image, not on the bar,
-    // so the pointer never has to leave the artwork to step through a set.
+    // Browsing stays on the image stage while identity and actions remain in
+    // the information panel.
     const stage = html.slice(html.indexOf('class="image-detail__stage"'));
     expect(stage).toContain("image-detail__step--prev");
     expect(stage).toContain("image-detail__step--next");
     expect(stage.indexOf("image-detail__step--prev")).toBeLessThan(
       stage.indexOf('class="viewer'),
     );
-    const bar = html.slice(
-      html.indexOf('class="image-detail__bar"'),
-      html.indexOf('class="image-detail__stage"'),
-    );
-    expect(bar).not.toContain('aria-label="Previous image"');
-    expect(bar).not.toContain('aria-label="Next image"');
+    const drawer = html.slice(html.indexOf('class="image-detail__drawer"'));
+    expect(drawer).not.toContain('aria-label="Previous image"');
+    expect(drawer).not.toContain('aria-label="Next image"');
   });
 });

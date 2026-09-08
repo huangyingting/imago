@@ -78,6 +78,15 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
+    const informationPanel = overlay().querySelector(".image-detail__drawer");
+    const compactHeader = overlay().querySelector(".image-detail__head");
+    expect(overlay().querySelector(".image-detail__bar")).toBeNull();
+    expect(compactHeader?.closest(".image-detail__drawer")).toBe(
+      informationPanel,
+    );
+    expect(
+      compactHeader?.querySelector(".image-detail__path")?.textContent,
+    ).toBe("abc123.png");
     await harness.act(async () => {
       overlay()
         .querySelector<HTMLButtonElement>(".image-detail__path")
@@ -104,6 +113,9 @@ describe("Image detail dialog", () => {
     expect(
       overlay().querySelector('[aria-label="Prompt source"]'),
     ).toBeNull();
+    expect(
+      overlay().querySelectorAll('[aria-label="Describe this image"]'),
+    ).toHaveLength(1);
 
     await harness.act(async () => {
       overlay()
