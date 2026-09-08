@@ -159,7 +159,7 @@ export function AppShell({
   const { t } = useI18n();
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell app-shell--${view}`}>
       <a className="skip-link" href="#main-content">
         {t("Skip to content")}
       </a>
