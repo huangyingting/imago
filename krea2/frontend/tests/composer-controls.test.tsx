@@ -948,11 +948,19 @@ describe("Composer LoRA stack", () => {
 
     await openMenu(harness, "style-add");
     await chooseOption(harness, "窥视风格");
-    expect(
-      harness.container.querySelector("#prompt-trigger-voyespy"),
-    ).not.toBeNull();
+    const triggerTags = harness.container.querySelector(
+      ".prompt-trigger-buckets",
+    );
+    expect(triggerTags?.querySelector(".prompt-trigger-buckets__intro"))
+      .toBeNull();
+    expect(triggerTags?.querySelector(".prompt-trigger-bucket__label"))
+      .toBeNull();
+    expect(triggerTags?.textContent).toContain("downblouse");
+    expect(triggerTags?.textContent).not.toContain("窥视风格");
     await openMenu(harness, "prompt-trigger-voyespy");
     await chooseOption(harness, "windowspy");
+    expect(triggerTags?.textContent).toContain("windowspy");
+    expect(triggerTags?.textContent).not.toContain("downblouse");
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.prompt).toBe("a quiet street");
@@ -1026,6 +1034,9 @@ describe("Composer LoRA stack", () => {
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
       { name: path, strength: 1, triggers: ["Leejieun"] },
     ]);
+    expect(
+      harness.container.querySelector(".prompt-trigger-tag")?.textContent,
+    ).toBe("Leejieun");
     harness.unmount();
   });
 
@@ -1086,7 +1097,7 @@ describe("Composer LoRA stack", () => {
         .querySelector<HTMLButtonElement>('[aria-label="Remove Grain texture"]')
         ?.click();
     });
-    expect(harness.container.querySelector(".prompt-trigger-bucket")).toBeNull();
+    expect(harness.container.querySelector(".prompt-trigger-buckets")).toBeNull();
     harness.unmount();
   });
 
@@ -1450,19 +1461,21 @@ describe("Configuration sections", () => {
 });
 
 describe("Composer layout", () => {
-  it("keeps Generate directly after the prompt inside the editor column", async () => {
+  it("keeps recipes and Generate in the editor while settings own the rail", async () => {
     const harness = await mount(DEFAULTS, false);
     const composer = harness.container.querySelector(".composer");
     const canvas = harness.container.querySelector(".composer__canvas");
+    const recipe = harness.container.querySelector(".recipe-bar");
     const prompt = harness.container.querySelector("#prompt");
     const action = harness.container.querySelector(".composer__footer");
     const generate = harness.container.querySelector(".button--generate");
 
     expect([...(composer?.children ?? [])].map((node) => node.className)).toEqual([
-      "recipe-bar",
       "composer__canvas",
       "composer__rail",
     ]);
+    expect(recipe?.parentElement).toBe(canvas);
+    expect(canvas?.firstElementChild).toBe(recipe);
     expect(action?.parentElement).toBe(canvas);
     expect(action?.previousElementSibling).toBe(prompt?.closest(".field"));
     expect(action?.contains(generate)).toBe(true);

@@ -47,6 +47,9 @@ describe("App", () => {
     expect(html).not.toContain('class="composer panel"');
     expect(html).toContain('class="composer__canvas"');
     expect(html).toContain('class="composer__rail"');
+    expect(html).toContain(
+      'class="composer__canvas"><section class="recipe-bar"',
+    );
     expect(html).not.toContain('class="composer__canvas panel"');
     expect(html).not.toContain('class="composer__rail panel"');
     expect(html).toContain('class="composer__rail-scroll"');
