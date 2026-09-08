@@ -4914,14 +4914,14 @@ textarea {
 /* --------------------------------------------------------- notifications */
 
 .notification-stack {
-  position: fixed;
-  top: calc(var(--topbar-h) + clamp(10px, 1.5vw, 18px));
-  right: clamp(12px, 2vw, 26px);
-  bottom: auto;
-  z-index: 160;
   display: grid;
+  justify-items: end;
   gap: 10px;
-  width: min(370px, calc(100vw - 24px));
+  width: 100%;
+  max-width: calc(var(--page-wide) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 8px var(--gutter) 12px;
+  flex: none;
   pointer-events: none;
 }
 
@@ -4937,6 +4937,7 @@ textarea {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-pop);
+  width: min(370px, 100%);
   overflow: hidden;
   pointer-events: auto;
   animation: notification-in 0.32s var(--ease) backwards;
@@ -5416,10 +5417,6 @@ textarea {
 }
 
 @media (max-width: 760px) {
-  :root {
-    --topbar-h: 95px;
-  }
-
   .topbar__inner {
     flex-wrap: wrap;
     gap: 8px 12px;

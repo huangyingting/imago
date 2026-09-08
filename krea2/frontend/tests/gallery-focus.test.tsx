@@ -72,6 +72,15 @@ function notice(action: NotificationRecord["action"]): NotificationRecord {
 }
 
 describe("NotificationCenter", () => {
+  it("does not reserve space without a notification", () => {
+    const harness = render(
+      <NotificationCenter notifications={[]} onDismiss={() => {}} />,
+    );
+
+    expect(harness.container.querySelector(".notification-stack")).toBeNull();
+    harness.unmount();
+  });
+
   it("acts on a click anywhere on an actionable message", async () => {
     const onSelect = vi.fn();
     const onDismiss = vi.fn();
