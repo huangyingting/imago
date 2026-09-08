@@ -60,8 +60,13 @@ describe("image description", () => {
     const describeImage = vi.spyOn(api, "describeImage");
     const harness = render(view());
     await harness.act(async () => { await Promise.resolve(); });
-    const trigger = harness.container.querySelector<HTMLButtonElement>(".field__label-action");
+    const trigger = harness.container.querySelector<HTMLButtonElement>(".button--describe");
     await harness.act(() => { trigger?.click(); });
+    expect(trigger?.closest(".composer__footer")).not.toBeNull();
+    expect(
+      harness.container.querySelector("#image-description")?.previousElementSibling
+        ?.querySelector("#prompt"),
+    ).not.toBeNull();
     const outsidePaste = clipboardEvent(new File(["pixels"], "outside.png", { type: "image/png" }));
     await harness.act(() => { document.dispatchEvent(outsidePaste); });
     expect(outsidePaste.defaultPrevented).toBe(false);
@@ -94,7 +99,7 @@ describe("image description", () => {
 
     await harness.act(async () => {
       harness.container
-        .querySelector<HTMLButtonElement>(".field__label-action")
+        .querySelector<HTMLButtonElement>(".button--describe")
         ?.click();
     });
     expect(
@@ -221,7 +226,7 @@ describe("image description", () => {
 
     await harness.act(async () => {
       harness.container
-        .querySelector<HTMLButtonElement>(".field__label-action")
+        .querySelector<HTMLButtonElement>(".button--describe")
         ?.click();
     });
     const picker = document.querySelector<HTMLInputElement>(
