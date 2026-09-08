@@ -1,4 +1,6 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   Ellipsis,
   GitCompareArrows,
@@ -30,6 +32,7 @@ import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
+import { useSwipe } from "../hooks/useSwipe";
 import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
@@ -74,6 +77,9 @@ interface CompareViewProps {
 
 interface SelectedComparisonResult {
   variant: ComparisonVariant;
+  item: ComparisonCase;
+  caseIndex: number;
+  variantIndex: number;
 }
 
 function targetLabel(
@@ -191,6 +197,25 @@ function protocolLabel(
   }[protocol];
 }
 
+function variantRoleLabel(
+  run: ComparisonRun,
+  variant: ComparisonVariant,
+  variantIndex: number,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  if (variantIndex === 0) {
+    return run.target_model
+      ? t("Base checkpoint")
+      : t("Baseline · LoRA off");
+  }
+  if (run.target_model && (variant.active_lora_count ?? 0) === 0) {
+    return t("Target checkpoint");
+  }
+  return run.category === "stack"
+    ? t("Cumulative LoRA stack step")
+    : t("Only the target changes");
+}
+
 function runSummary(run: ComparisonRun): ComparisonRunSummary {
   const { cases, schema: _schema, ...summary } = run;
   return {
@@ -208,7 +233,12 @@ const ResultGrid = memo(function ResultGrid({
   onOpen,
 }: {
   run: ComparisonRun;
-  onOpen: (variant: ComparisonVariant) => void;
+  onOpen: (
+    variant: ComparisonVariant,
+    item: ComparisonCase,
+    caseIndex: number,
+    variantIndex: number,
+  ) => void;
 }) {
   const { locale, t } = useI18n();
 
@@ -226,7 +256,9 @@ const ResultGrid = memo(function ResultGrid({
                 <button
                   type="button"
                   className="comparison-grid__image"
-                  onClick={() => onOpen(variant)}
+                  onClick={() =>
+                    onOpen(variant, item, caseIndex, variantIndex)
+                  }
                   aria-label={t("Open {label} result", {
                     label: variant.label,
                   })}
@@ -285,16 +317,7 @@ const ResultGrid = memo(function ResultGrid({
                     {item.trigger ? ` · ${item.trigger}` : ""}
                   </span>
                   <span>
-                    {variantIndex === 0
-                      ? (run.target_model
-                          ? t("Base checkpoint")
-                          : t("Baseline · LoRA off"))
-                      : run.target_model
-                        && (variant.active_lora_count ?? 0) === 0
-                        ? t("Target checkpoint")
-                      : run.category === "stack"
-                        ? t("Cumulative LoRA stack step")
-                        : t("Only the target changes")}
+                    {variantRoleLabel(run, variant, variantIndex, t)}
                     {" · "}
                     {item.sampler}/{item.scheduler}
                   </span>
@@ -318,37 +341,127 @@ const ResultGrid = memo(function ResultGrid({
 });
 
 function FullscreenResult({
-  result,
+  selection,
+  run,
+  position,
+  total,
+  onPrevious,
+  onNext,
   onClose,
 }: {
-  result: ComparisonVariant;
+  selection: SelectedComparisonResult;
+  run: ComparisonRun;
+  position: number;
+  total: number;
+  onPrevious: (() => void) | null;
+  onNext: (() => void) | null;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const dialogRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   useScrollLock(true);
   useDialogFocus(true, onClose, dialogRef, closeRef);
+  const swipe = useSwipe({
+    onSwipeLeft: onNext,
+    onSwipeRight: onPrevious,
+  });
 
-  if (!result.image) return null;
+  const { variant, item, caseIndex, variantIndex } = selection;
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft" && onPrevious) {
+        event.preventDefault();
+        onPrevious();
+      } else if (event.key === "ArrowRight" && onNext) {
+        event.preventDefault();
+        onNext();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onNext, onPrevious]);
+
+  if (!variant.image) return null;
   return createPortal(
     <div className="comparison-image-viewer">
       <section
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={result.label}
+        aria-labelledby="comparison-image-title"
+        aria-describedby="comparison-image-prompt"
+        data-image-shape={
+          variant.image.width > variant.image.height * 1.2
+            ? "landscape"
+            : "portrait"
+        }
       >
-        <img src={result.image.urls.image} alt={result.label} />
-        <button
-          ref={closeRef}
-          type="button"
-          className="comparison-image-viewer__close"
-          aria-label={t("Close image detail")}
-          onClick={onClose}
-        >
-          <X size={22} aria-hidden="true" />
-        </button>
+        <div className="comparison-image-viewer__stage" {...swipe}>
+          <img src={variant.image.urls.image} alt={variant.label} />
+          {total > 1 && (
+            <>
+              <button
+                type="button"
+                className="comparison-image-viewer__step comparison-image-viewer__step--previous"
+                aria-label={t("Previous image")}
+                onClick={() => onPrevious?.()}
+                disabled={!onPrevious}
+              >
+                <ChevronLeft size={24} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="comparison-image-viewer__step comparison-image-viewer__step--next"
+                aria-label={t("Next image")}
+                onClick={() => onNext?.()}
+                disabled={!onNext}
+              >
+                <ChevronRight size={24} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+        <aside className="comparison-image-viewer__info">
+          <header>
+            <span className="comparison-image-viewer__index">
+              {position} / {total}
+            </span>
+            <h2 id="comparison-image-title">{variant.label}</h2>
+            <span
+              className="comparison-image-viewer__state"
+              data-state={variant.state}
+            >
+              {stateLabel(variant.state, t)}
+            </span>
+            <button
+              ref={closeRef}
+              type="button"
+              className="comparison-image-viewer__close"
+              aria-label={t("Close image detail")}
+              onClick={onClose}
+            >
+              <X size={19} aria-hidden="true" />
+            </button>
+          </header>
+          <div className="comparison-image-viewer__meta">
+            <span>{String(caseIndex + 1).padStart(2, "0")}</span>
+            <span>{promptLabel(item.prompt, locale)}</span>
+            {item.trigger && <span>{item.trigger}</span>}
+            <span>{variantRoleLabel(run, variant, variantIndex, t)}</span>
+            <span>{item.sampler}/{item.scheduler}</span>
+            <span>
+              {variant.image.width} × {variant.image.height}
+            </span>
+          </div>
+          <p
+            id="comparison-image-prompt"
+            className="comparison-image-viewer__prompt"
+            lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
+          >
+            {item.prompt.prompt}
+          </p>
+        </aside>
       </section>
     </div>,
     document.body,
@@ -768,9 +881,36 @@ export function CompareView({
     setCustomStrength(false);
   };
 
-  const openResult = useCallback((variant: ComparisonVariant) => {
-    setSelectedResult({ variant });
+  const openResult = useCallback((
+    variant: ComparisonVariant,
+    item: ComparisonCase,
+    caseIndex: number,
+    variantIndex: number,
+  ) => {
+    setSelectedResult({ variant, item, caseIndex, variantIndex });
   }, []);
+  const availableResults = useMemo(
+    () =>
+      run?.cases.flatMap((item, caseIndex) =>
+        item.variants.flatMap((variant, variantIndex) =>
+          variant.image
+            ? [{ variant, item, caseIndex, variantIndex }]
+            : [],
+        ),
+      ) ?? [],
+    [run],
+  );
+  const selectedResultIndex = selectedResult
+    ? availableResults.findIndex(
+        ({ item, variant }) =>
+          item.id === selectedResult.item.id
+          && variant.id === selectedResult.variant.id,
+      )
+    : -1;
+  const currentSelectedResult =
+    selectedResultIndex >= 0
+      ? availableResults[selectedResultIndex]
+      : selectedResult;
 
   const useRunSettings = () => {
     if (!run || !options) return;
@@ -1857,9 +1997,27 @@ export function CompareView({
       </section>
       </div>
 
-      {selectedResult?.variant.image && (
+      {currentSelectedResult?.variant.image && run && (
         <FullscreenResult
-          result={selectedResult.variant}
+          selection={currentSelectedResult}
+          run={run}
+          position={selectedResultIndex >= 0 ? selectedResultIndex + 1 : 1}
+          total={Math.max(availableResults.length, 1)}
+          onPrevious={
+            selectedResultIndex > 0
+              ? () => setSelectedResult(
+                  availableResults[selectedResultIndex - 1],
+                )
+              : null
+          }
+          onNext={
+            selectedResultIndex >= 0
+              && selectedResultIndex < availableResults.length - 1
+              ? () => setSelectedResult(
+                  availableResults[selectedResultIndex + 1],
+                )
+              : null
+          }
           onClose={() => setSelectedResult(null)}
         />
       )}
