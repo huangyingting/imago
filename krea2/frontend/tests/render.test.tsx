@@ -113,6 +113,16 @@ describe("App", () => {
 
     expect(html).not.toContain("app-shell__beam");
   });
+
+  it("constrains Compare to a viewport shell with two scroll regions", () => {
+    window.history.replaceState(null, "", "#compare");
+
+    const html = renderToString(<App />);
+
+    expect(html).toContain('class="app-shell app-shell--compare"');
+    expect(html).toContain('data-scroll-region="sidebar-panel"');
+    expect(html).toContain('data-scroll-region="results"');
+  });
 });
 
 describe("GalleryView", () => {
