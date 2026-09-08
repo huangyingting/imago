@@ -70,13 +70,16 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("keeps notifications at the upper-right below the responsive header", () => {
+  it("keeps notifications in flow below the header without covering content", () => {
     expect(styles).toMatch(
-      /\.notification-stack\s*\{[^}]*top:\s*calc\(var\(--topbar-h\)[^;]+;[^}]*right:[^;]+;[^}]*bottom:\s*auto/s,
+      /\.notification-stack\s*\{[^}]*justify-items:\s*end;[^}]*width:\s*100%;[^}]*max-width:\s*calc\(var\(--page-wide\)[^;]+;[^}]*margin:\s*0 auto/s,
     );
     expect(styles).toMatch(
-      /@media \(max-width: 760px\)\s*\{\s*:root\s*\{[^}]*--topbar-h:\s*95px/s,
+      /\.notification\s*\{[^}]*width:\s*min\(370px,\s*100%\)/s,
     );
+    expect(
+      styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1],
+    ).not.toMatch(/\bposition:\s*(?:fixed|absolute)/);
     expect(styles).toMatch(
       /@keyframes notification-in\s*\{\s*from\s*\{[^}]*translateY\(-10px\)/s,
     );

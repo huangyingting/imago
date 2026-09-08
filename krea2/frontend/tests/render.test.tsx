@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import App from "../src/App";
+import { AppShell } from "../src/components/AppShell";
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { GalleryView } from "../src/views/GalleryView";
 import type { ImageRecord } from "../src/types/api";
@@ -104,6 +105,28 @@ describe("App", () => {
     expect(html).toContain('aria-label="Service status"');
     expect(html).toContain("Connecting");
     expect(html).not.toContain("Recent creations");
+  });
+
+  it("keeps transient notifications in flow below the header controls", () => {
+    const harness = render(
+      <AppShell
+        view="studio"
+        onNavigate={() => {}}
+        notification={<div className="notification-probe" />}
+      >
+        <p>workspace</p>
+      </AppShell>,
+    );
+    const header = harness.container.querySelector(".topbar");
+    const notification = harness.container.querySelector(
+      ".notification-probe",
+    );
+
+    expect(header?.contains(notification)).toBe(true);
+    expect(header?.nextElementSibling?.classList.contains("main-content")).toBe(
+      true,
+    );
+    harness.unmount();
   });
 
   it("no longer sweeps a progress beam across the header", () => {
