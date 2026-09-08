@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import {
   calculateComparisonViewerLayout,
@@ -28,6 +30,26 @@ function occupied(layout: ComparisonViewerLayout): string[] {
 }
 
 describe("comparison viewer layout", () => {
+  it("pins the full source image inside its media box without cropping", () => {
+    const styles = readFileSync(
+      resolve("frontend/src/styles.css"),
+      "utf8",
+    );
+    const rule = styles.match(
+      /\.comparison-image-viewer__media img\s*\{([^}]+)\}/,
+    )?.[1];
+
+    expect(rule).toContain("position: absolute");
+    expect(rule).toContain("inset: 0");
+    expect(rule).toContain("width: 100%");
+    expect(rule).toContain("height: 100%");
+    expect(rule).toContain("object-fit: contain");
+    expect(rule).toContain("object-position: center");
+    expect(styles).not.toMatch(
+      /\.comparison-image-viewer__tile:hover[^}]+transform:\s*scale/,
+    );
+  });
+
   it("adapts a mixed image group to the viewport without overlapping tiles", () => {
     const images = Array.from({ length: 5 }, (_, index) => ({
       id: `image-${index}`,

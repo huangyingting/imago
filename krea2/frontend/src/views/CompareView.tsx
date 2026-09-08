@@ -533,6 +533,8 @@ function FullscreenResult({
                   <img
                     src={result.variant.image!.urls.image}
                     alt={result.variant.label}
+                    width={result.variant.image!.width}
+                    height={result.variant.image!.height}
                     decoding="async"
                     draggable={false}
                   />
