@@ -181,6 +181,15 @@ describe("Image detail dialog", () => {
     expect(labels).not.toContain("Dimensions");
     expect(labels).not.toContain("Rendered at");
     expect(overlay().querySelector(".file-facts")).toBeNull();
+    const settings = overlay().querySelector<HTMLDetailsElement>(
+      ".image-detail__metadata",
+    );
+    expect(settings).not.toBeNull();
+    expect(settings?.open).toBe(false);
+    expect(settings?.querySelector(".metadata-grid")).not.toBeNull();
+    expect(
+      settings?.querySelector(".raw-metadata"),
+    ).not.toBeNull();
     harness.unmount();
   });
 });

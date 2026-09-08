@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Maximize2,
   MessageSquareText,
+  Settings2,
   Sparkles,
   Trash2,
   X,
@@ -495,32 +496,6 @@ export function ImageDetailDrawer({
         )}
 
         <div className="image-detail__stage" {...swipe}>
-          {(onPrevious || onNext) && (
-            <>
-              <Tooltip label={t("Previous image (←)")} placement="right">
-                <button
-                  type="button"
-                  className="image-detail__step image-detail__step--prev"
-                  onClick={() => onPrevious?.()}
-                  disabled={!onPrevious || deleting}
-                  aria-label={t("Previous image")}
-                >
-                  <ChevronLeft size={22} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip label={t("Next image (→)")} placement="left">
-                <button
-                  type="button"
-                  className="image-detail__step image-detail__step--next"
-                  onClick={() => onNext?.()}
-                  disabled={!onNext || deleting}
-                  aria-label={t("Next image")}
-                >
-                  <ChevronRight size={22} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </>
-          )}
           <div
             className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
               fullLoaded ? "is-full-ready" : ""
@@ -567,11 +542,6 @@ export function ImageDetailDrawer({
         <aside className="image-detail__drawer" ref={drawerRef}>
           <header className="image-detail__head">
             <div className="image-detail__headline">
-              {position !== undefined && total !== undefined && total > 0 && (
-                <span className="image-detail__count">
-                  {position} / {total}
-                </span>
-              )}
               <h2 id="image-detail-title">
                 <Tooltip
                   label={t("{path} · click to copy", { path: image.path })}
@@ -629,6 +599,41 @@ export function ImageDetailDrawer({
                 </span>
               </Tooltip>
             </p>
+
+            {(onPrevious || onNext) && (
+              <nav
+                className="image-detail__navigation"
+                aria-label={t("Image navigation")}
+              >
+                <Tooltip label={t("Previous image (←)")} placement="left">
+                  <button
+                    type="button"
+                    className="image-detail__nav-button"
+                    onClick={() => onPrevious?.()}
+                    disabled={!onPrevious || deleting}
+                    aria-label={t("Previous image")}
+                  >
+                    <ChevronLeft size={18} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                {position !== undefined && total !== undefined && total > 0 && (
+                  <span className="image-detail__count">
+                    {position} / {total}
+                  </span>
+                )}
+                <Tooltip label={t("Next image (→)")} placement="left">
+                  <button
+                    type="button"
+                    className="image-detail__nav-button"
+                    onClick={() => onNext?.()}
+                    disabled={!onNext || deleting}
+                    aria-label={t("Next image")}
+                  >
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </nav>
+            )}
 
             <div className="image-detail__tools">
               {remix && onRemix && (
@@ -920,7 +925,20 @@ export function ImageDetailDrawer({
               </div>
             </div>
           ) : (
-            <>
+            <details
+              key={`metadata-${imageRevision}`}
+              className="image-detail__metadata"
+            >
+              <summary>
+                <Settings2 size={15} aria-hidden="true" />
+                <span>{t("Generation settings")}</span>
+                <small>{summary.rows.length}</small>
+                <ChevronRight
+                  size={15}
+                  className="image-detail__metadata-chevron"
+                  aria-hidden="true"
+                />
+              </summary>
               <dl className="metadata-grid">
                 {summary.rows.map((row) => (
                   <div key={row.label}>
@@ -939,7 +957,7 @@ export function ImageDetailDrawer({
                   <pre>{JSON.stringify(metadata, null, 2)}</pre>
                 </details>
               )}
-            </>
+            </details>
           )}
         </aside>
       </section>
