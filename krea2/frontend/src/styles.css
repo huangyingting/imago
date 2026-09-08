@@ -5930,6 +5930,8 @@ textarea {
 .comparison-stack {
   display: grid;
   gap: 5px;
+  width: 100%;
+  min-width: 0;
   margin-top: 5px;
   padding: 6px;
   background: var(--surface-2);
@@ -5939,13 +5941,14 @@ textarea {
 
 .comparison-stack__member {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
+  grid-template-columns: minmax(0, 1fr) 38px;
   align-items: center;
   gap: 5px;
+  min-width: 0;
 }
 
 .comparison-stack__member[data-fixed-strength] {
-  grid-template-columns: minmax(0, 1fr) 72px 28px;
+  grid-template-columns: minmax(0, 1fr) 72px 38px;
 }
 
 .comparison-stack__member > span {
