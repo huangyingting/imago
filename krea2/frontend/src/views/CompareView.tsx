@@ -533,6 +533,11 @@ export function CompareView({
   }, []);
 
   const selectRun = useCallback((id: string | null) => {
+    if (selectedRunIdRef.current !== id) {
+      setLoadError(null);
+      setRunMenuOpen(false);
+      setRunAction(null);
+    }
     selectedRunIdRef.current = id;
     setSelectedRunId(id);
     persistComparisonId(id);
@@ -654,6 +659,7 @@ export function CompareView({
         );
         if (stopped) return;
         setRun(response.run);
+        setLoadError(null);
         setRuns((current) => {
           const summary = runSummary(response.run);
           return current.some((item) => item.id === summary.id)
@@ -1170,6 +1176,10 @@ export function CompareView({
       || (Number.isInteger(steps) && steps >= 1 && steps <= 100)
     ),
   );
+  const displayedRun = run?.id === selectedRunId ? run : null;
+  const runLoading = selectedRunId !== null
+    && displayedRun === null
+    && loadError === null;
 
   return (
     <div className="comparison">
@@ -1196,18 +1206,22 @@ export function CompareView({
             )}
           </button>
           <div className="comparison__current">
-            <strong>{run?.name ?? t("Compare")}</strong>
-            {run && (
+            <strong>
+              {runLoading
+                ? t("Loading comparisons…")
+                : (displayedRun?.name ?? t("Compare"))}
+            </strong>
+            {displayedRun && (
               <small>
-                {run.progress.completed}/{run.progress.total}
+                {displayedRun.progress.completed}/{displayedRun.progress.total}
                 {" · "}
-                {stateLabel(run.progress.state, t)}
+                {stateLabel(displayedRun.progress.state, t)}
               </small>
             )}
           </div>
         </div>
         <div className="comparison__toolbar-actions">
-          {run && (
+          {displayedRun && (
             <div
               className="comparison-run-menu"
               ref={runMenuRef}
@@ -1247,8 +1261,8 @@ export function CompareView({
                     role="menuitem"
                     className="is-danger"
                     disabled={
-                      run.progress.state === "queued"
-                      || run.progress.state === "running"
+                      displayedRun.progress.state === "queued"
+                      || displayedRun.progress.state === "running"
                     }
                     onClick={() => {
                       setRunActionError(null);
@@ -1257,8 +1271,8 @@ export function CompareView({
                     }}
                   >
                     <Trash2 size={15} aria-hidden="true" />
-                    {run.progress.state === "queued"
-                      || run.progress.state === "running"
+                    {displayedRun.progress.state === "queued"
+                      || displayedRun.progress.state === "running"
                       ? t("Delete after completion")
                       : t("Delete comparison")}
                   </button>
@@ -1850,7 +1864,7 @@ export function CompareView({
         </aside>
       )}
 
-      {run && runAction === "rename" && (
+      {displayedRun && runAction === "rename" && (
         <Modal
           title={t("Rename comparison")}
           onClose={() => setRunAction(null)}
@@ -1904,7 +1918,7 @@ export function CompareView({
         </Modal>
       )}
 
-      {run && runAction === "delete" && (
+      {displayedRun && runAction === "delete" && (
         <Modal
           title={t("Delete comparison")}
           onClose={() => setRunAction(null)}
@@ -1916,7 +1930,7 @@ export function CompareView({
             <p>
               {t("Delete this comparison and all of its WebP results?")}
             </p>
-            <strong>{run.name}</strong>
+            <strong>{displayedRun.name}</strong>
             <small>{t("This cannot be undone.")}</small>
             {runActionError && (
               <p className="field__error">{runActionError}</p>
@@ -1953,12 +1967,12 @@ export function CompareView({
         className="comparison__results"
         data-scroll-region="results"
       >
-        {loading ? (
+        {loading || runLoading ? (
           <div className="comparison-empty">
             <LoaderCircle className="spin" size={22} aria-hidden="true" />
             <p>{t("Loading comparisons…")}</p>
           </div>
-        ) : loadError && !run ? (
+        ) : loadError && !displayedRun ? (
           <div className="comparison-empty comparison-empty--error">
             <CircleAlert size={22} aria-hidden="true" />
             <h2>{t("Comparisons are unavailable")}</h2>
@@ -1971,7 +1985,7 @@ export function CompareView({
               {t("Try again")}
             </button>
           </div>
-        ) : !run ? (
+        ) : !displayedRun ? (
           <div className="comparison-empty">
             <span className="comparison-empty__icon" aria-hidden="true">
               <GitCompareArrows size={24} />
@@ -1993,15 +2007,15 @@ export function CompareView({
             </button>
           </div>
         ) : (
-          <ResultGrid run={run} onOpen={openResult} />
+          <ResultGrid run={displayedRun} onOpen={openResult} />
         )}
       </section>
       </div>
 
-      {currentSelectedResult?.variant.image && run && (
+      {currentSelectedResult?.variant.image && displayedRun && (
         <FullscreenResult
           selection={currentSelectedResult}
-          run={run}
+          run={displayedRun}
           position={selectedResultIndex >= 0 ? selectedResultIndex + 1 : 1}
           total={Math.max(availableResults.length, 1)}
           onPrevious={
