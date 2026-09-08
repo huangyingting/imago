@@ -755,15 +755,9 @@ export interface ComparisonPreviewResponse {
   preview: ComparisonPlan;
 }
 
-export interface ComparisonSubmission {
+interface ComparisonSubmissionBase {
   name?: string;
-  kind: ComparisonKind;
   base_model: string;
-  target_model?: string;
-  target_loras?: Array<{
-    id: string;
-    strength?: number;
-  }>;
   protocol: ComparisonSuite;
   scenario_ids?: string[];
   include_sensitive?: boolean;
@@ -775,3 +769,19 @@ export interface ComparisonSubmission {
   steps?: number;
   preview_fingerprint?: string;
 }
+
+export type ComparisonSubmission = ComparisonSubmissionBase & (
+  | {
+      kind: "model";
+      target_model: string;
+      target_loras?: never;
+    }
+  | {
+      kind: "lora";
+      target_model?: never;
+      target_loras: Array<{
+        id: string;
+        strength?: number;
+      }>;
+    }
+);
