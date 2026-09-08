@@ -1144,7 +1144,6 @@ function CreateViewComponent({
     description: "",
     loading: false,
     error: null,
-    image: null,
   });
   const descriptionRequestRef = useRef(0);
   const generationValues = useMemo(
@@ -1565,7 +1564,6 @@ function CreateViewComponent({
         description: "",
         loading: false,
         error: validationError,
-        image: null,
       });
       return;
     }
@@ -1578,7 +1576,6 @@ function CreateViewComponent({
       description: "",
       loading: true,
       error: null,
-      image: null,
     });
     try {
       const response = await api.describeImage(file);
@@ -1589,7 +1586,6 @@ function CreateViewComponent({
         ...current,
         description: response.description,
         loading: false,
-        image: response.image,
       }));
     } catch (error) {
       if (descriptionRequestRef.current !== request) {
@@ -1645,7 +1641,6 @@ function CreateViewComponent({
       description: "",
       loading: false,
       error: null,
-      image: null,
     });
     window.requestAnimationFrame(() => {
       formRef.current?.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
@@ -2554,6 +2549,7 @@ function CreateViewComponent({
             type="button"
             className="button button--primary"
             disabled={recipeBusy || !recipeName.trim()}
+            aria-busy={recipeBusy}
             onClick={() =>
               void createRecipe(
                 recipeName.trim(),
@@ -2561,16 +2557,12 @@ function CreateViewComponent({
               )
             }
           >
-            {recipeBusy && (
+            {recipeBusy ? (
               <LoaderCircle className="spin" size={15} aria-hidden="true" />
+            ) : (
+              <Save size={15} aria-hidden="true" />
             )}
-            {c(
-              recipeBusy
-                ? "Saving…"
-                : switching
-                  ? "Save & switch"
-                  : "Save recipe",
-            )}
+            {c(switching ? "Save & switch" : "Save recipe")}
           </button>
         </div>
       </div>
@@ -2961,6 +2953,7 @@ function CreateViewComponent({
                   className="button button--secondary button--describe"
                   aria-expanded={descriptionDialog.open}
                   aria-controls="image-description"
+                  aria-busy={descriptionDialog.loading}
                   onClick={() =>
                     setDescriptionDialog((current) => ({
                       ...current,
@@ -2973,9 +2966,7 @@ function CreateViewComponent({
                   ) : (
                     <ImagePlus size={15} aria-hidden="true" />
                   )}
-                  {descriptionDialog.loading
-                    ? c("Describing…")
-                    : c("Describe image")}
+                  {c("Describe image")}
                 </button>
                 <button
                   type="submit"
@@ -2986,6 +2977,7 @@ function CreateViewComponent({
                     defaults === null ||
                     (identityEnabled && !options?.identity_edit.available)
                   }
+                  aria-busy={submitting}
                 >
                   {submitting ? (
                     <LoaderCircle
@@ -2996,7 +2988,7 @@ function CreateViewComponent({
                   ) : (
                     <Sparkles size={15} aria-hidden="true" />
                   )}
-                  {submitting ? c("Submitting…") : c("Generate")}
+                  {c("Generate")}
                 </button>
               </div>
             </div>

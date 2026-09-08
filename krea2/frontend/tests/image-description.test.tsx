@@ -193,6 +193,15 @@ describe("image description", () => {
     expect(document.body.textContent).toContain(
       "Describing with Qwen",
     );
+    expect(
+      document.querySelector("#image-description")?.getAttribute("data-state"),
+    ).toBe("loading");
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      ".button--describe",
+    );
+    expect(trigger?.textContent).toContain("Describe image");
+    expect(trigger?.textContent).not.toContain("Describing");
+    expect(trigger?.getAttribute("aria-busy")).toBe("true");
 
     await harness.act(async () => {
       resolveDescription?.({
@@ -206,6 +215,9 @@ describe("image description", () => {
     expect(prompt.value).toBe(
       "Keep this prompt until I approve a replacement.",
     );
+    expect(
+      document.querySelector("#image-description")?.getAttribute("data-state"),
+    ).toBe("result");
     expect(document.body.textContent).toContain("Replace prompt");
     harness.unmount();
   });

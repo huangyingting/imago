@@ -653,6 +653,7 @@ export function QueuePanel({
             className="icon-button icon-button--quiet"
             onClick={polling.refresh}
             disabled={polling.refreshing}
+            aria-busy={polling.refreshing}
             aria-label={t("Refresh queue")}
           >
             <RefreshCw
@@ -689,6 +690,7 @@ export function QueuePanel({
                 className="button button--danger button--small"
                 onClick={handleClearQueued}
                 disabled={clearing}
+                aria-busy={clearing}
               >
                 {clearing ? (
                   <LoaderCircle size={14} className="spin" aria-hidden="true" />

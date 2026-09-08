@@ -622,7 +622,14 @@ describe("queue drawer", () => {
       error: null,
       url: "/v1/jobs/job-1",
     };
-    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job });
+    let finishSubmission:
+      | ((value: Awaited<ReturnType<typeof api.submitJob>>) => void)
+      | undefined;
+    const submit = vi.spyOn(api, "submitJob").mockImplementation(
+      () => new Promise((resolve) => {
+        finishSubmission = resolve;
+      }),
+    );
     vi.spyOn(api, "recipes").mockResolvedValue({
       recipes: [],
       total: 0,
@@ -653,6 +660,16 @@ describe("queue drawer", () => {
     });
 
     expect(submit).toHaveBeenCalledTimes(1);
+    const generate = harness.container.querySelector<HTMLButtonElement>(
+      ".button--generate",
+    );
+    expect(generate?.textContent).toContain("Generate");
+    expect(generate?.textContent).not.toContain("Submitting");
+    expect(generate?.getAttribute("aria-busy")).toBe("true");
+    await harness.act(async () => {
+      finishSubmission?.({ job });
+      await Promise.resolve();
+    });
     // The submission already raises a notification, so the drawer must not
     // slide over the composer the reader is still using.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
