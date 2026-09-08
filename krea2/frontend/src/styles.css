@@ -5725,6 +5725,7 @@ textarea {
 .comparison-sidebar {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
   min-width: 0;
   min-height: 0;
   background: var(--surface);
@@ -6108,11 +6109,12 @@ textarea {
 }
 
 .comparison-history {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  height: 100%;
   min-height: 0;
   padding: 11px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  overflow: hidden;
 }
 
 .comparison-history > header {
@@ -6186,6 +6188,10 @@ textarea {
   display: grid;
   align-content: start;
   gap: 3px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .comparison-history__list > button {
