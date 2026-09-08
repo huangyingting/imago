@@ -47,7 +47,6 @@ import {
 } from "../lib/images";
 import {
   calculateComparisonViewerLayout,
-  type ComparisonViewerPlacement,
 } from "../lib/comparisonViewer";
 import type {
   ComparisonCategory,
@@ -91,20 +90,6 @@ interface SelectedComparisonResult {
 }
 
 type ComparisonViewerMode = "single" | "group";
-
-function applyViewerPlacement(
-  node: HTMLElement | null,
-  placement: ComparisonViewerPlacement | undefined,
-): void {
-  if (!node || !placement) return;
-  node.style.setProperty("--viewer-column", String(placement.column));
-  node.style.setProperty("--viewer-row", String(placement.row));
-  node.style.setProperty(
-    "--viewer-column-span",
-    String(placement.columnSpan),
-  );
-  node.style.setProperty("--viewer-row-span", String(placement.rowSpan));
-}
 
 function targetLabel(
   target: ComparisonLoraTarget,
@@ -440,19 +425,11 @@ const ResultGrid = memo(function ResultGrid({
 function FullscreenResult({
   selection,
   run,
-  position,
-  total,
-  onPrevious,
-  onNext,
   onSelect,
   onClose,
 }: {
   selection: SelectedComparisonResult;
   run: ComparisonRun;
-  position: number;
-  total: number;
-  onPrevious: (() => void) | null;
-  onNext: (() => void) | null;
   onSelect: (selection: SelectedComparisonResult) => void;
   onClose: () => void;
 }) {
@@ -467,25 +444,75 @@ function FullscreenResult({
   }));
   useScrollLock(true);
   useDialogFocus(true, onClose, dialogRef, closeRef);
+
+  const { variant, item, caseIndex, variantIndex } = selection;
+  const imageGroups = useMemo(
+    () => run.cases.flatMap((groupItem, groupCaseIndex) => {
+      const results = groupItem.variants.flatMap(
+        (candidate, candidateIndex) =>
+          candidate.image
+            ? [{
+                variant: candidate,
+                item: groupItem,
+                caseIndex: groupCaseIndex,
+                variantIndex: candidateIndex,
+              }]
+            : [],
+      );
+      return results.length > 0
+        ? [{ item: groupItem, caseIndex: groupCaseIndex, results }]
+        : [];
+    }),
+    [run],
+  );
+  const allResults = useMemo(
+    () => imageGroups.flatMap((group) => group.results),
+    [imageGroups],
+  );
+  const caseResults =
+    imageGroups.find((group) => group.item.id === item.id)?.results ?? [];
+  const singleIndex = allResults.findIndex(
+    (result) =>
+      result.item.id === item.id
+      && result.variant.id === variant.id,
+  );
+  const groupIndex = imageGroups.findIndex(
+    (group) => group.item.id === item.id,
+  );
+  const resultFromGroup = (targetIndex: number) => {
+    const target = imageGroups[targetIndex];
+    if (!target) return null;
+    return target.results.find(
+      (result) => result.variant.id === variant.id,
+    )
+      ?? target.results.find(
+        (result) => result.variantIndex === variantIndex,
+      )
+      ?? target.results[0]
+      ?? null;
+  };
+  const previousSelection = mode === "group"
+    ? resultFromGroup(groupIndex - 1)
+    : allResults[singleIndex - 1] ?? null;
+  const nextSelection = mode === "group"
+    ? resultFromGroup(groupIndex + 1)
+    : allResults[singleIndex + 1] ?? null;
+  const onPrevious = previousSelection
+    ? () => onSelect(previousSelection)
+    : null;
+  const onNext = nextSelection
+    ? () => onSelect(nextSelection)
+    : null;
+  const navigationPosition = mode === "group"
+    ? groupIndex + 1
+    : singleIndex + 1;
+  const navigationTotal = mode === "group"
+    ? imageGroups.length
+    : allResults.length;
   const swipe = useSwipe({
     onSwipeLeft: onNext,
     onSwipeRight: onPrevious,
   });
-
-  const { variant, item, caseIndex, variantIndex } = selection;
-  const caseResults = useMemo(
-    () => item.variants.flatMap((candidate, candidateIndex) =>
-      candidate.image
-        ? [{
-            variant: candidate,
-            item,
-            caseIndex,
-            variantIndex: candidateIndex,
-          }]
-        : []
-    ),
-    [caseIndex, item],
-  );
   const visibleResults = mode === "group" ? caseResults : [selection];
   const layout = calculateComparisonViewerLayout(
     visibleResults.map((result) => ({
@@ -495,15 +522,26 @@ function FullscreenResult({
     })),
     viewerSize.width,
     viewerSize.height,
-    variant.id,
-    mode === "group",
   );
   useLayoutEffect(() => {
     const node = layoutRef.current;
     if (!node) return;
     node.style.setProperty("--viewer-columns", String(layout.columns));
     node.style.setProperty("--viewer-rows", String(layout.rows));
-  }, [layout.columns, layout.rows]);
+    node.style.setProperty(
+      "--viewer-stage-width",
+      `${layout.stageWidth}px`,
+    );
+    node.style.setProperty(
+      "--viewer-stage-height",
+      `${layout.stageHeight}px`,
+    );
+  }, [
+    layout.columns,
+    layout.rows,
+    layout.stageHeight,
+    layout.stageWidth,
+  ]);
   useLayoutEffect(() => {
     const measure = () => {
       const bounds = dialogRef.current?.getBoundingClientRect();
@@ -546,10 +584,16 @@ function FullscreenResult({
     className: string,
   ) => {
     const previous = direction === "previous";
-    const label = previous ? t("Previous image") : t("Next image");
+    const label = mode === "group"
+      ? previous
+        ? t("Previous group")
+        : t("Next group")
+      : previous
+        ? t("Previous image")
+        : t("Next image");
     const action = previous ? onPrevious : onNext;
     return (
-      <Tooltip label={label} placement={previous ? "right" : "left"}>
+      <Tooltip label={label} placement="top">
         <button
           type="button"
           className={className}
@@ -581,79 +625,49 @@ function FullscreenResult({
           ref={layoutRef}
           className="comparison-image-viewer__layout"
           data-view-mode={mode}
+          data-info-position={layout.infoPosition}
           {...swipe}
         >
-          {visibleResults.map((result) => {
-            const selected = result.variant.id === variant.id;
-            const placement = layout.images.find(
-              (candidate) => candidate.id === result.variant.id,
-            );
-            const tile = (
-              <button
-                ref={
-                  mode === "group"
-                    ? (node) => applyViewerPlacement(node, placement)
-                    : undefined
-                }
-                type="button"
-                className={`comparison-image-viewer__tile ${
-                  selected ? "is-selected" : ""
-                }`}
-                aria-pressed={selected}
-                aria-label={t("Show {label} details", {
-                  label: result.variant.label,
-                })}
-                onClick={() => {
-                  if (mode === "group") onSelect(result);
-                }}
-                key={result.variant.id}
-              >
-                <span className="comparison-image-viewer__media">
-                  <img
-                    src={result.variant.image!.urls.image}
-                    alt={result.variant.label}
-                    width={result.variant.image!.width}
-                    height={result.variant.image!.height}
-                    decoding="async"
-                    draggable={false}
-                  />
-                </span>
-                <span className="comparison-image-viewer__tile-caption">
-                  <strong>{result.variant.label}</strong>
-                  <small>
-                    {variantRoleLabel(
-                      run,
-                      result.variant,
-                      result.variantIndex,
-                      t,
-                    )}
-                  </small>
-                </span>
-              </button>
-            );
-            return mode === "single" ? (
-              <div
-                ref={(node) => applyViewerPlacement(node, placement)}
-                className="comparison-image-viewer__single-stage"
-                key={result.variant.id}
-              >
-                {total > 1 && stepButton(
-                  "previous",
-                  "comparison-image-viewer__step comparison-image-viewer__step--previous",
-                )}
-                {tile}
-                {total > 1 && stepButton(
-                  "next",
-                  "comparison-image-viewer__step comparison-image-viewer__step--next",
-                )}
-              </div>
-            ) : tile;
-          })}
-          <aside
-            ref={(node) => applyViewerPlacement(node, layout.info)}
-            className="comparison-image-viewer__info"
-            data-position={`${layout.info.column}:${layout.info.row}`}
-          >
+          <div className="comparison-image-viewer__stage">
+            {visibleResults.map((result) => {
+              const selected = result.variant.id === variant.id;
+              const placement = layout.images.find(
+                (candidate) => candidate.id === result.variant.id,
+              );
+              return (
+                <button
+                  type="button"
+                  className={`comparison-image-viewer__tile ${
+                    selected ? "is-selected" : ""
+                  }`}
+                  aria-pressed={selected}
+                  aria-label={t("Show {label} details", {
+                    label: result.variant.label,
+                  })}
+                  onClick={() => {
+                    if (mode === "group") onSelect(result);
+                  }}
+                  key={result.variant.id}
+                  style={{
+                    gridColumn: placement?.column,
+                    gridRow: placement?.row,
+                  }}
+                >
+                  <span className="comparison-image-viewer__media">
+                    <img
+                      src={result.variant.image!.urls.image}
+                      alt={result.variant.label}
+                      width={result.variant.image!.width}
+                      height={result.variant.image!.height}
+                      decoding="async"
+                      draggable={false}
+                    />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <aside className="comparison-image-viewer__info">
             <div className="comparison-image-viewer__content">
               {caseResults.length > 1 && (
                 <div
@@ -687,7 +701,7 @@ function FullscreenResult({
               )}
               <header>
                 <span className="comparison-image-viewer__index">
-                  {position} / {total}
+                  {navigationPosition} / {navigationTotal}
                 </span>
                 <h2 id="comparison-image-title">{variant.label}</h2>
               </header>
@@ -709,9 +723,9 @@ function FullscreenResult({
                 {item.prompt.prompt}
               </p>
               <footer>
-                {mode === "group" && total > 1 && stepButton(
+                {navigationTotal > 1 && stepButton(
                   "previous",
-                  "comparison-image-viewer__info-step comparison-image-viewer__info-step--previous",
+                  "comparison-image-viewer__info-step",
                 )}
                 <button
                   ref={closeRef}
@@ -723,9 +737,9 @@ function FullscreenResult({
                   <X size={16} aria-hidden="true" />
                   <span>{t("Close")}</span>
                 </button>
-                {mode === "group" && total > 1 && stepButton(
+                {navigationTotal > 1 && stepButton(
                   "next",
-                  "comparison-image-viewer__info-step comparison-image-viewer__info-step--next",
+                  "comparison-image-viewer__info-step",
                 )}
               </footer>
             </div>
@@ -2482,23 +2496,6 @@ export function CompareView({
         <FullscreenResult
           selection={currentSelectedResult}
           run={displayedRun}
-          position={selectedResultIndex >= 0 ? selectedResultIndex + 1 : 1}
-          total={Math.max(availableResults.length, 1)}
-          onPrevious={
-            selectedResultIndex > 0
-              ? () => setSelectedResult(
-                  availableResults[selectedResultIndex - 1],
-                )
-              : null
-          }
-          onNext={
-            selectedResultIndex >= 0
-              && selectedResultIndex < availableResults.length - 1
-              ? () => setSelectedResult(
-                  availableResults[selectedResultIndex + 1],
-                )
-              : null
-          }
           onSelect={setSelectedResult}
           onClose={() => setSelectedResult(null)}
         />

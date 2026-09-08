@@ -9,7 +9,7 @@ import {
 
 function occupied(layout: ComparisonViewerLayout): string[] {
   const cells: string[] = [];
-  for (const placement of [...layout.images, layout.info]) {
+  for (const placement of layout.images) {
     for (
       let row = placement.row;
       row < placement.row + placement.rowSpan;
@@ -78,7 +78,7 @@ describe("comparison viewer layout", () => {
     expect(promptRule).toContain("-webkit-line-clamp: 7");
   });
 
-  it("adapts a mixed image group to the viewport without overlapping tiles", () => {
+  it("maximizes a mixed image grid before assigning the remaining strip", () => {
     const images = Array.from({ length: 5 }, (_, index) => ({
       id: `image-${index}`,
       width: index % 2 === 0 ? 2048 : 1024,
@@ -89,42 +89,61 @@ describe("comparison viewer layout", () => {
       images,
       1920,
       1080,
-      "image-0",
-      true,
     );
     const tall = calculateComparisonViewerLayout(
       images,
       390,
       844,
-      "image-0",
-      true,
     );
 
-    expect(wide.columns).toBeGreaterThan(wide.rows);
+    expect(wide.infoPosition).toBe("right");
     expect(tall.rows).toBeGreaterThan(tall.columns);
+    expect(tall.infoPosition).toBe("bottom");
     expect(new Set(occupied(wide))).toHaveLength(occupied(wide).length);
     expect(new Set(occupied(tall))).toHaveLength(occupied(tall).length);
+    expect(wide.stageWidth).toBeLessThanOrEqual(1920);
+    expect(wide.stageHeight).toBeLessThanOrEqual(1080);
+    expect(tall.stageWidth).toBeLessThanOrEqual(390);
+    expect(tall.stageHeight).toBeLessThanOrEqual(844);
   });
 
-  it("moves the information tile around a single image based on its shape", () => {
+  it("puts single-image details in the unused side or bottom strip", () => {
     const landscape = calculateComparisonViewerLayout(
       [{ id: "landscape", width: 2048, height: 1024 }],
       1920,
       1080,
-      "landscape",
-      false,
     );
     const portrait = calculateComparisonViewerLayout(
       [{ id: "portrait", width: 1024, height: 2048 }],
       1920,
       1080,
-      "portrait",
-      false,
     );
 
-    expect(landscape.info.row).toBe(2);
-    expect(portrait.info.column).toBe(2);
-    expect(new Set(occupied(landscape))).toHaveLength(2);
-    expect(new Set(occupied(portrait))).toHaveLength(2);
+    expect(landscape.infoPosition).toBe("bottom");
+    expect(landscape.stageWidth).toBe(1920);
+    expect(landscape.stageHeight).toBeLessThan(1080);
+    expect(portrait.infoPosition).toBe("right");
+    expect(portrait.stageWidth).toBeLessThan(1920);
+    expect(portrait.stageHeight).toBe(1080);
+    expect(new Set(occupied(landscape))).toHaveLength(1);
+    expect(new Set(occupied(portrait))).toHaveLength(1);
+  });
+
+  it("uses a regular 2x2 image grid when it yields the largest square images", () => {
+    const layout = calculateComparisonViewerLayout(
+      Array.from({ length: 4 }, (_, index) => ({
+        id: `square-${index}`,
+        width: 1024,
+        height: 1024,
+      })),
+      1920,
+      1080,
+    );
+
+    expect(layout.columns).toBe(2);
+    expect(layout.rows).toBe(2);
+    expect(layout.infoPosition).toBe("right");
+    expect(layout.stageWidth).toBeCloseTo(1080);
+    expect(layout.stageHeight).toBe(1080);
   });
 });
