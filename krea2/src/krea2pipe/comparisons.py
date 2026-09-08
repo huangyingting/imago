@@ -283,7 +283,14 @@ def _strengths(
             if protocol == "deep":
                 candidates.insert(1, float(target["default_strength"]))
         else:
-            candidates = [float(target["default_strength"])]
+            active_strength = float(target["default_strength"])
+            if active_strength == 0:
+                active_strength = float(target["recommended_max_strength"])
+                if active_strength == 0:
+                    active_strength = float(
+                        target["recommended_min_strength"]
+                    )
+            candidates = [active_strength]
     else:
         if not isinstance(value, list) or not 1 <= len(value) <= MAX_STRENGTHS:
             raise InvalidComparisonRequest(

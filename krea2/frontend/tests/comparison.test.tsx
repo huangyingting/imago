@@ -890,7 +890,7 @@ describe("CompareView", () => {
       )?.click();
     });
 
-    await openControls(harness, "Recent runs");
+    await openControls(harness, "Comparison history");
     await harness.act(async () => {
       button(harness, completedRun.name)?.click();
       await Promise.resolve();
@@ -1095,7 +1095,15 @@ describe("CompareView", () => {
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
 
     const harness = await mount();
-    await openControls(harness, "Recent runs");
+    await openControls(harness, "Comparison history");
+    expect(
+      harness.container.querySelector(".comparison-history")
+        ?.getAttribute("data-scroll-region"),
+    ).toBeNull();
+    expect(
+      harness.container.querySelector(".comparison-history__list")
+        ?.getAttribute("data-scroll-region"),
+    ).toBe("comparison-list");
     const search = harness.container.querySelector<HTMLInputElement>(
       'input[placeholder="Search comparisons"]',
     );
