@@ -79,8 +79,6 @@ describe("NotificationCenter", () => {
       <NotificationCenter
         notifications={[notice({ label: "View image", onSelect })]}
         onDismiss={onDismiss}
-        onPause={() => {}}
-        onResume={() => {}}
       />,
     );
 
@@ -102,8 +100,6 @@ describe("NotificationCenter", () => {
       <NotificationCenter
         notifications={[notice({ label: "View image", onSelect })]}
         onDismiss={onDismiss}
-        onPause={() => {}}
-        onResume={() => {}}
       />,
     );
 
@@ -123,8 +119,6 @@ describe("NotificationCenter", () => {
       <NotificationCenter
         notifications={[notice(null)]}
         onDismiss={onDismiss}
-        onPause={() => {}}
-        onResume={() => {}}
       />,
     );
 

@@ -147,13 +147,19 @@ product. Quick is nested in Standard, and Standard is nested in Deep.
 Canonical runs isolate the target effect; robustness runs repeat the same
 semantic cases across the supported sampling matrix.
 
-Compare accepts one to four ordered LoRA selections. A single member uses its
-published strength protocol. Multiple members use one fixed strength each and
-produce adapter-off, cumulative-prefix, and complete-stack columns. The
-composite profile round-robins nested selections from every member profile;
-applicable required concepts and automatic trigger choices are unioned
-deterministically. Stack order, strengths, contracts, sources, prompts, and
-variants are all fingerprinted.
+Compare accepts one to four ordered LoRA selections. For a single member,
+Quick samples the recommended endpoints, Standard adds one representative
+published extreme, and Deep uses up to four values to cover both the
+recommended band and available extremes. Values are aligned to the item's
+published `step`, duplicate and zero-strength variants are removed, and the
+baseline remains the adapter-off result. `off-default` keeps its single active
+value in Quick but uses the same broader ladder in Standard and Deep. Multiple
+members use one fixed strength each and produce adapter-off,
+cumulative-prefix, and complete-stack columns, avoiding a combinatorial
+strength sweep. The composite profile round-robins nested selections from
+every member profile; applicable required concepts and automatic trigger
+choices are unioned deterministically. Stack order, strengths, contracts,
+sources, prompts, and variants are all fingerprinted.
 
 Adult profiles are opt-in and use explicit adult ages. The shared adult catalog
 covers language, subject count, distance, framing, era, wardrobe, time, scene,

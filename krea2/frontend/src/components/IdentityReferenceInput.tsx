@@ -16,6 +16,7 @@ import { fileName, formatBytes } from "../lib/format";
 import { clipboardImage } from "../lib/imageDescription";
 import { useI18n } from "../i18n";
 import type { IdentityReference } from "../types/api";
+import { Tooltip } from "./Tooltip";
 
 interface IdentityReferenceInputProps {
   id: string;
@@ -209,27 +210,31 @@ export function IdentityReferenceInput({
                   ? `${candidate.width} × ${candidate.height}`
                   : t("stored image");
               return (
-                <button
+                <Tooltip
+                  label={dimensions}
+                  placement="top"
                   key={candidate.id}
-                  type="button"
-                  role="option"
-                  className="identity-reference__choice"
-                  aria-selected={selected}
-                  aria-label={t(
-                    "Use recent reference {index}, {dimensions}",
-                    { index: index + 1, dimensions },
-                  )}
-                  title={dimensions}
-                  disabled={loading}
-                  onClick={() => onSelect(candidate)}
                 >
-                  <img
-                    src={candidate.thumbnail_url ?? candidate.url}
-                    alt=""
-                    loading="lazy"
-                  />
-                  {selected && <span aria-hidden="true">✓</span>}
-                </button>
+                  <button
+                    type="button"
+                    role="option"
+                    className="identity-reference__choice"
+                    aria-selected={selected}
+                    aria-label={t(
+                      "Use recent reference {index}, {dimensions}",
+                      { index: index + 1, dimensions },
+                    )}
+                    disabled={loading}
+                    onClick={() => onSelect(candidate)}
+                  >
+                    <img
+                      src={candidate.thumbnail_url ?? candidate.url}
+                      alt=""
+                      loading="lazy"
+                    />
+                    {selected && <span aria-hidden="true">✓</span>}
+                  </button>
+                </Tooltip>
               );
             })}
           </div>

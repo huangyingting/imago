@@ -8,6 +8,7 @@ import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -183,6 +184,7 @@ def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
                         "recommended_max_strength",
                         item["max_strength"],
                     ),
+                    "strength_step": item.get("step", 0.05),
                     "trigger_words": item.get("trigger_words", []),
                     "trigger_policy": item.get("trigger_policy", "optional"),
                     "sensitive": bool(item.get("sensitive")),
@@ -264,33 +266,156 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
     }
 
 
+def _canonical_strength(value: float, step: float) -> float:
+    step_decimal = Decimal(str(step))
+    units = (Decimal(str(value)) / step_decimal).quantize(
+        Decimal("1"),
+        rounding=ROUND_HALF_UP,
+    )
+    result = units * step_decimal
+    if result == 0:
+        return 0.0
+    return float(result)
+
+
+def _bounded_strength(
+    value: float,
+    low: float,
+    high: float,
+    step: float,
+) -> float:
+    return min(high, max(low, _canonical_strength(value, step)))
+
+
+def _range_strengths(
+    low: float,
+    high: float,
+    count: int,
+    step: float,
+    default: float,
+) -> list[float]:
+    if count <= 0:
+        return []
+
+    candidates: list[float] = []
+    if count == 1:
+        candidates.extend((default, (low + high) / 2, high, low))
+    else:
+        candidates.extend(
+            low + (high - low) * index / (count - 1)
+            for index in range(count)
+        )
+        candidates.append(default)
+
+    if low < 0 < high:
+        near_zero = (
+            (step, -step)
+            if high >= abs(low)
+            else (-step, step)
+        )
+        candidates.extend(near_zero)
+    elif low == 0 < high:
+        candidates.append(step)
+    elif low < 0 == high:
+        candidates.append(-step)
+
+    candidates.extend(
+        low + (high - low) * fraction
+        for fraction in (0.25, 0.75, 0.125, 0.375, 0.625, 0.875)
+    )
+    strengths: list[float] = []
+    for candidate in candidates:
+        strength = _bounded_strength(candidate, low, high, step)
+        if strength == 0 or strength < low or strength > high:
+            continue
+        if strength not in strengths:
+            strengths.append(strength)
+        if len(strengths) == count:
+            break
+    return strengths
+
+
+def _automatic_strengths(
+    target: dict[str, Any],
+    contract: dict[str, Any],
+    protocol: str,
+) -> list[float]:
+    minimum = float(target["min_strength"])
+    maximum = float(target["max_strength"])
+    recommended_minimum = float(target["recommended_min_strength"])
+    recommended_maximum = float(target["recommended_max_strength"])
+    default = float(target["default_strength"])
+    step = float(target.get("strength_step", 0.05))
+    strength_protocol = contract["strength_protocol"]
+
+    if strength_protocol == "off-default" and protocol == "quick":
+        preferred = (default, recommended_maximum, recommended_minimum)
+        for candidate in preferred:
+            active = _bounded_strength(candidate, minimum, maximum, step)
+            if active != 0:
+                return [active]
+        for candidate in preferred:
+            if candidate != 0:
+                return [candidate]
+
+    limit = {"quick": 2, "standard": 3, "deep": MAX_STRENGTHS}[protocol]
+    outside: list[tuple[float, float]] = []
+    if minimum < recommended_minimum:
+        outside.append((recommended_minimum - minimum, minimum))
+    if maximum > recommended_maximum:
+        outside.append((maximum - recommended_maximum, maximum))
+    outside = [
+        (
+            distance,
+            _bounded_strength(strength, minimum, maximum, step),
+        )
+        for distance, strength in outside
+        if _bounded_strength(strength, minimum, maximum, step) != 0
+    ]
+    outside.sort(
+        key=lambda item: (item[0], abs(item[1]), item[1]),
+        reverse=True,
+    )
+    extreme_limit = 0 if protocol == "quick" else 1
+    if protocol == "deep":
+        extreme_limit = 2
+    extremes = [strength for _distance, strength in outside[:extreme_limit]]
+
+    recommended_slots = max(1, limit - len(extremes))
+    strengths = _range_strengths(
+        recommended_minimum,
+        recommended_maximum,
+        recommended_slots,
+        step,
+        default,
+    )
+    for strength in extremes:
+        if strength not in strengths:
+            strengths.append(strength)
+    if len(strengths) < limit:
+        for strength in _range_strengths(
+            minimum,
+            maximum,
+            limit,
+            step,
+            default,
+        ):
+            if strength not in strengths:
+                strengths.append(strength)
+            if len(strengths) == limit:
+                break
+    return sorted(strengths[:limit])
+
+
 def _strengths(
     value: object,
     target: dict[str, Any],
     contract: dict[str, Any],
     protocol: str,
 ) -> list[float]:
-    if value is None:
-        strength_protocol = contract["strength_protocol"]
-        if strength_protocol in {
-            "recommended-endpoints",
-            "bidirectional-endpoints",
-        }:
-            candidates = [
-                float(target["recommended_min_strength"]),
-                float(target["recommended_max_strength"]),
-            ]
-            if protocol == "deep":
-                candidates.insert(1, float(target["default_strength"]))
-        else:
-            active_strength = float(target["default_strength"])
-            if active_strength == 0:
-                active_strength = float(target["recommended_max_strength"])
-                if active_strength == 0:
-                    active_strength = float(
-                        target["recommended_min_strength"]
-                    )
-            candidates = [active_strength]
+    automatic = value is None
+    if automatic:
+        candidates = _automatic_strengths(target, contract, protocol)
     else:
         if not isinstance(value, list) or not 1 <= len(value) <= MAX_STRENGTHS:
             raise InvalidComparisonRequest(

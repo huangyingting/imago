@@ -27,6 +27,7 @@ const target: ComparisonLoraTarget = {
   max_strength: 1.5,
   recommended_min_strength: 0.8,
   recommended_max_strength: 1.2,
+  strength_step: 0.05,
   trigger_words: ["Leejieun"],
   trigger_policy: "required_one",
   sensitive: false,
@@ -267,7 +268,7 @@ function setNativeValue(node: HTMLInputElement, value: string) {
   node.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function openControls(harness: RenderHarness, text = "New comparison") {
+async function openControls(harness: RenderHarness, text = "New") {
   await harness.act(async () => {
     harness.container.querySelector<HTMLButtonElement>(
       'button[aria-label="Open comparison sidebar"]',
@@ -316,7 +317,7 @@ describe("CompareView", () => {
         '.comparison-planner__mode [aria-pressed="true"]',
       )?.textContent,
     ).toContain("LoRA");
-    expect(button(harness, "Queue comparison")?.disabled).toBe(true);
+    expect(button(harness, "Run")?.disabled).toBe(true);
     expect(previewComparison).not.toHaveBeenCalled();
     expect(
       [...harness.container.querySelectorAll("button")]
@@ -344,11 +345,21 @@ describe("CompareView", () => {
       }),
       expect.any(AbortSignal),
     );
-    expect(button(harness, "Queue comparison")?.disabled).toBe(false);
+    expect(button(harness, "Run")?.disabled).toBe(false);
     expect(
       harness.container.querySelector<HTMLDetailsElement>(".comparison-advanced")
         ?.open,
     ).toBe(false);
+    const planDetails = harness.container.querySelector<HTMLDetailsElement>(
+      ".comparison-profile__details",
+    );
+    expect(planDetails?.textContent).toContain("Plan details");
+    expect(planDetails?.textContent).toContain("IU 0.8 / 1.2");
+    expect(
+      harness.container.querySelectorAll(".comparison-planner .field__info")
+        .length,
+    ).toBeGreaterThan(3);
+    expect(harness.container.querySelector("[title]")).toBeNull();
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>(
         'button[aria-label="Close comparison sidebar"]',
@@ -358,7 +369,7 @@ describe("CompareView", () => {
     await openControls(harness);
     expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
     expect(harness.container.textContent).toContain(
-      "A controlled comparison starts here",
+      "Start a comparison",
     );
     harness.unmount();
   });
@@ -386,10 +397,10 @@ describe("CompareView", () => {
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     await harness.act(async () => {
-      button(harness, "Queue comparison")?.click();
+      button(harness, "Run")?.click();
       await Promise.resolve();
     });
-    const queue = button(harness, "Queue comparison");
+    const queue = button(harness, "Run");
     expect(queue?.textContent).not.toContain("Queuing");
     expect(queue?.getAttribute("aria-busy")).toBe("true");
     await harness.act(async () => {
@@ -472,7 +483,7 @@ describe("CompareView", () => {
     });
 
     await harness.act(async () => {
-      button(harness, "Queue comparison")?.click();
+      button(harness, "Run")?.click();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -521,7 +532,7 @@ describe("CompareView", () => {
     ).toBe("0.8");
 
     await harness.act(async () => {
-      button(harness, "Queue comparison")?.click();
+      button(harness, "Run")?.click();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -572,7 +583,7 @@ describe("CompareView", () => {
     const adultToggle = [
       ...document.querySelectorAll<HTMLLabelElement>("label"),
     ].find((item) =>
-      item.textContent?.includes("Include adult evaluations")
+      item.textContent?.includes("Adult scenes")
     )?.querySelector<HTMLInputElement>('input[type="checkbox"]');
     expect(adultToggle?.checked).toBe(true);
     expect(adultToggle?.disabled).toBe(true);
@@ -593,8 +604,8 @@ describe("CompareView", () => {
       kind: "model",
       include_sensitive: false,
     });
-    expect(document.body.textContent).not.toContain("Include adult evaluations");
-    expect(button(harness, "Queue comparison")?.disabled).toBe(false);
+    expect(document.body.textContent).not.toContain("Adult scenes");
+    expect(button(harness, "Run")?.disabled).toBe(false);
     harness.unmount();
   });
 
@@ -627,7 +638,7 @@ describe("CompareView", () => {
       await Promise.resolve();
     });
     await harness.act(async () => {
-      button(harness, "Queue comparison")?.click();
+      button(harness, "Run")?.click();
       await Promise.resolve();
     });
     expect(create).not.toHaveBeenCalled();
@@ -636,7 +647,7 @@ describe("CompareView", () => {
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     await harness.act(async () => {
-      button(harness, "Queue comparison")?.click();
+      button(harness, "Run")?.click();
       await Promise.resolve();
     });
     expect(create).toHaveBeenCalledWith(
@@ -657,9 +668,9 @@ describe("CompareView", () => {
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
 
     const harness = await mount("zh-CN");
-    await openControls(harness, "新建对比");
+    await openControls(harness, "新建");
 
-    expect(document.body.textContent).toContain("新建对比");
+    expect(document.body.textContent).toContain("新建");
     expect(document.body.textContent).toContain("李知恩");
     expect(document.body.textContent).toContain("开始对比");
     harness.unmount();
@@ -699,7 +710,7 @@ describe("CompareView", () => {
     expect(
       harness.container.querySelector(".comparison__current")?.textContent,
     ).toContain(run.name);
-    await openControls(harness, "Comparison history");
+    await openControls(harness, "All");
     await harness.act(async () => {
       button(harness, nextRun.name)?.click();
       await Promise.resolve();
@@ -708,7 +719,7 @@ describe("CompareView", () => {
     const results = harness.container.querySelector(".comparison__results");
     expect(results?.textContent).toContain("Loading comparisons…");
     expect(results?.textContent).not.toContain(
-      "A controlled comparison starts here",
+      "Start a comparison",
     );
     expect(results?.querySelector(".comparison-grid")).toBeNull();
     expect(results?.querySelector(".button--primary")).toBeNull();
@@ -959,6 +970,9 @@ describe("CompareView", () => {
         "img",
       )?.getAttribute("src"),
     ).toBe("/v1/images/image-0/file");
+    expect(
+      imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
+    ).toHaveLength(2);
     expect(imageDialog?.querySelector("h2")?.textContent).toBe("Baseline");
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__meta")
@@ -980,7 +994,14 @@ describe("CompareView", () => {
     ).toBe(
       imageDialog?.querySelector(".comparison-image-viewer__info"),
     );
-    expect(imageDialog?.querySelectorAll("button")).toHaveLength(3);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__state"),
+    ).toBeNull();
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__close")
+        ?.textContent,
+    ).toContain("Close");
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(5);
     expect(
       imageDialog?.querySelector<HTMLButtonElement>(
         '[aria-label="Previous image"]',
@@ -992,23 +1013,28 @@ describe("CompareView", () => {
       )?.click();
     });
     expect(
-      imageDialog?.querySelector<HTMLImageElement>("img")?.getAttribute("src"),
-    ).toBe("/v1/images/image-1/file");
+      imageDialog?.querySelector("h2")?.textContent,
+    ).toBe(completedRun.cases[0]?.variants[1]?.label);
+    expect(
+      imageDialog?.querySelectorAll<HTMLButtonElement>(
+        ".comparison-image-viewer__tile",
+      )[1]?.getAttribute("aria-pressed"),
+    ).toBe("true");
     await harness.act(async () => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
       );
     });
     expect(
-      imageDialog?.querySelector<HTMLImageElement>("img")?.getAttribute("src"),
-    ).toBe("/v1/images/image-0/file");
+      imageDialog?.querySelector("h2")?.textContent,
+    ).toBe("Baseline");
     await harness.act(async () => {
       document.querySelector<HTMLButtonElement>(
         'button[aria-label="Close image detail"]',
       )?.click();
     });
 
-    await openControls(harness, "Comparison history");
+    await openControls(harness, "All");
     await harness.act(async () => {
       button(harness, completedRun.name)?.click();
       await Promise.resolve();
@@ -1077,13 +1103,13 @@ describe("CompareView", () => {
       )?.click();
     });
     await harness.act(async () => {
-      button(harness, "Use settings for new comparison")?.click();
+      button(harness, "Reuse settings")?.click();
     });
     expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
     expect(
       harness.container.querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent,
-    ).toContain("New comparison");
+    ).toContain("New");
     expect(
       harness.container.querySelector(
         '.comparison-planner__mode [aria-pressed="true"]',
@@ -1124,7 +1150,7 @@ describe("CompareView", () => {
       )?.click();
     });
     await harness.act(async () => {
-      button(harness, "Use settings for new comparison")?.click();
+      button(harness, "Reuse settings")?.click();
     });
 
     expect(notify).toHaveBeenCalledWith({
@@ -1174,7 +1200,7 @@ describe("CompareView", () => {
 
     expect(remove).toHaveBeenCalledWith(completedRun.id);
     expect(harness.container.textContent).toContain(
-      "A controlled comparison starts here",
+      "Start a comparison",
     );
     expect(
       window.localStorage.getItem("krea2-studio:selected-comparison"),
@@ -1215,7 +1241,7 @@ describe("CompareView", () => {
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
 
     const harness = await mount();
-    await openControls(harness, "Comparison history");
+    await openControls(harness, "All");
     expect(
       harness.container.querySelector(".comparison-history")
         ?.getAttribute("data-scroll-region"),
