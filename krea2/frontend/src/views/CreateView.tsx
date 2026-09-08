@@ -177,13 +177,20 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Default: "默认",
   Modified: "已修改",
   Temporary: "临时配置",
-  Revert: "恢复",
+  "Discard changes": "放弃修改",
+  "Save changes": "保存修改",
+  "Save changes to {name} before switching to {target}?":
+    "切换到 {target} 前，是否保存对 {name} 的修改？",
+  "Save temporary settings before switching to {target}?":
+    "切换到 {target} 前，是否保存当前临时配置？",
+  "Save & switch": "保存并切换",
+  "Save copy & switch": "另存并切换",
+  "Discard & switch": "放弃并切换",
   "Delete {name}?": "删除 {name}？",
   Delete: "删除",
   Cancel: "取消",
   "Use {name} for new renders?": "将 {name} 用于新的渲染任务？",
   "Set default": "设为默认",
-  Update: "更新",
   "Save as": "另存为",
   "{name} copy": "{name} 副本",
   "Set as default": "设为默认",
@@ -202,7 +209,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...":
     "电影感编辑人像，柔和窗光，富有质感的面料，从容自信…",
   "Review the highlighted fields before generating.": "生成前请检查高亮字段。",
-  "Reset settings": "重置设置",
   "Submitting…": "正在提交…",
   "Transfer face": "开始换脸",
   Generate: "生成",
@@ -1151,8 +1157,11 @@ function CreateViewComponent({
   const [templateBusy, setTemplateBusy] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [confirmingTemplateAction, setConfirmingTemplateAction] = useState<
-    "defaults" | "delete" | null
+    "defaults" | "delete" | "switch" | null
   >(null);
+  const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(
+    null,
+  );
   const [openSettings, setOpenSettings] = useState<Set<SettingsGroup>>(
     () =>
       new Set(
@@ -1194,6 +1203,8 @@ function CreateViewComponent({
         : values,
     [identityEnabled, values],
   );
+  const latestGenerationValuesRef = useRef(generationValues);
+  latestGenerationValuesRef.current = generationValues;
   const validation = useMemo(
     () => validateGenerationForm(generationValues, locale),
     [generationValues, locale],
@@ -1810,42 +1821,6 @@ function CreateViewComponent({
     });
   };
 
-  const resetToDefaults = () => {
-    if (!defaults) {
-      return;
-    }
-    overridesRef.current = { prompt: values.prompt, seed: values.seed };
-    setValues((current) => {
-      const next = {
-        ...formFromDefaults(current, defaults),
-        prompt: current.prompt,
-        seed: current.seed,
-      };
-      const framed = identityEnabled
-        ? remapFraming(next, standardSizes, identitySizes)
-        : next;
-      if (!identityEnabled || !framed.tiledRedrawEnabled) {
-        return framed;
-      }
-      const compatible = options?.enhancement?.presets.find(
-        (preset) => preset.id === "seedvr2-blend",
-      );
-      return compatible
-        ? {
-            ...framed,
-            ...generationFormFromEnhancement(compatible.settings),
-          }
-        : {
-            ...framed,
-            enhancementPreset: "custom",
-            enhancementRevision: "",
-            tiledRedrawEnabled: false,
-            colorMatchEnabled: false,
-          };
-    });
-    setSubmitError(null);
-  };
-
   const selectedTemplate =
     templates.find((template) => template.id === selectedTemplateId) ?? null;
   const templateDisplayName = (template: GenerationTemplate) =>
@@ -1862,6 +1837,11 @@ function CreateViewComponent({
   const templateDirty =
     selectedTemplateForm !== null &&
     JSON.stringify(selectedTemplateForm) !== JSON.stringify(generationValues);
+  const hasUnsavedRecipeChanges = selectedTemplate
+    ? templateDirty
+    : recipeDataReady;
+  const pendingTemplate =
+    templates.find((template) => template.id === pendingTemplateId) ?? null;
 
   const revealSettingsErrors = () => {
     setAttempted(true);
@@ -1889,16 +1869,22 @@ function CreateViewComponent({
     };
   };
 
-  const selectTemplate = (templateId: string) => {
-    if (templateBusy || !recipeDataReady) return;
+  const restoreRecipeSelectorFocus = () => {
+    window.requestAnimationFrame(() => {
+      formRef.current
+        ?.querySelector<HTMLButtonElement>("#generation-recipe")
+        ?.focus({ preventScroll: true });
+    });
+  };
+
+  const applyTemplate = (templateId: string, restoreFocus = false) => {
+    const template = templates.find((item) => item.id === templateId);
+    if (!template) return;
     recipeSelectionEstablishedRef.current = true;
     setSelectedTemplateId(templateId);
     setConfirmingTemplateAction(null);
+    setPendingTemplateId(null);
     setTemplateError(null);
-    const template = templates.find((item) => item.id === templateId);
-    if (!template) {
-      return;
-    }
     const templateValues = {
       ...formFromTemplate(values, template),
       ...(template.id === originalRecipeId &&
@@ -1930,6 +1916,45 @@ function CreateViewComponent({
     setValues(next);
     setTouched(new Set());
     setAttempted(false);
+    setSubmitError(null);
+    if (restoreFocus) {
+      restoreRecipeSelectorFocus();
+    }
+  };
+
+  const requestTemplateSelection = (templateId: string) => {
+    if (
+      templateBusy ||
+      !recipeDataReady ||
+      templateId === selectedTemplateId
+    ) {
+      return;
+    }
+    if (hasUnsavedRecipeChanges) {
+      setPendingTemplateId(templateId);
+      setConfirmingTemplateAction("switch");
+      setTemplateError(null);
+      return;
+    }
+    applyTemplate(templateId);
+  };
+
+  const openTemplateEditor = (continuePendingSwitch = false) => {
+    setTemplateError(null);
+    setTemplateName(
+      selectedTemplate
+        ? c("{name} copy", {
+            name: templateDisplayName(selectedTemplate).slice(0, 75),
+          })
+        : "",
+    );
+    setTemplateDescription(selectedTemplate?.description ?? "");
+    setTemplateDescriptionOpen(Boolean(selectedTemplate?.description));
+    setTemplateEditorOpen(true);
+    setConfirmingTemplateAction(null);
+    if (!continuePendingSwitch) {
+      setPendingTemplateId(null);
+    }
   };
 
   const createTemplate = async (name: string, description: string) => {
@@ -1940,19 +1965,35 @@ function CreateViewComponent({
     if (!draft) {
       return;
     }
+    const submittedValues = JSON.stringify(generationValues);
     setTemplateBusy(true);
     setTemplateError(null);
     try {
+      const switchTargetId = pendingTemplateId;
       const response = await api.createTemplate(draft);
-      overridesRef.current = { ...values, ...overridesRef.current };
       setTemplates((current) =>
         [...current, response.template].sort((left, right) =>
           left.name.localeCompare(right.name),
         ),
       );
-      recipeSelectionEstablishedRef.current = true;
-      setSelectedTemplateId(response.template.id);
-      restoreRecipeFocusRef.current = true;
+      if (switchTargetId) {
+        if (
+          JSON.stringify(latestGenerationValuesRef.current) === submittedValues
+        ) {
+          applyTemplate(switchTargetId, true);
+        } else {
+          recipeSelectionEstablishedRef.current = true;
+          setSelectedTemplateId(response.template.id);
+          setConfirmingTemplateAction("switch");
+          restoreRecipeSelectorFocus();
+        }
+        restoreRecipeFocusRef.current = false;
+      } else {
+        overridesRef.current = { ...values, ...overridesRef.current };
+        recipeSelectionEstablishedRef.current = true;
+        setSelectedTemplateId(response.template.id);
+        restoreRecipeFocusRef.current = true;
+      }
       setTemplateEditorOpen(false);
       setTemplateName("");
       setTemplateDescription("");
@@ -1982,25 +2023,31 @@ function CreateViewComponent({
   };
 
   const closeTemplateEditor = () => {
-    restoreRecipeFocusRef.current = true;
+    const restoreSelectorFocus = pendingTemplateId !== null;
+    restoreRecipeFocusRef.current = !restoreSelectorFocus;
     setTemplateEditorOpen(false);
     setTemplateError(null);
+    setPendingTemplateId(null);
+    setConfirmingTemplateAction(null);
+    if (restoreSelectorFocus) {
+      restoreRecipeSelectorFocus();
+    }
   };
 
-  const updateTemplate = async () => {
+  const updateTemplate = async (): Promise<boolean> => {
     if (
       !recipeDataReady ||
       !selectedTemplate ||
       selectedTemplate.id === originalRecipeId
     ) {
-      return;
+      return false;
     }
     const draft = templateDraft(
       selectedTemplate.name,
       selectedTemplate.description,
     );
     if (!draft) {
-      return;
+      return false;
     }
     setTemplateBusy(true);
     try {
@@ -2035,15 +2082,44 @@ function CreateViewComponent({
           name: response.template.name,
         }),
       });
+      return true;
     } catch (error) {
       onNotify({
         tone: "error",
         title: c("Could not update recipe"),
         description: errorMessage(error),
       });
+      return false;
     } finally {
       setTemplateBusy(false);
     }
+  };
+
+  const saveAndSwitchTemplate = async () => {
+    const targetId = pendingTemplateId;
+    const submittedValues = JSON.stringify(generationValues);
+    if (!targetId || !(await updateTemplate())) {
+      return;
+    }
+    if (
+      JSON.stringify(latestGenerationValuesRef.current) !== submittedValues
+    ) {
+      return;
+    }
+    applyTemplate(targetId, true);
+  };
+
+  const discardAndSwitchTemplate = () => {
+    if (!pendingTemplateId) {
+      return;
+    }
+    applyTemplate(pendingTemplateId, true);
+  };
+
+  const cancelTemplateSwitch = () => {
+    setPendingTemplateId(null);
+    setConfirmingTemplateAction(null);
+    restoreRecipeSelectorFocus();
   };
 
   const deleteTemplate = async () => {
@@ -2246,27 +2322,6 @@ function CreateViewComponent({
       : c("Selected visual styles are blended after character controls.");
   const pinnedSeed =
     values.seed && values.seed !== "random" ? values.seed : null;
-  const defaultForm = defaults
-    ? {
-        ...formFromDefaults(generationValues, defaults),
-        prompt: generationValues.prompt,
-        seed: generationValues.seed,
-      }
-    : null;
-  const modeDefaults =
-    defaultForm && identityEnabled
-      ? {
-          ...remapFraming(defaultForm, standardSizes, identitySizes),
-          sampler: "euler" as const,
-          scheduler: "simple" as const,
-          loras: [],
-          tiledRedrawEnabled: false,
-          colorMatchEnabled: false,
-        }
-      : defaultForm;
-  const dirty =
-    modeDefaults !== null &&
-    JSON.stringify(modeDefaults) !== JSON.stringify(generationValues);
   const characterSummary = selectedCharacter
     ? (semanticItemsByPath.get(selectedCharacter.name)?.label ??
       selectedCharacter.name.replace(/\.[^.]+$/, ""))
@@ -2384,7 +2439,7 @@ function CreateViewComponent({
                     compact
                     disabled={templateBusy || !recipeDataReady}
                     value={selectedTemplateId}
-                    onChange={selectTemplate}
+                    onChange={requestTemplateSelection}
                     placeholder={c("Choose recipe")}
                     options={templates.map((template) => ({
                       value: template.id,
@@ -2418,7 +2473,64 @@ function CreateViewComponent({
                   )}
                 </div>
                 <div className="recipe-bar__actions">
-                  {confirmingTemplateAction === "delete" && selectedTemplate ? (
+                  {confirmingTemplateAction === "switch" && pendingTemplate ? (
+                    <div className="recipe-bar__confirm" role="alert">
+                      <span>
+                        {selectedTemplate
+                          ? c(
+                              "Save changes to {name} before switching to {target}?",
+                              {
+                                name: templateDisplayName(selectedTemplate),
+                                target: templateDisplayName(pendingTemplate),
+                              },
+                            )
+                          : c(
+                              "Save temporary settings before switching to {target}?",
+                              {
+                                target: templateDisplayName(pendingTemplate),
+                              },
+                            )}
+                      </span>
+                      {selectedTemplate &&
+                      selectedTemplate.id !== originalRecipeId ? (
+                        <button
+                          type="button"
+                          className="button button--primary button--small"
+                          onClick={() => void saveAndSwitchTemplate()}
+                          disabled={templateBusy || !recipeDataReady}
+                        >
+                          <Save size={15} aria-hidden="true" />
+                          {c("Save & switch")}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button--primary button--small"
+                          onClick={() => openTemplateEditor(true)}
+                          disabled={templateBusy || !recipeDataReady}
+                        >
+                          <BookmarkPlus size={15} aria-hidden="true" />
+                          {c("Save copy & switch")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="button button--danger-quiet button--small"
+                        onClick={discardAndSwitchTemplate}
+                        disabled={templateBusy || !recipeDataReady}
+                      >
+                        {c("Discard & switch")}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={cancelTemplateSwitch}
+                        disabled={templateBusy}
+                      >
+                        {c("Cancel")}
+                      </button>
+                    </div>
+                  ) : confirmingTemplateAction === "delete" && selectedTemplate ? (
                     <div className="recipe-bar__confirm" role="alert">
                       <span>
                         {c("Delete {name}?", { name: selectedTemplate.name })}
@@ -2471,11 +2583,13 @@ function CreateViewComponent({
                           <button
                             type="button"
                             className="button button--secondary button--small"
-                            onClick={() => selectTemplate(selectedTemplate.id)}
+                            onClick={() =>
+                              applyTemplate(selectedTemplate.id, true)
+                            }
                             disabled={templateBusy || !recipeDataReady}
                           >
                             <RotateCcw size={15} aria-hidden="true" />
-                            {c("Revert")}
+                            {c("Discard changes")}
                           </button>
                           {selectedTemplate.id !== originalRecipeId && (
                             <button
@@ -2485,7 +2599,7 @@ function CreateViewComponent({
                               disabled={templateBusy || !recipeDataReady}
                             >
                               <Save size={15} aria-hidden="true" />
-                              {c("Update")}
+                              {c("Save changes")}
                             </button>
                           )}
                         </>
@@ -2494,25 +2608,7 @@ function CreateViewComponent({
                         type="button"
                         className="button button--secondary button--small"
                         ref={saveRecipeRef}
-                        onClick={() => {
-                          setTemplateError(null);
-                          setTemplateName(
-                            selectedTemplate
-                              ? c("{name} copy", {
-                                  name: templateDisplayName(selectedTemplate)
-                                    .slice(0, 75),
-                                })
-                              : "",
-                          );
-                          setTemplateDescription(
-                            selectedTemplate?.description ?? "",
-                          );
-                          setTemplateDescriptionOpen(
-                            Boolean(selectedTemplate?.description),
-                          );
-                          setTemplateEditorOpen(true);
-                          setConfirmingTemplateAction(null);
-                        }}
+                        onClick={() => openTemplateEditor()}
                         disabled={templateBusy || !recipeDataReady}
                       >
                         <BookmarkPlus size={15} aria-hidden="true" />
@@ -2836,16 +2932,6 @@ function CreateViewComponent({
 
           <footer className="composer__footer">
             <div className="composer__submit">
-              {dirty && (
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={resetToDefaults}
-                >
-                  <RotateCcw size={13} aria-hidden="true" />
-                  {c("Reset settings")}
-                </button>
-              )}
               <div className="composer__primary-actions">
                 <button
                   type="button"

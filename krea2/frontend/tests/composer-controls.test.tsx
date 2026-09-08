@@ -8,6 +8,7 @@ import type {
   ComposerOptions,
   EnhancementSettings,
   GenerationDefaults,
+  GenerationTemplate,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
 import { render, type RenderHarness } from "./harness";
@@ -172,6 +173,29 @@ const DEFAULTS: GenerationDefaults = {
   },
   options: OPTIONS,
 };
+
+function mockDefaultRecipeCatalog() {
+  const template: GenerationTemplate = {
+    id: DEFAULTS.original_recipe_id,
+    name: "Default",
+    description: "",
+    prompt: DEFAULTS.prompt,
+    params: DEFAULTS.params,
+    enhancement: DEFAULTS.enhancement,
+    output: {
+      subdir: DEFAULTS.output.subdir,
+      format: DEFAULTS.output.format,
+    },
+    created_at: "2026-09-01T00:00:00Z",
+    updated_at: "2026-09-01T00:00:00Z",
+  };
+  vi.spyOn(api, "templates").mockResolvedValue({
+    templates: [template],
+    total: 1,
+    default_recipe_id: template.id,
+    original_recipe_id: template.id,
+  });
+}
 
 async function mount(
   defaults: GenerationDefaults = DEFAULTS,
@@ -1391,7 +1415,8 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("does not offer a no-op settings reset for a prompt-only edit", async () => {
+  it("reports prompt-only edits through the selected recipe", async () => {
+    mockDefaultRecipeCatalog();
     const harness = await mount();
     const prompt = harness.container.querySelector<HTMLTextAreaElement>(
       "#prompt",
@@ -1402,8 +1427,10 @@ describe("Configuration sections", () => {
     });
 
     expect(
-      harness.container.querySelector(".composer__submit .text-button"),
-    ).toBeNull();
+      harness.container.querySelector(".recipe-bar__state.is-dirty")
+        ?.textContent,
+    ).toContain("Modified");
+    expect(harness.container.textContent).not.toContain("Reset settings");
     harness.unmount();
   });
 
@@ -1447,7 +1474,8 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("restores defaults even when the affected controls are collapsed", async () => {
+  it("discards recipe edits even when the affected controls are collapsed", async () => {
+    mockDefaultRecipeCatalog();
     const harness = await mount();
     await harness.act(() => {
       const cfg = harness.container.querySelector<HTMLInputElement>("#cfg");
@@ -1457,7 +1485,13 @@ describe("Configuration sections", () => {
       harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
     });
     await harness.act(() => {
-      harness.container.querySelector<HTMLButtonElement>(".composer__submit .text-button")?.click();
+      [...harness.container.querySelectorAll<HTMLButtonElement>(
+        ".recipe-bar__actions button",
+      )]
+        .find((candidate) =>
+          candidate.textContent?.includes("Discard changes"),
+        )
+        ?.click();
     });
     expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
       .toContain("CFG 1");
