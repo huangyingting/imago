@@ -1,14 +1,16 @@
 # LoRA metadata sidecars
 
-Krea2Pipe separates LoRA behavior from descriptive metadata:
+Krea2Pipe separates LoRA behavior, descriptive metadata, and evaluation:
 
 - `.krea2-collection.json` controls selection mode, labels, categories,
   default visibility, suggested and full slider bounds, and defaults.
 - `.krea2-metadata.json` records trigger words, concise numerical-effect
   guidance, and source identity.
+- `.krea2-evaluation.json` assigns evaluation profiles and adapter-specific
+  constraints without affecting ordinary Studio discovery or generation.
 - Markdown documents provide the longer human-readable audit trail.
 
-Both JSON files live beside the weights in each public one-level collection
+All sidecars live beside the weights in each public one-level collection
 directory. Top and subcategories are manifest metadata, not additional
 folders. The service joins metadata by stable item id. No adapter-specific
 trigger or guidance text is embedded in Python or TypeScript.
@@ -89,6 +91,74 @@ union only when text conditioning is encoded.
 Malformed or incomplete metadata invalidates its collection rather than
 silently publishing partial or mismatched hints.
 
+## Evaluation contracts
+
+Evaluation contracts are independent because a Compare-only mistake must not
+hide an otherwise valid adapter from Studio. Compare publishes each target as
+`profiled`, `unprofiled`, or `invalid`. An unprofiled adapter can run only the
+generic Quick loadability profile; an invalid contract is reported explicitly
+and cannot be queued.
+
+```json
+{
+  "schema": 1,
+  "collection": "styles",
+  "defaults": {},
+  "items": [
+    {
+      "id": "illustrator-v2",
+      "profile": "style.illustration@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.illustration",
+      "sampling": {
+        "sampler": "heunpp2",
+        "scheduler": "sgm_uniform",
+        "steps": 10
+      }
+    }
+  ]
+}
+```
+
+Collection `defaults` apply to every item and item fields override them. This
+keeps homogeneous collections such as GirlsLike compact: the collection owns
+the character identity profile while each ordinary metadata item continues to
+own its trigger and default strength.
+
+| Field | Rule |
+| --- | --- |
+| `profile` | Versioned profile id from the evaluation catalog. |
+| `effect_mode` | `induce`, `bidirectional-control`, `amplify`, `identity-triggered`, `style-transfer`, or `categorical-trigger`. |
+| `trigger_strategy` | `none`, `selected-one`, or `each-separately`. Alternatives marked `each-separately` become distinct cases and are never combined. |
+| `strength_protocol` | `off-default`, `recommended-endpoints`, or `bidirectional-endpoints`. |
+| `target_axis` | Semantic dimension the adapter is expected to change. |
+| `polarity` | Optional names for negative and positive endpoints. |
+| `prompt_contract.required_concepts` | Ordinary bilingual concepts injected identically into baseline and target prompts. |
+| `applicability` | Restrictions such as adult-only subjects or whether reference-backed fidelity may be reported. |
+| `sampling` | Optional canonical sampler, scheduler, or step overrides for this adapter. |
+
+The versioned evaluation catalog centrally owns semantic components,
+blueprints, bilingual scenarios, profiles, rubrics, stable seeds, and the
+deterministic compiler. A profile selects compatible scenarios through a
+weighted coverage planner instead of expanding an unconstrained Cartesian
+product. Quick is nested in Standard, and Standard is nested in Deep.
+Canonical runs isolate the target effect; robustness runs repeat the same
+semantic cases across the supported sampling matrix.
+
+`POST /v1/comparisons/preview` resolves the complete immutable plan without
+creating jobs. It returns the semantic coverage, exact compiled prompts,
+sampling and strength schedule, render and pixel budgets, and a fingerprint.
+Submission can require that fingerprint, preventing a stale UI preview from
+queuing a different plan after metadata or catalog changes.
+
+Character evaluation without a licensed reference set measures identity
+**consistency** across scenarios, not identity **fidelity** to a real person.
+The latter may be reported only when the contract declares a valid reference
+set. Manual rubric judgments, when added, belong in a mutable assessment store
+separate from immutable run snapshots.
+
 ## Installed collection audit
 
 ### Characters
@@ -155,8 +225,8 @@ existing jobs, recipes, and browser drafts continue to load after the move.
 | Candid beta | `0..9`, default `3` | None published | Behaves partly like Anti-babe and produces a relatively weak candid effect. |
 Each style entry in `styles/.krea2-metadata.json` includes its exact Civitai
 release URL, upstream filename, and verified SHA-256. The complete public
-inventory is 66 characters, 34 controls, and 8 styles: 108 public adapters.
-All 108 public adapters plus the private Identity Edit adapter have complete
+inventory is 69 characters, 34 controls, and 10 styles: 113 public adapters.
+All 113 public adapters plus the private Identity Edit adapter have complete
 targets with matching tensor shapes against
 `moodyKrea2Mix_v50BF16.safetensors`.
 

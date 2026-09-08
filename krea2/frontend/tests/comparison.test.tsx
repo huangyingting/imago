@@ -26,34 +26,72 @@ const target: ComparisonLoraTarget = {
   trigger_words: ["Leejieun"],
   trigger_policy: "required_one",
   sensitive: false,
+  evaluation: {
+    status: "profiled",
+    profile: {
+      id: "character.identity@1",
+      label: "Character identity",
+      native_label: "角色身份一致性",
+      category: "character",
+      effect_mode: "identity-triggered",
+      protocols: ["quick", "standard", "deep"],
+      supports_sensitive: false,
+      target_metrics: ["identity_consistency"],
+      invariants: ["composition"],
+      artifact_checks: ["anatomy"],
+      canonical_sampling: {
+        sampler: "euler",
+        scheduler: "beta",
+        steps: 8,
+      },
+    },
+    effect_mode: "identity-triggered",
+    trigger_strategy: "selected-one",
+    strength_protocol: "recommended-endpoints",
+  },
+};
+
+const scenario = {
+  id: "portrait.contemporary-headshot@1",
+  label: "Contemporary headshot",
+  native_label: "现代头像",
+  prompt: "A portrait of one adult woman.",
+  language: "en" as const,
+  people: "one" as const,
+  shot: "close" as const,
+  framing: "headshot" as const,
+  era: "contemporary" as const,
+  wardrobe: "clothed" as const,
+  sensitive: false,
+  blueprint: "portrait.person@1",
+  components: {
+    subject: "subject.adult-woman@1",
+    composition: "composition.headshot@1",
+  },
+  attributes: {
+    people: "one",
+    framing: "headshot",
+  },
+  purpose: "Identity detail and facial stability.",
+  purpose_zh: "评估身份细节和面部稳定性。",
+  checks: ["identity_consistency", "face_integrity"],
 };
 
 const options: ComparisonOptions = {
   models: ["base.safetensors", "target.safetensors"],
   default_model: "base.safetensors",
   loras: [target],
-  prompts: [
-    {
-      id: "en-contemporary-headshot",
-      label: "Contemporary headshot",
-      native_label: "现代头像",
-      prompt: "A portrait of one adult woman.",
-      language: "en",
-      people: "one",
-      shot: "close",
-      framing: "headshot",
-      era: "contemporary",
-      wardrobe: "clothed",
-      sensitive: false,
-    },
-  ],
-  suites: [
-    { id: "quick", label: "Quick", description: "Four paired cases." },
-    { id: "standard", label: "Standard", description: "Eight paired cases." },
+  catalog_version: "evaluation-catalog@1",
+  scenarios: [scenario],
+  profiles: [target.evaluation.profile!],
+  protocols: [
+    { id: "quick", label: "Quick", native_label: "快速", description: "Four paired cases.", budget: 4 },
+    { id: "standard", label: "Standard", native_label: "标准", description: "Eight paired cases.", budget: 8 },
+    { id: "deep", label: "Deep", native_label: "深度", description: "Full coverage.", budget: 12 },
   ],
   sampling_profiles: [
-    { id: "fixed", label: "Fixed", description: "One pair." },
-    { id: "varied", label: "Varied", description: "Four pairs." },
+    { id: "canonical", label: "Canonical", native_label: "标准", description: "One pair." },
+    { id: "robustness", label: "Robustness", native_label: "稳健性", description: "Four pairs." },
   ],
 };
 
@@ -64,14 +102,21 @@ const run: ComparisonRun = {
   kind: "lora",
   category: "character",
   suite: "quick",
+  protocol: "quick",
+  catalog_version: "evaluation-catalog@1",
+  profile: target.evaluation.profile,
+  effect_mode: "identity-triggered",
+  fingerprint: "preview-fingerprint",
   base_model: "base.safetensors",
   target_model: null,
   target_lora: target,
   include_sensitive: false,
-  sampling_profile: "fixed",
+  sampling_profile: "canonical",
   width: 1024,
   height: 1024,
   steps: 8,
+  render_count: 2,
+  pixel_count: 2 * 1024 * 1024,
   created_at: "2026-01-01T00:00:00Z",
   progress: {
     state: "queued",
@@ -83,7 +128,11 @@ const run: ComparisonRun = {
   cases: [
     {
       id: "01-en-contemporary-headshot",
-      prompt: options.prompts[0],
+      prompt: scenario,
+      purpose: scenario.purpose,
+      purpose_zh: scenario.purpose_zh,
+      checks: scenario.checks,
+      coverage_reason: ["people=one"],
       seed: "9123456789012345678",
       sampler: "euler",
       scheduler: "beta",
@@ -118,6 +167,10 @@ const run: ComparisonRun = {
     },
   ],
 };
+const preview = {
+  ...run,
+  fingerprint: "preview-fingerprint",
+};
 
 async function mount(locale: "en-US" | "zh-CN" = "en-US") {
   const harness = render(
@@ -127,6 +180,9 @@ async function mount(locale: "en-US" | "zh-CN" = "en-US") {
   await harness.act(async () => {
     await Promise.resolve();
     await Promise.resolve();
+  });
+  await harness.act(async () => {
+    await new Promise((resolve) => window.setTimeout(resolve, 120));
   });
   return harness;
 }
@@ -146,6 +202,8 @@ describe("CompareView", () => {
       options,
       runs: [],
     });
+    const previewComparison = vi.spyOn(api, "previewComparison")
+      .mockResolvedValue({ preview });
 
     const harness = await mount();
 
@@ -153,6 +211,7 @@ describe("CompareView", () => {
       .toContain("base.safetensors");
     expect(harness.container.querySelector("#comparison-target-lora")?.textContent)
       .toContain("IU");
+    expect(previewComparison).toHaveBeenCalled();
     expect(button(harness, "Queue comparison")?.disabled).toBe(false);
     expect(
       harness.container.querySelector<HTMLDetailsElement>(".comparison-advanced")
@@ -169,6 +228,7 @@ describe("CompareView", () => {
       options,
       runs: [],
     });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const create = vi.spyOn(api, "createComparison").mockResolvedValue({ run });
     vi.spyOn(api, "comparison").mockResolvedValue({ run });
     const harness = await mount();
@@ -183,18 +243,62 @@ describe("CompareView", () => {
       kind: "lora",
       base_model: "base.safetensors",
       target_lora: target.id,
-      suite: "quick",
-      sampling_profile: "fixed",
-      sampler: "euler",
-      scheduler: "beta",
+      protocol: "quick",
+      sampling_profile: "canonical",
       width: 1024,
       height: 1024,
-      steps: 8,
       include_sensitive: false,
+      preview_fingerprint: "preview-fingerprint",
     });
     expect(harness.container.textContent).toContain("IU · Quick");
     expect(harness.container.textContent).toContain("0/2");
     expect(harness.container.textContent).toContain("Waiting for a slot");
+    harness.unmount();
+  });
+
+  it("cannot submit a changed draft with an earlier preview", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [],
+    });
+    vi.spyOn(api, "previewComparison").mockImplementation(
+      async (payload) => ({
+        preview: {
+          ...preview,
+          width: payload.width ?? 1024,
+          height: payload.height ?? 1024,
+          fingerprint: `preview-${payload.width ?? 1024}`,
+        },
+      }),
+    );
+    const create = vi.spyOn(api, "createComparison")
+      .mockResolvedValue({ run });
+    const harness = await mount();
+
+    await harness.act(async () => {
+      button(harness, "2048")?.click();
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      button(harness, "Queue comparison")?.click();
+      await Promise.resolve();
+    });
+    expect(create).not.toHaveBeenCalled();
+
+    await harness.act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    await harness.act(async () => {
+      button(harness, "Queue comparison")?.click();
+      await Promise.resolve();
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        width: 2048,
+        height: 2048,
+        preview_fingerprint: "preview-2048",
+      }),
+    );
     harness.unmount();
   });
 
@@ -203,6 +307,7 @@ describe("CompareView", () => {
       options,
       runs: [],
     });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
 
     const harness = await mount("zh-CN");
 
@@ -258,6 +363,7 @@ describe("CompareView", () => {
         },
       ],
     });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
 
     const harness = await mount();
@@ -267,10 +373,14 @@ describe("CompareView", () => {
     });
 
     const result = harness.container.querySelector<HTMLAnchorElement>(
-      ".comparison-variant__image",
+      ".comparison-grid__image",
     );
     expect(result?.getAttribute("href")).toBe("/v1/images/image-0/file");
     expect(result?.querySelector("img")?.getAttribute("alt")).toBe("Baseline");
+    expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
+    expect(harness.container.textContent).toContain(
+      "Only the target changes",
+    );
     harness.unmount();
   });
 });

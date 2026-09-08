@@ -1195,25 +1195,36 @@ shown in Studio. Saving Studio defaults also persists the selected image format.
 The **Compare** workspace evaluates one variable at a time. A model run pairs a
 base checkpoint with one target checkpoint; a LoRA run pairs the selected base
 checkpoint with the adapter disabled and enabled. Every variant in one case
-uses the same prompt, concrete 64-bit seed, dimensions, step count, sampler, and
-scheduler. The planner explicitly selects `base-only@1`, clears unrelated
-LoRAs and negative guidance, and submits the complete run through one atomic
-`SubmittedJobQueue.submit_many()` transaction, including the persistent run
-plan. A fixed sampling profile uses
-the chosen pair throughout; the varied profile rotates Euler/beta,
+uses the same effective prompt, browser-safe stable seed, dimensions, step
+count, sampler, and scheduler. The planner explicitly selects `base-only@1`,
+clears unrelated LoRAs and negative guidance, and submits the complete run
+through one atomic `SubmittedJobQueue.submit_many()` transaction, including
+the persistent run plan.
+
+Every LoRA can own an independent `.krea2-evaluation.json` contract that
+selects a versioned profile, effect mode, strength schedule, trigger strategy,
+target axis, required ordinary concepts, applicability, and optional canonical
+sampling overrides. Invalid evaluation metadata never hides the adapter from
+Studio. Compare instead reports it as invalid; an unprofiled adapter supports
+only a generic Quick loadability check.
+
+The shared evaluation catalog compiles typed semantic components into exact
+English and Chinese prompts deterministically. A constrained coverage planner
+selects profile-appropriate scenarios across framing, people count, era,
+setting, light, pose, and declared semantic pairs without constructing a
+Cartesian product. Quick is a strict prefix of Standard, which is a strict
+prefix of Deep where the profile supports those protocols. Canonical sampling
+isolates the target effect. Sampling robustness rotates Euler/beta,
 ER-SDE/simple, Euler ancestral/normal, and Heun++/SGM uniform while preserving
 the paired invariant inside every case.
 
-Quick and Standard suites choose curated English and Chinese prompts rather
-than constructing a large Cartesian product. Together they cover one person,
-two people, and groups; close, medium, and wide shots; headshot, half-body, and
-full-body framing; and ancient, early-modern, and contemporary settings.
-Character, human-control, image-control, style, and other adapters receive
-different prompt selections. Controls use their manifest's recommended low and
-high strengths by default, while styles and characters use the published
-default strength. Advanced controls can select exact templates, one explicit
-strength, 1024 or 2048 square output, and sampling coverage without making
-those choices part of the ordinary path.
+The planner previews semantic coverage, compiled prompts, strength and sampling
+schedules, render count, pixel budget, and a stable fingerprint before
+submission. The submitted fingerprint must still match the resolved plan, so
+metadata changes cannot silently queue work different from the preview. Results
+form an edge-to-edge case-by-variant matrix with no card gaps; purpose, target,
+strength, sampler, scheduler, seed, and fixed comparison invariants are
+overlaid directly on each image.
 
 Clinical, non-erotic adult anatomy prompts are marked sensitive and never enter
 a run unless `include_sensitive` is explicitly true. Sensitive LoRAs require
@@ -1383,10 +1394,10 @@ their independent migration guarantees.
 
 Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
-and filters. Compare keeps the turnkey target, base model, and suite choices in
-a narrow planner, with prompt, strength, sampling, size, and sensitive controls
-behind progressive disclosure; run history and paired results remain on the
-same page.
+and filters. Compare keeps target, base model, and Quick/Standard/Deep choices
+in a narrow planner, with strength, sampling, size, and sensitive controls
+behind progressive disclosure; run history and the zero-gap result matrix
+remain on the same page.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
@@ -1595,8 +1606,9 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
 | `PUT /v1/recipes/{id}` | Replace a saved recipe while retaining its stable id and creation timestamp; Original is immutable |
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
-| `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets, curated bilingual prompt and sampling suites, and newest persistent run summaries; `limit` accepts 1–100 |
-| `POST /v1/comparisons` | Atomically queue a Quick, Standard, or explicitly selected paired model/LoRA evaluation; results are forced to base-only WebP output and sensitive templates require explicit opt-in |
+| `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
+| `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
+| `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled model/LoRA evaluation; an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "collection": "girlslike",
+  "defaults": {
+    "profile": "character.identity@1",
+    "effect_mode": "identity-triggered",
+    "trigger_strategy": "selected-one",
+    "strength_protocol": "off-default",
+    "applicability": {
+      "adult_only": true,
+      "report_identity_fidelity": false
+    }
+  },
+  "items": []
+}

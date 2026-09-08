@@ -3,6 +3,7 @@ import type {
   BulkDeleteResponse,
   ClearedJobsResponse,
   ComparisonRunResponse,
+  ComparisonPreviewResponse,
   ComparisonSubmission,
   ComparisonsResponse,
   FavoriteResponse,
@@ -279,6 +280,18 @@ export const api = {
     signal?: AbortSignal,
   ): Promise<ComparisonRunResponse> {
     return requestJson("/v1/comparisons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
+  },
+
+  previewComparison(
+    payload: ComparisonSubmission,
+    signal?: AbortSignal,
+  ): Promise<ComparisonPreviewResponse> {
+    return requestJson("/v1/comparisons/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson(payload),
