@@ -1159,7 +1159,7 @@ export function CompareView({
               className={sidebarTab === "recent" ? "is-active" : ""}
               onClick={() => setSidebarTab("recent")}
             >
-              {t("Recent runs")}
+              {t("Comparison history")}
               {runs.length ? <span>{runs.length}</span> : null}
             </button>
           </div>
@@ -1604,12 +1604,11 @@ export function CompareView({
           ) : (
         <section
           className="comparison-history"
-          data-scroll-region="sidebar-panel"
           role="tabpanel"
           aria-labelledby="comparison-history-title"
         >
           <header>
-            <h2 id="comparison-history-title">{t("Recent runs")}</h2>
+            <h2 id="comparison-history-title">{t("Comparison history")}</h2>
             <button
               type="button"
               className="icon-button"
@@ -1649,51 +1648,60 @@ export function CompareView({
               total: runs.length,
             })}
           </p>
-          {runs.length ? (
-            <div className="comparison-history__list">
-              {filteredRuns.map((item) => (
-                <button
-                  type="button"
-                  className={item.id === selectedRunId ? "is-active" : ""}
-                  aria-current={item.id === selectedRunId ? "true" : undefined}
-                  onClick={() => {
-                    selectRun(item.id);
-                    closeSidebar(true);
-                  }}
-                  key={item.id}
-                >
-                  <span>
-                    <strong>{item.name}</strong>
-                    <small>
-                      {categoryLabel(item.category, t)} ·{" "}
-                      {protocolLabel(item.protocol ?? item.suite, t)} ·{" "}
-                      {formatRunDate(item.created_at, locale)}
-                    </small>
-                    <small>
-                      {item.kind === "model"
-                        ? fileName(item.target_model ?? item.base_model)
-                        : item.target_loras
-                            .map((target) => targetLabel(target, locale))
-                            .join(", ")}{" "}
-                      ·{" "}
-                      {item.progress.completed}/{item.progress.total}
-                    </small>
-                  </span>
-                  <i data-state={item.progress.state}>
-                    {stateLabel(item.progress.state, t)}
-                  </i>
-                </button>
-              ))}
-              {!filteredRuns.length ? (
-                <div className="comparison-history__empty">
-                  <Search size={18} aria-hidden="true" />
-                  <span>{t("No comparisons match your search.")}</span>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <p className="comparison-history__empty">{t("No comparisons yet.")}</p>
-          )}
+          <div
+            className="comparison-history__list"
+            data-scroll-region="comparison-list"
+          >
+            {runs.length ? (
+              <>
+                {filteredRuns.map((item) => (
+                  <button
+                    type="button"
+                    className={item.id === selectedRunId ? "is-active" : ""}
+                    aria-current={
+                      item.id === selectedRunId ? "true" : undefined
+                    }
+                    onClick={() => {
+                      selectRun(item.id);
+                      closeSidebar(true);
+                    }}
+                    key={item.id}
+                  >
+                    <span>
+                      <strong>{item.name}</strong>
+                      <small>
+                        {categoryLabel(item.category, t)} ·{" "}
+                        {protocolLabel(item.protocol ?? item.suite, t)} ·{" "}
+                        {formatRunDate(item.created_at, locale)}
+                      </small>
+                      <small>
+                        {item.kind === "model"
+                          ? fileName(item.target_model ?? item.base_model)
+                          : item.target_loras
+                              .map((target) => targetLabel(target, locale))
+                              .join(", ")}{" "}
+                        ·{" "}
+                        {item.progress.completed}/{item.progress.total}
+                      </small>
+                    </span>
+                    <i data-state={item.progress.state}>
+                      {stateLabel(item.progress.state, t)}
+                    </i>
+                  </button>
+                ))}
+                {!filteredRuns.length ? (
+                  <div className="comparison-history__empty">
+                    <Search size={18} aria-hidden="true" />
+                    <span>{t("No comparisons match your search.")}</span>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <p className="comparison-history__empty">
+                {t("No comparisons yet.")}
+              </p>
+            )}
+          </div>
         </section>
           )}
         </aside>

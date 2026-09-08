@@ -55,6 +55,10 @@ def _control_lora(
     sensitive=False,
     trigger_words=None,
     trigger_policy="optional",
+    default_strength=1,
+    recommended_min_strength=-2,
+    recommended_max_strength=3,
+    strength_protocol="recommended-endpoints",
 ):
     collection = Path(cfg.model_root) / "loras" / "controls"
     collection.mkdir(parents=True, exist_ok=True)
@@ -81,11 +85,11 @@ def _control_lora(
             "version": "1.0.0",
             "description": "A purpose-specific control.",
             "category": category,
-            "default_strength": 1,
+            "default_strength": default_strength,
             "min_strength": -3,
             "max_strength": 4,
-            "recommended_min_strength": -2,
-            "recommended_max_strength": 3,
+            "recommended_min_strength": recommended_min_strength,
+            "recommended_max_strength": recommended_max_strength,
             "step": 0.1,
             "low_label": "Less",
             "high_label": "More",
@@ -114,7 +118,7 @@ def _control_lora(
                         ),
                         "effect_mode": "bidirectional-control",
                         "trigger_strategy": "selected-one",
-                        "strength_protocol": "recommended-endpoints",
+                        "strength_protocol": strength_protocol,
                     },
                     "items": [],
                 }
@@ -517,6 +521,70 @@ def test_control_plan_uses_published_low_and_high_strengths(tmp_path):
                 == low["params"][key]
                 == high["params"][key]
             )
+
+
+@pytest.mark.parametrize(
+    ("recommended_min", "recommended_max", "expected"),
+    (
+        (0, 1.5, 1.5),
+        (-1, 2, 2),
+        (-1, 0, -1),
+    ),
+)
+def test_off_default_plan_activates_zero_default_lora(
+    tmp_path,
+    recommended_min,
+    recommended_max,
+    expected,
+):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="zero-default",
+        default_strength=0,
+        recommended_min_strength=recommended_min,
+        recommended_max_strength=recommended_max,
+        strength_protocol="off-default",
+    )
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [{"id": target}],
+            "protocol": "quick",
+        },
+        cfg,
+    )
+
+    assert plan["target_loras"][0]["strengths"] == [expected]
+    assert all(
+        request["params"]["loras"][0]["strength"] == expected
+        for request in requests[1::2]
+    )
+
+
+def test_off_default_plan_rejects_explicit_zero_strength(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="zero-default",
+        default_strength=0,
+        recommended_min_strength=0,
+        recommended_max_strength=1.5,
+        strength_protocol="off-default",
+    )
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="at least one non-zero LoRA strength is required",
+    ):
+        plan_comparison(
+            {
+                "kind": "lora",
+                "target_loras": [{"id": target, "strength": 0}],
+            },
+            cfg,
+        )
 
 
 def test_custom_strengths_reject_non_finite_numbers(tmp_path):
