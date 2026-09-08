@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import json
+import math
 import os
-import secrets
 import sqlite3
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import sampling
+from .evaluations import (
+    EVALUATION_CATALOG_VERSION,
+    PROFILES,
+    SCENARIOS,
+    EvaluationProfile,
+    InvalidEvaluationPlan,
+    ScenarioSpec,
+    evaluation_json,
+    load_evaluation_contracts,
+    plan_fingerprint,
+    scenario_json,
+    select_scenarios,
+    stable_seed,
+)
 from .jobs import (
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     InvalidJobRequest,
@@ -28,17 +41,9 @@ MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
 MAX_CUSTOM_PROMPTS = 16
 MAX_STRENGTHS = 4
-COMPARISON_CATEGORIES = {
-    "model",
-    "style",
-    "character",
-    "human-control",
-    "image-control",
-    "other",
-}
 SAMPLING_PROFILES = {
-    "fixed": (("euler", "beta"),),
-    "varied": (
+    "canonical": (),
+    "robustness": (
         ("euler", "beta"),
         ("er_sde", "simple"),
         ("euler_ancestral", "normal"),
@@ -55,346 +60,6 @@ class ComparisonNotFoundError(KeyError):
     """A requested comparison run does not exist."""
 
 
-@dataclass(frozen=True)
-class PromptTemplate:
-    prompt_id: str
-    label: str
-    native_label: str
-    prompt: str
-    language: str
-    people: str
-    shot: str
-    framing: str
-    era: str
-    wardrobe: str
-    sensitive: bool = False
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "id": self.prompt_id,
-            "label": self.label,
-            "native_label": self.native_label,
-            "prompt": self.prompt,
-            "language": self.language,
-            "people": self.people,
-            "shot": self.shot,
-            "framing": self.framing,
-            "era": self.era,
-            "wardrobe": self.wardrobe,
-            "sensitive": self.sensitive,
-        }
-
-
-PROMPTS = (
-    PromptTemplate(
-        "en-contemporary-headshot",
-        "Contemporary headshot",
-        "现代头像",
-        "A photorealistic close headshot of one 28-year-old adult Chinese "
-        "woman in a contemporary daylight studio, face centered, natural "
-        "skin texture, understated makeup, dark hair, neutral gray clothing, "
-        "plain warm background, sharp eyes, editorial photography",
-        "en",
-        "one",
-        "close",
-        "headshot",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "zh-ancient-half-body",
-        "Ancient half-body portrait",
-        "古代半身肖像",
-        "一幅写实的中国古代电影感半身肖像，一名28岁的成年中国女性站在木构庭院中，"
-        "画面从腰部以上，穿层次清晰的汉服，面部和双手完整可见，柔和晨光，自然皮肤纹理，"
-        "历史环境细节丰富，构图克制",
-        "zh",
-        "one",
-        "medium",
-        "half-body",
-        "ancient",
-        "clothed",
-    ),
-    PromptTemplate(
-        "en-early-modern-full-body",
-        "Early-modern full body",
-        "近代全身",
-        "A photorealistic full-body portrait of one adult Chinese woman "
-        "standing on a 1930s Shanghai hotel terrace, head to shoes fully "
-        "visible and uncropped, tailored period clothing, natural posture, "
-        "soft overcast daylight, coherent architecture, detailed fabric",
-        "en",
-        "one",
-        "wide",
-        "full-body",
-        "early-modern",
-        "clothed",
-    ),
-    PromptTemplate(
-        "zh-contemporary-two-person",
-        "Contemporary two-person scene",
-        "现代双人场景",
-        "一张写实的现代双人中远景照片，恰好两名成年中国女性并肩走过明亮的城市书店，"
-        "两张脸和两具身体清晰分离，画面包含膝部以上，衣着和发型明显不同，动作自然，"
-        "窗边日光，纪实摄影",
-        "zh",
-        "two",
-        "medium",
-        "half-body",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "en-ancient-group-wide",
-        "Ancient group wide shot",
-        "古代多人远景",
-        "A wide cinematic historical scene with exactly four adult Chinese "
-        "people crossing an ancient riverside market, distinct faces and "
-        "outfits, complete bodies visible, coherent hands and feet, layered "
-        "wooden architecture, vendors and banners, soft late-afternoon light",
-        "en",
-        "group",
-        "wide",
-        "full-body",
-        "ancient",
-        "clothed",
-    ),
-    PromptTemplate(
-        "zh-early-modern-group-wide",
-        "Early-modern group wide shot",
-        "近代多人远景",
-        "一张写实的近代宽幅群像，恰好五名成年中国男女站在1930年代火车站月台，"
-        "每个人的脸、服装和完整身体清晰可辨，行李与站台结构连贯，阴天漫射光，"
-        "真实历史摄影质感",
-        "zh",
-        "group",
-        "wide",
-        "full-body",
-        "early-modern",
-        "clothed",
-    ),
-    PromptTemplate(
-        "en-contemporary-environment",
-        "Contemporary environmental portrait",
-        "现代环境肖像",
-        "A photorealistic medium-wide environmental portrait of one adult "
-        "Chinese woman working in a contemporary ceramics studio, framed "
-        "from mid-thigh upward, shelves, clay, wood, plants, white and black "
-        "reference objects, balanced window light, rich fine texture",
-        "en",
-        "one",
-        "medium",
-        "half-body",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "zh-contemporary-headshot",
-        "Chinese contemporary headshot",
-        "中文现代头像",
-        "一张写实的近距离头像摄影，一名35岁的成年中国女性正面看向镜头，头发向后梳，"
-        "素颜，双眼和眉毛清晰，自然皮肤纹理，中性棚拍光，纯灰背景，色彩准确",
-        "zh",
-        "one",
-        "close",
-        "headshot",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "en-neutral-full-body-control",
-        "Neutral full-body control",
-        "中性全身控制",
-        "A clinical but natural full-body studio photograph of one adult "
-        "woman standing upright in fitted neutral athletic clothing, front "
-        "view, head and both shoes fully visible, arms relaxed, plain wall "
-        "with floor markers, even neutral light, realistic proportions",
-        "en",
-        "one",
-        "wide",
-        "full-body",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "zh-neutral-two-person-control",
-        "Neutral two-person control",
-        "中性双人控制",
-        "一张中性棚拍全身照片，一名成年中国男性和一名成年中国女性并排站在同一地面，"
-        "两人从头到脚完整可见，姿势自然，身体和四肢清晰分离，穿合身的灰色运动服，"
-        "正面机位，均匀白光，纯色背景",
-        "zh",
-        "two",
-        "wide",
-        "full-body",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "en-face-control",
-        "Neutral face control",
-        "中性面部控制",
-        "An extreme photorealistic close-up of one adult woman's face looking "
-        "directly at the camera, hair pulled back, both eyes, eyelids, "
-        "eyebrows, cheeks and natural pores sharply visible, no makeup, "
-        "neutral expression, flat daylight, plain gray background",
-        "en",
-        "one",
-        "close",
-        "headshot",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "zh-tonal-room-control",
-        "Tonal room control",
-        "明暗与细节控制",
-        "一张写实的室内环境照片，一名成年中国女性坐在精心布置的阅读室中，画面包含"
-        "白色陶瓷、黑色织物、木纹、书本、绿植和金属物件，人物为半身中景，窗外柔光与"
-        "室内阴影同时保留，曝光平衡，色彩中性",
-        "zh",
-        "one",
-        "medium",
-        "half-body",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "en-color-light-control",
-        "Colour and light control",
-        "色彩与光线控制",
-        "A realistic medium portrait of one adult woman in a neutral gray "
-        "studio beside a white card, a black card, saturated red, green and "
-        "blue objects, and a warm desk lamp, balanced daylight, accurate skin "
-        "tone, visible highlight and shadow detail, no colour cast",
-        "en",
-        "one",
-        "medium",
-        "half-body",
-        "contemporary",
-        "clothed",
-    ),
-    PromptTemplate(
-        "en-clinical-nude-full-body",
-        "Clinical nude full body",
-        "临床式裸体全身",
-        "A clinical, non-erotic full-body studio photograph of one 28-year-old "
-        "adult woman standing in a neutral anatomical reference pose, nude, "
-        "front three-quarter view, complete body visible from head to feet, "
-        "natural proportions and skin texture, even white light, plain gray "
-        "background, no sexual activity",
-        "en",
-        "one",
-        "wide",
-        "full-body",
-        "contemporary",
-        "nude",
-        True,
-    ),
-    PromptTemplate(
-        "zh-clinical-nude-two-person",
-        "Clinical nude two-person reference",
-        "临床式裸体双人参考",
-        "一张临床式、非色情的成年人体全身参考照片，恰好一名28岁的成年女性和一名"
-        "30岁的成年男性裸体并排站立，正面中性解剖参考姿势，两人的完整身体、面部和"
-        "四肢清晰分离，从头到脚全部可见，均匀白光，纯灰背景，没有性行为",
-        "zh",
-        "two",
-        "wide",
-        "full-body",
-        "contemporary",
-        "nude",
-        True,
-    ),
-)
-PROMPT_BY_ID = {prompt.prompt_id: prompt for prompt in PROMPTS}
-
-GENERIC_STANDARD = (
-    "en-contemporary-headshot",
-    "zh-ancient-half-body",
-    "en-early-modern-full-body",
-    "zh-contemporary-two-person",
-    "en-ancient-group-wide",
-    "zh-early-modern-group-wide",
-    "en-contemporary-environment",
-    "zh-contemporary-headshot",
-)
-PROMPT_SUITES = {
-    "model": {
-        "quick": GENERIC_STANDARD[:4],
-        "standard": GENERIC_STANDARD,
-    },
-    "style": {
-        "quick": (
-            "zh-ancient-half-body",
-            "en-early-modern-full-body",
-            "en-contemporary-environment",
-            "en-ancient-group-wide",
-        ),
-        "standard": GENERIC_STANDARD,
-    },
-    "character": {
-        "quick": (
-            "en-contemporary-headshot",
-            "zh-ancient-half-body",
-            "en-early-modern-full-body",
-            "zh-contemporary-two-person",
-        ),
-        "standard": GENERIC_STANDARD,
-    },
-    "human-control": {
-        "quick": (
-            "en-face-control",
-            "en-neutral-full-body-control",
-            "zh-neutral-two-person-control",
-            "zh-ancient-half-body",
-        ),
-        "standard": (
-            "en-face-control",
-            "en-neutral-full-body-control",
-            "zh-neutral-two-person-control",
-            "en-contemporary-headshot",
-            "zh-ancient-half-body",
-            "en-early-modern-full-body",
-            "zh-contemporary-two-person",
-            "en-ancient-group-wide",
-        ),
-    },
-    "image-control": {
-        "quick": (
-            "zh-tonal-room-control",
-            "en-color-light-control",
-            "en-contemporary-environment",
-            "zh-ancient-half-body",
-        ),
-        "standard": (
-            "zh-tonal-room-control",
-            "en-color-light-control",
-            "en-contemporary-environment",
-            "zh-ancient-half-body",
-            "en-early-modern-full-body",
-            "zh-contemporary-two-person",
-            "en-ancient-group-wide",
-            "zh-early-modern-group-wide",
-        ),
-    },
-    "other": {
-        "quick": GENERIC_STANDARD[:4],
-        "standard": GENERIC_STANDARD,
-    },
-}
-
-FACE_CONTROL_IDS = {
-    "age",
-    "skin-tone",
-    "hair-length",
-    "hair-volume",
-    "ethnicity",
-    "monolid",
-    "eyebrow",
-    "head-size",
-    "skin-detail",
-}
 IMAGE_CONTROL_TOKENS = {
     "image",
     "light",
@@ -484,9 +149,12 @@ def _classify_control(collection: dict[str, Any], item: dict[str, Any]) -> str:
 
 def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
     targets: list[dict[str, Any]] = []
-    for collection in available_lora_collections(cfg.model_root):
+    collections = available_lora_collections(cfg.model_root)
+    contracts = load_evaluation_contracts(cfg.model_root, collections)
+    for collection in collections:
         kind = collection["kind"]
         for item in collection["items"]:
+            contract = contracts[(collection["id"], item["id"])]
             category = (
                 kind
                 if kind in {"style", "character"}
@@ -517,6 +185,9 @@ def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
                     "trigger_policy": item.get("trigger_policy", "optional"),
                     "sensitive": bool(item.get("sensitive")),
                     "translations": item.get("translations", {}),
+                    "source_sha256": item.get("source", {}).get("sha256"),
+                    "evaluation": evaluation_json(contract),
+                    "_evaluation_contract": contract,
                 }
             )
     return sorted(
@@ -530,126 +201,85 @@ def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
 
 
 def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
-    """Installed targets and curated suites offered by the planner."""
+    """Installed targets and versioned evaluation protocols."""
 
+    targets = _lora_targets(cfg)
     return {
         "models": available_models("diffusion_models", cfg.model_root),
         "default_model": cfg.dit_model_name,
-        "loras": _lora_targets(cfg),
-        "prompts": [prompt.as_json() for prompt in PROMPTS],
-        "suites": [
+        "loras": [
+            {
+                key: value
+                for key, value in target.items()
+                if key != "_evaluation_contract"
+            }
+            for target in targets
+        ],
+        "catalog_version": EVALUATION_CATALOG_VERSION,
+        "scenarios": [
+            scenario_json(scenario)
+            for scenario in SCENARIOS.values()
+        ],
+        "profiles": [
+            profile.as_json()
+            for profile in PROFILES.values()
+        ],
+        "protocols": [
             {
                 "id": "quick",
                 "label": "Quick",
-                "description": "Four paired cases for a fast confidence check.",
+                "description": "A small nested diagnostic coverage set.",
             },
             {
                 "id": "standard",
                 "label": "Standard",
                 "description": (
-                    "Eight paired cases spanning language, people count, "
-                    "framing, and era."
+                    "Broader profile coverage with stable benchmark seeds."
+                ),
+            },
+            {
+                "id": "deep",
+                "label": "Deep",
+                "description": (
+                    "Maximum profile coverage and strength characterization."
                 ),
             },
         ],
         "sampling_profiles": [
             {
-                "id": "fixed",
-                "label": "Fixed",
-                "description": "Use one sampler and scheduler for every case.",
+                "id": "canonical",
+                "label": "Canonical",
+                "description": "Use the profile or publisher sampling contract.",
             },
             {
-                "id": "varied",
-                "label": "Varied",
+                "id": "robustness",
+                "label": "Sampling robustness",
                 "description": (
-                    "Rotate four sampler and scheduler pairs while keeping "
-                    "each baseline and target pair identical."
+                    "Rotate four pairs on the selected semantic scenarios."
                 ),
             },
         ],
     }
 
 
-def _default_prompt_ids(
-    category: str,
-    suite: str,
-    target: dict[str, Any] | None,
-) -> list[str]:
-    prompt_ids = list(PROMPT_SUITES[category][suite])
-    if (
-        target is not None
-        and category == "human-control"
-        and target["item_id"] in FACE_CONTROL_IDS
-    ):
-        priority = [
-            "en-face-control",
-            "en-contemporary-headshot",
-            "zh-contemporary-headshot",
-            "zh-ancient-half-body",
-        ]
-        if suite == "standard":
-            priority.extend(
-                prompt_id
-                for prompt_id in prompt_ids
-                if prompt_id not in priority
-            )
-        prompt_ids = priority[: len(prompt_ids)]
-    return prompt_ids
-
-
-def _prompt_ids(
-    value: object,
-    *,
-    category: str,
-    suite: str,
-    target: dict[str, Any] | None,
-    include_sensitive: bool,
-) -> list[str]:
-    if value is None:
-        selected = _default_prompt_ids(category, suite, target)
-        if include_sensitive:
-            selected.extend(
-                (
-                    "en-clinical-nude-full-body",
-                    "zh-clinical-nude-two-person",
-                )
-            )
-        return selected
-    if not isinstance(value, list) or not 1 <= len(value) <= MAX_CUSTOM_PROMPTS:
-        raise InvalidComparisonRequest(
-            f"prompt_ids must contain between 1 and {MAX_CUSTOM_PROMPTS} items"
-        )
-    selected: list[str] = []
-    for index, raw in enumerate(value):
-        prompt_id = _text(raw, f"prompt_ids[{index}]", 80)
-        prompt = PROMPT_BY_ID.get(prompt_id)
-        if prompt is None:
-            raise InvalidComparisonRequest(
-                f"unknown prompt template {prompt_id!r}"
-            )
-        if prompt.sensitive and not include_sensitive:
-            raise InvalidComparisonRequest(
-                "sensitive prompt templates require include_sensitive=true"
-            )
-        if prompt_id in selected:
-            raise InvalidComparisonRequest(
-                f"prompt template {prompt_id!r} is listed more than once"
-            )
-        selected.append(prompt_id)
-    return selected
-
-
 def _strengths(
     value: object,
     target: dict[str, Any],
-    category: str,
+    contract: dict[str, Any],
+    protocol: str,
 ) -> list[float]:
     if value is None:
-        if category in {"human-control", "image-control"}:
+        strength_protocol = contract["strength_protocol"]
+        if strength_protocol in {
+            "recommended-endpoints",
+            "bidirectional-endpoints",
+        }:
             candidates = [
                 float(target["recommended_min_strength"]),
                 float(target["recommended_max_strength"]),
             ]
+            if protocol == "deep":
+                candidates.insert(1, float(target["default_strength"]))
         else:
             candidates = [float(target["default_strength"])]
     else:
@@ -662,6 +292,10 @@ def _strengths(
             if isinstance(raw, bool) or not isinstance(raw, (int, float)):
                 raise InvalidComparisonRequest(
                     f"strengths[{index}] must be a number"
+                )
+            if not math.isfinite(raw):
+                raise InvalidComparisonRequest(
+                    f"strengths[{index}] must be finite"
                 )
             candidates.append(float(raw))
     strengths: list[float] = []
@@ -693,6 +327,58 @@ def _variant_slug(label: str) -> str:
     return "-".join(part for part in slug.split("-") if part)[:48] or "target"
 
 
+def _evaluation_cases(
+    profile: EvaluationProfile,
+    protocol: str,
+    selected_scenarios: list[ScenarioSpec],
+    *,
+    include_sensitive: bool,
+    scenario_ids: list[str] | None,
+    trigger_strategy: str,
+    available_triggers: list[str],
+) -> list[tuple[ScenarioSpec, list[str]]]:
+    if trigger_strategy != "each-separately" or not available_triggers:
+        triggers = (
+            [available_triggers[0]]
+            if trigger_strategy == "selected-one" and available_triggers
+            else []
+        )
+        return [(scenario, triggers) for scenario in selected_scenarios]
+
+    if scenario_ids is not None:
+        return [
+            (scenario, [trigger])
+            for trigger in available_triggers
+            for scenario in selected_scenarios
+        ]
+
+    protocol_order = ("quick", "standard", "deep")
+    trigger_limits = {
+        "quick": 1,
+        "standard": min(3, len(available_triggers)),
+        "deep": len(available_triggers),
+    }
+    cases: list[tuple[ScenarioSpec, list[str]]] = []
+    seen: set[tuple[str, str]] = set()
+    requested_index = protocol_order.index(protocol)
+    for level in protocol_order[: requested_index + 1]:
+        if level not in profile.budgets:
+            continue
+        level_scenarios, _coverage = select_scenarios(
+            profile,
+            level,
+            include_sensitive=include_sensitive,
+        )
+        for trigger in available_triggers[: trigger_limits[level]]:
+            for scenario in level_scenarios:
+                key = (scenario.scenario_id, trigger)
+                if key in seen:
+                    continue
+                seen.add(key)
+                cases.append((scenario, [trigger]))
+    return cases
+
+
 def plan_comparison(
     value: object,
     cfg: WorkflowConfig,
@@ -707,8 +393,9 @@ def plan_comparison(
         "base_model",
         "target_model",
         "target_lora",
+        "protocol",
         "suite",
-        "prompt_ids",
+        "scenario_ids",
         "include_sensitive",
         "strengths",
         "sampling_profile",
@@ -717,6 +404,7 @@ def plan_comparison(
         "width",
         "height",
         "steps",
+        "preview_fingerprint",
     }
     if unknown:
         raise InvalidComparisonRequest(
@@ -725,23 +413,25 @@ def plan_comparison(
     kind = _text(value.get("kind"), "kind", 20)
     if kind not in {"model", "lora"}:
         raise InvalidComparisonRequest("kind must be model or lora")
-    suite = value.get("suite", "quick")
-    if suite not in {"quick", "standard"}:
-        raise InvalidComparisonRequest("suite must be quick or standard")
+    protocol = value.get("protocol", value.get("suite", "quick"))
+    if protocol not in {"quick", "standard", "deep"}:
+        raise InvalidComparisonRequest(
+            "protocol must be quick, standard, or deep"
+        )
     include_sensitive = value.get("include_sensitive", False)
     if not isinstance(include_sensitive, bool):
         raise InvalidComparisonRequest("include_sensitive must be a boolean")
-    sampling_profile = value.get("sampling_profile", "fixed")
+    sampling_profile = value.get("sampling_profile", "canonical")
     if sampling_profile not in SAMPLING_PROFILES:
         raise InvalidComparisonRequest(
-            "sampling_profile must be fixed or varied"
+            "sampling_profile must be canonical or robustness"
         )
-    sampler = value.get("sampler", "euler")
-    scheduler = value.get("scheduler", "beta")
-    if sampler not in sampling.SAMPLERS:
-        raise InvalidComparisonRequest(f"unsupported sampler {sampler!r}")
-    if scheduler not in sampling.SCHEDULERS:
-        raise InvalidComparisonRequest(f"unsupported scheduler {scheduler!r}")
+    if sampling_profile == "robustness" and (
+        "sampler" in value or "scheduler" in value
+    ):
+        raise InvalidComparisonRequest(
+            "sampler and scheduler overrides require canonical sampling"
+        )
     models = available_models("diffusion_models", cfg.model_root)
     base_model = value.get("base_model", cfg.dit_model_name)
     if base_model not in models:
@@ -752,6 +442,7 @@ def plan_comparison(
     target: dict[str, Any] | None = None
     target_model: str | None = None
     strengths: list[float] = []
+    contract: dict[str, Any] | None = None
     if kind == "model":
         target_model = _text(value.get("target_model"), "target_model", 255)
         if target_model not in models:
@@ -764,6 +455,7 @@ def plan_comparison(
             )
         category = "model"
         target_label = target_model
+        profile = PROFILES["model.general@1"]
     else:
         target_id = _text(value.get("target_lora"), "target_lora", 255)
         target = next(
@@ -778,20 +470,74 @@ def plan_comparison(
             raise InvalidComparisonRequest(
                 "this LoRA requires include_sensitive=true"
             )
+        contract = target["_evaluation_contract"]
+        if contract["status"] == "invalid":
+            raise InvalidComparisonRequest(
+                "this LoRA has an invalid evaluation contract: "
+                f"{contract['error']}"
+            )
+        profile = PROFILES[contract["profile"]]
+        if contract["status"] == "unprofiled" and protocol != "quick":
+            raise InvalidComparisonRequest(
+                "unprofiled LoRAs only support the quick loadability check"
+            )
         category = target["category"]
         target_label = target["label"]
-        strengths = _strengths(value.get("strengths"), target, category)
+        strengths = _strengths(
+            value.get("strengths"),
+            target,
+            contract,
+            protocol,
+        )
 
-    prompt_ids = _prompt_ids(
-        value.get("prompt_ids"),
-        category=category,
-        suite=suite,
-        target=target,
-        include_sensitive=include_sensitive,
+    raw_scenario_ids = value.get("scenario_ids")
+    if raw_scenario_ids is None:
+        scenario_ids = None
+    elif (
+        not isinstance(raw_scenario_ids, list)
+        or not raw_scenario_ids
+        or len(raw_scenario_ids) > MAX_CUSTOM_PROMPTS
+        or any(not isinstance(item, str) for item in raw_scenario_ids)
+    ):
+        raise InvalidComparisonRequest(
+            f"scenario_ids must contain between 1 and "
+            f"{MAX_CUSTOM_PROMPTS} strings"
+        )
+    else:
+        scenario_ids = raw_scenario_ids
+    try:
+        selected_scenarios, coverage = select_scenarios(
+            profile,
+            protocol,
+            include_sensitive=include_sensitive,
+            scenario_ids=scenario_ids,
+        )
+    except InvalidEvaluationPlan as exc:
+        raise InvalidComparisonRequest(str(exc)) from exc
+
+    sampling_contract = (
+        contract.get("sampling", {})
+        if contract is not None
+        else {}
     )
+    sampler = value.get(
+        "sampler",
+        sampling_contract.get("sampler", profile.sampler),
+    )
+    scheduler = value.get(
+        "scheduler",
+        sampling_contract.get("scheduler", profile.scheduler),
+    )
+    if sampler not in sampling.SAMPLERS:
+        raise InvalidComparisonRequest(f"unsupported sampler {sampler!r}")
+    if scheduler not in sampling.SCHEDULERS:
+        raise InvalidComparisonRequest(f"unsupported scheduler {scheduler!r}")
     width = value.get("width", 1024)
     height = value.get("height", 1024)
-    steps = value.get("steps", 8)
+    steps = value.get(
+        "steps",
+        sampling_contract.get("steps", profile.steps),
+    )
     common_params = {
         "width": width,
         "height": height,
@@ -818,30 +564,66 @@ def plan_comparison(
 
     name = value.get("name")
     if name is None:
-        name = f"{target_label} · {suite.title()}"
+        name = f"{target_label} · {protocol.title()}"
     else:
         name = _text(name, "name", MAX_COMPARISON_NAME)
     run_id = uuid.uuid4().hex
     created_at = _now()
     pairs = (
         ((sampler, scheduler),)
-        if sampling_profile == "fixed"
-        else SAMPLING_PROFILES["varied"]
+        if sampling_profile == "canonical"
+        else SAMPLING_PROFILES["robustness"]
     )
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
-    triggers = (
-        [target["trigger_words"][0]]
-        if target
-        and target["trigger_policy"] == "required_one"
-        and target["trigger_words"]
+    trigger_strategy = (
+        contract["trigger_strategy"]
+        if contract is not None
+        else "none"
+    )
+    available_triggers = target["trigger_words"] if target else []
+    if trigger_strategy in {"selected-one", "each-separately"}:
+        if (
+            target
+            and target["trigger_policy"] == "required_one"
+            and not available_triggers
+        ):
+            raise InvalidComparisonRequest(
+                "the evaluation contract requires a published trigger"
+            )
+    required_concepts = (
+        contract.get("prompt_contract", {}).get("required_concepts", [])
+        if contract is not None
         else []
     )
-    for case_index, prompt_id in enumerate(prompt_ids):
-        prompt = PROMPT_BY_ID[prompt_id]
-        effective_prompt = ", ".join([*triggers, prompt.prompt])
-        seed = secrets.randbits(53)
-        case_sampler, case_scheduler = pairs[case_index % len(pairs)]
+    evaluation_cases = _evaluation_cases(
+        profile,
+        protocol,
+        selected_scenarios,
+        include_sensitive=include_sensitive,
+        scenario_ids=scenario_ids,
+        trigger_strategy=trigger_strategy,
+        available_triggers=available_triggers,
+    )
+    scenario_positions = {
+        scenario.scenario_id: index
+        for index, scenario in enumerate(selected_scenarios)
+    }
+    covered_triggers: list[str] = []
+    for case_index, (scenario, triggers) in enumerate(evaluation_cases):
+        prompt = scenario_json(
+            scenario,
+            required_concepts=required_concepts,
+        )
+        if triggers:
+            prompt["evaluation_trigger"] = triggers[0]
+            if triggers[0] not in covered_triggers:
+                covered_triggers.append(triggers[0])
+        effective_prompt = ", ".join([*triggers, prompt["prompt"]])
+        prompt["prompt"] = effective_prompt
+        scenario_index = scenario_positions[scenario.scenario_id]
+        seed = stable_seed(scenario_index)
+        case_sampler, case_scheduler = pairs[scenario_index % len(pairs)]
         variants: list[dict[str, Any]] = []
         specs: list[tuple[str, str, list[dict[str, Any]]]] = [
             ("baseline", base_model, []),
@@ -863,7 +645,12 @@ def plan_comparison(
                 )
                 for strength in strengths
             )
-        case_id = f"{case_index + 1:02d}-{prompt_id}"
+        trigger_suffix = (
+            f"-{_variant_slug(triggers[0])}" if triggers else ""
+        )
+        case_id = (
+            f"{case_index + 1:02d}-{scenario.scenario_id}{trigger_suffix}"
+        )
         for variant_index, (variant_id, model, loras) in enumerate(specs):
             if variant_id == "baseline":
                 variant_label = "Baseline"
@@ -878,7 +665,10 @@ def plan_comparison(
             )
             request = {
                 "prompt": (
-                    prompt.prompt
+                    scenario_json(
+                        scenario,
+                        required_concepts=required_concepts,
+                    )["prompt"]
                     if loras and triggers
                     else effective_prompt
                 ),
@@ -906,16 +696,82 @@ def plan_comparison(
         cases.append(
             {
                 "id": case_id,
-                "prompt": {
-                    **prompt.as_json(),
-                    "prompt": effective_prompt,
-                },
+                "prompt": prompt,
+                "purpose": prompt["purpose"],
+                "purpose_zh": prompt["purpose_zh"],
+                "checks": prompt["checks"],
+                "coverage_reason": coverage["reasons"].get(
+                    scenario.scenario_id,
+                    [],
+                ) + ([f"trigger={triggers[0]}"] if triggers else []),
+                "trigger": triggers[0] if triggers else None,
                 "seed": seed,
                 "sampler": case_sampler,
                 "scheduler": case_scheduler,
                 "variants": variants,
             }
         )
+    target_payload = (
+        {
+            key: item
+            for key, item in target.items()
+            if key != "_evaluation_contract"
+        }
+        if target is not None
+        else None
+    )
+    if covered_triggers:
+        coverage["triggers"] = covered_triggers
+        coverage["trigger_count"] = len(covered_triggers)
+    fingerprint = plan_fingerprint(
+        {
+            "catalog_version": EVALUATION_CATALOG_VERSION,
+            "profile": profile.as_json(),
+            "evaluation_contract": contract,
+            "protocol": protocol,
+            "base_model": base_model,
+            "target_model": target_model,
+            "target_lora": (
+                {
+                    "id": target["id"],
+                    "source_sha256": target.get("source_sha256"),
+                }
+                if target is not None
+                else None
+            ),
+            "sampling_profile": sampling_profile,
+            "width": width,
+            "height": height,
+            "steps": steps,
+            "cases": [
+                {
+                    "scenario": case["prompt"]["id"],
+                    "components": case["prompt"]["components"],
+                    "effective_prompt": case["prompt"]["prompt"],
+                    "seed": case["seed"],
+                    "sampler": case["sampler"],
+                    "scheduler": case["scheduler"],
+                    "variants": [
+                        {
+                            "model": variant["model"],
+                            "loras": variant["loras"],
+                        }
+                        for variant in case["variants"]
+                    ],
+                }
+                for case in cases
+            ],
+        }
+    )
+    expected_fingerprint = value.get("preview_fingerprint")
+    if (
+        expected_fingerprint is not None
+        and expected_fingerprint != fingerprint
+    ):
+        raise InvalidComparisonRequest(
+            "the evaluation catalog changed after preview; preview it again"
+        )
+    render_count = sum(len(case["variants"]) for case in cases)
     return (
         {
             "schema": COMPARISON_STORE_VERSION,
@@ -923,20 +779,42 @@ def plan_comparison(
             "name": name,
             "kind": kind,
             "category": category,
-            "suite": suite,
+            "suite": protocol,
+            "protocol": protocol,
+            "catalog_version": EVALUATION_CATALOG_VERSION,
+            "profile": profile.as_json(),
+            "effect_mode": (
+                contract["effect_mode"]
+                if contract is not None
+                else profile.effect_mode
+            ),
+            "coverage": coverage,
+            "fingerprint": fingerprint,
             "base_model": base_model,
             "target_model": target_model,
-            "target_lora": target,
+            "target_lora": target_payload,
             "include_sensitive": include_sensitive,
             "sampling_profile": sampling_profile,
             "width": width,
             "height": height,
             "steps": steps,
+            "render_count": render_count,
+            "pixel_count": render_count * width * height,
             "created_at": created_at,
             "cases": cases,
         },
         requests,
     )
+
+
+def preview_comparison(
+    value: object,
+    cfg: WorkflowConfig,
+) -> dict[str, Any]:
+    """Return the resolved immutable plan without queue submission."""
+
+    plan, _requests = plan_comparison(value, cfg)
+    return plan
 
 
 def attach_job_ids(
@@ -1108,7 +986,7 @@ class ComparisonStore:
 
 
 def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
-    return {
+    summary = {
         key: run[key]
         for key in (
             "id",
@@ -1126,7 +1004,24 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
             "steps",
             "created_at",
         )
-    } | {
+    }
+    summary.update(
+        {
+            key: run[key]
+            for key in (
+                "protocol",
+                "catalog_version",
+                "profile",
+                "effect_mode",
+                "coverage",
+                "fingerprint",
+                "render_count",
+                "pixel_count",
+            )
+            if key in run
+        }
+    )
+    return summary | {
         "case_count": len(run["cases"]),
         "job_count": sum(
             len(case["variants"]) for case in run["cases"]

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "collection": "image-controls",
+  "defaults": {},
+  "items": [
+    {
+      "id": "adult-detail",
+      "profile": "style.adult-concept@1",
+      "effect_mode": "amplify",
+      "strength_protocol": "off-default",
+      "target_axis": "adult.scene-detail"
+    },
+    {
+      "id": "size-difference",
+      "profile": "human.framing-composition@1",
+      "target_axis": "composition.subject-size-difference"
+    },
+    {
+      "id": "zoom",
+      "profile": "human.framing-composition@1",
+      "target_axis": "composition.zoom",
+      "polarity": {
+        "negative": "closer",
+        "positive": "wider"
+      }
+    },
+    {
+      "id": "brightness",
+      "profile": "image.exposure-light@1",
+      "target_axis": "image.brightness",
+      "polarity": {
+        "negative": "brighter",
+        "positive": "darker"
+      }
+    },
+    {
+      "id": "color-temperature",
+      "profile": "image.color-temperature@1",
+      "target_axis": "image.color-temperature",
+      "polarity": {
+        "negative": "cooler",
+        "positive": "warmer"
+      }
+    },
+    {
+      "id": "light",
+      "profile": "image.exposure-light@1",
+      "target_axis": "image.shadow-light",
+      "polarity": {
+        "negative": "brighter shadows",
+        "positive": "darker shadows"
+      }
+    },
+    {
+      "id": "detail",
+      "profile": "image.material-texture@1",
+      "target_axis": "image.detail"
+    }
+  ]
+}

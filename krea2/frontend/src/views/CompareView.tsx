@@ -12,6 +12,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  type CSSProperties,
 } from "react";
 
 import { Select } from "../components/Select";
@@ -23,17 +24,20 @@ import type {
   ComparisonKind,
   ComparisonLoraTarget,
   ComparisonOptions,
+  ComparisonPlan,
   ComparisonPrompt,
   ComparisonRun,
   ComparisonRunState,
   ComparisonRunSummary,
   ComparisonSamplingProfile,
+  ComparisonSubmission,
   ComparisonSuite,
   Sampler,
   Scheduler,
 } from "../types/api";
 
 const ACTIVE_POLL_MS = 2_500;
+const PREVIEW_DELAY_MS = 80;
 
 interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
@@ -80,26 +84,8 @@ function promptLabel(prompt: ComparisonPrompt, locale: string): string {
   return locale === "zh-CN" ? prompt.native_label : prompt.label;
 }
 
-function promptMeta(
-  prompt: ComparisonPrompt,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  const people = {
-    one: t("one person"),
-    two: t("two people"),
-    group: t("group"),
-  }[prompt.people];
-  const framing = {
-    headshot: t("headshot"),
-    "half-body": t("half-body"),
-    "full-body": t("full-body"),
-  }[prompt.framing];
-  const era = {
-    ancient: t("ancient"),
-    "early-modern": t("early-modern"),
-    contemporary: t("contemporary"),
-  }[prompt.era];
-  return `${prompt.language.toUpperCase()} · ${people} · ${framing} · ${era}`;
+function purposeLabel(prompt: ComparisonPrompt, locale: string): string {
+  return locale === "zh-CN" ? prompt.purpose_zh : prompt.purpose;
 }
 
 function formatRunDate(value: string, locale: string): string {
@@ -114,6 +100,17 @@ function formatRunDate(value: string, locale: string): string {
       }).format(date);
 }
 
+function protocolLabel(
+  protocol: ComparisonSuite,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  return {
+    quick: t("Quick"),
+    standard: t("Standard"),
+    deep: t("Deep"),
+  }[protocol];
+}
+
 function runSummary(run: ComparisonRun): ComparisonRunSummary {
   const { cases, schema: _schema, ...summary } = run;
   return {
@@ -126,24 +123,147 @@ function runSummary(run: ComparisonRun): ComparisonRunSummary {
   };
 }
 
+function ResultGrid({
+  run,
+}: {
+  run: ComparisonRun;
+}) {
+  const { locale, t } = useI18n();
+  const columns = Math.max(
+    1,
+    ...run.cases.map((item) => item.variants.length),
+  );
+  const profileName = (
+    locale === "zh-CN"
+      ? run.profile?.native_label
+      : run.profile?.label
+  ) ?? categoryLabel(run.category, t);
+  const style = {
+    "--comparison-columns": columns,
+  } as CSSProperties;
+
+  return (
+    <div className="comparison-grid-scroll">
+      <div className="comparison-grid" style={style}>
+        {run.cases.flatMap((item, caseIndex) =>
+          item.variants.map((variant, variantIndex) => (
+            <figure
+              className="comparison-grid__cell"
+              data-state={variant.state}
+              key={`${item.id}:${variant.id}`}
+            >
+              {variant.image ? (
+                <a
+                  className="comparison-grid__image"
+                  href={variant.image.urls.image}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={t("Open {label} result", {
+                    label: variant.label,
+                  })}
+                >
+                  <img
+                    src={`${variant.image.urls.thumbnail}?max_side=1024&rev=${encodeURIComponent(variant.image.revision)}`}
+                    alt={variant.label}
+                    loading="lazy"
+                  />
+                </a>
+              ) : (
+                <div
+                  className="comparison-grid__pending"
+                  data-state={variant.state}
+                >
+                  {variant.state === "failed" || variant.state === "missing" ? (
+                    <CircleAlert size={24} aria-hidden="true" />
+                  ) : variant.state === "running" ? (
+                    <LoaderCircle className="spin" size={24} aria-hidden="true" />
+                  ) : (
+                    <ImageIcon size={24} aria-hidden="true" />
+                  )}
+                  <span>
+                    {variant.job?.error
+                      || (variant.state === "queued"
+                        ? t("Waiting for a slot")
+                        : stateLabel(variant.state, t))}
+                  </span>
+                </div>
+              )}
+
+              <figcaption className="comparison-grid__overlay">
+                <div className="comparison-grid__variant">
+                  <strong>{variant.label}</strong>
+                  <span data-state={variant.state}>
+                    {stateLabel(variant.state, t)}
+                  </span>
+                </div>
+                <div className="comparison-grid__explanation">
+                  <span className="comparison-grid__index">
+                    {String(caseIndex + 1).padStart(2, "0")}
+                    {" · "}
+                    {promptLabel(item.prompt, locale)}
+                    {item.trigger ? ` · ${item.trigger}` : ""}
+                  </span>
+                  <b>{purposeLabel(item.prompt, locale)}</b>
+                  <span>
+                    {variantIndex === 0
+                      ? (
+                        run.kind === "lora"
+                          ? t("Baseline · LoRA off")
+                          : t("Base checkpoint")
+                      )
+                      : t("Only the target changes")}
+                    {" · "}
+                    {profileName}
+                    {" · "}
+                    {protocolLabel(run.protocol ?? run.suite, t)}
+                  </span>
+                  <span>
+                    {item.sampler}/{item.scheduler}
+                    {" · "}
+                    {t("seed {seed}", { seed: item.seed })}
+                  </span>
+                  <details>
+                    <summary>{t("View prompt")}</summary>
+                    <p lang={item.prompt.language === "zh" ? "zh-CN" : "en"}>
+                      {item.prompt.prompt}
+                    </p>
+                    <small>
+                      {t("Fixed: effective prompt, seed, dimensions, steps and sampling")}
+                    </small>
+                  </details>
+                </div>
+              </figcaption>
+            </figure>
+          )),
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function CompareView({ onNotify }: CompareViewProps) {
   const { locale, t } = useI18n();
   const [options, setOptions] = useState<ComparisonOptions | null>(null);
   const [runs, setRuns] = useState<ComparisonRunSummary[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [run, setRun] = useState<ComparisonRun | null>(null);
+  const [preview, setPreview] = useState<ComparisonPlan | null>(null);
+  const [previewDraftKey, setPreviewDraftKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const [kind, setKind] = useState<ComparisonKind>("lora");
   const [baseModel, setBaseModel] = useState("");
   const [targetModel, setTargetModel] = useState("");
   const [targetLora, setTargetLora] = useState("");
-  const [suite, setSuite] = useState<ComparisonSuite>("quick");
+  const [protocol, setProtocol] = useState<ComparisonSuite>("quick");
   const [samplingProfile, setSamplingProfile] =
-    useState<ComparisonSamplingProfile>("fixed");
+    useState<ComparisonSamplingProfile>("canonical");
+  const [overrideSampling, setOverrideSampling] = useState(false);
   const [sampler, setSampler] = useState<Sampler>("euler");
   const [scheduler, setScheduler] = useState<Scheduler>("beta");
   const [size, setSize] = useState<1024 | 2048>(1024);
@@ -151,7 +271,6 @@ export function CompareView({ onNotify }: CompareViewProps) {
   const [includeSensitive, setIncludeSensitive] = useState(false);
   const [customStrength, setCustomStrength] = useState(false);
   const [strength, setStrength] = useState(1);
-  const [promptIds, setPromptIds] = useState<string[]>([]);
 
   const loadIndex = useCallback(
     async (signal?: AbortSignal) => {
@@ -173,8 +292,9 @@ export function CompareView({ onNotify }: CompareViewProps) {
     const controller = new AbortController();
     loadIndex(controller.signal)
       .catch((error) => {
-        if (controller.signal.aborted) return;
-        setLoadError(errorMessage(error, locale));
+        if (!controller.signal.aborted) {
+          setLoadError(errorMessage(error, locale));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -199,7 +319,10 @@ export function CompareView({ onNotify }: CompareViewProps) {
     setTargetLora((current) =>
       options.loras.some((target) => target.id === current)
         ? current
-        : (options.loras.find((target) => !target.sensitive)?.id
+        : (options.loras.find((target) =>
+            !target.sensitive
+            && target.evaluation.status !== "invalid"
+          )?.id
           ?? options.loras[0]?.id
           ?? ""),
     );
@@ -259,26 +382,95 @@ export function CompareView({ onNotify }: CompareViewProps) {
     () => options?.loras.find((target) => target.id === targetLora) ?? null,
     [options, targetLora],
   );
-  const visiblePrompts = useMemo(
-    () => options?.prompts.filter(
-      (prompt) => includeSensitive || !prompt.sensitive,
-    ) ?? [],
-    [includeSensitive, options],
+
+  const draft = useMemo<ComparisonSubmission | null>(() => {
+    if (
+      !options
+      || !baseModel
+      || (kind === "model" ? !targetModel : !targetLora)
+    ) {
+      return null;
+    }
+    return {
+      kind,
+      base_model: baseModel,
+      ...(kind === "model"
+        ? { target_model: targetModel }
+        : {
+            target_lora: targetLora,
+            ...(customStrength ? { strengths: [strength] } : {}),
+          }),
+      protocol,
+      sampling_profile: samplingProfile,
+      width: size,
+      height: size,
+      include_sensitive: includeSensitive,
+      ...(overrideSampling
+        ? { sampler, scheduler, steps }
+        : {}),
+    };
+  }, [
+    baseModel,
+    customStrength,
+    includeSensitive,
+    kind,
+    options,
+    overrideSampling,
+    protocol,
+    sampler,
+    samplingProfile,
+    scheduler,
+    size,
+    steps,
+    strength,
+    targetLora,
+    targetModel,
+  ]);
+  const draftKey = useMemo(
+    () => draft ? JSON.stringify(draft) : null,
+    [draft],
   );
+
+  useEffect(() => {
+    setPreview(null);
+    setPreviewDraftKey(null);
+    setPreviewError(null);
+    if (!draft || !draftKey) return;
+    const requestKey = draftKey;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setPreviewing(true);
+      api.previewComparison(draft, controller.signal)
+        .then((response) => {
+          if (!controller.signal.aborted) {
+            setPreview(response.preview);
+            setPreviewDraftKey(requestKey);
+          }
+        })
+        .catch((error) => {
+          if (!controller.signal.aborted) {
+            setPreviewError(errorMessage(error, locale));
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setPreviewing(false);
+        });
+    }, PREVIEW_DELAY_MS);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [draft, draftKey, locale]);
 
   const selectTargetLora = (value: string) => {
     setTargetLora(value);
     const target = options?.loras.find((item) => item.id === value);
-    if (target?.sensitive) setIncludeSensitive(true);
+    setIncludeSensitive(Boolean(target?.sensitive));
     if (target) setStrength(target.default_strength);
-  };
-
-  const togglePrompt = (promptId: string) => {
-    setPromptIds((current) =>
-      current.includes(promptId)
-        ? current.filter((id) => id !== promptId)
-        : [...current, promptId],
-    );
+    const protocols = target?.evaluation.profile?.protocols;
+    if (protocols && !protocols.includes(protocol)) {
+      setProtocol(protocols[0] ?? "quick");
+    }
   };
 
   const refreshIndex = async () => {
@@ -294,32 +486,18 @@ export function CompareView({ onNotify }: CompareViewProps) {
 
   const submit = async () => {
     if (
-      !options
-      || !baseModel
-      || (kind === "model" ? !targetModel : !targetLora)
+      !draft
+      || !draftKey
+      || previewDraftKey !== draftKey
+      || !preview?.fingerprint
     ) {
       return;
     }
     setSubmitting(true);
     try {
       const response = await api.createComparison({
-        kind,
-        base_model: baseModel,
-        ...(kind === "model"
-          ? { target_model: targetModel }
-          : {
-              target_lora: targetLora,
-              ...(customStrength ? { strengths: [strength] } : {}),
-            }),
-        suite,
-        sampling_profile: samplingProfile,
-        sampler,
-        scheduler,
-        width: size,
-        height: size,
-        steps,
-        include_sensitive: includeSensitive,
-        ...(promptIds.length ? { prompt_ids: promptIds } : {}),
+        ...draft,
+        preview_fingerprint: preview.fingerprint,
       });
       setRun(response.run);
       setSelectedRunId(response.run.id);
@@ -344,17 +522,18 @@ export function CompareView({ onNotify }: CompareViewProps) {
     }
   };
 
+  const profile = preview?.profile ?? selectedTarget?.evaluation.profile;
+  const supportedProtocols = profile?.protocols
+    ?? (kind === "model" ? (["quick", "standard", "deep"] as ComparisonSuite[]) : []);
   const canSubmit = Boolean(
-    options
-    && baseModel
-    && (kind === "model" ? targetModel : targetLora)
-    && Number.isInteger(steps)
-    && steps >= 1
-    && steps <= 100
+    draft
+    && preview?.fingerprint
+    && previewDraftKey === draftKey
+    && !previewError
+    && (!selectedTarget?.sensitive || includeSensitive)
     && (
       kind === "model"
-      || !selectedTarget?.sensitive
-      || includeSensitive
+      || selectedTarget?.evaluation.status !== "invalid"
     )
     && (
       kind === "model"
@@ -366,6 +545,10 @@ export function CompareView({ onNotify }: CompareViewProps) {
         && strength >= selectedTarget.min_strength
         && strength <= selectedTarget.max_strength
       )
+    )
+    && (
+      !overrideSampling
+      || (Number.isInteger(steps) && steps >= 1 && steps <= 100)
     ),
   );
 
@@ -395,7 +578,12 @@ export function CompareView({ onNotify }: CompareViewProps) {
                     type="button"
                     className={`segmented__option ${kind === value ? "is-active" : ""}`}
                     aria-pressed={kind === value}
-                    onClick={() => setKind(value)}
+                    onClick={() => {
+                      setKind(value);
+                      setIncludeSensitive(
+                        value === "lora" && Boolean(selectedTarget?.sensitive),
+                      );
+                    }}
                     key={value}
                   >
                     {value === "lora" ? t("LoRA") : t("Models")}
@@ -448,7 +636,13 @@ export function CompareView({ onNotify }: CompareViewProps) {
                   options={(options?.loras ?? []).map((target) => ({
                     value: target.id,
                     label: targetLabel(target, locale),
-                    hint: `${categoryLabel(target.category, t)} · ${target.collection_label}`,
+                    hint: `${
+                      categoryLabel(target.category, t)
+                    } · ${
+                      target.evaluation.profile?.[
+                        locale === "zh-CN" ? "native_label" : "label"
+                      ] ?? t("Unprofiled")
+                    }`,
                   }))}
                 />
                 {selectedTarget && (
@@ -465,19 +659,59 @@ export function CompareView({ onNotify }: CompareViewProps) {
                 <label>{t("Evaluation depth")}</label>
               </div>
               <div className="segmented comparison-planner__suite">
-                {(["quick", "standard"] as ComparisonSuite[]).map((value) => (
+                {(["quick", "standard", "deep"] as ComparisonSuite[]).map((value) => (
                   <button
                     type="button"
-                    className={`segmented__option ${suite === value ? "is-active" : ""}`}
-                    aria-pressed={suite === value}
-                    onClick={() => setSuite(value)}
+                    className={`segmented__option ${protocol === value ? "is-active" : ""}`}
+                    aria-pressed={protocol === value}
+                    disabled={!supportedProtocols.includes(value)}
+                    onClick={() => setProtocol(value)}
                     key={value}
                   >
-                    {value === "quick" ? t("Quick") : t("Standard")}
-                    <small>{value === "quick" ? "4" : "8"}</small>
+                    {protocolLabel(value, t)}
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div
+              className="comparison-profile"
+              data-status={selectedTarget?.evaluation.status}
+            >
+              {previewing ? (
+                <span>
+                  <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                  {t("Building evaluation plan…")}
+                </span>
+              ) : preview ? (
+                <>
+                  <strong>
+                    {locale === "zh-CN"
+                      ? preview.profile?.native_label
+                      : preview.profile?.label}
+                  </strong>
+                  <span>
+                    {preview.cases.length} {t("scenarios")}
+                    {" · "}
+                    {preview.render_count} {t("renders")}
+                    {" · "}
+                    {((preview.pixel_count ?? 0) / 1_000_000).toFixed(1)} MP
+                  </span>
+                  <small>
+                    {t("Coverage")}: {
+                      Object.entries(preview.coverage?.axes ?? {})
+                        .filter(([, values]) => values.length > 1)
+                        .map(([axis, values]) => `${axis} ${values.length}`)
+                        .join(" · ")
+                    }
+                  </small>
+                </>
+              ) : previewError ? (
+                <>
+                  <strong>{t("Evaluation plan unavailable")}</strong>
+                  <small>{previewError}</small>
+                </>
+              ) : null}
             </div>
 
             <details className="comparison-advanced">
@@ -493,74 +727,88 @@ export function CompareView({ onNotify }: CompareViewProps) {
                   <Select
                     id="comparison-sampling"
                     value={samplingProfile}
-                    onChange={(value) =>
-                      setSamplingProfile(value as ComparisonSamplingProfile)
-                    }
+                    onChange={(value) => {
+                      const next = value as ComparisonSamplingProfile;
+                      setSamplingProfile(next);
+                      if (next === "robustness") {
+                        setOverrideSampling(false);
+                      }
+                    }}
                     options={[
-                      { value: "fixed", label: t("Fixed pair") },
-                      { value: "varied", label: t("Four varied pairs") },
+                      { value: "canonical", label: t("Canonical profile") },
+                      { value: "robustness", label: t("Sampling robustness") },
                     ]}
                   />
                 </div>
-                {samplingProfile === "fixed" && (
-                  <div className="comparison-advanced__pair">
-                    <div className="field">
-                      <div className="field__label-row">
-                        <label htmlFor="comparison-sampler">{t("Sampler")}</label>
-                      </div>
-                      <Select
-                        id="comparison-sampler"
-                        value={sampler}
-                        onChange={(value) => setSampler(value as Sampler)}
-                        options={(["euler", "er_sde", "euler_ancestral", "heunpp2"] as Sampler[])
-                          .map((value) => ({ value, label: value }))}
-                      />
-                    </div>
-                    <div className="field">
-                      <div className="field__label-row">
-                        <label htmlFor="comparison-scheduler">{t("Scheduler")}</label>
-                      </div>
-                      <Select
-                        id="comparison-scheduler"
-                        value={scheduler}
-                        onChange={(value) => setScheduler(value as Scheduler)}
-                        options={(["beta", "simple", "normal", "sgm_uniform"] as Scheduler[])
-                          .map((value) => ({ value, label: value }))}
-                      />
-                    </div>
-                  </div>
-                )}
-                <div className="comparison-advanced__pair">
-                  <div className="field">
-                    <div className="field__label-row">
-                      <label>{t("Image size")}</label>
-                    </div>
-                    <div className="segmented">
-                      {([1024, 2048] as const).map((value) => (
-                        <button
-                          type="button"
-                          className={`segmented__option ${size === value ? "is-active" : ""}`}
-                          aria-pressed={size === value}
-                          onClick={() => setSize(value)}
-                          key={value}
-                        >
-                          {value}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="field">
-                    <div className="field__label-row">
-                      <label htmlFor="comparison-steps">{t("Steps")}</label>
-                    </div>
+                {samplingProfile === "canonical" && (
+                  <label className="field__switch">
                     <input
-                      id="comparison-steps"
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={steps}
-                      onChange={(event) => setSteps(Number(event.target.value))}
+                      type="checkbox"
+                      checked={overrideSampling}
+                      onChange={(event) => setOverrideSampling(event.target.checked)}
                     />
+                    <span>{t("Override profile sampling")}</span>
+                  </label>
+                )}
+                {samplingProfile === "canonical" && overrideSampling && (
+                  <>
+                    <div className="comparison-advanced__pair">
+                      <div className="field">
+                        <div className="field__label-row">
+                          <label htmlFor="comparison-sampler">{t("Sampler")}</label>
+                        </div>
+                        <Select
+                          id="comparison-sampler"
+                          value={sampler}
+                          onChange={(value) => setSampler(value as Sampler)}
+                          options={(["euler", "er_sde", "euler_ancestral", "heunpp2"] as Sampler[])
+                            .map((value) => ({ value, label: value }))}
+                        />
+                      </div>
+                      <div className="field">
+                        <div className="field__label-row">
+                          <label htmlFor="comparison-scheduler">{t("Scheduler")}</label>
+                        </div>
+                        <Select
+                          id="comparison-scheduler"
+                          value={scheduler}
+                          onChange={(value) => setScheduler(value as Scheduler)}
+                          options={(["beta", "simple", "normal", "sgm_uniform"] as Scheduler[])
+                            .map((value) => ({ value, label: value }))}
+                        />
+                      </div>
+                    </div>
+                    <div className="field">
+                      <div className="field__label-row">
+                        <label htmlFor="comparison-steps">{t("Steps")}</label>
+                      </div>
+                      <input
+                        id="comparison-steps"
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={steps}
+                        onChange={(event) => setSteps(Number(event.target.value))}
+                      />
+                    </div>
+                  </>
+                )}
+                <div className="field">
+                  <div className="field__label-row">
+                    <label>{t("Image size")}</label>
+                  </div>
+                  <div className="segmented">
+                    {([1024, 2048] as const).map((value) => (
+                      <button
+                        type="button"
+                        className={`segmented__option ${size === value ? "is-active" : ""}`}
+                        aria-pressed={size === value}
+                        onClick={() => setSize(value)}
+                        key={value}
+                      >
+                        {value}
+                      </button>
+                    ))}
                   </div>
                 </div>
                 {kind === "lora" && selectedTarget && (
@@ -584,75 +832,29 @@ export function CompareView({ onNotify }: CompareViewProps) {
                         onChange={(event) => setStrength(Number(event.target.value))}
                       />
                     )}
-                    {!customStrength && (
-                      <p className="field__hint">
-                        {selectedTarget.category.endsWith("control")
-                          ? t("Uses the published low and high strengths.")
-                          : t("Uses the published default strength {strength}.", {
-                              strength: selectedTarget.default_strength,
-                            })}
-                      </p>
-                    )}
                   </div>
                 )}
-                <label className="field__switch">
-                  <input
-                    type="checkbox"
-                    checked={includeSensitive}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      if (selectedTarget?.sensitive && !checked) return;
-                      setIncludeSensitive(checked);
-                      if (!checked) {
-                        setPromptIds((current) => current.filter((id) =>
-                          !options?.prompts.find((prompt) => prompt.id === id)?.sensitive
-                        ));
-                      }
-                    }}
-                  />
-                  <span>{t("Include clinical adult evaluations")}</span>
-                </label>
-                <details className="comparison-prompts">
-                  <summary>
-                    {t("Prompt templates")}
-                    <span>
-                      {promptIds.length
-                        ? t("{count} selected", { count: promptIds.length })
-                        : t("Automatic")}
-                    </span>
-                  </summary>
-                  <div className="comparison-prompts__list">
-                    {visiblePrompts.map((prompt) => (
-                      <label key={prompt.id}>
-                        <input
-                          type="checkbox"
-                          checked={promptIds.includes(prompt.id)}
-                          onChange={() => togglePrompt(prompt.id)}
-                        />
-                        <span>
-                          <strong>{promptLabel(prompt, locale)}</strong>
-                          <small>{promptMeta(prompt, t)}</small>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  {promptIds.length > 0 && (
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setPromptIds([])}
-                    >
-                      {t("Use automatic suite")}
-                    </button>
-                  )}
-                </details>
+                {(profile?.supports_sensitive || selectedTarget?.sensitive) && (
+                  <label className="field__switch">
+                    <input
+                      type="checkbox"
+                      checked={includeSensitive}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        if (selectedTarget?.sensitive && !checked) return;
+                        setIncludeSensitive(checked);
+                      }}
+                    />
+                    <span>{t("Include clinical adult evaluations")}</span>
+                  </label>
+                )}
               </div>
             </details>
           </div>
 
           <footer className="comparison-planner__footer">
             <p>
-              {t("Same seed and settings within every pair. WebP results are kept locally.")}
+              {t("Same effective prompt and settings within every pair.")}
             </p>
             <button
               type="button"
@@ -703,7 +905,9 @@ export function CompareView({ onNotify }: CompareViewProps) {
                   <span>
                     <strong>{item.name}</strong>
                     <small>
-                      {formatRunDate(item.created_at, locale)} · {item.progress.completed}/{item.progress.total}
+                      {formatRunDate(item.created_at, locale)}
+                      {" · "}
+                      {item.progress.completed}/{item.progress.total}
                     </small>
                   </span>
                   <i data-state={item.progress.state}>
@@ -744,110 +948,11 @@ export function CompareView({ onNotify }: CompareViewProps) {
             </span>
             <h2>{t("A controlled comparison starts here")}</h2>
             <p>
-              {t("Choose one target. The service prepares paired prompts and keeps every other variable fixed.")}
+              {t("Choose one target. The service builds a profile-driven evaluation plan.")}
             </p>
           </div>
         ) : (
-          <>
-            <header className="comparison-results__head">
-              <div>
-                <p className="eyebrow">
-                  {categoryLabel(run.category, t)} · {run.suite === "quick" ? t("Quick") : t("Standard")}
-                </p>
-                <h2>{run.name}</h2>
-                <p>
-                  {run.width}×{run.height} · {run.steps} {t("steps")} · {run.sampling_profile === "varied" ? t("Four varied pairs") : t("Fixed pair")}
-                </p>
-              </div>
-              <div
-                className="comparison-progress"
-                data-state={run.progress.state}
-                role="status"
-              >
-                <strong>{run.progress.completed}/{run.progress.total}</strong>
-                <span>{stateLabel(run.progress.state, t)}</span>
-              </div>
-            </header>
-
-            <div className="comparison-results__cases">
-              {run.cases.map((item, index) => (
-                <section className="comparison-case" key={item.id}>
-                  <header className="comparison-case__head">
-                    <span>{String(index + 1).padStart(2, "0")}</span>
-                    <div>
-                      <h3>{promptLabel(item.prompt, locale)}</h3>
-                      <p>
-                        {promptMeta(item.prompt, t)}
-                      </p>
-                    </div>
-                    <code>
-                      {item.sampler} / {item.scheduler} · {t("seed {seed}", { seed: item.seed })}
-                    </code>
-                  </header>
-                  <details className="comparison-case__prompt">
-                    <summary>{t("View prompt")}</summary>
-                    <p lang={item.prompt.language === "zh" ? "zh-CN" : "en"}>
-                      {item.prompt.prompt}
-                    </p>
-                  </details>
-                  <div
-                    className="comparison-case__variants"
-                    data-variants={item.variants.length}
-                  >
-                    {item.variants.map((variant) => (
-                      <article className="comparison-variant" key={variant.id}>
-                        <header>
-                          <div>
-                            <strong>{variant.label}</strong>
-                            <small>{variant.model}</small>
-                          </div>
-                          <span data-state={variant.state}>
-                            {stateLabel(variant.state, t)}
-                          </span>
-                        </header>
-                        {variant.image ? (
-                          <a
-                            className="comparison-variant__image"
-                            href={variant.image.urls.image}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={t("Open {label} result", {
-                              label: variant.label,
-                            })}
-                          >
-                            <img
-                              src={`${variant.image.urls.thumbnail}?max_side=1024&rev=${encodeURIComponent(variant.image.revision)}`}
-                              alt={variant.label}
-                              loading="lazy"
-                            />
-                          </a>
-                        ) : (
-                          <div
-                            className="comparison-variant__pending"
-                            data-state={variant.state}
-                          >
-                            {variant.state === "failed" || variant.state === "missing" ? (
-                              <CircleAlert size={22} aria-hidden="true" />
-                            ) : variant.state === "running" ? (
-                              <LoaderCircle className="spin" size={22} aria-hidden="true" />
-                            ) : (
-                              <ImageIcon size={22} aria-hidden="true" />
-                            )}
-                            <span>
-                              {variant.job?.error
-                                || (variant.state === "queued"
-                                  ? t("Waiting for a slot")
-                                  : stateLabel(variant.state, t))}
-                            </span>
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          </>
+          <ResultGrid run={run} />
         )}
       </section>
     </div>

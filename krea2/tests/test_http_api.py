@@ -1375,16 +1375,37 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
     ):
         host, port = server.address
         base = f"http://{host}:{port}"
+        request = {
+            "kind": "model",
+            "target_model": "target.safetensors",
+            "protocol": "quick",
+            "sampling_profile": "robustness",
+        }
+        code, content_type, body = _request(
+            base,
+            "/v1/comparisons/preview",
+            method="POST",
+            data=json.dumps(request).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert (code, content_type) == (
+            HTTPStatus.OK,
+            "application/json",
+        )
+        preview = json.loads(body)["preview"]
+        assert preview["profile"]["id"] == "model.general@1"
+        assert preview["protocol"] == "quick"
+        assert preview["render_count"] == 8
+        assert preview["coverage"]["pair_count"] > 0
+
         code, content_type, body = _request(
             base,
             "/v1/comparisons",
             method="POST",
             data=json.dumps(
                 {
-                    "kind": "model",
-                    "target_model": "target.safetensors",
-                    "suite": "quick",
-                    "sampling_profile": "varied",
+                    **request,
+                    "preview_fingerprint": preview["fingerprint"],
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},
@@ -1395,6 +1416,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "application/json",
         )
         run = json.loads(body)["run"]
+        assert run["fingerprint"] == preview["fingerprint"]
         assert run["progress"] == {
             "state": "queued",
             "completed": 0,

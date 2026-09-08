@@ -57,6 +57,16 @@ INDEPENDENT_CHARACTER_METADATA_PATH = (
     / "independent-characters"
     / ".krea2-metadata.json"
 )
+LORA_EVALUATION_PATHS = tuple(
+    ROOT / "lora-catalog" / directory / ".krea2-evaluation.json"
+    for directory in (
+        "characters",
+        "human-controls",
+        "image-controls",
+        "independent-characters",
+        "styles",
+    )
+)
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 VM01_DEPLOY = (ROOT / "infra" / "deploy-vm01.ps1").read_text()
@@ -636,6 +646,35 @@ class RaidContractTests(unittest.TestCase):
             "lora-catalog/independent-characters/.krea2-metadata.json",
             MODEL_MANIFEST,
         )
+
+    def test_lora_evaluation_contracts_are_complete_and_installed(self):
+        expected = {
+            "characters": ("girlslike", 0),
+            "human-controls": ("human-controls", 27),
+            "image-controls": ("image-controls", 7),
+            "independent-characters": ("independent-characters", 0),
+            "styles": ("styles", 10),
+        }
+
+        for path in LORA_EVALUATION_PATHS:
+            payload = json.loads(path.read_text())
+            directory = path.parent.name
+            collection, count = expected[directory]
+            self.assertEqual(payload["schema"], 1)
+            self.assertEqual(payload["collection"], collection)
+            self.assertEqual(len(payload["items"]), count)
+            self.assertEqual(
+                len({item["id"] for item in payload["items"]}),
+                count,
+            )
+            if not payload["items"]:
+                self.assertIn("profile", payload["defaults"])
+            source = (
+                f"lora-catalog/{directory}/.krea2-evaluation.json"
+            )
+            destination = f"loras/{directory}/.krea2-evaluation.json"
+            self.assertIn(f"source: {source}", MODEL_MANIFEST)
+            self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
 
     def test_model_downloads_are_resumable_verified_and_atomic(self):
         self.assertIn("ansible.builtin.include_tasks: download-model.yml", MODEL_TASKS)

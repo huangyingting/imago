@@ -40,6 +40,7 @@ from .comparisons import (
     comparison_options,
     comparison_summary,
     plan_comparison,
+    preview_comparison,
 )
 from .events import (
     Event,
@@ -2170,6 +2171,7 @@ class HttpApiServer:
                     return
                 raw = json.dumps(
                     body,
+                    allow_nan=False,
                     ensure_ascii=False,
                     separators=(",", ":"),
                 ).encode()
@@ -3230,6 +3232,11 @@ class HttpApiServer:
                     and submitted_jobs is not None
                     and job_config is not None
                 )
+                is_comparison_preview = (
+                    target.path == "/v1/comparisons/preview"
+                    and submitted_jobs is not None
+                    and job_config is not None
+                )
                 is_description = (
                     target.path == "/v1/images/describe"
                     and image_describer is not None
@@ -3247,6 +3254,7 @@ class HttpApiServer:
                     or is_archive
                     or is_recipes
                     or is_comparisons
+                    or is_comparison_preview
                 ):
                     self._method_not_allowed()
                     return
@@ -3441,6 +3449,22 @@ class HttpApiServer:
                     self._json(
                         HTTPStatus.CREATED,
                         {"recipe": recipe.as_json()},
+                    )
+                    return
+                if is_comparison_preview:
+                    try:
+                        with api._defaults_lock:
+                            preview = preview_comparison(payload, job_config)
+                    except (InvalidComparisonRequest, InvalidJobRequest) as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_comparison",
+                            str(exc),
+                        )
+                        return
+                    self._json(
+                        HTTPStatus.OK,
+                        {"preview": preview},
                     )
                     return
                 if is_comparisons:

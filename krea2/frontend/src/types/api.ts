@@ -517,8 +517,8 @@ export type ComparisonCategory =
   | "human-control"
   | "image-control"
   | "other";
-export type ComparisonSuite = "quick" | "standard";
-export type ComparisonSamplingProfile = "fixed" | "varied";
+export type ComparisonSuite = "quick" | "standard" | "deep";
+export type ComparisonSamplingProfile = "canonical" | "robustness";
 export type ComparisonRunState = JobState | "missing";
 
 export interface ComparisonPrompt {
@@ -533,6 +533,50 @@ export interface ComparisonPrompt {
   era: "ancient" | "early-modern" | "contemporary";
   wardrobe: "clothed" | "nude";
   sensitive: boolean;
+  blueprint: string;
+  components: Record<string, string>;
+  attributes: Record<string, string>;
+  purpose: string;
+  purpose_zh: string;
+  checks: string[];
+}
+
+export interface ComparisonEvaluationProfile {
+  id: string;
+  label: string;
+  native_label: string;
+  category: string;
+  effect_mode: string;
+  protocols: ComparisonSuite[];
+  supports_sensitive: boolean;
+  target_metrics: string[];
+  invariants: string[];
+  artifact_checks: string[];
+  canonical_sampling: {
+    sampler: Sampler;
+    scheduler: Scheduler;
+    steps: number;
+  };
+}
+
+export interface ComparisonEvaluationContract {
+  status: "profiled" | "unprofiled" | "invalid";
+  error?: string;
+  profile?: ComparisonEvaluationProfile;
+  effect_mode?: string;
+  trigger_strategy?: string;
+  strength_protocol?: string;
+  target_axis?: string | null;
+  polarity?: Record<string, string>;
+  prompt_contract?: {
+    required_concepts?: Array<Partial<Record<"en" | "zh", string>>>;
+  };
+  applicability?: Record<string, unknown>;
+  sampling?: Partial<{
+    sampler: Sampler;
+    scheduler: Scheduler;
+    steps: number;
+  }>;
 }
 
 export interface ComparisonLoraTarget {
@@ -552,6 +596,8 @@ export interface ComparisonLoraTarget {
   trigger_words: string[];
   trigger_policy: "optional" | "required_one";
   sensitive: boolean;
+  source_sha256?: string;
+  evaluation: ComparisonEvaluationContract;
   translations?: Record<
     string,
     {
@@ -575,7 +621,7 @@ export interface ComparisonVariant {
   label: string;
   model: string;
   loras: LoraSelection[];
-  job_id: string;
+  job_id: string | null;
   state: ComparisonRunState;
   job: Job | null;
   image: ImageRecord | null;
@@ -584,6 +630,11 @@ export interface ComparisonVariant {
 export interface ComparisonCase {
   id: string;
   prompt: ComparisonPrompt;
+  purpose?: string;
+  purpose_zh?: string;
+  checks?: string[];
+  coverage_reason?: string[];
+  trigger?: string | null;
   seed: number | string;
   sampler: Sampler;
   scheduler: Scheduler;
@@ -596,6 +647,16 @@ export interface ComparisonRunSummary {
   kind: ComparisonKind;
   category: ComparisonCategory;
   suite: ComparisonSuite;
+  protocol?: ComparisonSuite;
+  catalog_version?: string;
+  profile?: ComparisonEvaluationProfile;
+  effect_mode?: string;
+  coverage?: {
+    axes: Record<string, string[]>;
+    pair_count: number;
+    reasons: Record<string, string[]>;
+  };
+  fingerprint?: string;
   base_model: string;
   target_model: string | null;
   target_lora: ComparisonLoraTarget | null;
@@ -604,6 +665,8 @@ export interface ComparisonRunSummary {
   width: number;
   height: number;
   steps: number;
+  render_count?: number;
+  pixel_count?: number;
   created_at: string;
   case_count: number;
   job_count: number;
@@ -616,19 +679,38 @@ export interface ComparisonRun
   cases: ComparisonCase[];
 }
 
+export interface ComparisonPlanVariant
+  extends Omit<ComparisonVariant, "state" | "job" | "image"> {}
+
+export interface ComparisonPlanCase
+  extends Omit<ComparisonCase, "variants"> {
+  variants: ComparisonPlanVariant[];
+}
+
+export interface ComparisonPlan
+  extends Omit<ComparisonRun, "progress" | "cases"> {
+  fingerprint: string;
+  cases: ComparisonPlanCase[];
+}
+
 export interface ComparisonOptions {
   models: string[];
   default_model: string;
   loras: ComparisonLoraTarget[];
-  prompts: ComparisonPrompt[];
-  suites: Array<{
+  catalog_version: string;
+  scenarios: ComparisonPrompt[];
+  profiles: ComparisonEvaluationProfile[];
+  protocols: Array<{
     id: ComparisonSuite;
     label: string;
+    native_label?: string;
     description: string;
+    budget?: number;
   }>;
   sampling_profiles: Array<{
     id: ComparisonSamplingProfile;
     label: string;
+    native_label?: string;
     description: string;
   }>;
 }
@@ -642,14 +724,18 @@ export interface ComparisonRunResponse {
   run: ComparisonRun;
 }
 
+export interface ComparisonPreviewResponse {
+  preview: ComparisonPlan;
+}
+
 export interface ComparisonSubmission {
   name?: string;
   kind: ComparisonKind;
   base_model: string;
   target_model?: string;
   target_lora?: string;
-  suite: ComparisonSuite;
-  prompt_ids?: string[];
+  protocol: ComparisonSuite;
+  scenario_ids?: string[];
   include_sensitive?: boolean;
   strengths?: number[];
   sampling_profile?: ComparisonSamplingProfile;
@@ -658,4 +744,5 @@ export interface ComparisonSubmission {
   width?: number;
   height?: number;
   steps?: number;
+  preview_fingerprint?: string;
 }
