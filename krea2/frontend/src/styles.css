@@ -4322,6 +4322,14 @@ textarea {
   border-radius: var(--radius-sm);
 }
 
+.image-detail__navigation-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 .image-detail__nav-button {
   display: grid;
   width: 36px;
@@ -4549,17 +4557,9 @@ textarea {
   overflow: hidden;
 }
 
-.image-detail__control-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
 .image-detail__close {
-  min-width: 84px;
-  min-height: 38px;
+  min-width: 78px;
+  min-height: 34px;
   flex: none;
 }
 

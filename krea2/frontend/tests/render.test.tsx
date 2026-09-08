@@ -199,13 +199,31 @@ describe("ImageDetailDrawer", () => {
     expect(html).not.toContain("/v1/images/abc123/file");
   });
 
-  it("omits browsing controls when no neighbours exist", () => {
+  it("keeps Close with disabled browsing controls when no neighbours exist", () => {
     const html = drawerHtml();
 
-    expect(html).not.toContain("image-detail__navigation");
-    expect(html).not.toContain("image-detail__nav-button");
+    expect(html).toContain("image-detail__navigation");
+    expect(html).toContain("image-detail__nav-button");
+    expect(html).toContain('aria-label="Close image detail"');
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("viewer__count");
+
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const navigation = host.querySelector(".image-detail__navigation");
+    expect(
+      navigation?.querySelector<HTMLButtonElement>(
+        '[aria-label="Previous image"]',
+      )?.disabled,
+    ).toBe(true);
+    expect(
+      navigation?.querySelector<HTMLButtonElement>(
+        '[aria-label="Next image"]',
+      )?.disabled,
+    ).toBe(true);
+    expect(
+      navigation?.querySelector('[aria-label="Close image detail"]'),
+    ).not.toBeNull();
   });
 
   it("keeps identity and controls in the compact information panel", () => {
@@ -257,14 +275,14 @@ describe("ImageDetailDrawer", () => {
     );
     expect(controls).toContain('aria-label="Previous image"');
     expect(controls).toContain('aria-label="Next image"');
-    expect(
-      controls.indexOf('aria-label="Close image detail"'),
-    ).toBeLessThan(controls.indexOf('class="image-detail__navigation"'));
     const host = document.createElement("div");
     host.innerHTML = html;
     const footer = host.querySelector(".image-detail__controls");
     const close = footer?.querySelector('[aria-label="Close image detail"]');
     expect(close?.closest(".image-detail__tools")).toBeNull();
+    expect(close?.closest(".image-detail__navigation")).toBe(
+      footer?.querySelector(".image-detail__navigation"),
+    );
     expect(footer?.lastElementChild).toBe(
       footer?.querySelector(".image-detail__navigation"),
     );
