@@ -356,7 +356,7 @@ const ResultGrid = memo(function ResultGrid({
                           )
                         }
                       >
-                        <Info size={14} aria-hidden="true" />
+                        <Info size={18} aria-hidden="true" />
                       </button>
                     </Tooltip>
                     {openDetails === `${item.id}:${variant.id}` && (
