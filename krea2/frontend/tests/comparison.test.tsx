@@ -818,6 +818,29 @@ describe("CompareView", () => {
       "Only the target changes",
     );
 
+    const results = harness.container.querySelector<HTMLElement>(
+      ".comparison__results",
+    )!;
+    Object.defineProperties(results, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 2_000 },
+    });
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Close comparison sidebar"]',
+      )?.click();
+    });
+    const wheel = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 120,
+    });
+    await harness.act(() => {
+      result?.dispatchEvent(wheel);
+    });
+    expect(results.scrollTop).toBe(120);
+    expect(wheel.defaultPrevented).toBe(true);
+
     await harness.act(async () => {
       result?.click();
     });

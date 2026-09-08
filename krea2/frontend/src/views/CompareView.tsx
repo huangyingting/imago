@@ -340,6 +340,7 @@ export function CompareView({
   const [runActionError, setRunActionError] = useState<string | null>(null);
   const [runBusy, setRunBusy] = useState(false);
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
   const restoreSidebarFocusRef = useRef(false);
   const runMenuRef = useRef<HTMLDivElement>(null);
   const runMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -409,6 +410,32 @@ export function CompareView({
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [runMenuOpen]);
+
+  useEffect(() => {
+    const results = resultsRef.current;
+    if (!results) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0) return;
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? results.clientHeight
+          : 1;
+      const maximum = Math.max(
+        0,
+        results.scrollHeight - results.clientHeight,
+      );
+      const next = Math.max(
+        0,
+        Math.min(maximum, results.scrollTop + event.deltaY * unit),
+      );
+      if (next === results.scrollTop) return;
+      results.scrollTop = next;
+      event.preventDefault();
+    };
+    results.addEventListener("wheel", handleWheel, { passive: false });
+    return () => results.removeEventListener("wheel", handleWheel);
+  }, []);
 
   useEffect(() => {
     if (!focus) return;
@@ -1618,6 +1645,7 @@ export function CompareView({
       )}
 
       <section
+        ref={resultsRef}
         className="comparison__results"
         data-scroll-region="results"
       >

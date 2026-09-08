@@ -331,6 +331,16 @@ textarea {
   min-height: 100vh;
 }
 
+.app-shell--compare {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-shell--compare .topbar {
+  flex: none;
+}
+
 /* One bar holds navigation, service health, and the queue handle so nothing
    floats over the canvas. */
 .topbar {
@@ -5535,8 +5545,8 @@ textarea {
 
 .main-content--compare {
   display: flex;
-  flex: 1;
-  height: calc(100dvh - var(--topbar-h));
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
   padding: 0;
   overflow: hidden;
@@ -6138,7 +6148,7 @@ textarea {
   background: #08090a;
   border: 0;
   border-radius: 0;
-  cursor: zoom-in;
+  cursor: pointer;
 }
 
 .comparison-grid__image:focus-visible {
