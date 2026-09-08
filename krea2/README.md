@@ -578,8 +578,9 @@ tests do not.
 
 Frontend sources live under `frontend/`; Vite writes the production bundle to
 `src/krea2pipe/web/`. Commit both source changes and the rebuilt bundle so the
-Python wheel and systemd installer do not require Node.js. Webfont subsets are
-vendored under `frontend/src/fonts/` and emitted into `assets/`; no CDN or
+Python wheel and systemd installer do not require Node.js. Inter and Space Mono
+subsets are vendored under `frontend/src/fonts/`; Noto Sans SC is pinned as a
+frontend dependency. Vite emits every webfont into `assets/`, so no CDN or
 external font request is ever made.
 
 ---
