@@ -949,10 +949,12 @@ describe("CompareView", () => {
       await Promise.resolve();
     });
     expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
-    expect(harness.container.querySelector(".comparison-sidebar")).toBeNull();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Open comparison sidebar",
-    );
+    expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
+    expect(
+      harness.container.querySelector(
+        'button[aria-label="Close comparison sidebar"]',
+      )?.getAttribute("aria-expanded"),
+    ).toBe("true");
     harness.unmount();
   });
 
