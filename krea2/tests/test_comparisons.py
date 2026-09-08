@@ -23,6 +23,7 @@ from krea2pipe.evaluations import (
     InvalidEvaluationPlan,
     compile_scenario,
     load_evaluation_contracts,
+    scenario_json,
     select_scenarios,
 )
 from krea2pipe.workflow import (
@@ -254,6 +255,54 @@ def test_specialized_adult_profiles_target_the_visible_purpose():
         "adult-female-rear-close-zh",
         "adult-couple-anal-rear-en",
     )
+    flaccid_profile = PROFILES["human.male-arousal-state@1"]
+    flaccid_quick, _coverage = select_scenarios(
+        flaccid_profile,
+        "quick",
+        include_sensitive=True,
+    )
+    assert [
+        scenario.components["subject"]
+        for scenario in flaccid_quick
+    ] == [
+        "subject.man-32-cn",
+        "subject.man-32-cn",
+    ]
+    assert all(
+        "erect penis" not in compile_scenario(scenario)
+        for scenario in flaccid_quick
+    )
+    genital_color_quick, _coverage = select_scenarios(
+        PROFILES["human.genital-color@1"],
+        "quick",
+        include_sensitive=True,
+    )
+    assert [
+        scenario.components["subject"]
+        for scenario in genital_color_quick
+    ] == [
+        "subject.woman-30-cn",
+        "subject.man-32-cn",
+    ]
+    female_body = PROFILES["human.female-body-proportion@1"]
+    assert all(
+        SCENARIOS[scenario_id].components["subject"] != "subject.man-32-cn"
+        for scenario_id in female_body.scenario_ids
+    )
+    assert all(
+        SCENARIOS[scenario_id].components["camera"]
+        in {
+            "camera.full-body-front",
+            "camera.full-body-three-quarter",
+            "camera.low-full-body",
+        }
+        for scenario_id in female_body.scenario_ids
+    )
+    assert all(
+        SCENARIOS[scenario_id].components["wardrobe"]
+        == "wardrobe.adult-nude"
+        for scenario_id in PROFILES["human.female-genital@1"].scenario_ids
+    )
     assert PROFILES["style.adult-bondage@1"].scenario_ids[0] == (
         "adult-bondage-gag-en"
     )
@@ -274,6 +323,62 @@ def test_provisioned_evaluation_sidecars_reference_supported_profiles():
                 assert profile_id in PROFILES, (
                     f"{sidecar} references unknown profile {profile_id}"
                 )
+
+
+def test_provisioned_anatomy_controls_use_target_specific_profiles():
+    sidecar = (
+        Path(__file__).resolve().parents[2]
+        / "worker-provisioning"
+        / "lora-catalog"
+        / "human-controls"
+        / ".krea2-evaluation.json"
+    )
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    contracts = {
+        contract["id"]: contract
+        for contract in payload["items"]
+    }
+    expected_profiles = {
+        "anal-helper": "human.anal-anatomy@1",
+        "gaping-anus": "human.anal-anatomy@1",
+        "areola-size": "human.breast-anatomy@1",
+        "chest-volume": "human.breast-anatomy@1",
+        "protruding-nipples": "human.breast-anatomy@1",
+        "real-fake-breast": "human.breast-anatomy@1",
+        "genital-color": "human.genital-color@1",
+        "labia-minora": "human.female-genital@1",
+        "mons-pubis": "human.female-genital@1",
+        "pubic-hair": "human.female-genital@1",
+        "hip-volume": "human.female-body-proportion@1",
+        "thigh-gap": "human.female-body-proportion@1",
+        "flaccid-erection": "human.male-arousal-state@1",
+        "penis-girth": "human.male-genital@1",
+        "penis-length": "human.male-genital@1",
+        "penis-size": "human.male-genital@1",
+    }
+    assert {
+        item_id: contracts[item_id]["profile"]
+        for item_id in expected_profiles
+    } == expected_profiles
+    assert all(
+        contracts[item_id].get("prompt_contract", {}).get(
+            "required_concepts"
+        )
+        for item_id in expected_profiles
+    )
+    breast_concepts = contracts["real-fake-breast"][
+        "prompt_contract"
+    ]["required_concepts"]
+    breast_concept = breast_concepts[0]["en"]
+    assert "natural" not in breast_concept
+    assert "front and side" not in breast_concept
+    for scenario_id in PROFILES["human.breast-anatomy@1"].scenario_ids:
+        prompt = scenario_json(
+            SCENARIOS[scenario_id],
+            required_concepts=breast_concepts,
+        )["prompt"]
+        assert "natural breast" not in prompt
+        assert "乳房形态自然" not in prompt
 
 
 def test_model_plan_pairs_every_generation_variable(tmp_path):

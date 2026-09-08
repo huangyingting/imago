@@ -634,6 +634,10 @@ class RaidContractTests(unittest.TestCase):
             "Install verified LoRA catalog files",
             MODEL_TASKS,
         )
+        self.assertIn(
+            "!= '.krea2-evaluation.json'",
+            MODEL_TASKS,
+        )
         self.assertLess(
             MODEL_TASKS.index("Install pinned ComfyUI model assets"),
             MODEL_TASKS.index("Install verified LoRA catalog files"),
@@ -675,6 +679,23 @@ class RaidContractTests(unittest.TestCase):
             destination = f"loras/{directory}/.krea2-evaluation.json"
             self.assertIn(f"source: {source}", MODEL_MANIFEST)
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
+        self.assertIn(
+            "Install application-compatible LoRA evaluation contracts",
+            KREA2PIPE_TASKS,
+        )
+        self.assertIn(
+            "== '.krea2-evaluation.json'",
+            KREA2PIPE_TASKS,
+        )
+        self.assertIn("remote_src: true", KREA2PIPE_TASKS)
+        self.assertLess(
+            KREA2PIPE_TASKS.index(
+                "Install and start krea2pipe with its application-owned installer"
+            ),
+            KREA2PIPE_TASKS.index(
+                "Install application-compatible LoRA evaluation contracts"
+            ),
+        )
 
     def test_model_downloads_are_resumable_verified_and_atomic(self):
         self.assertIn("ansible.builtin.include_tasks: download-model.yml", MODEL_TASKS)

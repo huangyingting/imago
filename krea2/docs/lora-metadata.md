@@ -160,9 +160,12 @@ covers language, subject count, distance, framing, era, wardrobe, time, scene,
 occasion, viewpoint, lighting, and aesthetic/erotic/explicit intensity. Quick
 uses representative style, organ-detail, partnered, and clothed anchors;
 Standard expands male, group, bondage, era, wardrobe, and angle coverage; Deep
-uses the complete set. Dedicated female-genital, male-genital, breast, anal,
-bondage, adult-style, and adult-detail profiles keep specialized adapters tied
-to scenes where their intended effect is visible.
+uses the complete set. Dedicated female-body, female-genital, male-genital,
+dual-sex genital-color, male arousal-state, breast, anal, bondage, adult-style,
+and adult-detail profiles keep specialized adapters tied to compatible subjects
+and scenes where their intended effect is visible. In particular, a
+flaccid/erection control uses neutral male-only prompts rather than inheriting
+female scenarios or a prompt that preselects either endpoint.
 
 `POST /v1/comparisons/preview` resolves the complete immutable plan without
 creating jobs. It returns the semantic coverage, exact compiled prompts,
