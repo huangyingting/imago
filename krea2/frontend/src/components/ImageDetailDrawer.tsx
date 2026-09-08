@@ -226,6 +226,7 @@ export function ImageDetailDrawer({
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
   const [promptOpen, setPromptOpen] = useState(true);
+  const [rawOpen, setRawOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -271,6 +272,7 @@ export function ImageDetailDrawer({
     setDescriptionError(null);
     setPromptTab("recorded");
     setPromptOpen(true);
+    setRawOpen(false);
     drawerRef.current?.scrollTo({ top: 0 });
   }, [imageRevision]);
 
@@ -298,6 +300,7 @@ export function ImageDetailDrawer({
     // so the result is never hidden below the fold.
     setPromptTab("described");
     setPromptOpen(true);
+    setRawOpen(false);
     if (promptRef.current) promptRef.current.open = true;
     drawerRef.current?.scrollTo({ top: 0 });
     try {
@@ -448,55 +451,42 @@ export function ImageDetailDrawer({
     }
   };
 
-  const generationDetails = metadataLoading ? (
-    <div
-      className="metadata-loading image-detail__generation"
-      aria-label={t("Loading metadata")}
+  const generationDetails = (
+    <section
+      className={`image-detail__generation ${
+        metadataError ? "is-error" : ""
+      }`.trim()}
+      aria-label={t("Generation settings")}
     >
-      <div className="skeleton skeleton--line skeleton--short" />
-      <div className="skeleton skeleton--block" />
-      <div className="skeleton skeleton--line" />
-    </div>
-  ) : metadataMissing ? (
-    <div className="metadata-empty image-detail__generation">
-      <ImageIcon size={20} aria-hidden="true" />
-      <div>
-        <strong>{t("No embedded generation data")}</strong>
-        <p>{t("The image is still available to view.")}</p>
-      </div>
-    </div>
-  ) : metadataError ? (
-    <div className="metadata-empty metadata-empty--error image-detail__generation">
-      <CircleAlert size={20} aria-hidden="true" />
-      <div>
-        <strong>{t("Metadata unavailable")}</strong>
-        <p>{metadataError}</p>
-      </div>
-    </div>
-  ) : (
-    <details
-      key={`metadata-${imageRevision}`}
-      className="image-detail__metadata image-detail__generation"
-    >
-      <summary>
-        <Settings2 size={15} aria-hidden="true" />
-        <span>{t("Generation settings")}</span>
-        <small>{summary.rows.length}</small>
-        <ChevronRight
-          size={15}
-          className="image-detail__metadata-chevron"
-          aria-hidden="true"
-        />
-      </summary>
-      <dl className="metadata-grid">
-        {summary.rows.map((row) => (
-          <div key={row.label}>
-            <dt>{row.label}</dt>
-            <dd>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </details>
+      <strong className="image-detail__generation-label">
+        <Settings2 size={13} aria-hidden="true" />
+        {t("Generation settings")}
+      </strong>
+      {metadataLoading ? (
+        <span className="skeleton skeleton--line image-detail__generation-loading" />
+      ) : metadataMissing ? (
+        <span className="image-detail__generation-status">
+          <ImageIcon size={13} aria-hidden="true" />
+          {t("No embedded generation data")}
+        </span>
+      ) : metadataError ? (
+        <span className="image-detail__generation-status">
+          <CircleAlert size={13} aria-hidden="true" />
+          {metadataError}
+        </span>
+      ) : (
+        <dl className="image-detail__generation-facts">
+          {summary.rows
+            .filter((row) => row.value !== "—")
+            .map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
+    </section>
   );
 
   /* Portalled to the body because the view wrapper animates a transform, and a
@@ -664,18 +654,22 @@ export function ImageDetailDrawer({
                 </span>
               </Tooltip>
             </p>
+
+            {generationDetails}
           </header>
 
           <div className="image-detail__scroll" ref={drawerRef}>
-            {generationDetails}
-
             <details
               key={`prompt-${imageRevision}`}
               ref={promptRef}
               className="prompt-panel"
               aria-label={t("Prompt")}
               open={promptOpen}
-              onToggle={(event) => setPromptOpen(event.currentTarget.open)}
+              onToggle={(event) => {
+                const open = event.currentTarget.open;
+                setPromptOpen(open);
+                if (open) setRawOpen(false);
+              }}
             >
               <summary className="prompt-panel__head">
                 <MessageSquareText size={15} aria-hidden="true" />
@@ -844,6 +838,12 @@ export function ImageDetailDrawer({
               <details
                 key={`raw-metadata-${imageRevision}`}
                 className="raw-metadata"
+                open={rawOpen}
+                onToggle={(event) => {
+                  const open = event.currentTarget.open;
+                  setRawOpen(open);
+                  if (open) setPromptOpen(false);
+                }}
               >
                 <summary>
                   <FileJson2 size={15} aria-hidden="true" />

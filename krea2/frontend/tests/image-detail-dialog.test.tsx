@@ -119,19 +119,17 @@ describe("Image detail dialog", () => {
     const promptPanel = overlay().querySelector<HTMLDetailsElement>(
       ".prompt-panel",
     );
-    const settingsPanel = overlay().querySelector<HTMLDetailsElement>(
-      ".image-detail__metadata",
+    const generationInfo = overlay().querySelector<HTMLElement>(
+      ".image-detail__generation",
     );
     const rawPanel = overlay().querySelector<HTMLDetailsElement>(
       ".raw-metadata",
     );
-    expect(settingsPanel).not.toBeNull();
+    expect(generationInfo).not.toBeNull();
     expect(promptPanel).not.toBeNull();
     expect(rawPanel).not.toBeNull();
-    expect(
-      settingsPanel!.compareDocumentPosition(promptPanel!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(generationInfo?.closest(".image-detail__head")).not.toBeNull();
+    expect(generationInfo?.closest("details")).toBeNull();
     expect(
       promptPanel!.compareDocumentPosition(rawPanel!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -141,6 +139,26 @@ describe("Image detail dialog", () => {
       'button[aria-label="Copy"]',
     );
     expect(copyButton?.textContent?.trim()).toBe("");
+    await harness.act(async () => {
+      if (rawPanel) {
+        rawPanel.open = true;
+        rawPanel.dispatchEvent(new Event("toggle"));
+      }
+      await Promise.resolve();
+    });
+    expect(rawPanel?.open).toBe(true);
+    expect(promptPanel?.open).toBe(false);
+
+    await harness.act(async () => {
+      if (promptPanel) {
+        promptPanel.open = true;
+        promptPanel.dispatchEvent(new Event("toggle"));
+      }
+      await Promise.resolve();
+    });
+    expect(promptPanel?.open).toBe(true);
+    expect(rawPanel?.open).toBe(false);
+
     await harness.act(async () => {
       if (promptPanel) {
         promptPanel.open = false;
@@ -240,17 +258,20 @@ describe("Image detail dialog", () => {
     });
 
     const labels = [
-      ...overlay().querySelectorAll(".metadata-grid dt"),
+      ...overlay().querySelectorAll(".image-detail__generation-facts dt"),
     ].map((node) => node.textContent);
     expect(labels).not.toContain("Dimensions");
     expect(labels).not.toContain("Rendered at");
     expect(overlay().querySelector(".file-facts")).toBeNull();
-    const settings = overlay().querySelector<HTMLDetailsElement>(
-      ".image-detail__metadata",
+    const settings = overlay().querySelector<HTMLElement>(
+      ".image-detail__generation",
     );
     expect(settings).not.toBeNull();
-    expect(settings?.open).toBe(false);
-    expect(settings?.querySelector(".metadata-grid")).not.toBeNull();
+    expect(settings?.closest(".image-detail__head")).not.toBeNull();
+    expect(settings?.closest("details")).toBeNull();
+    expect(
+      settings?.querySelector(".image-detail__generation-facts"),
+    ).not.toBeNull();
     expect(settings?.querySelector(".raw-metadata")).toBeNull();
     const raw = overlay().querySelector<HTMLDetailsElement>(".raw-metadata");
     expect(raw).not.toBeNull();
@@ -273,9 +294,11 @@ describe("Image detail dialog", () => {
       overlay().querySelector(".image-detail__facts")?.textContent,
     ).toContain("Rendered at 1024 × 1536");
     expect(
-      [...overlay().querySelectorAll(".metadata-grid dt")].map(
-        (node) => node.textContent,
-      ),
+      [
+        ...overlay().querySelectorAll(
+          ".image-detail__generation-facts dt",
+        ),
+      ].map((node) => node.textContent),
     ).not.toContain("Rendered at");
     harness.unmount();
   });
