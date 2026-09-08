@@ -31,9 +31,12 @@ const EN_US = {
   "New comparison": "New comparison",
   "Change one thing. Keep every paired render identical.":
     "Change one thing. Keep every paired render identical.",
+  "Target configuration": "Target configuration",
+  "Change the model, add LoRAs, or do both in one comparison.":
+    "Change the model, add LoRAs, or do both in one comparison.",
   "Base model": "Base model",
   "Target model": "Target model",
-  "Target LoRA": "Target LoRA",
+  "Same as base model": "Same as base model",
   "Evaluation depth": "Evaluation depth",
   "Quick": "Quick",
   "Deep": "Deep",
@@ -59,11 +62,14 @@ const EN_US = {
     "Uses the published default strength {strength}.",
   "Include adult evaluations": "Include adult evaluations",
   "LoRA stack": "LoRA stack",
-  "Primary LoRA": "Primary LoRA",
   "Add LoRA": "Add LoRA",
   "Strength for {label}": "Strength for {label}",
   "Each column adds the next LoRA in order.":
     "Each column adds the next LoRA in order.",
+  "The model changes first, then each LoRA is added in order.":
+    "The model changes first, then each LoRA is added in order.",
+  "Choose a different target model or add a LoRA.":
+    "Choose a different target model or add a LoRA.",
   "Prompt templates": "Prompt templates",
   "Automatic": "Automatic",
   "Use automatic suite": "Use automatic suite",
@@ -91,6 +97,8 @@ const EN_US = {
   "Comparison settings unavailable": "Comparison settings unavailable",
   "The target model is no longer installed.":
     "The target model is no longer installed.",
+  "One or more models are no longer installed.":
+    "One or more models are no longer installed.",
   "One or more LoRAs are no longer installed.":
     "One or more LoRAs are no longer installed.",
   "Comparison renamed": "Comparison renamed",
@@ -111,12 +119,15 @@ const EN_US = {
     "Choose one target. The service builds a profile-driven evaluation plan.",
   "Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.":
     "Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.",
+  "Choose a target model, add an ordered LoRA stack, or combine both.":
+    "Choose a target model, add an ordered LoRA stack, or combine both.",
   "Queued": "Queued",
   "Complete": "Complete",
   "steps": "steps",
   "View prompt": "View prompt",
   "Baseline · LoRA off": "Baseline · LoRA off",
   "Base checkpoint": "Base checkpoint",
+  "Target checkpoint": "Target checkpoint",
   "Only the target changes": "Only the target changes",
   "Cumulative LoRA stack step": "Cumulative LoRA stack step",
   "Fixed: effective prompt, seed, dimensions, steps and sampling":
@@ -473,9 +484,12 @@ const ZH_CN: Record<MessageKey, string> = {
   "New comparison": "新建对比",
   "Change one thing. Keep every paired render identical.":
     "每次只改变一个变量，每组图像保持完全相同的生成条件。",
+  "Target configuration": "目标配置",
+  "Change the model, add LoRAs, or do both in one comparison.":
+    "可以更换模型、添加 LoRA，或在同一次对比中组合两者。",
   "Base model": "基础模型",
   "Target model": "目标模型",
-  "Target LoRA": "目标 LoRA",
+  "Same as base model": "与基础模型相同",
   "Evaluation depth": "评测深度",
   "Quick": "快速",
   "Deep": "深度",
@@ -500,11 +514,14 @@ const ZH_CN: Record<MessageKey, string> = {
     "使用已发布的默认强度 {strength}。",
   "Include adult evaluations": "包含成人评测",
   "LoRA stack": "LoRA 叠加",
-  "Primary LoRA": "主 LoRA",
   "Add LoRA": "添加 LoRA",
   "Strength for {label}": "{label} 的强度",
   "Each column adds the next LoRA in order.":
     "每一列按顺序加入下一个 LoRA。",
+  "The model changes first, then each LoRA is added in order.":
+    "先更换模型，再按顺序逐个加入 LoRA。",
+  "Choose a different target model or add a LoRA.":
+    "请选择不同的目标模型，或添加一个 LoRA。",
   "Prompt templates": "提示词模板",
   "Automatic": "自动",
   "Use automatic suite": "恢复自动评测集",
@@ -531,6 +548,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Comparison name": "对比名称",
   "Comparison settings unavailable": "无法使用该对比的设置",
   "The target model is no longer installed.": "目标模型已不在本机。",
+  "One or more models are no longer installed.": "一个或多个模型已不在本机。",
   "One or more LoRAs are no longer installed.": "一个或多个 LoRA 已不在本机。",
   "Comparison renamed": "对比已重命名",
   "Comparison deleted": "对比已删除",
@@ -549,12 +567,15 @@ const ZH_CN: Record<MessageKey, string> = {
     "选择一个目标，服务会根据评测契约自动构建评测计划。",
   "Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.":
     "选择一个目标或有序 LoRA 叠加，服务会根据评测契约自动构建评测计划。",
+  "Choose a target model, add an ordered LoRA stack, or combine both.":
+    "选择目标模型、添加有序 LoRA 叠加，或将两者组合评测。",
   "Queued": "排队中",
   "Complete": "已完成",
   "steps": "步",
   "View prompt": "查看提示词",
   "Baseline · LoRA off": "基线 · 关闭 LoRA",
   "Base checkpoint": "基础模型",
+  "Target checkpoint": "目标模型",
   "Only the target changes": "仅改变评测目标",
   "Cumulative LoRA stack step": "逐步累加 LoRA",
   "Fixed: effective prompt, seed, dimensions, steps and sampling":
