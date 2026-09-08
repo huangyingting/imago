@@ -537,6 +537,31 @@ function FullscreenResult({
   }, [onNext, onPrevious]);
 
   if (!variant.image) return null;
+  const stepButton = (
+    direction: "previous" | "next",
+    className: string,
+  ) => {
+    const previous = direction === "previous";
+    const label = previous ? t("Previous image") : t("Next image");
+    const action = previous ? onPrevious : onNext;
+    return (
+      <Tooltip label={label} placement={previous ? "right" : "left"}>
+        <button
+          type="button"
+          className={className}
+          aria-label={label}
+          onClick={() => action?.()}
+          disabled={!action}
+        >
+          {previous ? (
+            <ChevronLeft size={22} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={22} aria-hidden="true" />
+          )}
+        </button>
+      </Tooltip>
+    );
+  };
   return createPortal(
     <div className="comparison-image-viewer">
       <section
@@ -559,9 +584,13 @@ function FullscreenResult({
             const placement = layout.images.find(
               (candidate) => candidate.id === result.variant.id,
             );
-            return (
+            const tile = (
               <button
-                ref={(node) => applyViewerPlacement(node, placement)}
+                ref={
+                  mode === "group"
+                    ? (node) => applyViewerPlacement(node, placement)
+                    : undefined
+                }
                 type="button"
                 className={`comparison-image-viewer__tile ${
                   selected ? "is-selected" : ""
@@ -598,6 +627,23 @@ function FullscreenResult({
                 </span>
               </button>
             );
+            return mode === "single" ? (
+              <div
+                ref={(node) => applyViewerPlacement(node, placement)}
+                className="comparison-image-viewer__single-stage"
+                key={result.variant.id}
+              >
+                {total > 1 && stepButton(
+                  "previous",
+                  "comparison-image-viewer__step comparison-image-viewer__step--previous",
+                )}
+                {tile}
+                {total > 1 && stepButton(
+                  "next",
+                  "comparison-image-viewer__step comparison-image-viewer__step--next",
+                )}
+              </div>
+            ) : tile;
           })}
           <aside
             ref={(node) => applyViewerPlacement(node, layout.info)}
@@ -659,6 +705,10 @@ function FullscreenResult({
                 {item.prompt.prompt}
               </p>
               <footer>
+                {mode === "group" && total > 1 && stepButton(
+                  "previous",
+                  "comparison-image-viewer__info-step comparison-image-viewer__info-step--previous",
+                )}
                 <button
                   ref={closeRef}
                   type="button"
@@ -669,36 +719,14 @@ function FullscreenResult({
                   <X size={16} aria-hidden="true" />
                   <span>{t("Close")}</span>
                 </button>
+                {mode === "group" && total > 1 && stepButton(
+                  "next",
+                  "comparison-image-viewer__info-step comparison-image-viewer__info-step--next",
+                )}
               </footer>
             </div>
           </aside>
         </div>
-        {total > 1 && (
-          <>
-            <Tooltip label={t("Previous image")} placement="right">
-              <button
-                type="button"
-                className="comparison-image-viewer__step comparison-image-viewer__step--previous"
-                aria-label={t("Previous image")}
-                onClick={() => onPrevious?.()}
-                disabled={!onPrevious}
-              >
-                <ChevronLeft size={24} aria-hidden="true" />
-              </button>
-            </Tooltip>
-            <Tooltip label={t("Next image")} placement="left">
-              <button
-                type="button"
-                className="comparison-image-viewer__step comparison-image-viewer__step--next"
-                aria-label={t("Next image")}
-                onClick={() => onNext?.()}
-                disabled={!onNext}
-              >
-                <ChevronRight size={24} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          </>
-        )}
       </section>
     </div>,
     document.body,
