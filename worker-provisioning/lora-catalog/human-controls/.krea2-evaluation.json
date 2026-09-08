@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "collection": "human-controls",
+  "defaults": {},
+  "items": [
+    {
+      "id": "age",
+      "profile": "human.age@1",
+      "target_axis": "appearance.age",
+      "polarity": {
+        "negative": "younger adult",
+        "positive": "older adult"
+      }
+    },
+    {
+      "id": "anal-helper",
+      "profile": "human.adult-anatomy@1",
+      "effect_mode": "amplify",
+      "strength_protocol": "off-default",
+      "target_axis": "adult.anatomy"
+    },
+    {
+      "id": "areola-size",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.areola-size"
+    },
+    {
+      "id": "ethnicity",
+      "profile": "human.face-shape@1",
+      "target_axis": "appearance.population",
+      "polarity": {
+        "negative": "Asian appearance",
+        "positive": "Caucasian appearance"
+      }
+    },
+    {
+      "id": "weight",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.weight"
+    },
+    {
+      "id": "chest-volume",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.chest-volume"
+    },
+    {
+      "id": "eyebrow",
+      "profile": "human.face-shape@1",
+      "target_axis": "face.eyebrow",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "clearly visible natural eyebrows",
+            "zh": "自然眉毛清晰可见"
+          }
+        ]
+      }
+    },
+    {
+      "id": "gaping-anus",
+      "profile": "human.adult-anatomy@1",
+      "effect_mode": "amplify",
+      "strength_protocol": "off-default",
+      "target_axis": "adult.anatomy"
+    },
+    {
+      "id": "genital-color",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.color"
+    },
+    {
+      "id": "hair-length",
+      "profile": "human.hair@1",
+      "target_axis": "hair.length"
+    },
+    {
+      "id": "hair-volume",
+      "profile": "human.hair@1",
+      "target_axis": "hair.volume"
+    },
+    {
+      "id": "head-size",
+      "profile": "human.face-shape@1",
+      "target_axis": "body.head-size"
+    },
+    {
+      "id": "height",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.height"
+    },
+    {
+      "id": "hip-volume",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.hip-volume"
+    },
+    {
+      "id": "labia-minora",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.labia-minora"
+    },
+    {
+      "id": "monolid",
+      "profile": "human.face-shape@1",
+      "target_axis": "face.eyelid"
+    },
+    {
+      "id": "mons-pubis",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.mons-pubis"
+    },
+    {
+      "id": "real-fake-breast",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.chest-shape",
+      "polarity": {
+        "negative": "natural",
+        "positive": "augmented"
+      }
+    },
+    {
+      "id": "protruding-nipples",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.nipple-protrusion"
+    },
+    {
+      "id": "pubic-hair",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.pubic-hair"
+    },
+    {
+      "id": "skin-detail",
+      "profile": "human.skin-tone@1",
+      "effect_mode": "amplify",
+      "strength_protocol": "off-default",
+      "target_axis": "skin.detail"
+    },
+    {
+      "id": "skin-tone",
+      "profile": "human.skin-tone@1",
+      "target_axis": "skin.tone"
+    },
+    {
+      "id": "thigh-gap",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.thigh-gap"
+    },
+    {
+      "id": "flaccid-erection",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.state"
+    },
+    {
+      "id": "penis-girth",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.girth"
+    },
+    {
+      "id": "penis-length",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.length"
+    },
+    {
+      "id": "penis-size",
+      "profile": "human.adult-anatomy@1",
+      "target_axis": "adult.size"
+    }
+  ]
+}

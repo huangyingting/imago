@@ -144,4 +144,24 @@ comfyui_lora_catalog_files:
   - name: Independent character metadata
     source: lora-catalog/independent-characters/.krea2-metadata.json
     destination: loras/independent-characters/.krea2-metadata.json
+
+  - name: GirlsLike character evaluation contracts
+    source: lora-catalog/characters/.krea2-evaluation.json
+    destination: loras/characters/.krea2-evaluation.json
+
+  - name: Independent character evaluation contracts
+    source: lora-catalog/independent-characters/.krea2-evaluation.json
+    destination: loras/independent-characters/.krea2-evaluation.json
+
+  - name: Human control evaluation contracts
+    source: lora-catalog/human-controls/.krea2-evaluation.json
+    destination: loras/human-controls/.krea2-evaluation.json
+
+  - name: Image control evaluation contracts
+    source: lora-catalog/image-controls/.krea2-evaluation.json
+    destination: loras/image-controls/.krea2-evaluation.json
+
+  - name: Style evaluation contracts
+    source: lora-catalog/styles/.krea2-evaluation.json
+    destination: loras/styles/.krea2-evaluation.json
 ...
