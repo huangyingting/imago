@@ -1724,7 +1724,7 @@ textarea {
 }
 
 .recipe-bar__picker .select {
-  width: min(100%, 320px);
+  width: min(100%, 260px);
 }
 
 .recipe-bar__state {
