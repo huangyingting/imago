@@ -593,21 +593,19 @@ function FullscreenResult({
         : t("Next image");
     const action = previous ? onPrevious : onNext;
     return (
-      <Tooltip label={label} placement="top">
-        <button
-          type="button"
-          className={className}
-          aria-label={label}
-          onClick={() => action?.()}
-          disabled={!action}
-        >
-          {previous ? (
-            <ChevronLeft size={22} aria-hidden="true" />
-          ) : (
-            <ChevronRight size={22} aria-hidden="true" />
-          )}
-        </button>
-      </Tooltip>
+      <button
+        type="button"
+        className={className}
+        aria-label={label}
+        onClick={() => action?.()}
+        disabled={!action}
+      >
+        {previous ? (
+          <ChevronLeft size={22} aria-hidden="true" />
+        ) : (
+          <ChevronRight size={22} aria-hidden="true" />
+        )}
+      </button>
     );
   };
   return createPortal(

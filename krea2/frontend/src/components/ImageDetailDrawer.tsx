@@ -967,33 +967,29 @@ export function ImageDetailDrawer({
               className="image-detail__navigation"
               aria-label={t("Image navigation")}
             >
-              <Tooltip label={t("Previous image (←)")} placement="top">
-                <button
-                  type="button"
-                  className="image-detail__nav-button"
-                  onClick={() => onPrevious?.()}
-                  disabled={!onPrevious || deleting}
-                  aria-label={t("Previous image")}
-                >
-                  <ChevronLeft size={18} aria-hidden="true" />
-                </button>
-              </Tooltip>
+              <button
+                type="button"
+                className="image-detail__nav-button"
+                onClick={() => onPrevious?.()}
+                disabled={!onPrevious || deleting}
+                aria-label={t("Previous image")}
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
               <span className="image-detail__count">
                 {position !== undefined && total !== undefined && total > 0
                   ? `${position} / ${total}`
                   : null}
               </span>
-              <Tooltip label={t("Next image (→)")} placement="top">
-                <button
-                  type="button"
-                  className="image-detail__nav-button"
-                  onClick={() => onNext?.()}
-                  disabled={!onNext || deleting}
-                  aria-label={t("Next image")}
-                >
-                  <ChevronRight size={18} aria-hidden="true" />
-                </button>
-              </Tooltip>
+              <button
+                type="button"
+                className="image-detail__nav-button"
+                onClick={() => onNext?.()}
+                disabled={!onNext || deleting}
+                aria-label={t("Next image")}
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 className="button button--secondary button--small image-detail__close"
