@@ -16,7 +16,7 @@ describe("shared theme styles", () => {
     expect(componentStyles).not.toMatch(/\brgba?\(/i);
   });
 
-  it("gives dialogs and image browsers layered entry motion", () => {
+  it("animates overlay content without fading stable full-screen roots", () => {
     expect(styles).toMatch(
       /\.modal\s*\{[^}]*animation:\s*dialog-in\s+0\.22s/s,
     );
@@ -27,13 +27,19 @@ describe("shared theme styles", () => {
       /\.image-detail__drawer\s*\{[^}]*animation:\s*browser-panel-in/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__stage\s*\{[^}]*animation:\s*browser-media-in/s,
-    );
-    expect(styles).toMatch(
-      /\.comparison-image-viewer__info\s*\{[^}]*animation:\s*browser-panel-in/s,
+      /\.comparison-image-viewer\s*>\s*section\s*\{[^}]*animation:\s*browser-media-in/s,
     );
     expect(styles).toMatch(
       /\.labelling-preview\s*\{[^}]*animation:\s*dialog-in/s,
+    );
+    expect(
+      styles.match(/\.lightbox\s*\{([^}]+)\}/)?.[1],
+    ).not.toContain("animation:");
+    expect(
+      styles.match(/\.comparison-image-viewer\s*\{([^}]+)\}/)?.[1],
+    ).not.toContain("animation:");
+    expect(styles).not.toMatch(
+      /@keyframes browser-(?:media|panel)-(?:in|up)\s*\{\s*from\s*\{[^}]*opacity/s,
     );
     expect(styles).toMatch(
       /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*animation-duration:\s*0\.001ms\s*!important/,

@@ -1046,9 +1046,14 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(2);
-    expect(
-      imageDialog?.querySelector('[role="group"][aria-label="Viewer mode"]'),
-    ).not.toBeNull();
+    const modeSwitch = imageDialog?.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Viewer mode"]',
+    );
+    expect(modeSwitch).not.toBeNull();
+    expect(modeSwitch?.classList.contains(
+      "comparison-image-viewer__mode-switch",
+    )).toBe(true);
+    expect(modeSwitch?.getAttribute("aria-checked")).toBe("true");
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__layout")
         ?.getAttribute("data-view-mode"),
@@ -1105,7 +1110,17 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__close")
         ?.textContent,
     ).toContain("Close");
-    expect(imageDialog?.querySelectorAll("button")).toHaveLength(7);
+    const viewerFooter = imageDialog?.querySelector(
+      ".comparison-image-viewer__content footer",
+    );
+    expect(viewerFooter?.lastElementChild).toBe(
+      imageDialog?.querySelector(".comparison-image-viewer__close"),
+    );
+    expect(
+      imageDialog?.querySelector('[aria-label="Previous group"]')
+        ?.parentElement?.classList.contains("comparison-image-viewer__paging"),
+    ).toBe(true);
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(6);
     expect(
       imageDialog?.querySelector<HTMLButtonElement>(
         '[aria-label="Previous group"]',
@@ -1144,6 +1159,7 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__layout")
         ?.getAttribute("data-view-mode"),
     ).toBe("single");
+    expect(modeSwitch?.getAttribute("aria-checked")).toBe("false");
     expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(1);
