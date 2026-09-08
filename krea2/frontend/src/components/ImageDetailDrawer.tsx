@@ -496,16 +496,6 @@ export function ImageDetailDrawer({
           </div>
         ))}
       </dl>
-
-      {metadata && (
-        <details className="raw-metadata">
-          <summary>
-            <FileJson2 size={16} aria-hidden="true" />
-            {t("Raw generation data")}
-          </summary>
-          <pre>{JSON.stringify(metadata, null, 2)}</pre>
-        </details>
-      )}
     </details>
   );
 
@@ -850,6 +840,23 @@ export function ImageDetailDrawer({
               </div>
             </details>
 
+            {metadata && (
+              <details
+                key={`raw-metadata-${imageRevision}`}
+                className="raw-metadata"
+              >
+                <summary>
+                  <FileJson2 size={15} aria-hidden="true" />
+                  <span>{t("Raw generation data")}</span>
+                  <ChevronRight
+                    size={15}
+                    className="raw-metadata__chevron"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <pre>{JSON.stringify(metadata, null, 2)}</pre>
+              </details>
+            )}
           </div>
 
           <footer className="image-detail__controls">
