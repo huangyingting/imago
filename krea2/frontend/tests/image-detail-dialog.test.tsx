@@ -157,7 +157,7 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("anchors the delete prompt outside the scrolling side panel", async () => {
+  it("opens deletion in a focused confirmation dialog", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
       await Promise.resolve();
@@ -171,16 +171,44 @@ describe("Image detail dialog", () => {
     });
 
     const confirmation =
-      overlay().querySelector(".delete-confirmation");
+      overlay().querySelector(".image-delete-modal");
     expect(confirmation).not.toBeNull();
     expect(confirmation?.closest(".image-detail__drawer")).toBeNull();
+    expect(confirmation?.getAttribute("role")).toBe("dialog");
+    expect(confirmation?.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
     expect(
       overlay().querySelector(".image-detail__controls")
         ?.closest(".image-detail__scroll"),
     ).toBeNull();
     expect(
-      overlay().querySelector(".delete-confirmation .button--danger"),
+      overlay().querySelector(".image-delete-dialog .button--danger"),
     ).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("cancels deletion on Escape without closing the full-screen viewer", async () => {
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+      const deleteButton = overlay().querySelector<HTMLButtonElement>(
+        '[aria-label="Delete image"]',
+      );
+      deleteButton?.focus();
+      deleteButton?.click();
+    });
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+
+    expect(overlay().querySelector(".image-delete-modal")).toBeNull();
+    expect(overlay().querySelector(".image-detail")).not.toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Delete image",
+    );
     harness.unmount();
   });
 
