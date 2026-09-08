@@ -2194,7 +2194,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         (model_root / "loras" / name).write_bytes(b"")
     girlslike = model_root / "loras" / "characters"
     girlslike.mkdir(parents=True)
-    (girlslike / ".krea2-public").write_bytes(b"")
     (
         girlslike / "girlslike-character__v1.0.0.safetensors"
     ).write_bytes(b"")
@@ -2270,12 +2269,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     options = json.loads(body)["options"]
     # Only real weight files are offered, in a stable order.
     assert options["models"] == ["alpha.safetensors", "beta.safetensors"]
-    # The identity-edit adapter is attached by the pipeline itself whenever
-    # edit mode runs, so offering it as a style adapter would only invite a
-    # selection ``resolve_loras`` immediately discards.
-    assert options["loras"] == [
-        "characters/girlslike-character__v1.0.0.safetensors",
-    ]
+    assert "loras" not in options
     assert options["lora_collections"] == [
         {
             "schema": 1,
@@ -2307,7 +2301,11 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
             ],
         }
     ]
-    assert config.edit_lora_name not in options["loras"]
+    assert config.edit_lora_name not in {
+        item["path"]
+        for collection in options["lora_collections"]
+        for item in collection["items"]
+    }
     assert options["identity_edit"]["available"] is True
     assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
     assert all(

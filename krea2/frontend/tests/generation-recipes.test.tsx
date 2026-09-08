@@ -52,7 +52,7 @@ const DEFAULTS: GenerationDefaults = {
       },
     ],
     models: ["base.safetensors", "portrait.safetensors"],
-    loras: ["grain.safetensors"],
+    lora_collections: [],
     identity_edit: {
       available: true,
       sizes: [
@@ -138,7 +138,6 @@ function multiTriggerDefaults(): GenerationDefaults {
     params: { ...DEFAULTS.params, loras: [] },
     options: {
       ...DEFAULTS.options,
-      loras: [VOYESPY_PATH],
       lora_collections: [{
         schema: 1,
         id: "styles",

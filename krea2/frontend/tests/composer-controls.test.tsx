@@ -56,7 +56,30 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
-  loras: ["grain.safetensors", "skin.safetensors"],
+  lora_collections: [{
+    schema: 1,
+    id: "styles",
+    label: "Styles",
+    kind: "style",
+    selection: "multiple",
+    description: "Visual styles",
+    items: ["grain", "skin"].map((id) => ({
+      id,
+      label: id,
+      path: `${id}.safetensors`,
+      version: "",
+      description: `${id} style`,
+      default_strength: 0.5,
+      min_strength: -MAX_LORA_STRENGTH,
+      max_strength: MAX_LORA_STRENGTH,
+      recommended_min_strength: -MAX_LORA_STRENGTH,
+      recommended_max_strength: MAX_LORA_STRENGTH,
+      step: 0.05,
+      default_visible: true,
+      sensitive: false,
+      compatibility: {},
+    })),
+  }],
   identity_edit: {
     available: true,
     sizes: [{
@@ -491,7 +514,6 @@ describe("Composer LoRA stack", () => {
       params: { ...DEFAULTS.params, loras: [] },
       options: {
         ...DEFAULTS.options,
-        loras: [character, control, imageControl, style],
         lora_collections: [
           {
             schema: 1,
@@ -704,7 +726,7 @@ describe("Composer LoRA stack", () => {
         ...DEFAULTS.params,
         loras: [{
           name:
-            "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
+            "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
           strength: 1,
           triggers: [],
         }, {
@@ -929,7 +951,6 @@ describe("Composer LoRA stack", () => {
       params: { ...DEFAULTS.params, loras: [] },
       options: {
         ...DEFAULTS.options,
-        loras: [path],
         lora_collections: [
           {
             schema: 1,
@@ -1014,7 +1035,6 @@ describe("Composer LoRA stack", () => {
       },
       options: {
         ...DEFAULTS.options,
-        loras: [path],
         lora_collections: [
           {
             schema: 1,
@@ -1078,7 +1098,6 @@ describe("Composer LoRA stack", () => {
       params: { ...DEFAULTS.params, loras: [] },
       options: {
         ...DEFAULTS.options,
-        loras: [path],
         lora_collections: [{
           schema: 1,
           id: "styles",
@@ -1269,7 +1288,7 @@ describe("Composer LoRA stack", () => {
     await harness.act(async () => {
       harness.container
         .querySelector<HTMLButtonElement>(
-          '[aria-label="Remove grain.safetensors"]',
+          '[aria-label="Remove grain"]',
         )
         ?.click();
     });

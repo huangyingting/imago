@@ -31,7 +31,8 @@ from .models.vae import WanVAE
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/ComfyUI/models")
-LEGACY_LORA_PATHS = {
+# Durable submitted jobs can still contain paths from before this adapter moved.
+_QUEUED_LORA_PATH_ALIASES = {
     "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
         "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
 }
@@ -107,13 +108,12 @@ def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) ->
     if os.path.isabs(name):
         return name
     if kind == "loras":
-        name = LEGACY_LORA_PATHS.get(name, name)
+        name = _QUEUED_LORA_PATH_ALIASES.get(name, name)
     return os.path.join(normalize_model_root(model_root), kind, name)
 
 
 #: Weight containers the composer can offer for selection.
 MODEL_SUFFIXES = (".safetensors", ".sft", ".ckpt", ".pth")
-PUBLIC_LORA_MARKER = ".krea2-public"
 LORA_COLLECTION_MANIFEST = ".krea2-collection.json"
 LORA_COLLECTION_METADATA = ".krea2-metadata.json"
 VERSIONED_LORA_FILENAME = re.compile(
@@ -196,48 +196,6 @@ def available_models(
         suffixes,
         recursive=recursive,
     )
-
-
-def available_loras(
-    model_root: str = DEFAULT_MODEL_ROOT,
-) -> list[str]:
-    """List convention-compliant LoRAs intended for Studio selection.
-
-    Versioned files at the LoRA root are public. Direct child directories are
-    private by default and opt in by carrying ``.krea2-public``. Nested and
-    reserved directories beginning with ``.`` or ``_`` are never traversed.
-    """
-    directory = os.path.join(normalize_model_root(model_root), "loras")
-    names = [
-        name
-        for name in available_models(
-            "loras",
-            model_root,
-            suffixes=(".safetensors",),
-        )
-        if VERSIONED_LORA_FILENAME.fullmatch(name)
-    ]
-    try:
-        entries = os.scandir(directory)
-        with entries:
-            for entry in entries:
-                if (
-                    entry.name.startswith((".", "_"))
-                    or not entry.is_dir(follow_symlinks=False)
-                    or not os.path.isfile(
-                        os.path.join(entry.path, PUBLIC_LORA_MARKER)
-                    )
-                ):
-                    continue
-                for name in _available_model_files(
-                    entry.path,
-                    suffixes=(".safetensors",),
-                ):
-                    if VERSIONED_LORA_FILENAME.fullmatch(name):
-                        names.append(f"{entry.name}/{name}")
-    except OSError:
-        return sorted(names, key=str.casefold)
-    return sorted(names, key=str.casefold)
 
 
 def _manifest_string(

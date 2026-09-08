@@ -5,7 +5,7 @@ A config file keeps operational settings at the top level and may contain one
 versioned profile, e.g.::
 
     config-schema = 3
-    pipeline-profile = "seedvr2-blend"
+    pipeline-profile = "balanced"
     profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
     state-dir = "/data/state"
@@ -45,9 +45,8 @@ from .profiles import (
     get_profile,
     identity_edit_values,
     latest_revision,
-    profile_uses_identity_edit,
-    profile_with_identity_edit,
     resolve_profile,
+    validate_identity_edit_profile,
 )
 
 __all__ = [
@@ -55,7 +54,6 @@ __all__ = [
     "apply_pipeline_profile",
     "config_options",
     "load_config",
-    "migrate_service_config",
     "prune_recipe_generation_settings",
     "render_config_template",
     "render_effective_config",
@@ -407,69 +405,6 @@ def write_config_template(path: str, parser: argparse.ArgumentParser) -> Path:
     return file
 
 
-def migrate_service_config(path: str | os.PathLike[str]) -> tuple[str, ...]:
-    """Atomically add settings required by newer service deployments."""
-    file = Path(path).expanduser()
-    text = file.read_text(encoding="utf-8")
-    config = tomllib.loads(text)
-    changes: list[str] = []
-
-    if config.get("config-schema") == 2:
-        pattern = r"(?m)^(\s*config-schema\s*=\s*)2(\s*(?:#.*)?)$"
-        text, count = re.subn(pattern, r"\g<1>3\g<2>", text, count=1)
-        if count != 1:
-            raise ValueError(f"cannot upgrade config-schema header in {file}")
-        changes.append("upgraded config schema to 3")
-
-    if "job-output-dir" not in config:
-        output = re.search(r"(?m)^\s*output-dir\s*=\s*[^\n]+$", text)
-        if output is not None:
-            position = output.end()
-            text = (
-                text[:position]
-                + '\njob-output-dir = "job-output"'
-                + text[position:]
-            )
-        else:
-            table = re.search(
-                r"(?m)^\s*\[pipeline-overrides\]\s*(?:#.*)?$",
-                text,
-            )
-            position = table.start() if table else len(text)
-            prefix = text[:position]
-            separator = "" if not prefix or prefix.endswith("\n") else "\n"
-            text = (
-                prefix
-                + separator
-                + 'job-output-dir = "job-output"\n'
-                + text[position:]
-            )
-        changes.append("added job-output-dir")
-
-    if not changes:
-        return ()
-
-    tomllib.loads(text)
-    mode = file.stat().st_mode
-    fd, temporary_name = tempfile.mkstemp(
-        prefix=f".{file.stem}.",
-        suffix=".config-migration.toml",
-        dir=file.parent,
-    )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, mode)
-        temporary.replace(file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
-    return tuple(changes)
-
-
 def _read(path: Path) -> dict[str, Any]:
     if path.suffix.lower() != ".toml":
         raise SystemExit(f"{path}: configuration must be a .toml file")
@@ -560,12 +495,6 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
     if not isinstance(configured_identity, bool):
         raise SystemExit(f"{file}: identity-edit must be true or false")
     try:
-        profile_identity = profile_uses_identity_edit(profile_name, revision)
-        if profile_identity and not configured_identity:
-            raise SystemExit(
-                f"{file}: identity-edit must be true for pipeline-profile "
-                f"{profile_name!r}"
-            )
         identity_edit = configured_identity
         profile_values = resolve_profile(profile_name, revision)
         profile_values.update(
@@ -576,11 +505,7 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
             }
         )
         if identity_edit:
-            if profile_values["run-tiled-redraw"]:
-                raise SystemExit(
-                    f"{file}: pipeline-profile {profile_name!r} does not "
-                    "support Identity Edit"
-                )
+            validate_identity_edit_profile(profile_name, revision)
     except ValueError as exc:
         raise SystemExit(f"{file}: {exc}") from exc
 
@@ -713,7 +638,6 @@ def apply_pipeline_profile(
 ) -> AppliedProfile:
     """Atomically apply profile intent while preserving operational values."""
     file = Path(path).expanduser()
-    configured = load_config(str(file), valid)
     raw = _read(file)
     if enable_identity_edit and disable_identity_edit:
         raise SystemExit("cannot enable and disable Identity Edit together")
@@ -722,36 +646,37 @@ def apply_pipeline_profile(
             "identity-reference cannot be combined with disable-identity-edit"
         )
 
-    existing_profile = configured["pipeline_profile"]
-    existing_identity = configured["identity_edit"]
     profile_requested = profile_name is not None
     if profile_name is None:
-        profile_name = existing_profile
+        configured = load_config(str(file), valid)
+        profile_name = configured["pipeline_profile"]
+        existing_identity = configured["identity_edit"]
+    else:
+        required_metadata = {
+            "config-schema",
+            "pipeline-profile",
+            "profile-revision",
+            "identity-edit",
+        }
+        if not required_metadata.issubset(raw):
+            load_config(str(file), valid)
+        existing_identity = False
 
     enable_requested = identity_reference is not None or enable_identity_edit
-    profile_before_identity = profile_name
     try:
         if enable_requested:
-            profile_name = profile_with_identity_edit(profile_name, True)
-        elif disable_identity_edit:
-            profile_name = profile_with_identity_edit(profile_name, False)
+            validate_identity_edit_profile(profile_name, revision)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 
-    if profile_name != profile_before_identity:
-        revision = None
     if revision is None:
         revision = latest_revision(profile_name)
-    try:
-        intrinsic_identity = profile_uses_identity_edit(profile_name, revision)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
     if enable_requested:
         identity_edit = True
     elif disable_identity_edit:
         identity_edit = False
     elif profile_requested:
-        identity_edit = intrinsic_identity
+        identity_edit = False
     else:
         identity_edit = existing_identity
     if identity_edit and resolve_profile(

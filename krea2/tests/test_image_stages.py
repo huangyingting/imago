@@ -312,7 +312,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
 
     cfg = WorkflowConfig(
         config_schema=3,
-        pipeline_profile="seedvr2-blend",
+        pipeline_profile="balanced",
         profile_revision=1,
         prompt="portable prompt",
         prompt_theme="future city",
@@ -352,7 +352,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         assert restored["schema_version"] == 4
         assert restored["profile"] == {
             "config_schema": 3,
-            "name": "seedvr2-blend",
+            "name": "balanced",
             "revision": 1,
             "enhancement_preset": "seedvr2-blend",
             "enhancement_revision": 1,
@@ -630,7 +630,7 @@ def test_config_parses_workflow_defaults(tmp_path):
     file = tmp_path / "settings.toml"
     file.write_text(
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         "save = false\n"
@@ -654,7 +654,7 @@ def test_config_dtype_choice(tmp_path):
     file = tmp_path / "settings.toml"
     file.write_text(
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         'dtype = "float32"\n'

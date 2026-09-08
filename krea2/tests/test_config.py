@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -51,14 +50,9 @@ def _write_config(file: Path, text: str) -> None:
             "edit-scene-image",
         }
     )
-    profile = (
-        "identity-seedvr2-blend"
-        if identity_edit
-        else "seedvr2-blend"
-    )
     values = {
         "config-schema": 3,
-        "pipeline-profile": profile,
+        "pipeline-profile": "balanced",
         "profile-revision": 1,
         "identity-edit": identity_edit,
         **operational,
@@ -221,74 +215,6 @@ def test_config_rejects_implicit_schema_v1(tmp_path):
         parse_args(["--config", str(file)])
 
 
-def test_migrate_service_config_preserves_content_and_adds_new_setting(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    file.write_text(
-        "config-schema = 2\n"
-        'pipeline-profile = "seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n"
-        'theme-system-prompt = """Keep [brackets] intact."""\n'
-        'output-dir = "output" # source images\n\n'
-        "[pipeline-overrides]\n"
-        "steps = 6\n",
-    )
-    file.chmod(0o640)
-
-    changes = config_module.migrate_service_config(file)
-
-    assert changes == (
-        "upgraded config schema to 3",
-        "added job-output-dir",
-    )
-    parsed = tomllib.loads(file.read_text())
-    assert parsed["config-schema"] == 3
-    assert parsed["output-dir"] == "output"
-    assert parsed["job-output-dir"] == "job-output"
-    assert parsed["pipeline-overrides"]["steps"] == 6
-    text = file.read_text()
-    assert text.index("output-dir") < text.index("job-output-dir")
-    assert text.index("job-output-dir") < text.index("[pipeline-overrides]")
-    assert "Keep [brackets] intact." in text
-    assert os.stat(file).st_mode & 0o777 == 0o640
-
-
-def test_migrate_service_config_inserts_before_overrides_without_output(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    file.write_text(
-        "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n\n"
-        "[pipeline-overrides]\n"
-        "steps = 6\n",
-    )
-
-    assert config_module.migrate_service_config(file) == (
-        "added job-output-dir",
-    )
-    parsed = tomllib.loads(file.read_text())
-    assert parsed["job-output-dir"] == "job-output"
-    assert parsed["pipeline-overrides"]["steps"] == 6
-
-
-def test_migrate_service_config_leaves_current_config_unchanged(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    text = (
-        "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n"
-        'job-output-dir = "jobs"\n'
-    )
-    file.write_text(text)
-    before = file.stat()
-
-    assert config_module.migrate_service_config(file) == ()
-    assert file.read_text() == text
-    assert file.stat().st_ino == before.st_ino
-
-
 @pytest.mark.parametrize("option", [
     ["/data/prompts"],
     ["--theme", "forest"],
@@ -309,7 +235,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     with file.open("rb") as fh:
         generated = tomllib.load(fh)
     assert generated["config-schema"] == 3
-    assert generated["pipeline-profile"] == "seedvr2-blend"
+    assert generated["pipeline-profile"] == "balanced"
     assert generated["profile-revision"] == 1
     assert generated["identity-edit"] is False
     assert generated["default-recipe-id"] == "default"
@@ -370,7 +296,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
     args = parse_args(["--config", str(file)])
     assert args.config_schema == 3
-    assert args.pipeline_profile == "seedvr2-blend"
+    assert args.pipeline_profile == "balanced"
     assert args.profile_revision == 1
     assert args.identity_edit is False
     assert args.batch_size == 1
@@ -385,7 +311,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.service_mode is False
     cfg = config_from_args(args)
     assert cfg.config_schema == 3
-    assert cfg.pipeline_profile == "seedvr2-blend"
+    assert cfg.pipeline_profile == "balanced"
     assert cfg.profile_revision == 1
     assert 0 <= cfg.seed <= cli.MAX_SEED
     assert 0 <= cfg.tiled_redraw_seed <= cli.MAX_SEED
@@ -397,7 +323,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         'output-dir = "custom-output"\n\n'
@@ -420,7 +346,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         "steps = 6\n"
@@ -451,7 +377,7 @@ def test_profile_metadata_rejects_underscore_spellings(tmp_path):
     _write_config(
         file,
         "config_schema = 3\n"
-        'pipeline_profile = "seedvr2-blend"\n'
+        'pipeline_profile = "balanced"\n'
         "profile_revision = 1\n"
         "identity_edit = false\n"
     )
@@ -478,12 +404,12 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
         "--config",
         str(file),
         "--apply-profile",
-        "seedvr2-blend",
+        "balanced",
     ]) == 0
 
     migrated = tomllib.loads(file.read_text())
     assert migrated["config-schema"] == 3
-    assert migrated["pipeline-profile"] == "seedvr2-blend"
+    assert migrated["pipeline-profile"] == "balanced"
     assert migrated["profile-revision"] == 1
     assert migrated["output-dir"] == "kept-output"
     assert migrated["log-level"] == "DEBUG"
@@ -493,6 +419,31 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     assert "run-tiled-redraw" not in migrated
     assert len(list(tmp_path.glob("krea2pipe.toml.bak.*"))) == 1
     assert parse_args(["--config", str(file)]).run_tiled_redraw is False
+
+
+def test_apply_profile_replaces_unresolvable_profile_metadata(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "config-schema = 3\n"
+        'pipeline-profile = "removed-profile"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n"
+        'output-dir = "kept-output"\n'
+        'job-output-dir = "kept-jobs"\n',
+    )
+
+    assert main([
+        "--config",
+        str(file),
+        "--apply-profile",
+        "balanced",
+    ]) == 0
+
+    stored = tomllib.loads(file.read_text())
+    assert stored["pipeline-profile"] == "balanced"
+    assert stored["output-dir"] == "kept-output"
+    assert stored["job-output-dir"] == "kept-jobs"
 
 
 def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
@@ -507,7 +458,7 @@ def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
             "--config",
             str(file),
             "--apply-profile",
-            "seedvr2-blend",
+            "balanced",
         ])
 
 
@@ -521,14 +472,14 @@ def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
         "--config",
         str(file),
         "--apply-profile",
-        "seedvr2-blend",
+        "balanced",
         "--identity-reference",
         str(reference),
     ]) == 0
 
     args = parse_args(["--config", str(file)])
     cfg = config_from_args(args)
-    assert args.pipeline_profile == "identity-seedvr2-blend"
+    assert args.pipeline_profile == "balanced"
     assert args.identity_edit is True
     assert cfg.edit_subject_image == str(reference)
     assert cfg.sampler_name == "er_sde"
@@ -538,19 +489,17 @@ def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
     assert cfg.edit_grounding_px == 512
 
 
-def test_identity_profile_is_first_class_and_composed(capsys):
+def test_service_profiles_are_canonical_and_composed(capsys):
     assert main(["--list-profiles"]) == 0
     listed = capsys.readouterr().out
     assert "fast@1" in listed
     assert "balanced@1" in listed
     assert "maximum-detail@3" in listed
-    assert "seedvr2-blend@1 (default)" in listed
-    assert "identity-seedvr2-blend@1" in listed
-    assert "tiled-redraw-seedvr2-blend@1" in listed
+    assert "balanced@1 (default)" in listed
 
-    assert main(["--show-profile", "identity-seedvr2-blend"]) == 0
+    assert main(["--show-profile", "balanced"]) == 0
     shown = json.loads(capsys.readouterr().out)
-    assert shown["identity_edit"] is True
+    assert "identity_edit" not in shown
     assert shown["settings"]["run-tiled-redraw"] is False
     assert shown["settings"]["sampler"] == "er_sde"
     assert shown["settings"]["scheduler"] == "simple"
@@ -581,40 +530,6 @@ def test_identity_profile_is_first_class_and_composed(capsys):
     assert maximum["settings"]["blend-factor"] == 0.4
     assert maximum["settings"]["blend-refiner-model"] == ""
 
-    assert main([
-        "--show-profile",
-        "tiled-redraw-seedvr2-blend",
-    ]) == 0
-    compatibility = json.loads(capsys.readouterr().out)
-    assert compatibility["settings"]["run-tiled-redraw"] is True
-    assert compatibility["settings"]["run-color-match"] is False
-    assert compatibility["settings"]["run-seedvr2"] is True
-    assert compatibility["settings"]["run-blend"] is True
-
-
-def test_identity_profile_infers_identity_metadata(tmp_path):
-    reference = tmp_path / "reference.jpg"
-    reference.write_bytes(b"reference")
-    file = tmp_path / "krea2pipe.toml"
-    _write_config(
-        file,
-        "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = true\n"
-        f'edit-subject-image = "{reference}"\n'
-    )
-
-    args = parse_args(["--config", str(file)])
-    cfg = config_from_args(args)
-
-    assert args.identity_edit is True
-    assert cfg.pipeline_profile == "identity-seedvr2-blend"
-    assert cfg.edit_subject_image == str(reference)
-    assert cfg.sampler_name == "er_sde"
-    assert cfg.run_tiled_redraw is False
-
-
 def test_identity_edit_is_an_overlay_on_composable_service_bundle(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
@@ -639,21 +554,7 @@ def test_identity_edit_is_an_overlay_on_composable_service_bundle(tmp_path):
     assert cfg.run_blend is True
 
 
-def test_identity_profile_rejects_false_identity_metadata(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    _write_config(
-        file,
-        "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n"
-    )
-
-    with pytest.raises(SystemExit, match="identity-edit must be true"):
-        parse_args(["--config", str(file)])
-
-
-def test_apply_identity_profile_requires_reference(tmp_path):
+def test_enable_identity_edit_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(file, 'output-dir = "output"\n')
 
@@ -662,11 +563,12 @@ def test_apply_identity_profile_requires_reference(tmp_path):
             "--config",
             str(file),
             "--apply-profile",
-            "identity-seedvr2-blend",
+            "balanced",
+            "--enable-identity-edit",
         ])
 
 
-def test_apply_identity_profile_keeps_role_based_references(tmp_path):
+def test_enable_identity_edit_keeps_role_based_references(tmp_path):
     scene = tmp_path / "scene.jpg"
     subject = tmp_path / "subject.jpg"
     scene.write_bytes(b"scene")
@@ -683,11 +585,12 @@ def test_apply_identity_profile_keeps_role_based_references(tmp_path):
         "--config",
         str(file),
         "--apply-profile",
-        "identity-seedvr2-blend",
+        "balanced",
+        "--enable-identity-edit",
     ]) == 0
 
     stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "identity-seedvr2-blend"
+    assert stored["pipeline-profile"] == "balanced"
     assert stored["identity-edit"] is True
     assert stored["edit-subject-image"] == str(subject)
     assert stored["edit-scene-image"] == str(scene)
@@ -696,14 +599,14 @@ def test_apply_identity_profile_keeps_role_based_references(tmp_path):
     ).edit_subject_image == str(subject)
 
 
-def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
+def test_disabling_identity_edit_keeps_profile_and_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
         f'edit-subject-image = "{reference}"\n'
@@ -716,7 +619,7 @@ def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
     ]) == 0
 
     stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "seedvr2-blend"
+    assert stored["pipeline-profile"] == "balanced"
     assert stored["identity-edit"] is False
     assert stored["edit-subject-image"] == str(reference)
     assert (
@@ -734,7 +637,7 @@ def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
         f'edit-subject-image = "{reference}"\n'
@@ -744,11 +647,11 @@ def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
         "--config",
         str(file),
         "--apply-profile",
-        "seedvr2-blend",
+        "balanced",
     ]) == 0
 
     stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "seedvr2-blend"
+    assert stored["pipeline-profile"] == "balanced"
     assert stored["identity-edit"] is False
     assert stored["edit-subject-image"] == str(reference)
 
@@ -764,7 +667,7 @@ def test_tiled_redraw_profile_rejects_identity_reference(tmp_path):
             "--config",
             str(file),
             "--apply-profile",
-            "tiled-redraw-seedvr2-blend",
+            "maximum-detail",
             "--identity-reference",
             str(reference),
         ])
@@ -775,7 +678,7 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         'output-dir = "output"\n'
@@ -789,12 +692,12 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     assert "already the latest revision" in capsys.readouterr().out
 
 
-def test_profile_identity_edit_requires_reference(tmp_path):
+def test_identity_edit_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
     )

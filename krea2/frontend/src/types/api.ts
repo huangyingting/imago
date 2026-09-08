@@ -251,8 +251,7 @@ export interface SizePresetOption {
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
-  loras: string[];
-  lora_collections?: LoraCollection[];
+  lora_collections: LoraCollection[];
   identity_edit: {
     available: boolean;
     sizes: SizePresetOption[];
