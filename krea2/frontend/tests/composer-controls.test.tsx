@@ -955,6 +955,12 @@ describe("Composer LoRA stack", () => {
       .toBeNull();
     expect(triggerTags?.querySelector(".prompt-trigger-bucket__label"))
       .toBeNull();
+    expect(triggerTags?.parentElement?.classList.contains("field__label-row"))
+      .toBe(true);
+    expect(
+      triggerTags?.parentElement?.querySelector('label[for="prompt"]')
+        ?.textContent,
+    ).toBe("提示词");
     expect(triggerTags?.textContent).toContain("downblouse");
     expect(triggerTags?.textContent).not.toContain("窥视风格");
     await openMenu(harness, "prompt-trigger-voyespy");
@@ -1468,6 +1474,10 @@ describe("Composer layout", () => {
     const recipe = harness.container.querySelector(".recipe-bar");
     const prompt = harness.container.querySelector("#prompt");
     const action = harness.container.querySelector(".composer__footer");
+    const primaryActions = harness.container.querySelector(
+      ".composer__primary-actions",
+    );
+    const describe = harness.container.querySelector(".button--describe");
     const generate = harness.container.querySelector(".button--generate");
 
     expect([...(composer?.children ?? [])].map((node) => node.className)).toEqual([
@@ -1478,6 +1488,11 @@ describe("Composer layout", () => {
     expect(canvas?.firstElementChild).toBe(recipe);
     expect(action?.parentElement).toBe(canvas);
     expect(action?.previousElementSibling).toBe(prompt?.closest(".field"));
+    expect(primaryActions?.parentElement).toBe(
+      harness.container.querySelector(".composer__submit"),
+    );
+    expect(primaryActions?.contains(describe)).toBe(true);
+    expect(describe?.getAttribute("type")).toBe("button");
     expect(action?.contains(generate)).toBe(true);
     expect(generate?.getAttribute("type")).toBe("submit");
     expect(harness.container.querySelector(".run-summary")).toBeNull();
