@@ -68,6 +68,30 @@ describe("parseApiJson", () => {
     });
   });
 
+  describe("recipe API", () => {
+    it("loads the prompt-independent recipe contract", async () => {
+      const payload = {
+        recipes: [],
+        total: 0,
+        default_recipe_id: "default",
+        original_recipe_id: "default",
+      };
+      const request = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      vi.stubGlobal("fetch", request);
+
+      await expect(api.recipes()).resolves.toEqual(payload);
+      expect(request).toHaveBeenCalledWith(
+        "/v1/recipes",
+        expect.objectContaining({ credentials: "same-origin" }),
+      );
+    });
+  });
+
   describe("image API", () => {
     it("encodes search, origin, and pagination filters", async () => {
       const request = vi.fn().mockResolvedValue(

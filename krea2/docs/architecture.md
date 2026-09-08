@@ -213,7 +213,7 @@ eight.
 | `.krea2pipe-source-queue.sqlite3` | Source file index and completion | SQLite WAL |
 | `.krea2pipe-submitted-job-queue.sqlite3` | Submitted prompt jobs and results | SQLite WAL |
 | `.krea2pipe-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
-| `generation-templates.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
+| `recipes.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
 Source/theme and submitted-job images use separate configured roots. Both are

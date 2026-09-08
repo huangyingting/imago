@@ -13,7 +13,7 @@ SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"
 DEPLOY_MARKER="${APP_HOME}/.krea2pipe-deploying"
 SUBMITTED_QUEUE_NAME=".krea2pipe-submitted-job-queue.sqlite3"
 LEGACY_SUBMITTED_QUEUE_NAME="submitted-jobs.sqlite3"
-GENERATION_TEMPLATES_NAME="generation-templates.json"
+RECIPES_NAME="recipes.json"
 QUEUE_NAMES=(
     "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"
     ".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"
@@ -199,10 +199,10 @@ finally:
             "${database}"
         cp -a "${database}" "${temporary_dir}/${name}"
     done
-    if [[ -f "${state_dir}/${GENERATION_TEMPLATES_NAME}" ]]; then
+    if [[ -f "${state_dir}/${RECIPES_NAME}" ]]; then
         cp -a \
-            "${state_dir}/${GENERATION_TEMPLATES_NAME}" \
-            "${temporary_dir}/${GENERATION_TEMPLATES_NAME}"
+            "${state_dir}/${RECIPES_NAME}" \
+            "${temporary_dir}/${RECIPES_NAME}"
     fi
     mv "${temporary_dir}" "${backup_dir}"
 }
@@ -212,9 +212,9 @@ restore_queue_state() {
     local database
     local name
     local state_dir
-    local template_temporary
+    local recipe_temporary
     local temporary
-    local templates="${GENERATION_TEMPLATES_NAME}"
+    local recipes="${RECIPES_NAME}"
 
     [[ -f "${backup_dir}/state-dir" ]] || return 0
     state_dir="$(cat "${backup_dir}/state-dir")"
@@ -227,11 +227,11 @@ restore_queue_state() {
         temporary="${state_dir}/.${name}.rollback.$$"
         cp -a "${backup_dir}/${name}" "${temporary}" || return 1
     done
-    template_temporary="${state_dir}/.${templates}.rollback.$$"
-    if [[ -f "${backup_dir}/${templates}" ]]; then
+    recipe_temporary="${state_dir}/.${recipes}.rollback.$$"
+    if [[ -f "${backup_dir}/${recipes}" ]]; then
         cp -a \
-            "${backup_dir}/${templates}" \
-            "${template_temporary}" || return 1
+            "${backup_dir}/${recipes}" \
+            "${recipe_temporary}" || return 1
     fi
     for name in "${QUEUE_NAMES[@]}"; do
         database="${state_dir}/${name}"
@@ -241,11 +241,11 @@ restore_queue_state() {
             mv -f "${temporary}" "${database}" || return 1
         fi
     done
-    rm -f "${state_dir}/${templates}" || return 1
-    if [[ -f "${backup_dir}/${templates}" ]]; then
+    rm -f "${state_dir}/${recipes}" || return 1
+    if [[ -f "${backup_dir}/${recipes}" ]]; then
         mv -f \
-            "${template_temporary}" \
-            "${state_dir}/${templates}" || return 1
+            "${recipe_temporary}" \
+            "${state_dir}/${recipes}" || return 1
     fi
 }
 

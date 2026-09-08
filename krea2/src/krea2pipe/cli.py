@@ -45,7 +45,7 @@ from .profiles import (
     resolve_profile,
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
-from .templates import GenerationTemplateStore, InvalidTemplateRequest
+from .recipes import RecipeStore, InvalidRecipeRequest
 from .validation import DeviceConfigurationError, validate_settings
 from .workflow import (
     AnatomyReviewRejected,
@@ -210,7 +210,7 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--default-recipe-id",
         default=d.default_recipe_id,
-        help="stable internal ID of the immutable Original generation recipe",
+        help="stable internal ID of the immutable Original recipe",
     )
     g.add_argument("--identity-edit", action="store_true",
                    help="enable the Identity Edit layer; requires edit-subject-image")
@@ -1579,7 +1579,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None
     cfg = config_from_args(args)
-    templates: GenerationTemplateStore | None = None
+    recipes: RecipeStore | None = None
     if not args.reset_status and mode == "source" and not cfg.save:
         raise SystemExit("batch mode requires saving so completed lines can be resumed safely")
     if not args.reset_status and mode == "theme" and not cfg.save:
@@ -1608,18 +1608,18 @@ def main(argv: list[str] | None = None) -> int:
         with ExitStack() as stack:
             stack.enter_context(lock)
             if not args.reset_status:
-                templates = GenerationTemplateStore(
+                recipes = RecipeStore(
                     cfg.state_dir,
                     default_recipe_id=cfg.default_recipe_id,
                     initial_config=cfg,
                 )
                 try:
-                    templates.initialize(
+                    recipes.initialize(
                         cfg,
                         cfg.default_recipe_id,
                         bootstrap_seed=args.seed,
                     )
-                    cfg = templates.resolve_default(
+                    cfg = recipes.resolve_default(
                         cfg,
                         prompt=cfg.prompt if mode == "prompt" else None,
                     )
@@ -1628,7 +1628,7 @@ def main(argv: list[str] | None = None) -> int:
                         config_options(build_config_parser()),
                         cfg.default_recipe_id,
                     )
-                except (InvalidTemplateRequest, OSError, ValueError) as exc:
+                except (InvalidRecipeRequest, OSError, ValueError) as exc:
                     raise SystemExit(
                         f"startup recipe unavailable: {exc}"
                     ) from exc
@@ -1661,7 +1661,7 @@ def main(argv: list[str] | None = None) -> int:
                             data,
                             content_type,
                         ),
-                        templates=templates,
+                        recipes=recipes,
                         config_path=args.config,
                         config_valid=config_options(build_config_parser()),
                     )

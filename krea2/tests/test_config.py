@@ -15,7 +15,7 @@ import krea2pipe.cli as cli
 from krea2pipe import config as config_module
 from krea2pipe.cli import config_from_args, main, parse_args
 from krea2pipe.profiles import PROFILE_MANAGED_KEYS
-from krea2pipe.templates import GenerationTemplateStore
+from krea2pipe.recipes import RecipeStore
 
 
 _PROFILE_METADATA = {
@@ -1091,7 +1091,7 @@ def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
         sampler_name="euler",
         loras=[("portrait.safetensors", 0.7)],
     )
-    store = GenerationTemplateStore(
+    store = RecipeStore(
         bootstrap.state_dir,
         initial_config=bootstrap,
     )
@@ -1229,7 +1229,7 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
         steps=10,
         sampler_name="euler",
     )
-    store = GenerationTemplateStore(
+    store = RecipeStore(
         bootstrap.state_dir,
         initial_config=bootstrap,
     )
@@ -1239,7 +1239,7 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
     )
     selected = store.get_default()
     assert resolved._generation_recipe_revision == (
-        f"{selected.template_id}\0{selected.updated_at}"
+        f"{selected.recipe_id}\0{selected.updated_at}"
     )
     assert resolved._generation_recipe_uses_random_seed is False
     rendered = []
@@ -1349,7 +1349,15 @@ def test_direct_generation_reuses_bootstrapped_default_recipe(tmp_path, monkeypa
         ("first prompt", 42, 10, 1024, 1536),
         ("second prompt", 42, 10, 1024, 1536),
     ]
-    assert GenerationTemplateStore(state).get_default().prompt == "first prompt"
+    default_recipe = RecipeStore(state).get_default()
+    assert (
+        default_recipe.settings["params"]["seed"],
+        default_recipe.settings["params"]["steps"],
+        default_recipe.settings["params"]["width"],
+        default_recipe.settings["params"]["height"],
+    ) == (42, 10, 1024, 1536)
+    stored = json.loads((state / "recipes.json").read_text())
+    assert all("prompt" not in recipe for recipe in stored["recipes"])
 
 
 def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypatch):
@@ -1374,7 +1382,7 @@ def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypa
     assert len(rendered) == 1
     assert isinstance(rendered[0].seed, int)
     assert (
-        GenerationTemplateStore(state).get_default().settings["params"]["seed"]
+        RecipeStore(state).get_default().settings["params"]["seed"]
         == "random"
     )
     assert "seed" not in tomllib.loads(file.read_text())
@@ -1407,7 +1415,7 @@ def test_original_recipe_bootstrap_rejects_absolute_model_without_pruning(
         main(["--config", str(file), "--prompt", "absolute model"])
 
     assert file.read_bytes() == original
-    assert not (state / "generation-templates.json").exists()
+    assert not (state / "recipes.json").exists()
 
 
 def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):

@@ -5,9 +5,9 @@ import type {
   FavoriteResponse,
   GenerationData,
   GenerationDefaults,
-  GenerationTemplateDraft,
-  GenerationTemplateResponse,
-  GenerationTemplatesResponse,
+  RecipeDraft,
+  RecipeResponse,
+  RecipesResponse,
   HealthResponse,
   ImageFilters,
   ImageDescriptionResponse,
@@ -263,49 +263,49 @@ export const api = {
   },
 
   setDefaultRecipe(
-    templateId: string,
+    recipeId: string,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
     return requestJson("/v1/defaults", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: serializeExactJson({ template_id: templateId }),
+      body: serializeExactJson({ recipe_id: recipeId }),
       signal,
     });
   },
 
-  templates(signal?: AbortSignal): Promise<GenerationTemplatesResponse> {
-    return requestJson("/v1/templates", { signal });
+  recipes(signal?: AbortSignal): Promise<RecipesResponse> {
+    return requestJson("/v1/recipes", { signal });
   },
 
-  createTemplate(
-    template: GenerationTemplateDraft,
+  createRecipe(
+    recipe: RecipeDraft,
     signal?: AbortSignal,
-  ): Promise<GenerationTemplateResponse> {
-    return requestJson("/v1/templates", {
+  ): Promise<RecipeResponse> {
+    return requestJson("/v1/recipes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: serializeExactJson(template),
+      body: serializeExactJson(recipe),
       signal,
     });
   },
 
-  updateTemplate(
+  updateRecipe(
     id: string,
-    template: GenerationTemplateDraft,
+    recipe: RecipeDraft,
     signal?: AbortSignal,
-  ): Promise<GenerationTemplateResponse> {
-    return requestJson(`/v1/templates/${encodeURIComponent(id)}`, {
+  ): Promise<RecipeResponse> {
+    return requestJson(`/v1/recipes/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: serializeExactJson(template),
+      body: serializeExactJson(recipe),
       signal,
     });
   },
 
-  async deleteTemplate(id: string, signal?: AbortSignal): Promise<void> {
+  async deleteRecipe(id: string, signal?: AbortSignal): Promise<void> {
     await requestJson<undefined>(
-      `/v1/templates/${encodeURIComponent(id)}`,
+      `/v1/recipes/${encodeURIComponent(id)}`,
       { method: "DELETE", signal },
     );
   },

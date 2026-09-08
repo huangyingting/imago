@@ -44,7 +44,7 @@ from krea2pipe.image_description import (
 )
 from krea2pipe.jobs import JobEnhancement, SubmittedJobQueue
 from krea2pipe.labels import LabelStore, THUMBNAIL_DIRECTORY
-from krea2pipe.templates import GenerationTemplateStore
+from krea2pipe.recipes import RecipeStore
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -1524,11 +1524,10 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert json.loads(body)["error"]["code"] == "invalid_request"
 
 
-def _template_payload(name: str = "Portrait") -> dict:
+def _recipe_payload(name: str = "Portrait") -> dict:
     return {
         "name": name,
         "description": "Soft editorial portrait settings",
-        "prompt": "A quiet editorial portrait",
         "params": {
             "seed": "random",
             "width": 1376,
@@ -1560,10 +1559,10 @@ def _template_payload(name: str = "Portrait") -> dict:
     }
 
 
-def test_http_api_crud_for_generation_templates(tmp_path):
+def test_http_api_crud_for_generation_recipes(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
-    store = GenerationTemplateStore(tmp_path / "state")
+    store = RecipeStore(tmp_path / "state")
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
@@ -1574,87 +1573,92 @@ def test_http_api_crud_for_generation_templates(tmp_path):
         catalog,
         runtime,
         job_config=config,
-        templates=store,
+        recipes=store,
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
+        payload = _recipe_payload()
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
-            data=json.dumps(_template_payload()).encode(),
+            data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.CREATED
-        created = json.loads(body)["template"]
+        created = json.loads(body)["recipe"]
         assert created["name"] == "Portrait"
+        assert "prompt" not in created
         assert created["params"]["seed"] == "random"
-        assert created["params"]["loras"] == _template_payload()["params"]["loras"]
-        template_id = created["id"]
+        assert created["params"]["loras"] == _recipe_payload()["params"]["loras"]
+        recipe_id = created["id"]
 
-        code, _content_type, body = _request(base, "/v1/templates")
+        code, _content_type, body = _request(base, "/v1/recipes")
         assert code == HTTPStatus.OK
         listed = json.loads(body)
         assert listed["default_recipe_id"] == "default"
         assert listed["original_recipe_id"] == "default"
-        assert listed["templates"][1] == created
-        assert listed["templates"][0]["id"] == "default"
+        assert listed["recipes"][1] == created
+        assert listed["recipes"][0]["id"] == "default"
 
         code, _content_type, body = _request(
             base,
-            "/v1/templates/default",
+            "/v1/recipes/default",
             method="PUT",
-            data=json.dumps(_template_payload("Renamed Original")).encode(),
+            data=json.dumps(_recipe_payload("Renamed Original")).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.CONFLICT
         assert json.loads(body)["error"] == {
-            "code": "protected_template",
+            "code": "protected_recipe",
             "message": "the Original recipe cannot be updated",
         }
         code, _content_type, body = _request(
             base,
-            "/v1/templates/default",
+            "/v1/recipes/default",
             method="DELETE",
         )
         assert code == HTTPStatus.CONFLICT
         assert json.loads(body)["error"] == {
-            "code": "protected_template",
+            "code": "protected_recipe",
             "message": "the Original recipe cannot be deleted",
         }
 
-        updated_payload = _template_payload("Portrait · Warm")
+        updated_payload = _recipe_payload("Portrait · Warm")
         updated_payload["params"]["steps"] = 11
         code, _content_type, body = _request(
             base,
-            f"/v1/templates/{template_id}",
+            f"/v1/recipes/{recipe_id}",
             method="PUT",
             data=json.dumps(updated_payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.OK
-        updated = json.loads(body)["template"]
-        assert updated["id"] == template_id
+        updated = json.loads(body)["recipe"]
+        assert updated["id"] == recipe_id
         assert updated["created_at"] == created["created_at"]
         assert updated["name"] == "Portrait · Warm"
+        assert "prompt" not in updated
         assert updated["params"]["steps"] == 11
         assert updated["params"]["loras"] == updated_payload["params"]["loras"]
 
         code, _content_type, _body = _request(
             base,
-            f"/v1/templates/{template_id}",
+            f"/v1/recipes/{recipe_id}",
             method="DELETE",
         )
         assert code == HTTPStatus.NO_CONTENT
-        remaining = json.loads(_request(base, "/v1/templates")[2])
+        remaining = json.loads(_request(base, "/v1/recipes")[2])
         assert remaining["total"] == 1
-        assert [item["id"] for item in remaining["templates"]] == ["default"]
+        assert [item["id"] for item in remaining["recipes"]] == ["default"]
 
     assert store.path.is_file()
-    assert json.loads(store.path.read_text())["version"] == 4
+    persisted = json.loads(store.path.read_text())
+    assert persisted["version"] == 1
+    assert all("prompt" not in recipe for recipe in persisted["recipes"])
 
 
-def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
+def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config = WorkflowConfig(
@@ -1666,29 +1670,29 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
-        payload = _template_payload()
+        payload = _recipe_payload()
         assert _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )[0] == HTTPStatus.CREATED
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.BAD_REQUEST
-        assert json.loads(body)["error"]["code"] == "invalid_template"
+        assert json.loads(body)["error"]["code"] == "invalid_recipe"
 
-        incomplete = _template_payload("Incomplete")
+        incomplete = _recipe_payload("Incomplete")
         incomplete["params"].pop("scheduler")
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(incomplete).encode(),
             headers={"Content-Type": "application/json"},
@@ -1696,11 +1700,11 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "missing scheduler" in json.loads(body)["error"]["message"]
 
-        incomplete = _template_payload("Missing enhancement")
+        incomplete = _recipe_payload("Missing enhancement")
         incomplete.pop("enhancement")
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(incomplete).encode(),
             headers={"Content-Type": "application/json"},
@@ -1708,11 +1712,11 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "enhancement is required" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Invalid")
+        invalid = _recipe_payload("Invalid")
         invalid["id"] = "client-owned"
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
@@ -1720,11 +1724,11 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "server-managed" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Too many steps")
+        invalid = _recipe_payload("Too many steps")
         invalid["params"]["steps"] = 20
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
@@ -1732,11 +1736,11 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "between 6 and 12" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Unknown sampler")
+        invalid = _recipe_payload("Unknown sampler")
         invalid["params"]["sampler"] = "not-a-sampler"
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
@@ -1744,11 +1748,11 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "unsupported sampler" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Duplicate triggers")
+        invalid = _recipe_payload("Duplicate triggers")
         invalid["params"]["loras"][0]["triggers"] = ["grain", " grain "]
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
@@ -1756,37 +1760,36 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "duplicate trigger" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Oversized effective prompt")
-        invalid["prompt"] = "x" * (32_768 - len("grain, ") + 1)
-        invalid["params"]["loras"][0]["triggers"] = ["grain"]
+        invalid = _recipe_payload("Prompt is not recipe data")
+        invalid["prompt"] = "a current composition"
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.BAD_REQUEST
-        assert "effective prompt must be at most 32768" in (
-            json.loads(body)["error"]["message"]
+        assert json.loads(body)["error"]["message"] == (
+            "unknown recipe field: prompt"
         )
 
 
-def test_generation_template_store_fails_closed_on_corrupt_state(tmp_path):
+def test_recipe_store_fails_closed_on_corrupt_state(tmp_path):
     state_dir = tmp_path / "state"
     state_dir.mkdir()
-    path = state_dir / "generation-templates.json"
+    path = state_dir / "recipes.json"
     original = "{not valid JSON"
     path.write_text(original)
-    store = GenerationTemplateStore(state_dir)
+    store = RecipeStore(state_dir)
 
-    with pytest.raises(OSError, match="invalid template store"):
-        store.create(_template_payload())
+    with pytest.raises(OSError, match="invalid recipe store"):
+        store.create(_recipe_payload())
 
     assert path.read_text() == original
 
 
-def test_generation_template_store_bootstraps_one_stable_original(tmp_path):
+def test_recipe_store_bootstraps_one_stable_original(tmp_path):
     config = WorkflowConfig(
         default_recipe_id="studio-default",
         prompt="  saved opening prompt  ",
@@ -1796,7 +1799,7 @@ def test_generation_template_store_bootstraps_one_stable_original(tmp_path):
         steps=20,
         loras=[("portrait.safetensors", 0.6)],
     )
-    store = GenerationTemplateStore(
+    store = RecipeStore(
         tmp_path / "state",
         default_recipe_id=config.default_recipe_id,
         initial_config=config,
@@ -1804,10 +1807,10 @@ def test_generation_template_store_bootstraps_one_stable_original(tmp_path):
 
     assert store.initialize(config) is True
     default = store.get_default()
-    assert default.template_id == "studio-default"
+    assert default.recipe_id == "studio-default"
     assert default.name == "Original"
     assert default.description == ""
-    assert default.prompt == "saved opening prompt"
+    assert "prompt" not in default.as_json()
     assert default.settings["params"]["seed"] == 42
     assert default.settings["params"]["width"] == 1024
     assert default.settings["params"]["steps"] == 20
@@ -1819,7 +1822,7 @@ def test_generation_template_store_bootstraps_one_stable_original(tmp_path):
         }
     ]
 
-    reopened = GenerationTemplateStore(
+    reopened = RecipeStore(
         tmp_path / "state",
         default_recipe_id="studio-default",
         initial_config=replace(config, seed=999, steps=12),
@@ -1827,113 +1830,36 @@ def test_generation_template_store_bootstraps_one_stable_original(tmp_path):
     assert reopened.initialize(replace(config, seed=999)) is False
     assert reopened.get_default() == default
     resolved = reopened.resolve_default(replace(config, seed=999, steps=12))
+    assert resolved.prompt == config.prompt
     assert resolved.seed == 42
     assert resolved.steps == config.steps
 
 
-def test_generation_template_store_upgrades_only_an_empty_v1_store(tmp_path):
-    state_dir = tmp_path / "state"
-    state_dir.mkdir()
-    path = state_dir / "generation-templates.json"
-    path.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "updated_at": "2026-09-01T00:00:00Z",
-                "templates": [],
-            }
-        )
-    )
-    config = WorkflowConfig(prompt="bootstrapped", seed=42, steps=20)
-    store = GenerationTemplateStore(state_dir, initial_config=config)
-
-    assert store.initialize(config) is True
-    assert store.get_default().prompt == "bootstrapped"
-    persisted = json.loads(path.read_text())
-    assert persisted["version"] == 4
-    assert persisted["original_recipe_id"] == "default"
-    assert persisted["default_recipe_id"] == "default"
-    assert [template["id"] for template in persisted["templates"]] == [
-        "default"
-    ]
-
-
-def test_generation_template_store_migrates_v3_to_separate_recipe_roles(
-    tmp_path,
-):
+def test_recipe_store_rejects_missing_configured_original(tmp_path):
     state = tmp_path / "state"
-    store = GenerationTemplateStore(state)
-    original = store.get_original()
-    created = store.create(_template_payload())
-    path = state / "generation-templates.json"
-    legacy = json.loads(path.read_text())
-    legacy["version"] = 3
-    legacy.pop("original_recipe_id")
-    legacy.pop("default_recipe_id")
-    legacy_original = next(
-        template
-        for template in legacy["templates"]
-        if template["id"] == original.template_id
-    )
-    legacy_original["name"] = "Default"
-    legacy_saved = next(
-        template
-        for template in legacy["templates"]
-        if template["id"] == created.template_id
-    )
-    legacy_saved.pop("enhancement")
-    legacy_saved["output"].pop("format")
-    path.write_text(json.dumps(legacy))
-
-    reopened = GenerationTemplateStore(state)
-    migrated_original = reopened.get_original()
-    migrated_saved = next(
-        template
-        for template in reopened.list()
-        if template.template_id == created.template_id
-    )
-    persisted = json.loads(path.read_text())
-
-    assert migrated_original.template_id == original.template_id
-    assert migrated_original.name == "Original"
-    assert migrated_original.settings == original.settings
-    assert reopened.get_default() == migrated_original
-    assert migrated_saved.settings["enhancement"] == (
-        migrated_original.settings["enhancement"]
-    )
-    assert migrated_saved.settings["output"]["format"] == (
-        migrated_original.settings["output"]["format"]
-    )
-    assert persisted["version"] == 4
-    assert persisted["original_recipe_id"] == original.template_id
-    assert persisted["default_recipe_id"] == original.template_id
-
-
-def test_generation_template_store_rejects_missing_configured_original(tmp_path):
-    state = tmp_path / "state"
-    first = GenerationTemplateStore(state)
+    first = RecipeStore(state)
     first.get_default()
 
     with pytest.raises(
         OSError,
         match="configured original recipe 'other' does not match 'default'",
     ):
-        GenerationTemplateStore(
+        RecipeStore(
             state,
             default_recipe_id="other",
         ).get_default()
 
 
-def test_generation_template_store_reopens_owned_trigger_buckets(tmp_path):
-    payload = _template_payload()
+def test_recipe_store_reopens_owned_trigger_buckets(tmp_path):
+    payload = _recipe_payload()
     payload["params"]["loras"][0]["triggers"] = [
         "fine grain",
         "editorial",
     ]
     state = tmp_path / "state"
 
-    created = GenerationTemplateStore(state).create(payload)
-    reopened = GenerationTemplateStore(state).list()
+    created = RecipeStore(state).create(payload)
+    reopened = RecipeStore(state).list()
 
     assert reopened[1] == created
     assert reopened[1].as_json()["params"]["loras"][0]["triggers"] == [
@@ -1942,65 +1868,68 @@ def test_generation_template_store_reopens_owned_trigger_buckets(tmp_path):
     ]
 
 
-def test_generation_template_store_requires_version_and_stable_metadata(
+def test_recipe_store_requires_version_and_stable_metadata(
     tmp_path,
 ):
     state_dir = tmp_path / "state"
     state_dir.mkdir()
-    path = state_dir / "generation-templates.json"
-    payload = _template_payload()
+    path = state_dir / "recipes.json"
+    payload = _recipe_payload()
     path.write_text(
-        json.dumps({"version": 3, "templates": [payload]}),
+        json.dumps(
+            {
+                "version": 1,
+                "original_recipe_id": "default",
+                "default_recipe_id": "default",
+                "recipes": [payload],
+            }
+        ),
     )
 
-    with pytest.raises(OSError, match="stored template is missing"):
-        GenerationTemplateStore(state_dir).list()
+    with pytest.raises(OSError, match="stored recipe is missing"):
+        RecipeStore(state_dir).list()
 
-    path.write_text(json.dumps({"version": 2, "templates": []}))
+    path.write_text(json.dumps({"version": 2, "recipes": []}))
     with pytest.raises(OSError, match="unsupported version"):
-        GenerationTemplateStore(state_dir).list()
-
-    path.write_text(json.dumps({"version": 1, "templates": [payload]}))
-    with pytest.raises(OSError, match="unsupported version"):
-        GenerationTemplateStore(state_dir).list()
+        RecipeStore(state_dir).list()
 
 
 @pytest.mark.parametrize(
     "subdir",
     ["x" * 1025, "bad\0path", r"bad\path"],
 )
-def test_generation_template_store_rejects_invalid_output_subdir(
+def test_recipe_store_rejects_invalid_output_subdir(
     tmp_path,
     subdir,
 ):
-    payload = _template_payload()
+    payload = _recipe_payload()
     payload["output"]["subdir"] = subdir
 
     with pytest.raises(ValueError, match="output.subdir"):
-        GenerationTemplateStore(tmp_path / "state").create(payload)
+        RecipeStore(tmp_path / "state").create(payload)
 
 
-def test_generation_template_store_rejects_invalid_output_format(tmp_path):
-    payload = _template_payload()
+def test_recipe_store_rejects_invalid_output_format(tmp_path):
+    payload = _recipe_payload()
     payload["output"]["format"] = "gif"
 
     with pytest.raises(ValueError, match="output.format"):
-        GenerationTemplateStore(tmp_path / "state").create(payload)
+        RecipeStore(tmp_path / "state").create(payload)
 
 
-def test_generation_template_store_keeps_memory_when_write_fails(
+def test_recipe_store_keeps_memory_when_write_fails(
     tmp_path,
     monkeypatch,
 ):
-    store = GenerationTemplateStore(tmp_path / "state")
-    original = store.create(_template_payload())
+    store = RecipeStore(tmp_path / "state")
+    original = store.create(_recipe_payload())
 
-    def fail_write(_templates):
+    def fail_write(_recipes):
         raise OSError("disk full")
 
     monkeypatch.setattr(store, "_write_locked", fail_write)
     with pytest.raises(OSError, match="disk full"):
-        store.create(_template_payload("Second"))
+        store.create(_recipe_payload("Second"))
 
     assert store.list()[1:] == [original]
 
@@ -2016,6 +1945,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
+        prompt="Independent service prompt",
         steps=8,
         width=2048,
         height=2048,
@@ -2036,25 +1966,25 @@ def test_http_api_persists_default_selection_without_mutating_original(
         host, port = server.address
         base = f"http://{host}:{port}"
         bootstrapped_config = config_file.read_bytes()
-        original = server.templates.get_original()
+        original = server.recipes.get_original()
         assert config._generation_recipe_revision == (
-            f"{original.template_id}\0{original.updated_at}"
+            f"{original.recipe_id}\0{original.updated_at}"
         )
-        payload = _template_payload()
+        payload = _recipe_payload()
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.CREATED
-        selected = json.loads(body)["template"]
+        selected = json.loads(body)["recipe"]
         code, _content_type, body = _request(
             base,
             "/v1/defaults",
             method="PUT",
-            data=json.dumps({"template_id": selected["id"]}).encode(),
+            data=json.dumps({"recipe_id": selected["id"]}).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.OK
@@ -2067,17 +1997,17 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert response["params"]["seed"] == "random"
         assert response["default_recipe_id"] == selected["id"]
         assert response["original_recipe_id"] == "default"
-        assert response["prompt"] == payload["prompt"]
+        assert response["prompt"] == "Independent service prompt"
         assert response["output"]["format"] == "webp"
         assert "backup" not in response
-        assert server.templates.get_original() == original
+        assert server.recipes.get_original() == original
         assert config._generation_recipe_revision == (
             f"{selected['id']}\0{selected['updated_at']}"
         )
         assert config._generation_recipe_uses_random_seed is True
         code, _content_type, body = _request(
             base,
-            f"/v1/templates/{selected['id']}",
+            f"/v1/recipes/{selected['id']}",
             method="DELETE",
         )
         assert code == HTTPStatus.CONFLICT
@@ -2106,32 +2036,31 @@ def test_http_api_persists_default_selection_without_mutating_original(
             "format": "webp",
         }
 
-        replacement = _template_payload()
-        replacement["prompt"] = "New default prompt"
+        replacement = _recipe_payload()
         replacement["params"]["steps"] = 11
         replacement["output"] = {"subdir": "new-default", "format": "png"}
         assert _request(
             base,
-            f"/v1/templates/{selected['id']}",
+            f"/v1/recipes/{selected['id']}",
             method="PUT",
             data=json.dumps(replacement).encode(),
             headers={"Content-Type": "application/json"},
         )[0] == HTTPStatus.OK
         updated_defaults = json.loads(_request(base, "/v1/defaults")[2])
-        assert updated_defaults["prompt"] == "New default prompt"
+        assert updated_defaults["prompt"] == "Independent service prompt"
         assert updated_defaults["params"]["steps"] == 11
         frozen = jobs.get(submitted_job["id"]).render_config(config)
         assert frozen.steps == 10
         assert frozen.subdir == "portraits"
         assert frozen.extension == "webp"
-        assert server.templates.get_original() == original
+        assert server.recipes.get_original() == original
 
     assert config_file.read_bytes() == bootstrapped_config
-    reopened = GenerationTemplateStore(tmp_path / "state")
+    reopened = RecipeStore(tmp_path / "state")
     default = reopened.get_default()
-    assert default.template_id == selected["id"]
+    assert default.recipe_id == selected["id"]
     assert default.name == "Portrait"
-    assert default.prompt == "New default prompt"
+    assert "prompt" not in default.as_json()
     assert default.settings["params"]["width"] == 1376
     assert default.settings["params"]["steps"] == 11
     assert default.settings["params"]["seed"] == "random"
@@ -2143,6 +2072,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
     restarted_config = WorkflowConfig(
         output_dir=str(tmp_path / "restarted-output"),
         job_output_dir=str(tmp_path / "restarted-jobs"),
+        prompt="Restarted independent prompt",
         steps=6,
         width=512,
         height=512,
@@ -2157,13 +2087,13 @@ def test_http_api_persists_default_selection_without_mutating_original(
         ),
         RuntimeStatus("source"),
         job_config=restarted_config,
-        templates=reopened,
+        recipes=reopened,
     ) as restarted:
         host, port = restarted.address
         restored_defaults = json.loads(
             _request(f"http://{host}:{port}", "/v1/defaults")[2]
         )
-    assert restored_defaults["prompt"] == "New default prompt"
+    assert restored_defaults["prompt"] == "Restarted independent prompt"
     assert restored_defaults["default_recipe_id"] == selected["id"]
     assert restored_defaults["original_recipe_id"] == "default"
     assert restored_defaults["params"]["steps"] == 11
@@ -2177,8 +2107,9 @@ def test_http_api_selects_defaults_without_a_writable_config(tmp_path):
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
+        prompt="Independent service prompt",
     )
-    payload = _template_payload()
+    payload = _recipe_payload()
 
     with HttpApiServer(
         "127.0.0.1",
@@ -2191,25 +2122,25 @@ def test_http_api_selects_defaults_without_a_writable_config(tmp_path):
         base = f"http://{host}:{port}"
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.CREATED
-        template_id = json.loads(body)["template"]["id"]
+        recipe_id = json.loads(body)["recipe"]["id"]
         code, _content_type, body = _request(
             base,
             "/v1/defaults",
             method="PUT",
-            data=json.dumps({"template_id": template_id}).encode(),
+            data=json.dumps({"recipe_id": recipe_id}).encode(),
             headers={"Content-Type": "application/json"},
         )
 
     assert code == HTTPStatus.OK
     response = json.loads(body)
-    assert response["prompt"] == payload["prompt"]
-    assert response["default_recipe_id"] == template_id
+    assert response["prompt"] == "Independent service prompt"
+    assert response["default_recipe_id"] == recipe_id
     assert response["original_recipe_id"] == "default"
 
 
@@ -2221,7 +2152,7 @@ def test_http_api_rejects_incomplete_recipe_without_persisting(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
     )
-    payload = _template_payload()
+    payload = _recipe_payload()
     payload["output"] = {"subdir": "incomplete"}
 
     with HttpApiServer(
@@ -2231,13 +2162,13 @@ def test_http_api_rejects_incomplete_recipe_without_persisting(
         RuntimeStatus("source"),
         job_config=config,
     ) as server:
-        store_path = state / "generation-templates.json"
+        store_path = state / "recipes.json"
         original = store_path.read_bytes()
         host, port = server.address
         base = f"http://{host}:{port}"
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
@@ -2246,7 +2177,7 @@ def test_http_api_rejects_incomplete_recipe_without_persisting(
     assert code == HTTPStatus.BAD_REQUEST
     assert "output.format is required" in json.loads(body)["error"]["message"]
     assert store_path.read_bytes() == original
-    reopened = GenerationTemplateStore(state)
+    reopened = RecipeStore(state)
     reopened.get_default()
     assert reopened.default_recipe_id == "default"
 

@@ -1,11 +1,9 @@
 import {
   ClipboardPaste,
-  ImagePlus,
   LoaderCircle,
   RotateCcw,
   Sparkles,
   Upload,
-  X,
 } from "lucide-react";
 import {
   type DragEvent,
@@ -19,6 +17,7 @@ import {
 } from "../lib/imageDescription";
 import { MAX_PROMPT_LENGTH } from "../lib/generation";
 import { useI18n } from "../i18n";
+import { Modal } from "./Modal";
 
 export interface ImageDescriptionSession {
   file: File | null;
@@ -48,13 +47,9 @@ export function ImageDescriptionPanel({
   onUse,
 }: ImageDescriptionPanelProps) {
   const { t } = useI18n();
-  const panelRef = useRef<HTMLElement>(null);
+  const pickerRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    panelRef.current?.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
-  }, []);
 
   useEffect(() => {
     if (!session.file) {
@@ -83,6 +78,7 @@ export function ImageDescriptionPanel({
       <Upload size={16} aria-hidden="true" />
       <span>{session.file ? t("Choose another") : t("Choose image")}</span>
       <input
+        ref={pickerRef}
         className="sr-only"
         type="file"
         accept="image/png,image/jpeg,image/webp"
@@ -99,17 +95,17 @@ export function ImageDescriptionPanel({
   );
 
   return (
-      <section
+    <Modal
+      title={t("Describe an image")}
+      eyebrow={t("Image to prompt")}
+      onClose={onClose}
+      closeLabel={t("Close image description")}
+      className="image-description-modal"
+      initialFocusRef={pickerRef}
+    >
+      <div
         className="image-description"
         id="image-description"
-        aria-labelledby="image-description-title"
-        ref={panelRef}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            onClose();
-          }
-        }}
         onPaste={(event) => {
           const file = clipboardImage(event.clipboardData);
           if (!file) return;
@@ -117,26 +113,6 @@ export function ImageDescriptionPanel({
           if (!session.loading) onFile(file);
         }}
       >
-        <header className="image-description__head">
-          <div className="image-description__heading">
-            <span className="image-description__mark">
-              <ImagePlus size={20} aria-hidden="true" />
-            </span>
-            <div>
-              <p className="eyebrow">{t("Image to prompt")}</p>
-              <h2 id="image-description-title">{t("Describe an image")}</h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            aria-label={t("Close image description")}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </header>
-
         <div className="image-description__body">
           {!session.file ? (
             <div
@@ -245,6 +221,7 @@ export function ImageDescriptionPanel({
             {hasPrompt ? t("Replace prompt") : t("Use as prompt")}
           </button>
         </footer>
-      </section>
+      </div>
+    </Modal>
   );
 }
