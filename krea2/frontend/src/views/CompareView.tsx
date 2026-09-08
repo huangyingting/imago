@@ -407,6 +407,9 @@ const ResultGrid = memo(function ResultGrid({
                         aria-expanded={
                           openDetails === `${item.id}:${variant.id}`
                         }
+                        aria-pressed={
+                          openDetails === `${item.id}:${variant.id}`
+                        }
                         aria-controls={`comparison-details-${caseIndex}-${variantIndex}`}
                         onClick={() =>
                           setOpenDetails((current) =>
