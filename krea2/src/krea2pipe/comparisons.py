@@ -624,9 +624,17 @@ def plan_comparison(
         profile = PROFILES["model.general@1"]
     else:
         if "target_model" in value:
-            raise InvalidComparisonRequest(
-                "target_model is only valid for model comparisons"
+            selected_model = _text(
+                value.get("target_model"),
+                "target_model",
+                255,
             )
+            if selected_model not in models:
+                raise InvalidComparisonRequest(
+                    f"target model {selected_model!r} is not installed"
+                )
+            if selected_model != base_model:
+                target_model = selected_model
         selections = value.get("target_loras")
         if (
             not isinstance(selections, list)
@@ -792,7 +800,12 @@ def plan_comparison(
 
     name = value.get("name")
     if name is None:
-        name = f"{target_label} · {protocol.title()}"
+        target_name = (
+            f"{target_model} + {target_label}"
+            if target_model is not None and targets
+            else target_label
+        )
+        name = f"{target_name} · {protocol.title()}"
     else:
         name = _text(name, "name", MAX_COMPARISON_NAME)
     run_id = uuid.uuid4().hex
@@ -934,13 +947,25 @@ def plan_comparison(
                     "active_count": 0,
                 }
             )
-        elif len(targets) == 1:
+        else:
+            render_model = target_model or base_model
+            if target_model is not None:
+                specs.append(
+                    {
+                        "id": "target-model",
+                        "label": target_model,
+                        "model": target_model,
+                        "loras": [],
+                        "active_count": 0,
+                    }
+                )
+        if kind == "lora" and len(targets) == 1:
             target = targets[0]
             specs.extend(
                 {
                     "id": f"strength-{strength:g}",
                     "label": f"{target_label} · {strength:g}",
-                    "model": base_model,
+                    "model": render_model,
                     "loras": [
                         {
                             "name": target["id"],
@@ -952,7 +977,7 @@ def plan_comparison(
                 }
                 for strength in target["_strengths"]
             )
-        else:
+        elif kind == "lora":
             for target_index, target in enumerate(targets):
                 active_count = target_index + 1
                 specs.append(
@@ -963,7 +988,7 @@ def plan_comparison(
                             if active_count == len(targets)
                             else f"+ {target['label']}"
                         ),
-                        "model": base_model,
+                        "model": render_model,
                         "loras": [
                             {
                                 "name": member["id"],
@@ -1146,6 +1171,9 @@ def plan_comparison(
             "catalog_version": EVALUATION_CATALOG_VERSION,
             "profile": profile.as_json(),
             "effect_mode": (
+                "model-and-lora"
+                if target_model is not None and targets
+                else
                 "stack-interaction"
                 if len(targets) > 1
                 else primary_contract["effect_mode"]
