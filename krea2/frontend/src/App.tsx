@@ -54,7 +54,7 @@ function comparisonRunId(job: Job): string | null {
 export default function App() {
   const { t } = useI18n();
   const { view, setView: navigate } = useViewNavigation();
-  const { notifications, notify, dismiss, pause, resume } = useNotifications();
+  const { notifications, notify, dismiss } = useNotifications();
   const {
     draft: studioDraft,
     saveDraft: saveStudioDraft,
@@ -447,8 +447,6 @@ export default function App() {
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}
-        onPause={pause}
-        onResume={resume}
       />
     </AppShell>
   );

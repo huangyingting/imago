@@ -13,23 +13,26 @@ describe("useNotifications", () => {
     vi.useRealTimers();
   });
 
-  it("updates a keyed notification in place instead of stacking", () => {
+  it("replaces a keyed notification instead of stacking", () => {
     const harness = renderHook(() => useNotifications());
+    let firstId = 0;
+    let replacementId = 0;
 
     act(() => {
-      harness.current.notify({
+      firstId = harness.current.notify({
         key: "job:1",
         tone: "progress",
         title: "Generating",
       });
     });
     act(() => {
-      harness.current.notify({
+      replacementId = harness.current.notify({
         key: "job:1",
         tone: "success",
         title: "Image ready",
         description: "a quiet street",
       });
+      expect(replacementId).not.toBe(firstId);
     });
 
     expect(harness.current.notifications).toHaveLength(1);
@@ -67,28 +70,69 @@ describe("useNotifications", () => {
     harness.unmount();
   });
 
-  it("keeps progress notifications until they are replaced", () => {
+  it("retains phase priority while an unrelated notification is visible", () => {
+    const harness = renderHook(() => useNotifications());
+
+    act(() => {
+      harness.current.notify({
+        key: "job:first",
+        priority: 2,
+        tone: "success",
+        title: "First image ready",
+      });
+      harness.current.notify({
+        key: "job:second",
+        priority: 1,
+        tone: "progress",
+        title: "Generating second image",
+      });
+      harness.current.notify({
+        key: "job:first",
+        priority: 0,
+        tone: "info",
+        title: "First image queued",
+      });
+    });
+
+    expect(harness.current.notifications).toHaveLength(1);
+    expect(harness.current.notifications[0].title).toBe(
+      "Generating second image",
+    );
+
+    act(() => {
+      harness.current.notify({
+        key: "job:first",
+        priority: 3,
+        tone: "success",
+        title: "First image saved",
+      });
+    });
+    expect(harness.current.notifications[0].title).toBe("First image saved");
+    harness.unmount();
+  });
+
+  it("auto-dismisses progress notifications", () => {
     const harness = renderHook(() => useNotifications());
 
     act(() => {
       harness.current.notify({ tone: "progress", title: "Generating" });
     });
     act(() => {
-      vi.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(8_100);
     });
 
-    expect(harness.current.notifications).toHaveLength(1);
+    expect(harness.current.notifications).toHaveLength(0);
     harness.unmount();
   });
 
-  it("re-arms the timer when a sticky message resolves into a result", () => {
+  it("re-arms the timer when a progress message resolves into a result", () => {
     const harness = renderHook(() => useNotifications());
 
     act(() => {
       harness.current.notify({ key: "job:1", tone: "progress", title: "Generating" });
     });
     act(() => {
-      vi.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(4_000);
     });
     expect(harness.current.notifications).toHaveLength(1);
 
@@ -119,31 +163,25 @@ describe("useNotifications", () => {
     harness.unmount();
   });
 
-  it("pauses the dismissal timer while a notification is read", () => {
+  it("uses a timed default when a non-positive duration is requested", () => {
     const harness = renderHook(() => useNotifications());
-    let id = 0;
 
     act(() => {
-      id = harness.current.notify({ tone: "info", title: "Heads up" });
+      harness.current.notify({
+        tone: "info",
+        title: "Heads up",
+        duration: 0,
+      });
     });
     act(() => {
-      vi.advanceTimersByTime(2_000);
-      harness.current.pause(id);
+      vi.advanceTimersByTime(5_100);
     });
-    act(() => {
-      vi.advanceTimersByTime(30_000);
-    });
-    expect(harness.current.notifications).toHaveLength(1);
 
-    act(() => {
-      harness.current.resume(id);
-      vi.advanceTimersByTime(3_100);
-    });
     expect(harness.current.notifications).toHaveLength(0);
     harness.unmount();
   });
 
-  it("caps the visible stack at three messages", () => {
+  it("keeps only the newest notification", () => {
     const harness = renderHook(() => useNotifications());
 
     act(() => {
@@ -152,11 +190,31 @@ describe("useNotifications", () => {
       }
     });
 
-    expect(harness.current.notifications.map((item) => item.title)).toEqual([
-      "Message 2",
-      "Message 3",
-      "Message 4",
-    ]);
+    expect(harness.current.notifications.map((item) => item.title)).toEqual(
+      ["Message 4"],
+    );
+    harness.unmount();
+  });
+
+  it("cancels the replaced notification timer", () => {
+    const harness = renderHook(() => useNotifications());
+
+    act(() => {
+      harness.current.notify({
+        title: "Short lived",
+        duration: 1_000,
+      });
+      vi.advanceTimersByTime(500);
+      harness.current.notify({
+        title: "Replacement",
+        duration: 5_000,
+      });
+      vi.advanceTimersByTime(600);
+    });
+
+    expect(harness.current.notifications.map((item) => item.title)).toEqual(
+      ["Replacement"],
+    );
     harness.unmount();
   });
 

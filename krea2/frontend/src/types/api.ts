@@ -603,6 +603,7 @@ export interface ComparisonLoraTarget {
   max_strength: number;
   recommended_min_strength: number;
   recommended_max_strength: number;
+  strength_step: number;
   trigger_words: string[];
   trigger_policy: "optional" | "required_one";
   sensitive: boolean;

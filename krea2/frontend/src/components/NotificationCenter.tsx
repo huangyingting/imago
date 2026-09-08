@@ -12,12 +12,11 @@ import type {
   NotificationTone,
 } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
+import { Tooltip } from "./Tooltip";
 
 interface NotificationCenterProps {
   notifications: NotificationRecord[];
   onDismiss: (id: number) => void;
-  onPause: (id: number) => void;
-  onResume: (id: number) => void;
 }
 
 const ICONS: Record<NotificationTone, typeof Info> = {
@@ -30,8 +29,6 @@ const ICONS: Record<NotificationTone, typeof Info> = {
 function NotificationCenterComponent({
   notifications,
   onDismiss,
-  onPause,
-  onResume,
 }: NotificationCenterProps) {
   const { t } = useI18n();
   return (
@@ -41,7 +38,7 @@ function NotificationCenterComponent({
       aria-label={t("Notifications")}
       aria-live="polite"
     >
-      {notifications.map((notice) => {
+      {notifications.slice(-1).map((notice) => {
         const Icon = ICONS[notice.tone];
         const act = notice.action
           ? () => {
@@ -59,10 +56,6 @@ function NotificationCenterComponent({
             // The whole card is a click target so the message itself acts on
             // the thing it announces; the button below keeps the keyboard path.
             onClick={act ?? undefined}
-            onMouseEnter={() => onPause(notice.id)}
-            onMouseLeave={() => onResume(notice.id)}
-            onFocusCapture={() => onPause(notice.id)}
-            onBlurCapture={() => onResume(notice.id)}
           >
             <span className="notification__icon" aria-hidden="true">
               <Icon
@@ -88,20 +81,20 @@ function NotificationCenterComponent({
                 </button>
               )}
             </div>
-            <button
-              type="button"
-              className="icon-button icon-button--quiet notification__close"
-              onClick={(event) => {
-                event.stopPropagation();
-                onDismiss(notice.id);
-              }}
-              aria-label={t("Dismiss notification")}
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
-            {notice.duration > 0 && (
-              <span className="notification__timer" aria-hidden="true" />
-            )}
+            <Tooltip label={t("Dismiss notification")} placement="left">
+              <button
+                type="button"
+                className="icon-button icon-button--quiet notification__close"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDismiss(notice.id);
+                }}
+                aria-label={t("Dismiss notification")}
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <span className="notification__timer" aria-hidden="true" />
           </article>
         );
       })}

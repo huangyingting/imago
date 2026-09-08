@@ -5,6 +5,7 @@ import {
   Ellipsis,
   GitCompareArrows,
   Image as ImageIcon,
+  Info,
   LoaderCircle,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,6 +31,7 @@ import { createPortal } from "react-dom";
 
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
+import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
@@ -137,6 +139,12 @@ function formatRunDate(value: string, locale: string): string {
       }).format(date);
 }
 
+function formatStrength(value: number, locale: string): string {
+  return value.toLocaleString(locale, {
+    maximumFractionDigits: 3,
+  });
+}
+
 function readStoredComparisonId(): string | null {
   try {
     return window.localStorage.getItem(SELECTED_COMPARISON_STORAGE_KEY);
@@ -195,6 +203,16 @@ function protocolLabel(
     standard: t("Standard"),
     deep: t("Deep"),
   }[protocol];
+}
+
+function HelpTip({ label }: { label: string }) {
+  return (
+    <Tooltip label={label} placement="right">
+      <button type="button" className="field__info" aria-label={label}>
+        <Info size={13} aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
 }
 
 function variantRoleLabel(
@@ -299,7 +317,9 @@ const ResultGrid = memo(function ResultGrid({
 
               <figcaption className="comparison-grid__caption">
                 <div className="comparison-grid__variant">
-                  <strong title={variant.label}>{variant.label}</strong>
+                  <Tooltip label={variant.label} placement="top">
+                    <strong tabIndex={0}>{variant.label}</strong>
+                  </Tooltip>
                   {variant.state !== "succeeded" && (
                     <span data-state={variant.state}>
                       {stateLabel(variant.state, t)}
@@ -307,15 +327,20 @@ const ResultGrid = memo(function ResultGrid({
                   )}
                 </div>
                 <div className="comparison-grid__explanation">
-                  <span
-                    className="comparison-grid__index"
-                    title={promptLabel(item.prompt, locale)}
+                  <Tooltip
+                    label={promptLabel(item.prompt, locale)}
+                    placement="top"
                   >
-                    {String(caseIndex + 1).padStart(2, "0")}
-                    {" · "}
-                    {promptLabel(item.prompt, locale)}
-                    {item.trigger ? ` · ${item.trigger}` : ""}
-                  </span>
+                    <span
+                      className="comparison-grid__index"
+                      tabIndex={0}
+                    >
+                      {String(caseIndex + 1).padStart(2, "0")}
+                      {" · "}
+                      {promptLabel(item.prompt, locale)}
+                      {item.trigger ? ` · ${item.trigger}` : ""}
+                    </span>
+                  </Tooltip>
                   <span>
                     {variantRoleLabel(run, variant, variantIndex, t)}
                     {" · "}
@@ -347,6 +372,7 @@ function FullscreenResult({
   total,
   onPrevious,
   onNext,
+  onSelect,
   onClose,
 }: {
   selection: SelectedComparisonResult;
@@ -355,6 +381,7 @@ function FullscreenResult({
   total: number;
   onPrevious: (() => void) | null;
   onNext: (() => void) | null;
+  onSelect: (selection: SelectedComparisonResult) => void;
   onClose: () => void;
 }) {
   const { locale, t } = useI18n();
@@ -368,6 +395,16 @@ function FullscreenResult({
   });
 
   const { variant, item, caseIndex, variantIndex } = selection;
+  const caseResults = item.variants.flatMap((candidate, candidateIndex) =>
+    candidate.image
+      ? [{
+          variant: candidate,
+          item,
+          caseIndex,
+          variantIndex: candidateIndex,
+        }]
+      : []
+  );
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "ArrowLeft" && onPrevious) {
@@ -391,16 +428,94 @@ function FullscreenResult({
         aria-modal="true"
         aria-labelledby="comparison-image-title"
         aria-describedby="comparison-image-prompt"
+        data-image-count={caseResults.length}
         data-image-shape={
           variant.image.width > variant.image.height * 1.2
             ? "landscape"
             : "portrait"
         }
       >
-        <div className="comparison-image-viewer__stage" {...swipe}>
-          <img src={variant.image.urls.image} alt={variant.label} />
-          {total > 1 && (
-            <>
+        <div className="comparison-image-viewer__layout" {...swipe}>
+          {caseResults.map((result) => {
+            const selected = result.variant.id === variant.id;
+            return (
+              <button
+                type="button"
+                className={`comparison-image-viewer__tile ${
+                  selected ? "is-selected" : ""
+                }`}
+                aria-pressed={selected}
+                aria-label={t("Show {label} details", {
+                  label: result.variant.label,
+                })}
+                onClick={() => onSelect(result)}
+                key={result.variant.id}
+              >
+                <span className="comparison-image-viewer__media">
+                  <img
+                    src={result.variant.image!.urls.image}
+                    alt={result.variant.label}
+                    decoding="async"
+                    draggable={false}
+                  />
+                </span>
+                <span className="comparison-image-viewer__tile-caption">
+                  <strong>{result.variant.label}</strong>
+                  <small>
+                    {variantRoleLabel(
+                      run,
+                      result.variant,
+                      result.variantIndex,
+                      t,
+                    )}
+                  </small>
+                </span>
+              </button>
+            );
+          })}
+          <aside className="comparison-image-viewer__info">
+            <div className="comparison-image-viewer__content">
+              <header>
+                <span className="comparison-image-viewer__index">
+                  {position} / {total}
+                </span>
+                <h2 id="comparison-image-title">{variant.label}</h2>
+              </header>
+              <div className="comparison-image-viewer__meta">
+                <span>{String(caseIndex + 1).padStart(2, "0")}</span>
+                <span>{promptLabel(item.prompt, locale)}</span>
+                {item.trigger && <span>{item.trigger}</span>}
+                <span>{variantRoleLabel(run, variant, variantIndex, t)}</span>
+                <span>{item.sampler}/{item.scheduler}</span>
+                <span>
+                  {variant.image.width} × {variant.image.height}
+                </span>
+              </div>
+              <p
+                id="comparison-image-prompt"
+                className="comparison-image-viewer__prompt"
+                lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
+              >
+                {item.prompt.prompt}
+              </p>
+              <footer>
+                <button
+                  ref={closeRef}
+                  type="button"
+                  className="button button--secondary comparison-image-viewer__close"
+                  aria-label={t("Close image detail")}
+                  onClick={onClose}
+                >
+                  <X size={16} aria-hidden="true" />
+                  <span>{t("Close")}</span>
+                </button>
+              </footer>
+            </div>
+          </aside>
+        </div>
+        {total > 1 && (
+          <>
+            <Tooltip label={t("Previous image")} placement="right">
               <button
                 type="button"
                 className="comparison-image-viewer__step comparison-image-viewer__step--previous"
@@ -410,6 +525,8 @@ function FullscreenResult({
               >
                 <ChevronLeft size={24} aria-hidden="true" />
               </button>
+            </Tooltip>
+            <Tooltip label={t("Next image")} placement="left">
               <button
                 type="button"
                 className="comparison-image-viewer__step comparison-image-viewer__step--next"
@@ -419,51 +536,9 @@ function FullscreenResult({
               >
                 <ChevronRight size={24} aria-hidden="true" />
               </button>
-            </>
-          )}
-        </div>
-        <aside className="comparison-image-viewer__info">
-          <div className="comparison-image-viewer__content">
-            <header>
-              <span className="comparison-image-viewer__index">
-                {position} / {total}
-              </span>
-              <h2 id="comparison-image-title">{variant.label}</h2>
-              <span
-                className="comparison-image-viewer__state"
-                data-state={variant.state}
-              >
-                {stateLabel(variant.state, t)}
-              </span>
-              <button
-                ref={closeRef}
-                type="button"
-                className="comparison-image-viewer__close"
-                aria-label={t("Close image detail")}
-                onClick={onClose}
-              >
-                <X size={19} aria-hidden="true" />
-              </button>
-            </header>
-            <div className="comparison-image-viewer__meta">
-              <span>{String(caseIndex + 1).padStart(2, "0")}</span>
-              <span>{promptLabel(item.prompt, locale)}</span>
-              {item.trigger && <span>{item.trigger}</span>}
-              <span>{variantRoleLabel(run, variant, variantIndex, t)}</span>
-              <span>{item.sampler}/{item.scheduler}</span>
-              <span>
-                {variant.image.width} × {variant.image.height}
-              </span>
-            </div>
-            <p
-              id="comparison-image-prompt"
-              className="comparison-image-viewer__prompt"
-              lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
-            >
-              {item.prompt.prompt}
-            </p>
-          </div>
-        </aside>
+            </Tooltip>
+          </>
+        )}
       </section>
     </div>,
     document.body,
@@ -1186,25 +1261,34 @@ export function CompareView({
       <h1 className="sr-only">{t("Compare")}</h1>
       <header className="comparison__toolbar">
         <div className="comparison__toolbar-leading">
-          <button
-            type="button"
-            className="icon-button"
-            ref={sidebarToggleRef}
-            aria-label={
+          <Tooltip
+            label={
               sidebarOpen
                 ? t("Close comparison sidebar")
                 : t("Open comparison sidebar")
             }
-            aria-expanded={sidebarOpen}
-            aria-controls="comparison-sidebar"
-            onClick={() => setSidebarOpen((current) => !current)}
+            placement="right"
           >
-            {sidebarOpen ? (
-              <PanelLeftClose size={17} aria-hidden="true" />
-            ) : (
-              <PanelLeftOpen size={17} aria-hidden="true" />
-            )}
-          </button>
+            <button
+              type="button"
+              className="icon-button"
+              ref={sidebarToggleRef}
+              aria-label={
+                sidebarOpen
+                  ? t("Close comparison sidebar")
+                  : t("Open comparison sidebar")
+              }
+              aria-expanded={sidebarOpen}
+              aria-controls="comparison-sidebar"
+              onClick={() => setSidebarOpen((current) => !current)}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose size={17} aria-hidden="true" />
+              ) : (
+                <PanelLeftOpen size={17} aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
           <div className="comparison__current">
             <strong>
               {runLoading
@@ -1231,17 +1315,19 @@ export function CompareView({
                 }
               }}
             >
-              <button
-                type="button"
-                className="icon-button"
-                ref={runMenuButtonRef}
-                aria-label={t("Manage comparison")}
-                aria-expanded={runMenuOpen}
-                aria-controls="comparison-run-menu"
-                onClick={() => setRunMenuOpen((current) => !current)}
-              >
-                <Ellipsis size={17} aria-hidden="true" />
-              </button>
+              <Tooltip label={t("Manage comparison")} placement="bottom">
+                <button
+                  type="button"
+                  className="icon-button"
+                  ref={runMenuButtonRef}
+                  aria-label={t("Manage comparison")}
+                  aria-expanded={runMenuOpen}
+                  aria-controls="comparison-run-menu"
+                  onClick={() => setRunMenuOpen((current) => !current)}
+                >
+                  <Ellipsis size={17} aria-hidden="true" />
+                </button>
+              </Tooltip>
               {runMenuOpen && (
                 <div
                   className="comparison-run-menu__popover"
@@ -1330,9 +1416,13 @@ export function CompareView({
             <span className="comparison-planner__icon" aria-hidden="true">
               <GitCompareArrows size={18} />
             </span>
-            <div>
+            <div className="comparison-planner__heading">
               <h2 id="comparison-planner-title">{t("New comparison")}</h2>
-              <p>{t("Change one thing. Keep every paired render identical.")}</p>
+              <HelpTip
+                label={t(
+                  "Change one thing. Keep every paired render identical.",
+                )}
+              />
             </div>
           </header>
 
@@ -1359,22 +1449,31 @@ export function CompareView({
               aria-labelledby="comparison-target-config-title"
             >
               <header>
-                <strong id="comparison-target-config-title">
-                  {kind === "model"
-                    ? t("Model comparison")
-                    : t("LoRA comparison")}
-                </strong>
-                <small>
-                  {kind === "model"
-                    ? t("Compare two checkpoints with matched renders.")
-                    : t("Evaluate one or more LoRAs on a fixed model.")}
-                </small>
+                <div>
+                  <strong id="comparison-target-config-title">
+                    {kind === "model"
+                      ? t("Model comparison")
+                      : t("LoRA comparison")}
+                  </strong>
+                  <HelpTip
+                    label={
+                      kind === "model"
+                        ? t("Compare two checkpoints with matched renders.")
+                        : t("Evaluate one or more LoRAs on a fixed model.")
+                    }
+                  />
+                </div>
               </header>
               <div className="field">
                 <div className="field__label-row">
                   <label htmlFor="comparison-base-model">
                     {kind === "model" ? t("Base model") : t("Model")}
                   </label>
+                  <HelpTip
+                    label={t(
+                      "The base checkpoint is shared by every paired render.",
+                    )}
+                  />
                 </div>
                 <Select
                   id="comparison-base-model"
@@ -1392,6 +1491,11 @@ export function CompareView({
                 <div className="field">
                   <div className="field__label-row">
                     <label htmlFor="comparison-target-model">{t("Target model")}</label>
+                    <HelpTip
+                      label={t(
+                        "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.",
+                      )}
+                    />
                   </div>
                   <Select
                     id="comparison-target-model"
@@ -1413,7 +1517,14 @@ export function CompareView({
             {kind === "lora" && (
               <div className="field comparison-lora-targets">
               <div className="field__label-row">
-                <label>{t("LoRA stack")}</label>
+                <span className="comparison-field-label">
+                  <label>{t("LoRA stack")}</label>
+                  <HelpTip
+                    label={t(
+                      "LoRAs are applied in order. Stacks use one fixed strength per member.",
+                    )}
+                  />
+                </span>
                 <small>{selectedTargets.length}/4</small>
               </div>
               {selectedTargets.length > 0 && (
@@ -1449,7 +1560,7 @@ export function CompareView({
                             type="number"
                             min={target.min_strength}
                             max={target.max_strength}
-                            step={0.05}
+                            step={target.strength_step}
                             value={value}
                             aria-label={t("Strength for {label}", {
                               label: targetLabel(target, locale),
@@ -1462,16 +1573,23 @@ export function CompareView({
                             }
                           />
                         )}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={t("Remove {label}", {
+                        <Tooltip
+                          label={t("Remove {label}", {
                             label: targetLabel(target, locale),
                           })}
-                          onClick={() => removeStackLora(target.id)}
+                          placement="left"
                         >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={t("Remove {label}", {
+                              label: targetLabel(target, locale),
+                            })}
+                            onClick={() => removeStackLora(target.id)}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                       </div>
                     );
                   })}
@@ -1493,14 +1611,17 @@ export function CompareView({
                       hint: categoryLabel(target.category, t),
                     }))}
                   />
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    onClick={addStackLora}
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                    {t("Add LoRA")}
-                  </button>
+                  <Tooltip label={t("Add LoRA")} placement="left">
+                    <button
+                      type="button"
+                      className="icon-button comparison-stack__add-button"
+                      aria-label={t("Add LoRA")}
+                      onClick={addStackLora}
+                    >
+                      <Plus size={15} aria-hidden="true" />
+                      <span className="sr-only">{t("Add LoRA")}</span>
+                    </button>
+                  </Tooltip>
                 </div>
               )}
               {selectedTargets.length === 0 && (
@@ -1514,6 +1635,11 @@ export function CompareView({
             <div className="field">
               <div className="field__label-row">
                 <label>{t("Evaluation depth")}</label>
+                <HelpTip
+                  label={t(
+                    "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.",
+                  )}
+                />
               </div>
               <div className="segmented comparison-planner__suite">
                 {(["quick", "standard", "deep"] as ComparisonSuite[]).map((value) => (
@@ -1570,6 +1696,65 @@ export function CompareView({
                           .join(" · ")
                       }
                     </small>
+                    <details className="comparison-profile__details">
+                      <summary>{t("Plan details")}</summary>
+                      <dl>
+                        <div>
+                          <dt>{t("Profile")}</dt>
+                          <dd>
+                            {protocolLabel(
+                              preview.protocol ?? preview.suite,
+                              t,
+                            )}
+                          </dd>
+                        </div>
+                        {preview.target_loras.length > 0 && (
+                          <div>
+                            <dt>{t("Strengths")}</dt>
+                            <dd>
+                              {preview.target_loras.map((target) => (
+                                <span key={target.id}>
+                                  {targetLabel(target, locale)}{" "}
+                                  {(target.strengths ?? [])
+                                    .map((strength) =>
+                                      formatStrength(strength, locale)
+                                    )
+                                    .join(" / ")}
+                                </span>
+                              ))}
+                            </dd>
+                          </div>
+                        )}
+                        <div>
+                          <dt>{t("Sampling")}</dt>
+                          <dd>
+                            {preview.sampling_profile === "canonical"
+                              ? t("Canonical profile")
+                              : t("Sampling robustness")}{" "}
+                            · {preview.steps}{" "}
+                            {t("steps")} · {preview.width} × {preview.height}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t("Fixed variables")}</dt>
+                          <dd>
+                            {t(
+                              "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+                      <div className="comparison-profile__axes">
+                        {Object.entries(preview.coverage?.axes ?? {}).map(
+                          ([axis, values]) => (
+                            <span key={axis}>
+                              <b>{axis}</b>
+                              {values.join(" · ")}
+                            </span>
+                          ),
+                        )}
+                      </div>
+                    </details>
                   </>
                 ) : previewError ? (
                   <>
@@ -1589,6 +1774,11 @@ export function CompareView({
                 <div className="field">
                   <div className="field__label-row">
                     <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
+                    <HelpTip
+                      label={t(
+                        "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
+                      )}
+                    />
                   </div>
                   <Select
                     id="comparison-sampling"
@@ -1608,14 +1798,21 @@ export function CompareView({
                   />
                 </div>
                 {samplingProfile === "canonical" && (
-                  <label className="field__switch">
-                    <input
-                      type="checkbox"
-                      checked={overrideSampling}
-                      onChange={(event) => setOverrideSampling(event.target.checked)}
+                  <div className="comparison-switch-with-help">
+                    <label className="field__switch">
+                      <input
+                        type="checkbox"
+                        checked={overrideSampling}
+                        onChange={(event) => setOverrideSampling(event.target.checked)}
+                      />
+                      <span>{t("Override profile sampling")}</span>
+                    </label>
+                    <HelpTip
+                      label={t(
+                        "Use custom sampler, scheduler, and steps instead of the profile defaults.",
+                      )}
                     />
-                    <span>{t("Override profile sampling")}</span>
-                  </label>
+                  </div>
                 )}
                 {samplingProfile === "canonical" && overrideSampling && (
                   <>
@@ -1623,6 +1820,9 @@ export function CompareView({
                       <div className="field">
                         <div className="field__label-row">
                           <label htmlFor="comparison-sampler">{t("Sampler")}</label>
+                          <HelpTip
+                            label={t("Sampler controls the denoising algorithm.")}
+                          />
                         </div>
                         <Select
                           id="comparison-sampler"
@@ -1636,6 +1836,9 @@ export function CompareView({
                       <div className="field">
                         <div className="field__label-row">
                           <label htmlFor="comparison-scheduler">{t("Scheduler")}</label>
+                          <HelpTip
+                            label={t("Scheduler controls how noise changes across steps.")}
+                          />
                         </div>
                         <Select
                           id="comparison-scheduler"
@@ -1650,6 +1853,9 @@ export function CompareView({
                     <div className="field">
                       <div className="field__label-row">
                         <label htmlFor="comparison-steps">{t("Steps")}</label>
+                        <HelpTip
+                          label={t("More steps can refine detail but take longer.")}
+                        />
                       </div>
                       <input
                         id="comparison-steps"
@@ -1665,6 +1871,9 @@ export function CompareView({
                 <div className="field">
                   <div className="field__label-row">
                     <label>{t("Image size")}</label>
+                    <HelpTip
+                      label={t("Every image in the comparison uses this size.")}
+                    />
                   </div>
                   <div className="segmented">
                     {([1024, 2048] as const).map((value) => (
@@ -1684,21 +1893,28 @@ export function CompareView({
                   && selectedTargets.length === 1
                   && selectedTargets[0] && (
                   <div className="field">
-                    <label className="field__switch">
-                      <input
-                        type="checkbox"
-                        checked={customStrength}
-                        onChange={(event) => setCustomStrength(event.target.checked)}
+                    <div className="comparison-switch-with-help">
+                      <label className="field__switch">
+                        <input
+                          type="checkbox"
+                          checked={customStrength}
+                          onChange={(event) => setCustomStrength(event.target.checked)}
+                        />
+                        <span>{t("Use one custom strength")}</span>
+                      </label>
+                      <HelpTip
+                        label={t(
+                          "Pin this LoRA to one value instead of the automatic strength plan.",
+                        )}
                       />
-                      <span>{t("Use one custom strength")}</span>
-                    </label>
+                    </div>
                     {customStrength && (
                       <input
                         aria-label={t("Custom LoRA strength")}
                         type="number"
                         min={selectedTargets[0].min_strength}
                         max={selectedTargets[0].max_strength}
-                        step={0.05}
+                        step={selectedTargets[0].strength_step}
                         value={
                           targetLoras[0]?.strength
                           ?? selectedTargets[0].default_strength
@@ -1722,17 +1938,24 @@ export function CompareView({
                     )
                   )
                 ) && (
-                  <label className="field__switch">
-                    <input
-                      type="checkbox"
-                      checked={includeSensitive}
-                      disabled={sensitiveRequired}
-                      onChange={(event) =>
-                        setSensitiveOptIn(event.target.checked)
-                      }
+                  <div className="comparison-switch-with-help">
+                    <label className="field__switch">
+                      <input
+                        type="checkbox"
+                        checked={includeSensitive}
+                        disabled={sensitiveRequired}
+                        onChange={(event) =>
+                          setSensitiveOptIn(event.target.checked)
+                        }
+                      />
+                      <span>{t("Include adult evaluations")}</span>
+                    </label>
+                    <HelpTip
+                      label={t(
+                        "Include adult scenarios when the selected profile supports them.",
+                      )}
                     />
-                    <span>{t("Include adult evaluations")}</span>
-                  </label>
+                  </div>
                 )}
               </div>
             </details>
@@ -1766,20 +1989,22 @@ export function CompareView({
         >
           <header>
             <h2 id="comparison-history-title">{t("Comparison history")}</h2>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t("Refresh comparisons")}
-              disabled={refreshing}
-              aria-busy={refreshing}
-              onClick={() => void refreshIndex()}
-            >
-              <RefreshCw
-                className={refreshing ? "spin" : undefined}
-                size={15}
-                aria-hidden="true"
-              />
-            </button>
+            <Tooltip label={t("Refresh comparisons")} placement="left">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Refresh comparisons")}
+                disabled={refreshing}
+                aria-busy={refreshing}
+                onClick={() => void refreshIndex()}
+              >
+                <RefreshCw
+                  className={refreshing ? "spin" : undefined}
+                  size={15}
+                  aria-hidden="true"
+                />
+              </button>
+            </Tooltip>
           </header>
           <label className="comparison-history__search">
             <Search size={14} aria-hidden="true" />
@@ -1791,13 +2016,15 @@ export function CompareView({
               placeholder={t("Search comparisons")}
             />
             {historyQuery ? (
-              <button
-                type="button"
-                aria-label={t("Clear comparison search")}
-                onClick={() => setHistoryQuery("")}
-              >
-                <X size={13} aria-hidden="true" />
-              </button>
+              <Tooltip label={t("Clear comparison search")} placement="left">
+                <button
+                  type="button"
+                  aria-label={t("Clear comparison search")}
+                  onClick={() => setHistoryQuery("")}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </Tooltip>
             ) : null}
           </label>
           <p className="comparison-history__count" aria-live="polite">
@@ -2033,6 +2260,7 @@ export function CompareView({
                 )
               : null
           }
+          onSelect={setSelectedResult}
           onClose={() => setSelectedResult(null)}
         />
       )}

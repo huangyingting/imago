@@ -11,11 +11,11 @@ export interface NotificationInput {
   title: string;
   description?: string;
   tone?: NotificationTone;
-  /** Stable key: a repeat notification updates in place instead of stacking. */
+  /** Stable key used to reject stale lower-priority phase updates. */
   key?: string;
   /** Lower-priority updates cannot replace a newer phase for the same key. */
   priority?: number;
-  /** Milliseconds before auto-dismissal; 0 keeps the message until acted on. */
+  /** Milliseconds before auto-dismissal; non-positive values use the tone default. */
   duration?: number;
   action?: NotificationAction;
 }
@@ -35,29 +35,25 @@ export interface NotificationRecord {
 export interface NotificationApi {
   notify: (input: NotificationInput) => number;
   dismiss: (id: number) => void;
-  pause: (id: number) => void;
-  resume: (id: number) => void;
 }
 
-const MAX_VISIBLE = 3;
 const DEFAULT_DURATION: Record<NotificationTone, number> = {
   success: 5_000,
   info: 5_000,
   error: 9_000,
-  progress: 0,
+  progress: 8_000,
 };
 
 /**
- * Notification store with keyed updates, a bounded stack and timers that
- * pause while the user is reading.
+ * A single timed notification slot. New messages replace the visible message;
+ * keyed updates retain priority ordering for asynchronous job phases.
  */
 export function useNotifications() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const records = useRef<NotificationRecord[]>([]);
   const nextId = useRef(1);
   const timers = useRef(new Map<number, number>());
-  const remaining = useRef(new Map<number, number>());
-  const startedAt = useRef(new Map<number, number>());
+  const keyedPhases = useRef(new Map<string, { id: number; priority: number }>());
 
   const commit = useCallback((next: NotificationRecord[]) => {
     records.current = next;
@@ -75,8 +71,6 @@ export function useNotifications() {
   const forget = useCallback(
     (id: number) => {
       clearTimer(id);
-      remaining.current.delete(id);
-      startedAt.current.delete(id);
     },
     [clearTimer],
   );
@@ -95,8 +89,6 @@ export function useNotifications() {
       if (duration <= 0) {
         return;
       }
-      remaining.current.set(id, duration);
-      startedAt.current.set(id, Date.now());
       timers.current.set(
         id,
         window.setTimeout(() => dismiss(id), duration),
@@ -108,35 +100,17 @@ export function useNotifications() {
   const notify = useCallback(
     (input: NotificationInput) => {
       const tone = input.tone ?? "info";
-      const duration = input.duration ?? DEFAULT_DURATION[tone];
+      const duration =
+        input.duration && input.duration > 0
+          ? input.duration
+          : DEFAULT_DURATION[tone];
       const key = input.key ?? null;
       const priority = input.priority ?? 0;
       const current = records.current;
-      const existing = key
-        ? current.find((item) => item.key === key)
-        : undefined;
+      const existingPhase = key ? keyedPhases.current.get(key) : undefined;
 
-      if (existing) {
-        if (priority < existing.priority) {
-          return existing.id;
-        }
-        commit(
-          current.map((item) =>
-            item.id === existing.id
-              ? {
-                  ...item,
-                  title: input.title,
-                  description: input.description ?? null,
-                  tone,
-                  duration,
-                  action: input.action ?? null,
-                  priority,
-                }
-              : item,
-          ),
-        );
-        arm(existing.id, duration);
-        return existing.id;
+      if (existingPhase && priority < existingPhase.priority) {
+        return existingPhase.id;
       }
 
       const id = nextId.current;
@@ -152,54 +126,29 @@ export function useNotifications() {
         priority,
         createdAt: Date.now(),
       };
-      const next = [...current, record];
-      const trimmed =
-        next.length > MAX_VISIBLE ? next.slice(next.length - MAX_VISIBLE) : next;
-      next
-        .slice(0, next.length - trimmed.length)
-        .forEach((dropped) => forget(dropped.id));
-      commit(trimmed);
+      if (key) {
+        keyedPhases.current.set(key, { id, priority });
+      }
+      current.forEach((replaced) => forget(replaced.id));
+      commit([record]);
       arm(id, duration);
       return id;
     },
     [arm, commit, forget],
   );
 
-  const pause = useCallback(
-    (id: number) => {
-      const started = startedAt.current.get(id);
-      const left = remaining.current.get(id);
-      if (started === undefined || left === undefined) {
-        return;
-      }
-      clearTimer(id);
-      remaining.current.set(id, Math.max(0, left - (Date.now() - started)));
-    },
-    [clearTimer],
-  );
-
-  const resume = useCallback(
-    (id: number) => {
-      const left = remaining.current.get(id);
-      if (left === undefined || timers.current.has(id) || left <= 0) {
-        return;
-      }
-      arm(id, left);
-    },
-    [arm],
-  );
-
   useEffect(
     () => () => {
       timers.current.forEach((timer) => window.clearTimeout(timer));
       timers.current.clear();
+      keyedPhases.current.clear();
     },
     [],
   );
 
   const api = useMemo<NotificationApi>(
-    () => ({ notify, dismiss, pause, resume }),
-    [notify, dismiss, pause, resume],
+    () => ({ notify, dismiss }),
+    [notify, dismiss],
   );
 
   return { notifications, ...api };

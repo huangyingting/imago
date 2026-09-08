@@ -28,7 +28,7 @@ const EN_US = {
   "Human control": "Human control",
   "Image control": "Image control",
   "Other LoRA": "Other LoRA",
-  "New comparison": "New comparison",
+  "New comparison": "New",
   "Change one thing. Keep every paired render identical.":
     "Change one thing. Keep every paired render identical.",
   "Comparison type": "Comparison type",
@@ -38,9 +38,15 @@ const EN_US = {
     "Compare two checkpoints with matched renders.",
   "Evaluate one or more LoRAs on a fixed model.":
     "Evaluate one or more LoRAs on a fixed model.",
+  "The base checkpoint is shared by every paired render.":
+    "The base checkpoint is shared by every paired render.",
+  "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.":
+    "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.",
   "Base model": "Base model",
   "Target model": "Target model",
-  "Evaluation depth": "Evaluation depth",
+  "Evaluation depth": "Depth",
+  "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.":
+    "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.",
   "Quick": "Quick",
   "Deep": "Deep",
   "Unprofiled": "Unprofiled",
@@ -49,22 +55,47 @@ const EN_US = {
   "scenarios": "scenarios",
   "renders": "renders",
   "Coverage": "Coverage",
-  "Evaluation settings": "Evaluation settings",
-  "Sampling coverage": "Sampling coverage",
-  "Canonical profile": "Canonical profile",
-  "Sampling robustness": "Sampling robustness",
-  "Override profile sampling": "Override profile sampling",
+  "Plan details": "Plan details",
+  "Profile": "Profile",
+  "Strengths": "Strengths",
+  "Fixed variables": "Fixed variables",
+  "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
+    "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
+  "Evaluation settings": "Settings",
+  "Sampling": "Sampling",
+  "Sampling coverage": "Sampling",
+  "Canonical profile": "Profile",
+  "Sampling robustness": "Robustness",
+  "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.":
+    "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
+  "Override profile sampling": "Custom sampling",
+  "Use custom sampler, scheduler, and steps instead of the profile defaults.":
+    "Use custom sampler, scheduler, and steps instead of the profile defaults.",
+  "Sampler controls the denoising algorithm.":
+    "Sampler controls the denoising algorithm.",
+  "Scheduler controls how noise changes across steps.":
+    "Scheduler controls how noise changes across steps.",
+  "More steps can refine detail but take longer.":
+    "More steps can refine detail but take longer.",
   "Fixed pair": "Fixed pair",
   "Four varied pairs": "Four varied pairs",
   "Image size": "Image size",
-  "Use one custom strength": "Use one custom strength",
+  "Every image in the comparison uses this size.":
+    "Every image in the comparison uses this size.",
+  "Use one custom strength": "Fixed strength",
+  "Pin this LoRA to one value instead of the automatic strength plan.":
+    "Pin this LoRA to one value instead of the automatic strength plan.",
   "Custom LoRA strength": "Custom LoRA strength",
   "Uses the published low and high strengths.":
     "Uses the published low and high strengths.",
   "Uses the published default strength {strength}.":
     "Uses the published default strength {strength}.",
-  "Include adult evaluations": "Include adult evaluations",
+  "Include adult evaluations": "Adult scenes",
+  "Include adult scenarios when the selected profile supports them.":
+    "Include adult scenarios when the selected profile supports them.",
   "LoRA stack": "LoRA stack",
+  "LoRAs are applied in order. Stacks use one fixed strength per member.":
+    "LoRAs are applied in order. Stacks use one fixed strength per member.",
   "Add LoRA": "Add LoRA",
   "Strength for {label}": "Strength for {label}",
   "Each column adds the next LoRA in order.":
@@ -78,19 +109,19 @@ const EN_US = {
   "Same effective prompt and settings within every pair.":
     "Same effective prompt and settings within every pair.",
   "Queuing…": "Queuing…",
-  "Queue comparison": "Queue comparison",
+  "Queue comparison": "Run",
   "Comparison queued": "Comparison queued",
   "Generating comparison": "Generating comparison",
   "Comparison ready": "Comparison ready",
   "Comparison incomplete": "Comparison incomplete",
   "Could not queue comparison": "Could not queue comparison",
-  "Comparison history": "Comparison history",
+  "Comparison history": "All",
   "Comparison controls": "Comparison controls",
   "Open comparison sidebar": "Open comparison sidebar",
   "Close comparison sidebar": "Close comparison sidebar",
   "Manage comparison": "Manage comparison",
   "Rename comparison": "Rename comparison",
-  "Use settings for new comparison": "Use settings for new comparison",
+  "Use settings for new comparison": "Reuse settings",
   "Delete after completion": "Delete after completion",
   "Delete comparison": "Delete comparison",
   "Comparison name": "Comparison name",
@@ -117,8 +148,7 @@ const EN_US = {
   "No comparisons yet.": "No comparisons yet.",
   "Loading comparisons…": "Loading comparisons…",
   "Comparisons are unavailable": "Comparisons are unavailable",
-  "A controlled comparison starts here":
-    "A controlled comparison starts here",
+  "A controlled comparison starts here": "Start a comparison",
   "Choose one target. The service prepares paired prompts and keeps every other variable fixed.":
     "Choose one target. The service prepares paired prompts and keeps every other variable fixed.",
   "Choose one target. The service builds a profile-driven evaluation plan.":
@@ -139,6 +169,8 @@ const EN_US = {
   "Fixed: effective prompt, seed, dimensions, steps and sampling":
     "Fixed: effective prompt, seed, dimensions, steps and sampling",
   "Open {label} result": "Open {label} result",
+  "Show {label} details": "Show {label} details",
+  "Close": "Close",
   "one person": "one person",
   "two people": "two people",
   "group": "group",
@@ -489,7 +521,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Human control": "人物控制",
   "Image control": "图像控制",
   "Other LoRA": "其他 LoRA",
-  "New comparison": "新建对比",
+  "New comparison": "新建",
   "Change one thing. Keep every paired render identical.":
     "每次只改变一个变量，每组图像保持完全相同的生成条件。",
   "Comparison type": "对比类型",
@@ -499,9 +531,15 @@ const ZH_CN: Record<MessageKey, string> = {
     "使用完全一致的生成条件对比两个模型。",
   "Evaluate one or more LoRAs on a fixed model.":
     "在同一个模型上评测一个或多个 LoRA。",
+  "The base checkpoint is shared by every paired render.":
+    "每一组成对渲染都使用这个基础模型。",
+  "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.":
+    "只切换目标模型；提示词、种子、尺寸和采样保持一致。",
   "Base model": "基础模型",
   "Target model": "目标模型",
-  "Evaluation depth": "评测深度",
+  "Evaluation depth": "深度",
+  "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.":
+    "快速模式检查推荐范围，标准模式扩大覆盖，深度模式还会测试发布范围的极限值。",
   "Quick": "快速",
   "Deep": "深度",
   "Unprofiled": "未配置评测契约",
@@ -510,21 +548,46 @@ const ZH_CN: Record<MessageKey, string> = {
   "scenarios": "个场景",
   "renders": "张渲染",
   "Coverage": "覆盖",
-  "Evaluation settings": "评测设置",
-  "Sampling coverage": "采样覆盖",
-  "Canonical profile": "标准采样",
-  "Sampling robustness": "采样稳健性",
-  "Override profile sampling": "覆盖评测契约的采样设置",
+  "Plan details": "方案详情",
+  "Profile": "评测方案",
+  "Strengths": "强度",
+  "Fixed variables": "固定变量",
+  "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
+    "每组对比的提示词、种子、尺寸、步数和采样设置保持一致。",
+  "Evaluation settings": "设置",
+  "Sampling": "采样",
+  "Sampling coverage": "采样",
+  "Canonical profile": "标准",
+  "Sampling robustness": "稳健",
+  "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.":
+    "标准采样使用评测方案；稳健性采样会轮换采样器和调度器组合。",
+  "Override profile sampling": "自定义采样",
+  "Use custom sampler, scheduler, and steps instead of the profile defaults.":
+    "使用自定义采样器、调度器和步数替代评测方案默认值。",
+  "Sampler controls the denoising algorithm.":
+    "采样器决定去噪算法。",
+  "Scheduler controls how noise changes across steps.":
+    "调度器决定噪声随步数变化的方式。",
+  "More steps can refine detail but take longer.":
+    "更多步数可能改善细节，但耗时也更长。",
   "Fixed pair": "固定组合",
   "Four varied pairs": "四组采样组合",
   "Image size": "图像尺寸",
-  "Use one custom strength": "使用单个自定义强度",
+  "Every image in the comparison uses this size.":
+    "本次对比中的所有图像都使用此尺寸。",
+  "Use one custom strength": "固定强度",
+  "Pin this LoRA to one value instead of the automatic strength plan.":
+    "将此 LoRA 固定为单一强度，不使用自动强度方案。",
   "Custom LoRA strength": "自定义 LoRA 强度",
   "Uses the published low and high strengths.": "使用已发布的低、高推荐强度。",
   "Uses the published default strength {strength}.":
     "使用已发布的默认强度 {strength}。",
-  "Include adult evaluations": "包含成人评测",
+  "Include adult evaluations": "成人场景",
+  "Include adult scenarios when the selected profile supports them.":
+    "所选评测方案支持时，加入成人场景。",
   "LoRA stack": "LoRA 叠加",
+  "LoRAs are applied in order. Stacks use one fixed strength per member.":
+    "LoRA 按顺序叠加；叠加中的每个 LoRA 使用一个固定强度。",
   "Add LoRA": "添加 LoRA",
   "Strength for {label}": "{label} 的强度",
   "Each column adds the next LoRA in order.":
@@ -538,19 +601,19 @@ const ZH_CN: Record<MessageKey, string> = {
   "Same effective prompt and settings within every pair.":
     "每组保持最终提示词和所有设置完全相同。",
   "Queuing…": "正在加入队列…",
-  "Queue comparison": "开始对比",
+  "Queue comparison": "开始",
   "Comparison queued": "对比任务已加入队列",
   "Generating comparison": "正在生成对比",
   "Comparison ready": "对比已完成",
   "Comparison incomplete": "对比未完整完成",
   "Could not queue comparison": "无法创建对比任务",
-  "Comparison history": "对比记录",
+  "Comparison history": "全部",
   "Comparison controls": "对比控制",
   "Open comparison sidebar": "打开对比侧边栏",
   "Close comparison sidebar": "收起对比侧边栏",
   "Manage comparison": "管理对比",
   "Rename comparison": "重命名对比",
-  "Use settings for new comparison": "使用此设置新建对比",
+  "Use settings for new comparison": "复用设置",
   "Delete after completion": "完成后可删除",
   "Delete comparison": "删除对比",
   "Comparison name": "对比名称",
@@ -574,7 +637,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "No comparisons yet.": "暂无对比记录。",
   "Loading comparisons…": "正在加载对比…",
   "Comparisons are unavailable": "对比功能暂不可用",
-  "A controlled comparison starts here": "从可控对比开始",
+  "A controlled comparison starts here": "开始对比",
   "Choose one target. The service prepares paired prompts and keeps every other variable fixed.":
     "选择一个目标，服务会准备成对提示词，并固定所有其他变量。",
   "Choose one target. The service builds a profile-driven evaluation plan.":
@@ -595,6 +658,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Fixed: effective prompt, seed, dimensions, steps and sampling":
     "固定：最终提示词、种子、尺寸、步数和采样设置",
   "Open {label} result": "打开{label}结果",
+  "Show {label} details": "显示 {label} 详情",
+  "Close": "关闭",
   "one person": "单人",
   "two people": "双人",
   "group": "多人",
