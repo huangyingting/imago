@@ -146,6 +146,15 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
     _image(source_output / "same.png")
     _image(job_output / "same.png")
     _image(job_output / "client-a" / "job.png")
+    _image(job_output / "comparisons" / "legacy.png")
+    comparison = (
+        job_output
+        / "comparisons"
+        / ("a" * 32)
+        / "case"
+        / "comparison.webp"
+    )
+    _image(comparison)
 
     catalog = ImageCatalog(
         source_output,
@@ -159,6 +168,7 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
         ("source", "same.png"),
         ("job", "same.png"),
         ("job", "client-a/job.png"),
+        ("job", "comparisons/legacy.png"),
     }
     same = [item for item in records if item.relative_path == "same.png"]
     assert len({item.image_id for item in same}) == 2
@@ -166,6 +176,11 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
         catalog.resolve_output_path(str(job_output / "same.png")).origin
         == "job"
     )
+    resolved_comparison = catalog.resolve_output_path(str(comparison))
+    assert resolved_comparison.relative_path.startswith("comparisons/")
+    assert catalog.get(resolved_comparison.image_id) == resolved_comparison
+    assert resolved_comparison not in catalog.snapshot()
+    assert resolved_comparison not in catalog.search(query="comparison")[0]
 
 
 def test_image_catalog_resolves_a_new_job_result_path(tmp_path):
@@ -689,6 +704,52 @@ def test_publishing_an_output_warms_its_gallery_tiles(tmp_path):
     record = catalog.get(catalog._image_id("fresh.png"))
     for side in http_api.WARM_THUMBNAIL_SIDES:
         assert catalog._thumbnail_path(record, side).is_file()
+    catalog.close()
+
+
+def test_comparison_outputs_are_not_preheated_as_gallery_tiles(
+    tmp_path,
+    monkeypatch,
+):
+    output = tmp_path / "output"
+    ordinary = output / "ordinary.png"
+    comparison = (
+        output
+        / "comparisons"
+        / ("a" * 32)
+        / "case"
+        / "comparison.webp"
+    )
+    _image(ordinary, (1200, 1200))
+    _image(comparison, (1200, 1200))
+    catalog = ImageCatalog(
+        tmp_path / "source-output",
+        tmp_path / "state",
+        output,
+    )
+    queued: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        catalog,
+        "warm_thumbnails",
+        lambda image_ids, **_kwargs: queued.append(tuple(image_ids)),
+    )
+
+    assert catalog.warm_missing_thumbnails() == 1
+    ordinary_record = catalog.resolve_output_path(str(ordinary))
+    comparison_record = catalog.resolve_output_path(str(comparison))
+    assert queued == [(ordinary_record.image_id,)]
+
+    published = (
+        output
+        / "comparisons"
+        / ("b" * 32)
+        / "case"
+        / "published.webp"
+    )
+    _image(published, (1200, 1200))
+    assert catalog.register_output_paths([str(published)]) is True
+    assert queued == [(ordinary_record.image_id,)]
+    assert catalog.get(comparison_record.image_id) == comparison_record
     catalog.close()
 
 
@@ -1443,6 +1504,22 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             for case in run["cases"]
             for variant in case["variants"]
         )
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+            method="PUT",
+            data=json.dumps({"name": "Reference comparison"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["run"]["name"] == "Reference comparison"
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"]["code"] == "comparison_active"
 
         first_variant = first_case["variants"][0]
         submitted = jobs.get(first_variant["job_id"])
@@ -1473,6 +1550,27 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         assert completed["image"]["path"].endswith(
             "comparison-result.webp"
         )
+        code, _content_type, body = _request(
+            base,
+            "/v1/images?limit=100",
+        )
+        assert code == HTTPStatus.OK
+        gallery = json.loads(body)
+        assert gallery["images"] == []
+        assert gallery["total"] == 0
+
+        code, content_type, image_body = _request(
+            base,
+            completed["image"]["urls"]["image"],
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "image/webp")
+        assert image_body
+        code, content_type, thumbnail_body = _request(
+            base,
+            completed["image"]["urls"]["thumbnail"],
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "image/webp")
+        assert thumbnail_body
 
         code, _content_type, body = _request(
             base,
@@ -1496,15 +1594,32 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         assert code == HTTPStatus.OK
         assert missing["cases"][0]["variants"][0]["state"] == "missing"
         assert missing["progress"]["failed"] == 1
+        assert jobs.cancel_queued() == 7
+        run_directory = job_output / "comparisons" / run["id"]
+        assert run_directory.is_dir()
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.NO_CONTENT
+        assert body == b""
+        assert not run_directory.exists()
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+        )
+        assert code == HTTPStatus.NOT_FOUND
+        code, _content_type, body = _request(base, "/v1/comparisons")
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["runs"] == []
 
     with sqlite3.connect(jobs.path) as connection:
-        persisted = json.loads(
-            connection.execute(
-                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
-                (run["id"],),
-            ).fetchone()[0]
-        )
-    assert persisted["id"] == run["id"]
+        persisted = connection.execute(
+            "SELECT run_json FROM comparison_runs WHERE run_id = ?",
+            (run["id"],),
+        ).fetchone()
+    assert persisted is None
 
 
 def test_http_api_prepares_and_queues_identity_references(tmp_path):

@@ -42,6 +42,10 @@ from .comparisons import (
     plan_comparison,
     preview_comparison,
 )
+from .output_paths import (
+    COMPARISON_OUTPUT_DIRECTORY,
+    comparison_run_id_from_subdir,
+)
 from .events import (
     Event,
     EventHub,
@@ -417,6 +421,8 @@ class ImageCatalog:
         self._invalidations = 0
         self._ordered_records: tuple[ImageRecord, ...] | None = None
         self._ordered_positions: dict[str, int] = {}
+        self._gallery_records: tuple[ImageRecord, ...] | None = None
+        self._gallery_positions: dict[str, int] = {}
         self._manifest_cache: OrderedDict[
             str, tuple[str, dict[str, Any] | None, str | None]
         ] = OrderedDict()
@@ -521,7 +527,7 @@ class ImageCatalog:
         except OSError:
             logger.debug("thumbnail backfill skipped: catalog walk failed")
             return 0
-        records = self._ordered_snapshot()
+        records = self._gallery_snapshot()
         largest = max(WARM_THUMBNAIL_SIDES)
         pending = [
             record.image_id
@@ -707,6 +713,8 @@ class ImageCatalog:
             self._mutations[image_id] = self._generation
         self._ordered_records = None
         self._ordered_positions = {}
+        self._gallery_records = None
+        self._gallery_positions = {}
 
     def _ordered_snapshot(self) -> tuple[ImageRecord, ...]:
         with self._lock:
@@ -720,11 +728,40 @@ class ImageCatalog:
             reverse=True,
         ))
         positions = {record.image_id: index for index, record in enumerate(ordered)}
+        gallery = tuple(
+            record for record in ordered if self._visible_in_gallery(record)
+        )
+        gallery_positions = {
+            record.image_id: index for index, record in enumerate(gallery)
+        }
         with self._lock:
             if generation == self._generation:
                 self._ordered_records = ordered
                 self._ordered_positions = positions
+                self._gallery_records = gallery
+                self._gallery_positions = gallery_positions
         return ordered
+
+    def _gallery_snapshot(self) -> tuple[ImageRecord, ...]:
+        with self._lock:
+            cached = self._gallery_records
+        if cached is not None:
+            return cached
+        ordered = self._ordered_snapshot()
+        with self._lock:
+            cached = self._gallery_records
+        if cached is not None:
+            return cached
+        return tuple(
+            record for record in ordered if self._visible_in_gallery(record)
+        )
+
+    @staticmethod
+    def _visible_in_gallery(record: ImageRecord) -> bool:
+        return not (
+            record.origin == "job"
+            and comparison_run_id_from_subdir(record.relative_path) is not None
+        )
 
     def _fresh_locked(self, max_age: float) -> bool:
         updated = max(self._reconciled_at, self._direct_update_at)
@@ -872,7 +909,8 @@ class ImageCatalog:
                 if previous is not record:
                     self._changed_locked(record.image_id)
                 self._records[record.image_id] = record
-                published.append(record.image_id)
+                if self._visible_in_gallery(record):
+                    published.append(record.image_id)
             if complete and had_snapshot:
                 self._direct_update_at = time.monotonic()
             elif not complete:
@@ -882,7 +920,8 @@ class ImageCatalog:
                 self._direct_update_at = 0.0
         # Encoding must never hold the catalog lock.
         self._remove_thumbnails_many(obsolete)
-        self.warm_thumbnails(published)
+        if published:
+            self.warm_thumbnails(published)
         return complete
 
     def list(
@@ -1002,7 +1041,9 @@ class ImageCatalog:
         terms = tuple(normalized_query.casefold().split())
 
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-        records = self._ordered_snapshot()
+        records: tuple[ImageRecord, ...] | list[ImageRecord] = (
+            self._gallery_snapshot()
+        )
         if normalized_origin is not None:
             records = [
                 record
@@ -1030,8 +1071,8 @@ class ImageCatalog:
             try:
                 with self._lock:
                     position = (
-                        self._ordered_positions.get(cursor)
-                        if records is self._ordered_records else None
+                        self._gallery_positions.get(cursor)
+                        if records is self._gallery_records else None
                     )
                 start = (
                     position + 1 if position is not None else next(
@@ -1051,13 +1092,13 @@ class ImageCatalog:
         return page, next_cursor, len(records)
 
     def snapshot(self) -> list[ImageRecord]:
-        """Every known record, newest first.
+        """Every Gallery-visible record, newest first.
 
         Labelling samples across the whole corpus, which the paginated
         ``list`` cannot express without walking every page.
         """
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-        return list(self._ordered_snapshot())
+        return list(self._gallery_snapshot())
 
     def get(self, image_id: str, *, _reconcile: bool = True) -> ImageRecord:
         if not IMAGE_ID_PATTERN.fullmatch(image_id):
@@ -1963,6 +2004,13 @@ class HttpApiServer:
         include_cases: bool,
     ) -> dict[str, Any]:
         payload = deepcopy(run)
+        if not isinstance(payload.get("target_loras"), list):
+            legacy_target = payload.pop("target_lora", None)
+            payload["target_loras"] = (
+                [legacy_target]
+                if isinstance(legacy_target, dict)
+                else []
+            )
         states: list[str] = []
         completed = 0
         for case in payload["cases"]:
@@ -2014,7 +2062,12 @@ class HttpApiServer:
                         resolved_state = "missing"
                 variant["state"] = resolved_state
                 states.append(resolved_state)
-                if resolved_state in {"succeeded", "failed", "missing"}:
+                if resolved_state in {
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "missing",
+                }:
                     completed += 1
         total = len(states)
         if any(state in {"queued", "running"} for state in states):
@@ -2028,11 +2081,16 @@ class HttpApiServer:
             "completed": completed,
             "total": total,
             "succeeded": states.count("succeeded"),
-            "failed": states.count("failed") + states.count("missing"),
+            "failed": (
+                states.count("failed")
+                + states.count("cancelled")
+                + states.count("missing")
+            ),
         }
         if include_cases:
             payload["progress"] = progress
             return payload
+
         return {**comparison_summary(payload), "progress": progress}
 
     def _backfill_thumbnails(self) -> None:
@@ -3121,6 +3179,86 @@ class HttpApiServer:
                 parts = [part for part in target.path.split("/") if part]
                 if (
                     len(parts) == 3
+                    and parts[:2] == ["v1", "comparisons"]
+                ):
+                    if target.query:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_request",
+                            "comparison deletion does not accept query parameters",
+                        )
+                        return
+                    if submitted_jobs is None or job_config is None:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "not_found",
+                            "comparison generation is not enabled",
+                        )
+                        return
+                    try:
+                        run = comparisons.get(parts[2])
+                    except ComparisonNotFoundError as exc:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "comparison_not_found",
+                            str(exc.args[0]),
+                        )
+                        return
+                    try:
+                        active = []
+                        for case in run["cases"]:
+                            for variant in case["variants"]:
+                                job_id = variant.get("job_id")
+                                if not isinstance(job_id, str):
+                                    continue
+                                try:
+                                    job = submitted_jobs.get(job_id)
+                                except JobNotFoundError:
+                                    continue
+                                if job.state in {"queued", "running"}:
+                                    active.append(job_id)
+                        if active:
+                            self._error(
+                                HTTPStatus.CONFLICT,
+                                "comparison_active",
+                                "an active comparison cannot be deleted",
+                            )
+                            return
+                        comparison_root = (
+                            Path(job_config.job_output_dir)
+                            .expanduser()
+                            .resolve()
+                            / COMPARISON_OUTPUT_DIRECTORY
+                        )
+                        run_directory = comparison_root / parts[2]
+                        if run_directory.is_symlink():
+                            raise OSError(
+                                "comparison output directory must not be a symlink"
+                            )
+                        if run_directory.exists():
+                            if not run_directory.is_dir():
+                                raise OSError(
+                                    "comparison output path is not a directory"
+                                )
+                            shutil.rmtree(run_directory)
+                        comparisons.delete(parts[2])
+                        catalog.invalidate()
+                    except (OSError, sqlite3.DatabaseError):
+                        logger.exception("comparison deletion failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "comparison_store_error",
+                            "comparison could not be deleted",
+                        )
+                        return
+                    self._headers(
+                        HTTPStatus.NO_CONTENT,
+                        "application/json",
+                        0,
+                    )
+                    return
+                if (
+                    len(parts) == 3
                     and parts[:2] == ["v1", "recipes"]
                     and not target.query
                 ):
@@ -3493,6 +3631,7 @@ class HttpApiServer:
                                 requests,
                                 job_config,
                                 before_commit=persist_plan,
+                                allow_reserved_output=True,
                             )
                     except (InvalidComparisonRequest, InvalidJobRequest) as exc:
                         self._error(
@@ -3658,7 +3797,13 @@ class HttpApiServer:
                     len(parts) == 3
                     and parts[:2] == ["v1", "recipes"]
                 )
-                if not (is_defaults or is_recipe):
+                is_comparison = (
+                    len(parts) == 3
+                    and parts[:2] == ["v1", "comparisons"]
+                    and submitted_jobs is not None
+                    and job_config is not None
+                )
+                if not (is_defaults or is_recipe or is_comparison):
                     self._method_not_allowed()
                     return
                 if target.query:
@@ -3723,6 +3868,49 @@ class HttpApiServer:
                         "invalid_json",
                         "request body must be valid UTF-8 JSON",
                     )
+                    return
+                if is_comparison:
+                    try:
+                        if (
+                            not isinstance(payload, dict)
+                            or set(payload) != {"name"}
+                        ):
+                            raise InvalidComparisonRequest(
+                                "comparison update requires only a name"
+                            )
+                        run = comparisons.rename(
+                            parts[2],
+                            payload["name"],
+                        )
+                    except ComparisonNotFoundError as exc:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "comparison_not_found",
+                            str(exc.args[0]),
+                        )
+                    except InvalidComparisonRequest as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_comparison",
+                            str(exc),
+                        )
+                    except (OSError, sqlite3.DatabaseError):
+                        logger.exception("comparison update failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "comparison_store_error",
+                            "comparison history is unavailable",
+                        )
+                    else:
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "run": api._comparison_run_payload(
+                                    run,
+                                    include_cases=True,
+                                )
+                            },
+                        )
                     return
                 try:
                     if is_defaults:

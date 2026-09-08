@@ -23,6 +23,7 @@ from safetensors import SafetensorError
 
 from . import loaders
 from .identity_references import InvalidIdentityReference
+from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 from .profiles import (
     DEFAULT_ENHANCEMENT_PRESET,
     enhancement_preset_names,
@@ -281,7 +282,11 @@ def validate_lora_trigger_policy(cfg: WorkflowConfig) -> None:
             )
 
 
-def normalize_job_output(value: object) -> tuple[str, str | None]:
+def normalize_job_output(
+    value: object,
+    *,
+    allow_reserved_output: bool = False,
+) -> tuple[str, str | None]:
     if value is None:
         return "", None
     if not isinstance(value, dict):
@@ -307,6 +312,15 @@ def normalize_job_output(value: object) -> tuple[str, str | None]:
             "output.subdir must not contain hidden path components"
         )
     normalized_subdir = Path(*parts).as_posix() if parts else ""
+    if (
+        parts
+        and parts[0] == COMPARISON_OUTPUT_DIRECTORY
+        and not allow_reserved_output
+    ):
+        raise InvalidJobRequest(
+            f"output.subdir directory {COMPARISON_OUTPUT_DIRECTORY!r} "
+            "is reserved for evaluations"
+        )
     raw_format = value.get("format")
     if raw_format is None:
         return normalized_subdir, None
@@ -1629,6 +1643,7 @@ class SubmittedJobQueue:
         base_config: WorkflowConfig | None,
         identity_resolver: Callable[[str], os.PathLike] | None,
         default_output: tuple[str, str | None] | None,
+        allow_reserved_output: bool,
     ) -> _PreparedSubmission:
         payload = request if isinstance(request, dict) else {"prompt": request}
         unknown = set(payload) - {
@@ -1659,7 +1674,10 @@ class SubmittedJobQueue:
                     "format": inherited_format,
                     **raw_output,
                 }
-        output_subdir, output_format = normalize_job_output(raw_output)
+        output_subdir, output_format = normalize_job_output(
+            raw_output,
+            allow_reserved_output=allow_reserved_output,
+        )
         config_snapshot = None
         enhancement = None
         if base_config is not None:
@@ -1750,6 +1768,7 @@ class SubmittedJobQueue:
             None,
         ]
         | None = None,
+        allow_reserved_output: bool = False,
     ) -> list[SubmittedJob]:
         """Validate and enqueue a batch atomically in the supplied order.
 
@@ -1766,6 +1785,7 @@ class SubmittedJobQueue:
                 base_config,
                 identity_resolver,
                 default_output,
+                allow_reserved_output,
             )
             for request in candidates
         ]
@@ -2139,7 +2159,8 @@ class SubmittedJobQueue:
             enhancement = None
         identity = JobIdentityReferences.from_json(request.get("identity"))
         output_subdir, output_format = normalize_job_output(
-            request.get("output")
+            request.get("output"),
+            allow_reserved_output=True,
         )
         result = (
             json.loads(row["result_json"])

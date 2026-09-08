@@ -16,9 +16,11 @@ from krea2pipe.comparisons import (
     preview_comparison,
 )
 from krea2pipe.evaluations import (
+    ADULT_SCENARIOS,
     EVALUATION_CATALOG_VERSION,
     PROFILES,
     SCENARIOS,
+    InvalidEvaluationPlan,
     compile_scenario,
     load_evaluation_contracts,
     select_scenarios,
@@ -54,79 +56,86 @@ def _control_lora(
     trigger_policy="optional",
 ):
     collection = Path(cfg.model_root) / "loras" / "controls"
-    collection.mkdir(parents=True)
+    collection.mkdir(parents=True, exist_ok=True)
     filename = f"{item_id}__v1.0.0.safetensors"
     (collection / filename).touch()
-    (collection / ".krea2-collection.json").write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "id": "controls",
-                "label": "Controls",
-                "kind": "control",
-                "selection": "sliders",
-                "description": "Purpose-specific controls.",
-                "items": [
-                    {
-                        "id": item_id,
-                        "label": item_id.title(),
-                        "path": filename,
-                        "version": "1.0.0",
-                        "description": "A purpose-specific control.",
-                        "category": category,
-                        "default_strength": 1,
-                        "min_strength": -3,
-                        "max_strength": 4,
-                        "recommended_min_strength": -2,
-                        "recommended_max_strength": 3,
-                        "step": 0.1,
-                        "low_label": "Less",
-                        "high_label": "More",
-                        "sensitive": sensitive,
-                        "compatibility": {},
-                        "trigger_words": trigger_words or [],
-                        "trigger_policy": trigger_policy,
-                    }
-                ],
-            }
-        ),
+    collection_sidecar = collection / ".krea2-collection.json"
+    if collection_sidecar.exists():
+        collection_payload = json.loads(collection_sidecar.read_text())
+    else:
+        collection_payload = {
+            "schema": 1,
+            "id": "controls",
+            "label": "Controls",
+            "kind": "control",
+            "selection": "sliders",
+            "description": "Purpose-specific controls.",
+            "items": [],
+        }
+    collection_payload["items"].append(
+        {
+            "id": item_id,
+            "label": item_id.title(),
+            "path": filename,
+            "version": "1.0.0",
+            "description": "A purpose-specific control.",
+            "category": category,
+            "default_strength": 1,
+            "min_strength": -3,
+            "max_strength": 4,
+            "recommended_min_strength": -2,
+            "recommended_max_strength": 3,
+            "step": 0.1,
+            "low_label": "Less",
+            "high_label": "More",
+            "sensitive": sensitive,
+            "compatibility": {},
+            "trigger_words": trigger_words or [],
+            "trigger_policy": trigger_policy,
+        }
+    )
+    collection_sidecar.write_text(
+        json.dumps(collection_payload),
         encoding="utf-8",
     )
-    (collection / ".krea2-evaluation.json").write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "collection": "controls",
-                "defaults": {
-                    "profile": (
-                        "human.adult-anatomy@1"
-                        if sensitive
-                        else "image.material-texture@1"
-                    ),
-                    "effect_mode": "bidirectional-control",
-                    "trigger_strategy": "selected-one",
-                    "strength_protocol": "recommended-endpoints",
-                },
-                "items": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    if trigger_words is not None:
-        (collection / ".krea2-metadata.json").write_text(
+    evaluation_sidecar = collection / ".krea2-evaluation.json"
+    if not evaluation_sidecar.exists():
+        evaluation_sidecar.write_text(
             json.dumps(
                 {
                     "schema": 1,
                     "collection": "controls",
-                    "items": [
-                        {
-                            "id": item_id,
-                            "trigger_words": trigger_words,
-                            "trigger_policy": trigger_policy,
-                        }
-                    ],
+                    "defaults": {
+                        "profile": (
+                            "human.adult-anatomy@1"
+                            if sensitive
+                            else "image.material-texture@1"
+                        ),
+                        "effect_mode": "bidirectional-control",
+                        "trigger_strategy": "selected-one",
+                        "strength_protocol": "recommended-endpoints",
+                    },
+                    "items": [],
                 }
             ),
+            encoding="utf-8",
+        )
+    if trigger_words is not None:
+        metadata_sidecar = collection / ".krea2-metadata.json"
+        metadata_payload = (
+            json.loads(metadata_sidecar.read_text())
+            if metadata_sidecar.exists()
+            else {"schema": 1, "collection": "controls", "items": []}
+        )
+        metadata_payload["items"].append(
+            {
+                "id": item_id,
+                "trigger_words": trigger_words,
+                "trigger_policy": trigger_policy,
+            }
+        )
+        metadata_sidecar.write_text(
+            json.dumps(metadata_payload),
             encoding="utf-8",
         )
     return f"controls/{filename}"
@@ -148,18 +157,123 @@ def test_prompt_catalog_covers_requested_evaluation_dimensions():
     }
     assert {
         prompt.attributes["framing"] for prompt in prompts
-    } == {"headshot", "half-body", "full-body"}
+    } == {"detail", "headshot", "half-body", "full-body"}
     assert {
         prompt.attributes["era"] for prompt in prompts
     } == {"ancient", "early-modern", "contemporary"}
     assert {
         prompt.attributes["wardrobe"] for prompt in prompts
-    } == {"clothed", "nude"}
+    } == {"bondage", "clothed", "lingerie", "nude", "partial"}
+    assert {
+        prompt.attributes["time"] for prompt in prompts if prompt.sensitive
+    } == {"dawn", "day", "afternoon", "dusk", "night"}
+    assert {
+        prompt.attributes["intensity"] for prompt in prompts if prompt.sensitive
+    } == {"aesthetic", "erotic", "explicit"}
+    assert {
+        prompt.attributes["angle"] for prompt in prompts if prompt.sensitive
+    } >= {"front", "side", "rear", "overhead"}
     assert all(
         "adult" in compile_scenario(prompt) or "成年" in compile_scenario(prompt)
         for prompt in prompts
         if prompt.sensitive
     )
+
+
+def test_adult_protocols_are_nested_bounded_and_complete():
+    profile = PROFILES["style.adult-concept@1"]
+    quick, _quick_coverage = select_scenarios(
+        profile,
+        "quick",
+        include_sensitive=True,
+    )
+    standard, _standard_coverage = select_scenarios(
+        profile,
+        "standard",
+        include_sensitive=True,
+    )
+    deep, deep_coverage = select_scenarios(
+        profile,
+        "deep",
+        include_sensitive=True,
+    )
+
+    quick_ids = [scenario.scenario_id for scenario in quick]
+    standard_ids = [scenario.scenario_id for scenario in standard]
+    deep_ids = [scenario.scenario_id for scenario in deep]
+    assert quick_ids == [
+        "adult-female-genital-close-en",
+        "adult-boudoir-lingerie-en",
+        "adult-couple-oral-close-zh",
+        "adult-modern-evening-low-en",
+    ]
+    assert standard_ids[: len(quick_ids)] == quick_ids
+    assert deep_ids[: len(standard_ids)] == standard_ids
+    assert set(deep_ids) == set(ADULT_SCENARIOS)
+    assert deep_coverage["axes"]["people"] == ["group", "one", "two"]
+    assert deep_coverage["axes"]["intensity"] == [
+        "aesthetic",
+        "erotic",
+        "explicit",
+    ]
+    with pytest.raises(
+        InvalidEvaluationPlan,
+        match="sensitive evaluation permission",
+    ):
+        select_scenarios(profile, "quick", include_sensitive=False)
+
+
+def test_adult_prompts_name_adult_consent_and_target_anatomy():
+    female = compile_scenario(SCENARIOS["adult-female-genital-close-en"])
+    male = compile_scenario(SCENARIOS["adult-male-genital-front-en"])
+    anal = compile_scenario(SCENARIOS["adult-couple-anal-rear-en"])
+
+    assert all(term in female for term in ("vulva", "labia minora", "clitoris"))
+    assert all(term in male for term in ("adult", "penis", "scrotum"))
+    assert all(term in anal for term in ("adult", "consensual", "anal intercourse"))
+    for scenario_id in ADULT_SCENARIOS:
+        scenario = SCENARIOS[scenario_id]
+        prompt = compile_scenario(scenario)
+        assert "adult" in prompt or "成年" in prompt
+        if scenario.attributes["people"] != "one":
+            assert "consensual" in prompt or "自愿" in prompt
+
+
+def test_specialized_adult_profiles_target_the_visible_purpose():
+    assert PROFILES["human.female-genital@1"].scenario_ids[0] == (
+        "adult-female-genital-close-en"
+    )
+    assert PROFILES["human.male-genital@1"].scenario_ids[:2] == (
+        "adult-male-genital-front-en",
+        "adult-male-arousal-close-zh",
+    )
+    assert PROFILES["human.breast-anatomy@1"].scenario_ids[0] == (
+        "adult-breast-close-zh"
+    )
+    assert PROFILES["human.anal-anatomy@1"].scenario_ids[:2] == (
+        "adult-female-rear-close-zh",
+        "adult-couple-anal-rear-en",
+    )
+    assert PROFILES["style.adult-bondage@1"].scenario_ids[0] == (
+        "adult-bondage-gag-en"
+    )
+
+
+def test_provisioned_evaluation_sidecars_reference_supported_profiles():
+    catalog = (
+        Path(__file__).resolve().parents[2]
+        / "worker-provisioning"
+        / "lora-catalog"
+    )
+    for sidecar in catalog.glob("*/.krea2-evaluation.json"):
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+        contracts = [payload.get("defaults", {}), *payload.get("items", [])]
+        for contract in contracts:
+            profile_id = contract.get("profile")
+            if profile_id is not None:
+                assert profile_id in PROFILES, (
+                    f"{sidecar} references unknown profile {profile_id}"
+                )
 
 
 def test_model_plan_pairs_every_generation_variable(tmp_path):
@@ -239,8 +353,8 @@ def test_control_plan_uses_published_low_and_high_strengths(tmp_path):
     plan, requests = plan_comparison(
         {
             "kind": "lora",
-            "target_lora": target,
-            "suite": "quick",
+            "target_loras": [{"id": target}],
+            "protocol": "quick",
         },
         cfg,
     )
@@ -276,8 +390,9 @@ def test_custom_strengths_reject_non_finite_numbers(tmp_path):
         plan_comparison(
             {
                 "kind": "lora",
-                "target_lora": target,
-                "strengths": [float("nan")],
+                "target_loras": [
+                    {"id": target, "strength": float("nan")}
+                ],
             },
             cfg,
         )
@@ -294,14 +409,14 @@ def test_sensitive_targets_and_prompts_require_explicit_opt_in(tmp_path):
 
     with pytest.raises(InvalidComparisonRequest, match="include_sensitive"):
         plan_comparison(
-            {"kind": "lora", "target_lora": target},
+            {"kind": "lora", "target_loras": [{"id": target}]},
             cfg,
         )
 
     plan, _requests = plan_comparison(
         {
             "kind": "lora",
-            "target_lora": target,
+            "target_loras": [{"id": target}],
             "include_sensitive": True,
         },
         cfg,
@@ -326,21 +441,15 @@ def test_sensitive_scenarios_are_added_and_explicit_requests_are_rejected(
         {
             "kind": "model",
             "target_model": "target.safetensors",
-            "protocol": "quick",
+            "protocol": "deep",
             "include_sensitive": True,
         },
         cfg,
     )
 
     assert not any(case["prompt"]["sensitive"] for case in ordinary["cases"])
-    assert [case["prompt"]["id"] for case in opted_in["cases"][:4]] == [
-        case["prompt"]["id"] for case in ordinary["cases"]
-    ]
-    assert {
-        case["prompt"]["id"]
-        for case in opted_in["cases"]
-        if case["prompt"]["sensitive"]
-    } == {"clinical-full-body-en", "clinical-two-person-zh"}
+    assert len(opted_in["cases"]) == PROFILES["model.general@1"].budgets["deep"]
+    assert any(case["prompt"]["sensitive"] for case in opted_in["cases"])
     with pytest.raises(
         InvalidComparisonRequest,
         match="requires include_sensitive=true",
@@ -351,7 +460,7 @@ def test_sensitive_scenarios_are_added_and_explicit_requests_are_rejected(
                 "target_model": "target.safetensors",
                 "scenario_ids": [
                     "studio-headshot-en",
-                    "clinical-full-body-en",
+                    "adult-art-nude-side-zh",
                 ],
             },
             cfg,
@@ -367,7 +476,7 @@ def test_required_lora_trigger_keeps_effective_prompts_paired(tmp_path):
     )
 
     plan, requests = plan_comparison(
-        {"kind": "lora", "target_lora": target},
+        {"kind": "lora", "target_loras": [{"id": target}]},
         cfg,
     )
     baseline, target_request = requests[:2]
@@ -384,6 +493,110 @@ def test_required_lora_trigger_keeps_effective_prompts_paired(tmp_path):
 
     assert baseline["prompt"] == target_effective
     assert plan["cases"][0]["prompt"]["prompt"] == target_effective
+
+
+def test_ordered_lora_stack_builds_paired_cumulative_variants(tmp_path):
+    cfg = _config(tmp_path)
+    first = _control_lora(
+        cfg,
+        item_id="brightness",
+        trigger_words=["brightness-control"],
+        trigger_policy="required_one",
+    )
+    second = _control_lora(
+        cfg,
+        item_id="detail",
+        trigger_words=["detail-control"],
+        trigger_policy="required_one",
+    )
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [
+                {"id": first, "strength": 0.7},
+                {"id": second, "strength": 1.2},
+            ],
+            "protocol": "quick",
+        },
+        cfg,
+    )
+
+    assert plan["category"] == "stack"
+    assert plan["profile"]["id"] == "stack.composite@1"
+    assert plan["effect_mode"] == "stack-interaction"
+    assert [item["id"] for item in plan["target_loras"]] == [first, second]
+    assert [item["strengths"] for item in plan["target_loras"]] == [
+        [0.7],
+        [1.2],
+    ]
+    assert [variant["active_lora_count"] for variant in plan["cases"][0]["variants"]] == [
+        0,
+        1,
+        2,
+    ]
+    baseline, first_step, full_stack = requests[:3]
+    assert first_step["params"]["loras"] == [
+        {
+            "name": first,
+            "strength": 0.7,
+            "triggers": ["brightness-control"],
+        }
+    ]
+    assert [item["name"] for item in full_stack["params"]["loras"]] == [
+        first,
+        second,
+    ]
+    for request in (first_step, full_stack):
+        buckets = tuple(
+            LoraTriggerBucket(item["name"], tuple(item["triggers"]))
+            for item in request["params"]["loras"]
+        )
+        assert baseline["prompt"] == assemble_effective_prompt(
+            request["prompt"],
+            buckets,
+        )
+
+
+def test_lora_stack_rejects_duplicates_and_fingerprints_order(tmp_path):
+    cfg = _config(tmp_path)
+    first = _control_lora(cfg, item_id="brightness")
+    second = _control_lora(cfg, item_id="detail")
+
+    with pytest.raises(InvalidComparisonRequest, match="duplicate LoRA"):
+        plan_comparison(
+            {
+                "kind": "lora",
+                "target_loras": [
+                    {"id": first, "strength": 1},
+                    {"id": first, "strength": 1},
+                ],
+            },
+            cfg,
+        )
+
+    forward = preview_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [
+                {"id": first, "strength": 1},
+                {"id": second, "strength": 1},
+            ],
+        },
+        cfg,
+    )
+    reverse = preview_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [
+                {"id": second, "strength": 1},
+                {"id": first, "strength": 1},
+            ],
+        },
+        cfg,
+    )
+
+    assert forward["fingerprint"] != reverse["fingerprint"]
 
 
 def test_each_separately_triggers_expand_nested_controlled_cases(tmp_path):
@@ -407,7 +620,7 @@ def test_each_separately_triggers_expand_nested_controlled_cases(tmp_path):
     quick, quick_requests = plan_comparison(
         {
             "kind": "lora",
-            "target_lora": target,
+            "target_loras": [{"id": target}],
             "protocol": "quick",
         },
         cfg,
@@ -415,7 +628,7 @@ def test_each_separately_triggers_expand_nested_controlled_cases(tmp_path):
     standard, _standard_requests = plan_comparison(
         {
             "kind": "lora",
-            "target_lora": target,
+            "target_loras": [{"id": target}],
             "protocol": "standard",
         },
         cfg,
@@ -423,13 +636,13 @@ def test_each_separately_triggers_expand_nested_controlled_cases(tmp_path):
     deep, deep_requests = plan_comparison(
         {
             "kind": "lora",
-            "target_lora": target,
+            "target_loras": [{"id": target}],
             "protocol": "deep",
         },
         cfg,
     )
 
-    assert quick["target_lora"]["evaluation"]["trigger_strategy"] == (
+    assert quick["target_loras"][0]["evaluation"]["trigger_strategy"] == (
         "each-separately"
     )
     assert len(quick["coverage"]["triggers"]) == 1
@@ -528,7 +741,7 @@ def test_preview_fingerprint_includes_resolved_evaluation_contract(tmp_path):
     target = _control_lora(cfg)
     request = {
         "kind": "lora",
-        "target_lora": target,
+        "target_loras": [{"id": target}],
         "protocol": "quick",
     }
     preview = preview_comparison(request, cfg)
@@ -565,7 +778,7 @@ def test_invalid_evaluation_sidecar_does_not_hide_lora(tmp_path):
     assert options["loras"][0]["evaluation"]["status"] == "invalid"
     with pytest.raises(InvalidComparisonRequest, match="invalid evaluation"):
         plan_comparison(
-            {"kind": "lora", "target_lora": target},
+            {"kind": "lora", "target_loras": [{"id": target}]},
             cfg,
         )
 
@@ -585,7 +798,7 @@ def test_invalid_nested_sampling_contract_does_not_hide_lora(tmp_path):
     assert options["loras"][0]["evaluation"]["status"] == "invalid"
     with pytest.raises(InvalidComparisonRequest, match="invalid evaluation"):
         plan_comparison(
-            {"kind": "lora", "target_lora": target},
+            {"kind": "lora", "target_loras": [{"id": target}]},
             cfg,
         )
 
@@ -621,6 +834,26 @@ def test_comparison_store_persists_attached_job_ids(tmp_path):
 
     assert reopened.get(plan["id"]) == attached
     assert reopened.list_recent()[0]["id"] == plan["id"]
+
+
+def test_comparison_store_renames_and_deletes_runs(tmp_path):
+    store = ComparisonStore(tmp_path / "state")
+    run = {
+        "schema": 1,
+        "id": "a" * 32,
+        "name": "Original name",
+        "created_at": "2026-01-01T00:00:00Z",
+        "cases": [],
+    }
+    store.create(run)
+
+    renamed = store.rename(run["id"], "  Reference set  ")
+
+    assert renamed["name"] == "Reference set"
+    assert store.get(run["id"])["name"] == "Reference set"
+    assert store.delete(run["id"])["name"] == "Reference set"
+    with pytest.raises(ComparisonNotFoundError):
+        store.get(run["id"])
 
 
 def test_comparison_store_prunes_oldest_runs_at_retention_limit(tmp_path):

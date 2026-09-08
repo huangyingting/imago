@@ -66,6 +66,7 @@ function notice(action: NotificationRecord["action"]): NotificationRecord {
     tone: "success",
     duration: 5_000,
     action,
+    priority: 0,
     createdAt: 0,
   };
 }

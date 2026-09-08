@@ -27,9 +27,9 @@ Atmospheric Photography adapter.
 Prompts are designed around the adapter's stated purpose. Framing controls use
 full-body studio compositions, facial controls use close neutral portraits,
 size difference uses two adults on one floor plane, image controls use neutral
-reference lighting, and anatomy controls use non-erotic adult-only clinical
-compositions. This avoids judging an adapter from a scene where its target
-cannot be seen.
+reference lighting, and adult anatomy controls use opt-in, purpose-specific
+adult compositions where the target anatomy is directly visible. This avoids
+judging an adapter from a scene where its target cannot be seen.
 
 ## Evidence layout
 

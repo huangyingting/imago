@@ -41,6 +41,32 @@ describe("useNotifications", () => {
     harness.unmount();
   });
 
+  it("does not let a late lower-priority phase replace a result", () => {
+    const harness = renderHook(() => useNotifications());
+
+    act(() => {
+      harness.current.notify({
+        key: "job:fast",
+        priority: 2,
+        tone: "success",
+        title: "Image ready",
+      });
+    });
+    act(() => {
+      harness.current.notify({
+        key: "job:fast",
+        priority: 0,
+        tone: "success",
+        title: "Queued for generation",
+      });
+    });
+
+    expect(harness.current.notifications).toHaveLength(1);
+    expect(harness.current.notifications[0].title).toBe("Image ready");
+    expect(harness.current.notifications[0].priority).toBe(2);
+    harness.unmount();
+  });
+
   it("keeps progress notifications until they are replaced", () => {
     const harness = renderHook(() => useNotifications());
 

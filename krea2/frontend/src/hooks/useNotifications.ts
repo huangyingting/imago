@@ -13,6 +13,8 @@ export interface NotificationInput {
   tone?: NotificationTone;
   /** Stable key: a repeat notification updates in place instead of stacking. */
   key?: string;
+  /** Lower-priority updates cannot replace a newer phase for the same key. */
+  priority?: number;
   /** Milliseconds before auto-dismissal; 0 keeps the message until acted on. */
   duration?: number;
   action?: NotificationAction;
@@ -26,6 +28,7 @@ export interface NotificationRecord {
   tone: NotificationTone;
   duration: number;
   action: NotificationAction | null;
+  priority: number;
   createdAt: number;
 }
 
@@ -107,12 +110,16 @@ export function useNotifications() {
       const tone = input.tone ?? "info";
       const duration = input.duration ?? DEFAULT_DURATION[tone];
       const key = input.key ?? null;
+      const priority = input.priority ?? 0;
       const current = records.current;
       const existing = key
         ? current.find((item) => item.key === key)
         : undefined;
 
       if (existing) {
+        if (priority < existing.priority) {
+          return existing.id;
+        }
         commit(
           current.map((item) =>
             item.id === existing.id
@@ -123,6 +130,7 @@ export function useNotifications() {
                   tone,
                   duration,
                   action: input.action ?? null,
+                  priority,
                 }
               : item,
           ),
@@ -141,6 +149,7 @@ export function useNotifications() {
         tone,
         duration,
         action: input.action ?? null,
+        priority,
         createdAt: Date.now(),
       };
       const next = [...current, record];
