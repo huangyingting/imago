@@ -4,6 +4,8 @@ import {
   GitCompareArrows,
   Image as ImageIcon,
   LoaderCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Play,
@@ -18,7 +20,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
 
 import { Modal } from "../components/Modal";
@@ -28,6 +29,7 @@ import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type {
   ComparisonCategory,
+  ComparisonCase,
   ComparisonKind,
   ComparisonLoraTarget,
   ComparisonOptions,
@@ -39,6 +41,7 @@ import type {
   ComparisonSamplingProfile,
   ComparisonSubmission,
   ComparisonSuite,
+  ComparisonVariant,
   Sampler,
   Scheduler,
 } from "../types/api";
@@ -55,6 +58,12 @@ interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
   focus?: ComparisonFocus | null;
   onFocusHandled?: (token: number) => void;
+}
+
+interface SelectedComparisonResult {
+  item: ComparisonCase;
+  variant: ComparisonVariant;
+  caseIndex: number;
 }
 
 function targetLabel(
@@ -141,26 +150,25 @@ function runSummary(run: ComparisonRun): ComparisonRunSummary {
 
 function ResultGrid({
   run,
+  onOpen,
 }: {
   run: ComparisonRun;
+  onOpen: (
+    item: ComparisonCase,
+    variant: ComparisonVariant,
+    caseIndex: number,
+  ) => void;
 }) {
   const { locale, t } = useI18n();
-  const columns = Math.max(
-    1,
-    ...run.cases.map((item) => item.variants.length),
-  );
   const profileName = (
     locale === "zh-CN"
       ? run.profile?.native_label
       : run.profile?.label
   ) ?? categoryLabel(run.category, t);
-  const style = {
-    "--comparison-columns": columns,
-  } as CSSProperties;
 
   return (
     <div className="comparison-grid-scroll">
-      <div className="comparison-grid" style={style}>
+      <div className="comparison-grid" data-columns="4">
         {run.cases.flatMap((item, caseIndex) =>
           item.variants.map((variant, variantIndex) => (
             <figure
@@ -169,11 +177,10 @@ function ResultGrid({
               key={`${item.id}:${variant.id}`}
             >
               {variant.image ? (
-                <a
+                <button
+                  type="button"
                   className="comparison-grid__image"
-                  href={variant.image.urls.image}
-                  target="_blank"
-                  rel="noreferrer"
+                  onClick={() => onOpen(item, variant, caseIndex)}
                   aria-label={t("Open {label} result", {
                     label: variant.label,
                   })}
@@ -183,7 +190,7 @@ function ResultGrid({
                     alt={variant.label}
                     loading="lazy"
                   />
-                </a>
+                </button>
               ) : (
                 <div
                   className="comparison-grid__pending"
@@ -286,7 +293,10 @@ export function CompareView({
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [controlsOpen, setControlsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<"new" | "recent">("new");
+  const [selectedResult, setSelectedResult] =
+    useState<SelectedComparisonResult | null>(null);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const [runAction, setRunAction] = useState<"rename" | "delete" | null>(
     null,
@@ -294,6 +304,8 @@ export function CompareView({
   const [runName, setRunName] = useState("");
   const [runActionError, setRunActionError] = useState<string | null>(null);
   const [runBusy, setRunBusy] = useState(false);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const restoreSidebarFocusRef = useRef(false);
   const runMenuRef = useRef<HTMLDivElement>(null);
   const runMenuButtonRef = useRef<HTMLButtonElement>(null);
   const runNameRef = useRef<HTMLInputElement>(null);
@@ -318,6 +330,23 @@ export function CompareView({
   const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
   const [customStrength, setCustomStrength] = useState(false);
   const [strength, setStrength] = useState(1);
+
+  const closeSidebar = useCallback((restoreFocus = false) => {
+    restoreSidebarFocusRef.current = restoreFocus;
+    setSidebarOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (
+      sidebarOpen
+      || selectedResult
+      || !restoreSidebarFocusRef.current
+    ) {
+      return;
+    }
+    restoreSidebarFocusRef.current = false;
+    sidebarToggleRef.current?.focus({ preventScroll: true });
+  }, [selectedResult, sidebarOpen]);
 
   useEffect(() => {
     if (!runMenuOpen) return;
@@ -352,8 +381,10 @@ export function CompareView({
   useEffect(() => {
     if (!focus) return;
     setSelectedRunId(focus.runId);
+    setSelectedResult(null);
+    closeSidebar(true);
     onFocusHandled?.(focus.token);
-  }, [focus, onFocusHandled]);
+  }, [closeSidebar, focus, onFocusHandled]);
 
   const loadIndex = useCallback(
     async (signal?: AbortSignal) => {
@@ -704,7 +735,8 @@ export function CompareView({
       run.include_sensitive && !runRequiresSensitive,
     );
     setRunMenuOpen(false);
-    setControlsOpen(true);
+    setSidebarTab("new");
+    setSidebarOpen(true);
   };
 
   const openRenameRun = () => {
@@ -795,7 +827,7 @@ export function CompareView({
         runSummary(response.run),
         ...current.filter((item) => item.id !== response.run.id),
       ]);
-      setControlsOpen(false);
+      closeSidebar(true);
       onNotify({
         key: `comparison:${response.run.id}`,
         priority: -1,
@@ -881,33 +913,38 @@ export function CompareView({
     <div className="comparison">
       <h1 className="sr-only">{t("Compare")}</h1>
       <header className="comparison__toolbar">
-        <div className="comparison__current">
-          <strong>{run?.name ?? t("Compare")}</strong>
-          {run && (
-            <small>
-              {run.progress.completed}/{run.progress.total}
-              {" · "}
-              {stateLabel(run.progress.state, t)}
-            </small>
-          )}
+        <div className="comparison__toolbar-leading">
+          <button
+            type="button"
+            className="icon-button"
+            ref={sidebarToggleRef}
+            aria-label={
+              sidebarOpen
+                ? t("Close comparison sidebar")
+                : t("Open comparison sidebar")
+            }
+            aria-expanded={sidebarOpen}
+            aria-controls="comparison-sidebar"
+            onClick={() => setSidebarOpen((current) => !current)}
+          >
+            {sidebarOpen ? (
+              <PanelLeftClose size={17} aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen size={17} aria-hidden="true" />
+            )}
+          </button>
+          <div className="comparison__current">
+            <strong>{run?.name ?? t("Compare")}</strong>
+            {run && (
+              <small>
+                {run.progress.completed}/{run.progress.total}
+                {" · "}
+                {stateLabel(run.progress.state, t)}
+              </small>
+            )}
+          </div>
         </div>
         <div className="comparison__toolbar-actions">
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={() => setControlsOpen(true)}
-          >
-            <GitCompareArrows size={15} aria-hidden="true" />
-            {t("New comparison")}
-          </button>
-          <button
-            type="button"
-            className="button button--secondary button--small comparison__history-button"
-            onClick={() => setControlsOpen(true)}
-          >
-            {t("Recent runs")}
-            {runs.length ? ` · ${runs.length}` : ""}
-          </button>
           {run && (
             <div
               className="comparison-run-menu"
@@ -970,16 +1007,47 @@ export function CompareView({
         </div>
       </header>
 
-      {controlsOpen && (
-        <Modal
-          title={t("Compare")}
-          onClose={() => setControlsOpen(false)}
-          closeLabel={t("Close panel")}
-          closeDisabled={submitting}
-          className="comparison-control-modal"
+      <div
+        className="comparison__workspace"
+        data-sidebar-open={sidebarOpen || undefined}
+      >
+      {sidebarOpen && (
+        <aside
+          className="comparison-sidebar"
+          id="comparison-sidebar"
+          aria-label={t("Comparison controls")}
         >
-          <aside className="comparison__rail">
-        <section className="comparison-planner" aria-labelledby="comparison-planner-title">
+          <div
+            className="comparison-sidebar__tabs"
+            role="tablist"
+            aria-label={t("Comparison controls")}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === "new"}
+              className={sidebarTab === "new" ? "is-active" : ""}
+              onClick={() => setSidebarTab("new")}
+            >
+              {t("New comparison")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === "recent"}
+              className={sidebarTab === "recent" ? "is-active" : ""}
+              onClick={() => setSidebarTab("recent")}
+            >
+              {t("Recent runs")}
+              {runs.length ? <span>{runs.length}</span> : null}
+            </button>
+          </div>
+          {sidebarTab === "new" ? (
+        <section
+          className="comparison-planner"
+          role="tabpanel"
+          aria-labelledby="comparison-planner-title"
+        >
           <header className="comparison-planner__head">
             <span className="comparison-planner__icon" aria-hidden="true">
               <GitCompareArrows size={18} />
@@ -1384,8 +1452,12 @@ export function CompareView({
             </button>
           </footer>
         </section>
-
-        <section className="comparison-history" aria-labelledby="comparison-history-title">
+          ) : (
+        <section
+          className="comparison-history"
+          role="tabpanel"
+          aria-labelledby="comparison-history-title"
+        >
           <header>
             <h2 id="comparison-history-title">{t("Recent runs")}</h2>
             <button
@@ -1411,7 +1483,7 @@ export function CompareView({
                   aria-current={item.id === selectedRunId ? "true" : undefined}
                   onClick={() => {
                     setSelectedRunId(item.id);
-                    setControlsOpen(false);
+                    closeSidebar(true);
                   }}
                   key={item.id}
                 >
@@ -1433,8 +1505,8 @@ export function CompareView({
             <p className="comparison-history__empty">{t("No comparisons yet.")}</p>
           )}
         </section>
-          </aside>
-        </Modal>
+          )}
+        </aside>
       )}
 
       {run && runAction === "rename" && (
@@ -1563,16 +1635,67 @@ export function CompareView({
             <button
               type="button"
               className="button button--primary"
-              onClick={() => setControlsOpen(true)}
+              onClick={() => {
+                setSidebarTab("new");
+                setSidebarOpen(true);
+              }}
             >
               <GitCompareArrows size={16} aria-hidden="true" />
               {t("New comparison")}
             </button>
           </div>
         ) : (
-          <ResultGrid run={run} />
+          <ResultGrid
+            run={run}
+            onOpen={(item, variant, caseIndex) =>
+              setSelectedResult({ item, variant, caseIndex })
+            }
+          />
         )}
       </section>
+      </div>
+
+      {selectedResult?.variant.image && (
+        <Modal
+          title={selectedResult.variant.label}
+          onClose={() => setSelectedResult(null)}
+          closeLabel={t("Close image detail")}
+          className="comparison-image-dialog"
+        >
+          <div className="comparison-image-dialog__body">
+            <div className="comparison-image-dialog__stage">
+              <img
+                src={selectedResult.variant.image.urls.image}
+                alt={selectedResult.variant.label}
+              />
+            </div>
+            <footer>
+              <div>
+                <strong>
+                  {String(selectedResult.caseIndex + 1).padStart(2, "0")}
+                  {" · "}
+                  {promptLabel(selectedResult.item.prompt, locale)}
+                </strong>
+                <span>{purposeLabel(selectedResult.item.prompt, locale)}</span>
+                <small>
+                  {selectedResult.item.sampler}/
+                  {selectedResult.item.scheduler}
+                  {" · "}
+                  {t("seed {seed}", { seed: selectedResult.item.seed })}
+                </small>
+              </div>
+              <a
+                className="button button--secondary button--small"
+                href={selectedResult.variant.image.urls.image}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("Open image")}
+              </a>
+            </footer>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
