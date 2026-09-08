@@ -166,6 +166,13 @@ export interface HeadRefresh {
   preserveCursor: boolean;
 }
 
+interface PendingHeadRefresh {
+  images: ImageRecord[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  count: number;
+}
+
 interface GalleryCardProps {
   image: ImageRecord;
   position: number;
@@ -328,10 +335,21 @@ function GalleryViewComponent({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [pendingHead, setPendingHead] =
+    useState<PendingHeadRefresh | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const [windowReplacement, setWindowReplacement] = useState(0);
-  const windowing = useGalleryWindow(images, density, windowReplacement);
+  const [gridBreakId, setGridBreakId] = useState<string | null>(null);
+  const gridBreakIndex = gridBreakId
+    ? images.findIndex((image) => image.id === gridBreakId)
+    : 0;
+  const windowing = useGalleryWindow(
+    images,
+    density,
+    windowReplacement,
+    Math.max(0, gridBreakIndex),
+  );
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -603,19 +621,45 @@ function GalleryViewComponent({
           return false;
         }
         const continuity = headRef.current;
+        const currentIds = new Set(
+          imagesRef.current.map((image) => image.id),
+        );
+        const freshImages = response.images.filter(
+          (image) => !currentIds.has(image.id),
+        );
+        const stageFreshHead =
+          replace
+          && keepTail
+          && imagesRef.current.length > 0
+          && freshImages.length > 0
+          && freshImages.length < response.images.length;
+        const visibleHead = stageFreshHead
+          ? response.images.filter((image) => currentIds.has(image.id))
+          : response.images;
         const refreshed =
           replace && keepTail
             ? refreshHead(
                 imagesRef.current,
-                response.images,
+                visibleHead,
                 Boolean(response.next_cursor),
                 selectedIdRef.current,
                 continuity,
               )
             : null;
+        if (stageFreshHead) {
+          setPendingHead({
+            images: response.images,
+            hasMore: Boolean(response.next_cursor),
+            nextCursor: response.next_cursor,
+            count: freshImages.length,
+          });
+        } else if (replace) {
+          setPendingHead(null);
+        }
         const replacement = refreshed?.images ?? response.images;
         if (replace && (!keepTail || !refreshed?.preserveCursor)) {
           setWindowReplacement((current) => current + 1);
+          setGridBreakId(null);
         }
         if (
           replace &&
@@ -625,10 +669,14 @@ function GalleryViewComponent({
           selectImage(null);
         }
         setImages((current) => {
+          const listed = new Set(current.map((image) => image.id));
+          const head = stageFreshHead
+            ? response.images.filter((image) => listed.has(image.id))
+            : response.images;
           const next = refreshed
             ? refreshHead(
                 current,
-                response.images,
+                head,
                 Boolean(response.next_cursor),
                 selectedIdRef.current,
                 continuity,
@@ -641,7 +689,7 @@ function GalleryViewComponent({
         });
         if (replace) {
           headRef.current = new Map(
-            response.images.map((image) => [image.id, image.revision]),
+            visibleHead.map((image) => [image.id, image.revision]),
           );
         }
         // A preserved tail already reaches further than the refreshed page,
@@ -682,6 +730,35 @@ function GalleryViewComponent({
     },
     [activeOrigin, debouncedQuery, favoritesOnly, selectImage],
   );
+
+  const revealPendingHead = () => {
+    if (!pendingHead) return;
+    const previousHeadId = imagesRef.current[0]?.id ?? null;
+    const refreshed = refreshHead(
+      imagesRef.current,
+      pendingHead.images,
+      pendingHead.hasMore,
+      selectedIdRef.current,
+      headRef.current,
+    );
+    imagesRef.current = refreshed.images;
+    setGridBreakId((current) => current ?? previousHeadId);
+    setImages(refreshed.images);
+    setPendingHead(null);
+    headRef.current = new Map(
+      pendingHead.images.map((image) => [image.id, image.revision]),
+    );
+    if (!refreshed.preserveCursor) {
+      nextCursorRef.current = pendingHead.nextCursor;
+      setNextCursor(pendingHead.nextCursor);
+    }
+  };
+
+  useEffect(() => {
+    if (gridBreakId && !images.some((image) => image.id === gridBreakId)) {
+      setGridBreakId(null);
+    }
+  }, [gridBreakId, images]);
 
   useEffect(() => {
     const filterChanged = appliedFilterRef.current !== filterKey;
@@ -1209,6 +1286,15 @@ function GalleryViewComponent({
         </div>
       )}
 
+      {pendingHead && (
+        <div className="gallery-head-update" aria-live="polite">
+          <button type="button" onClick={revealPendingHead}>
+            <RefreshCw size={14} aria-hidden="true" />
+            {t("Show new images ({count})", { count: pendingHead.count })}
+          </button>
+        </div>
+      )}
+
       {loading && images.length === 0 ? (
         <div
           className="gallery-grid gallery-grid--loading"
@@ -1238,30 +1324,49 @@ function GalleryViewComponent({
             aria-describedby="gallery-keyboard-help"
             onKeyDown={windowing.onKeyDown}
           >
-            {windowing.segments.flatMap((segment) => segment.kind === "space" ? [
-              <div
-                key={`space-${segment.row}`}
-                className="gallery-grid__space"
-                ref={(node) => {
-                  node?.style.setProperty("--gallery-space", `${segment.height}px`);
-                }}
-                aria-hidden="true"
-              />,
-            ] : images.slice(segment.start, segment.end).map((image, offset) => (
-              <GalleryCard
-                key={image.id}
-                image={image}
-                position={segment.start + offset + 1}
-                total={images.length}
-                sizes={sizes}
-                eager={segment.start + offset < 8}
-                highPriority={segment.start + offset < 4}
-                selectable={selectionMode}
-                selected={selectedIds.has(image.id)}
-                onSelect={handleCardActivate}
-                onToggleFavorite={handleToggleFavorite}
-              />
-            )))}
+            {windowing.segments.flatMap((segment) => {
+              if (segment.kind === "space") {
+                return [
+                  <div
+                    key={`space-${segment.row}`}
+                    className="gallery-grid__space"
+                    ref={(node) => {
+                      node?.style.setProperty(
+                        "--gallery-space",
+                        `${segment.height}px`,
+                      );
+                    }}
+                    aria-hidden="true"
+                  />,
+                ];
+              }
+              return [
+                ...images
+                  .slice(segment.start, segment.end)
+                  .map((image, offset) => (
+                    <GalleryCard
+                      key={image.id}
+                      image={image}
+                      position={segment.start + offset + 1}
+                      total={images.length}
+                      sizes={sizes}
+                      eager={segment.start + offset < 8}
+                      highPriority={segment.start + offset < 4}
+                      selectable={selectionMode}
+                      selected={selectedIds.has(image.id)}
+                      onSelect={handleCardActivate}
+                      onToggleFavorite={handleToggleFavorite}
+                    />
+                  )),
+                ...Array.from({ length: segment.padding }, (_, index) => (
+                  <div
+                    className="gallery-grid__placeholder"
+                    aria-hidden="true"
+                    key={`pad-${segment.row}-${index}`}
+                  />
+                )),
+              ];
+            })}
           </section>
 
           <div className="gallery-sentinel" ref={attachSentinel}>

@@ -18,9 +18,10 @@ The source audit covered the latest Krea2 model-file release from all 37
 Loraholic LoRA model cards visible through the Civitai API: 34 controls here
 and three evaluated visual adapters. The active catalog retains Wetness and
 Candid under `styles/`; Realistic was removed after a controlled overlap
-comparison selected Adjust details and photorealism in every scenario. No
-superseded Breast Size, Ass and Thighs, Penis Size, Skin Tone, or Weight file
-is retained.
+comparison. Its temporary comparison winner, Adjust details and photorealism,
+was also removed after continued use found no useful contribution. No
+superseded Breast Size, Ass and Thighs, Penis Size, Skin Tone, or Weight file is
+retained.
 
 ## Configured ranges
 

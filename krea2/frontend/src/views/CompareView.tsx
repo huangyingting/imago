@@ -11,6 +11,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Search,
   Settings2,
   Trash2,
   X,
@@ -31,6 +32,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
+import { fileName } from "../lib/format";
 import {
   GRID_THUMBNAIL_SIDES,
   thumbnailSrcSet,
@@ -57,6 +59,7 @@ import type {
 
 const ACTIVE_POLL_MS = 2_500;
 const PREVIEW_DELAY_MS = 80;
+const SELECTED_COMPARISON_STORAGE_KEY = "krea2-studio:selected-comparison";
 
 export interface ComparisonFocus {
   runId: string;
@@ -126,6 +129,55 @@ function formatRunDate(value: string, locale: string): string {
         hour: "2-digit",
         minute: "2-digit",
       }).format(date);
+}
+
+function readStoredComparisonId(): string | null {
+  try {
+    return window.localStorage.getItem(SELECTED_COMPARISON_STORAGE_KEY);
+  } catch {
+    // Comparisons still work when browser storage is unavailable.
+    return null;
+  }
+}
+
+function persistComparisonId(id: string | null): void {
+  try {
+    if (id) {
+      window.localStorage.setItem(SELECTED_COMPARISON_STORAGE_KEY, id);
+    } else {
+      window.localStorage.removeItem(SELECTED_COMPARISON_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore unavailable local storage.
+  }
+}
+
+function comparisonSearchText(item: ComparisonRunSummary): string {
+  return [
+    item.name,
+    item.kind,
+    item.category,
+    item.suite,
+    item.protocol,
+    item.progress.state,
+    item.base_model,
+    item.target_model,
+    item.profile?.id,
+    item.profile?.label,
+    item.profile?.native_label,
+    ...item.target_loras.flatMap((target) => [
+      target.id,
+      target.item_id,
+      target.label,
+      target.native_label,
+      target.collection_id,
+      target.collection_label,
+      target.category,
+    ]),
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .toLocaleLowerCase();
 }
 
 function protocolLabel(
@@ -311,7 +363,10 @@ export function CompareView({
   const { locale, t } = useI18n();
   const [options, setOptions] = useState<ComparisonOptions | null>(null);
   const [runs, setRuns] = useState<ComparisonRunSummary[]>([]);
+  const [historyQuery, setHistoryQuery] = useState("");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [initialSelectedRunId] = useState(readStoredComparisonId);
+  const selectedRunIdRef = useRef<string | null>(initialSelectedRunId);
   const [run, setRun] = useState<ComparisonRun | null>(null);
   const [preview, setPreview] = useState<ComparisonPlan | null>(null);
   const [previewDraftKey, setPreviewDraftKey] = useState<string | null>(null);
@@ -362,6 +417,12 @@ export function CompareView({
     setSidebarOpen(false);
   }, []);
 
+  const selectRun = useCallback((id: string | null) => {
+    selectedRunIdRef.current = id;
+    setSelectedRunId(id);
+    persistComparisonId(id);
+  }, []);
+
   useEffect(() => {
     if (
       sidebarOpen
@@ -406,18 +467,19 @@ export function CompareView({
 
   useEffect(() => {
     if (!focus) return;
-    setSelectedRunId(focus.runId);
+    selectRun(focus.runId);
     setSelectedResult(null);
     closeSidebar(true);
     onFocusHandled?.(focus.token);
-  }, [closeSidebar, focus, onFocusHandled]);
+  }, [closeSidebar, focus, onFocusHandled, selectRun]);
 
   const loadIndex = useCallback(
     async (signal?: AbortSignal) => {
       const response = await api.comparisons(signal);
       setOptions(response.options);
       setRuns(response.runs);
-      setSelectedRunId((current) =>
+      const current = selectedRunIdRef.current;
+      selectRun(
         current && response.runs.some((item) => item.id === current)
           ? current
           : (response.runs[0]?.id ?? null),
@@ -425,7 +487,7 @@ export function CompareView({
       setLoadError(null);
       return response;
     },
-    [],
+    [selectRun],
   );
 
   useEffect(() => {
@@ -617,6 +679,18 @@ export function CompareView({
     () => draft ? JSON.stringify(draft) : null,
     [draft],
   );
+  const filteredRuns = useMemo(() => {
+    const terms = historyQuery
+      .trim()
+      .toLocaleLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!terms.length) return runs;
+    return runs.filter((item) => {
+      const searchText = comparisonSearchText(item);
+      return terms.every((term) => searchText.includes(term));
+    });
+  }, [historyQuery, runs]);
 
   useEffect(() => {
     setPreview(null);
@@ -827,7 +901,7 @@ export function CompareView({
       const remaining = runs.filter((item) => item.id !== run.id);
       setRuns(remaining);
       setRun(null);
-      setSelectedRunId(remaining[0]?.id ?? null);
+      selectRun(remaining[0]?.id ?? null);
       setRunAction(null);
       onNotify({
         tone: "success",
@@ -868,7 +942,7 @@ export function CompareView({
         preview_fingerprint: preview.fingerprint,
       });
       setRun(response.run);
-      setSelectedRunId(response.run.id);
+      selectRun(response.run.id);
       setRuns((current) => [
         runSummary(response.run),
         ...current.filter((item) => item.id !== response.run.id),
@@ -1550,15 +1624,40 @@ export function CompareView({
               />
             </button>
           </header>
+          <label className="comparison-history__search">
+            <Search size={14} aria-hidden="true" />
+            <span className="sr-only">{t("Search comparisons")}</span>
+            <input
+              type="search"
+              value={historyQuery}
+              onChange={(event) => setHistoryQuery(event.target.value)}
+              placeholder={t("Search comparisons")}
+            />
+            {historyQuery ? (
+              <button
+                type="button"
+                aria-label={t("Clear comparison search")}
+                onClick={() => setHistoryQuery("")}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+          </label>
+          <p className="comparison-history__count" aria-live="polite">
+            {t("{visible} of {total} comparisons", {
+              visible: filteredRuns.length,
+              total: runs.length,
+            })}
+          </p>
           {runs.length ? (
             <div className="comparison-history__list">
-              {runs.map((item) => (
+              {filteredRuns.map((item) => (
                 <button
                   type="button"
                   className={item.id === selectedRunId ? "is-active" : ""}
                   aria-current={item.id === selectedRunId ? "true" : undefined}
                   onClick={() => {
-                    setSelectedRunId(item.id);
+                    selectRun(item.id);
                     closeSidebar(true);
                   }}
                   key={item.id}
@@ -1566,8 +1665,17 @@ export function CompareView({
                   <span>
                     <strong>{item.name}</strong>
                     <small>
+                      {categoryLabel(item.category, t)} ·{" "}
+                      {protocolLabel(item.protocol ?? item.suite, t)} ·{" "}
                       {formatRunDate(item.created_at, locale)}
-                      {" · "}
+                    </small>
+                    <small>
+                      {item.kind === "model"
+                        ? fileName(item.target_model ?? item.base_model)
+                        : item.target_loras
+                            .map((target) => targetLabel(target, locale))
+                            .join(", ")}{" "}
+                      ·{" "}
                       {item.progress.completed}/{item.progress.total}
                     </small>
                   </span>
@@ -1576,6 +1684,12 @@ export function CompareView({
                   </i>
                 </button>
               ))}
+              {!filteredRuns.length ? (
+                <div className="comparison-history__empty">
+                  <Search size={18} aria-hidden="true" />
+                  <span>{t("No comparisons match your search.")}</span>
+                </div>
+              ) : null}
             </div>
           ) : (
             <p className="comparison-history__empty">{t("No comparisons yet.")}</p>

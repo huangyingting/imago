@@ -241,7 +241,6 @@ existing jobs, recipes, and browser drafts continue to load after the move.
 
 | Style | Configured range/default | Trigger words | Creator guidance |
 | --- | --- | --- | --- |
-| Adjust details and photorealism | `-1..+2`, default `1` | None for the exact Krea2 ULTRA release | The creator recommends `+1..+2` or `-0.5..-1`; both directions are meaningful. |
 | Atmospheric photography | `0..1.5`, default `0.5` | None published | No strength range is published. The description emphasizes dramatic light/shadow and strong color contrast. |
 | Commercial photography | `0.6..0.9`, default `0.75` | `Styles of commercial advertising photography` | The creator explicitly recommends `0.6..0.9`. |
 | Illustrator V2 | `0..1.5`, default `1` | `Bradhamel art style` | Around `1.0`, 8-10 steps, `heunpp2 / sgm_uniform`; advanced enhancement preferably disabled. |
@@ -251,16 +250,16 @@ existing jobs, recipes, and browser drafts continue to load after the move.
 | Candid beta | `0..9`, default `3` | None published | Behaves partly like Anti-babe and produces a relatively weak candid effect. |
 Each style entry in `styles/.krea2-metadata.json` includes its exact Civitai
 release URL, upstream filename, and verified SHA-256. The complete public
-inventory is 69 characters, 34 controls, and 10 styles: 113 public adapters.
-All 113 public adapters plus the private Identity Edit adapter have complete
+inventory is 69 characters, 34 controls, and 9 styles: 112 public adapters.
+All 112 public adapters plus the private Identity Edit adapter have complete
 targets with matching tensor shapes against
 `moodyKrea2Mix_v50BF16.safetensors`.
 
-Detailer and Realistic were removed after a controlled same-seed overlap
-comparison selected Adjust details and photorealism in all three realism,
-general-detail, and skin-texture scenarios. The bidirectional Detail image
-control and targeted Skin detail human control remain because their scopes are
-distinct. The removed adapters' comparison evidence is retained for audit.
+Detailer, Realistic, and Adjust details and photorealism were removed after
+controlled same-seed comparisons and continued use found no useful standalone
+general-realism contribution. The bidirectional Detail image control and
+targeted Skin detail human control remain because their scopes are distinct.
+The removed adapters' comparison evidence is retained for audit.
 
 The retained same-seed comparisons and conservative visual-review results are
 documented in [Style and GirlsLike probe evidence](style-character-probes.md).

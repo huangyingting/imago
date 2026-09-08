@@ -1,7 +1,7 @@
 /* Krea2 Studio — an image lab in paper, graphite, and deep green.
    Flat work surfaces and fine rules keep the content in focus. Inter handles
    the interface, Space Mono is reserved for measurements and small indices,
-   and Noto Sans SC provides consistent Chinese glyphs in both contexts. */
+   and a compact CJK subset covers interface text without delaying startup. */
 
 @font-face {
   font-family: "Inter Variable";
@@ -48,10 +48,21 @@
     U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+@font-face {
+  font-family: "Krea2 CJK";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/noto-sans-sc-ui-400.woff2") format("woff2");
+  unicode-range: U+2E80-2EFF, U+3000-303F, U+31C0-31EF, U+3400-4DBF,
+    U+4E00-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF;
+}
+
 /* ------------------------------------------------------------------ tokens */
 
 :root {
-  --font-cjk: "Noto Sans SC Variable";
+  --font-cjk: "Krea2 CJK", "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC";
   --font-sans: "Inter Variable", var(--font-cjk), ui-sans-serif, system-ui,
     -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Space Mono", var(--font-cjk), ui-monospace, SFMono-Regular,
@@ -3814,6 +3825,32 @@ textarea {
   position: relative;
 }
 
+.gallery-head-update {
+  position: fixed;
+  z-index: 70;
+  top: calc(var(--topbar-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.gallery-head-update button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  background: var(--accent-grad);
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  box-shadow: var(--shadow-pop);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: var(--step-1);
+  font-weight: 650;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
 .gallery-search {
   display: flex;
   align-items: center;
@@ -3968,6 +4005,12 @@ textarea {
 .gallery-grid__space {
   grid-column: 1 / -1;
   height: var(--gallery-space, 0px);
+  pointer-events: none;
+}
+
+.gallery-grid__placeholder {
+  aspect-ratio: 1;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -6083,6 +6126,59 @@ textarea {
   border-color: transparent;
 }
 
+.comparison-history__search {
+  min-width: 0;
+  height: 30px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.comparison-history__search:focus-within {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.comparison-history__search input {
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.68rem;
+}
+
+.comparison-history__search input::placeholder {
+  color: var(--muted);
+}
+
+.comparison-history__search button {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-1);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.comparison-history__count {
+  margin: 4px 3px 6px;
+  color: var(--muted);
+  font-size: 0.58rem;
+  line-height: 1.2;
+}
+
 .comparison-history__list {
   display: grid;
   align-content: start;
@@ -6117,6 +6213,7 @@ textarea {
 
 .comparison-history__list > button > span {
   display: grid;
+  gap: 1px;
   min-width: 0;
 }
 
@@ -6156,7 +6253,15 @@ textarea {
 }
 
 .comparison-history__empty {
+  min-height: 72px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 5px;
   padding: 10px 4px 4px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  text-align: center;
 }
 
 .comparison__results {
