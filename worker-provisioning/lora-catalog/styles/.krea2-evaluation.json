@@ -4,13 +4,6 @@
   "defaults": {},
   "items": [
     {
-      "id": "adjust-details-photorealism-epoch-10",
-      "profile": "style.realism-detail@1",
-      "effect_mode": "bidirectional-control",
-      "strength_protocol": "bidirectional-endpoints",
-      "target_axis": "style.photoreal-detail"
-    },
-    {
       "id": "atmospheric-photography",
       "profile": "style.cinematic@1",
       "target_axis": "style.atmospheric-photography"

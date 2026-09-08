@@ -306,7 +306,9 @@ describe("parseApiJson", () => {
       await api.renameComparison("run/1", "Reference");
       await api.deleteComparison("run/1");
 
-      expect(request.mock.calls[0]?.[0]).toBe("/v1/comparisons");
+      expect(request.mock.calls[0]?.[0]).toBe(
+        "/v1/comparisons?limit=100",
+      );
       expect(request.mock.calls[1]?.[0]).toBe("/v1/comparisons/preview");
       const [path, init] = request.mock.calls[2] as [string, RequestInit];
       expect(path).toBe("/v1/comparisons");
