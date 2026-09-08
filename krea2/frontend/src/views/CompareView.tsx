@@ -320,45 +320,6 @@ const ResultGrid = memo(function ResultGrid({
                         draggable={false}
                       />
                     </button>
-                    <Tooltip
-                      label={
-                        openDetails === `${item.id}:${variant.id}`
-                          ? t("Hide {label} details", {
-                              label: variant.label,
-                            })
-                          : t("Show {label} details", {
-                              label: variant.label,
-                            })
-                      }
-                      placement="left"
-                    >
-                      <button
-                        type="button"
-                        className="comparison-grid__info-toggle"
-                        aria-label={
-                          openDetails === `${item.id}:${variant.id}`
-                            ? t("Hide {label} details", {
-                                label: variant.label,
-                              })
-                            : t("Show {label} details", {
-                                label: variant.label,
-                              })
-                        }
-                        aria-expanded={
-                          openDetails === `${item.id}:${variant.id}`
-                        }
-                        aria-controls={`comparison-details-${caseIndex}-${variantIndex}`}
-                        onClick={() =>
-                          setOpenDetails((current) =>
-                            current === `${item.id}:${variant.id}`
-                              ? null
-                              : `${item.id}:${variant.id}`
-                          )
-                        }
-                      >
-                        <Info size={18} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
                     {openDetails === `${item.id}:${variant.id}` && (
                       <div
                         className="comparison-grid__details"
@@ -418,7 +379,47 @@ const ResultGrid = memo(function ResultGrid({
                   <Tooltip label={variant.label} placement="top">
                     <strong tabIndex={0}>{variant.label}</strong>
                   </Tooltip>
-                  {variant.state !== "succeeded" && (
+                  {variant.image ? (
+                    <Tooltip
+                      label={
+                        openDetails === `${item.id}:${variant.id}`
+                          ? t("Hide {label} details", {
+                              label: variant.label,
+                            })
+                          : t("Show {label} details", {
+                              label: variant.label,
+                            })
+                      }
+                      placement="top"
+                    >
+                      <button
+                        type="button"
+                        className="comparison-grid__info-toggle"
+                        aria-label={
+                          openDetails === `${item.id}:${variant.id}`
+                            ? t("Hide {label} details", {
+                                label: variant.label,
+                              })
+                            : t("Show {label} details", {
+                                label: variant.label,
+                              })
+                        }
+                        aria-expanded={
+                          openDetails === `${item.id}:${variant.id}`
+                        }
+                        aria-controls={`comparison-details-${caseIndex}-${variantIndex}`}
+                        onClick={() =>
+                          setOpenDetails((current) =>
+                            current === `${item.id}:${variant.id}`
+                              ? null
+                              : `${item.id}:${variant.id}`
+                          )
+                        }
+                      >
+                        <Info size={17} strokeWidth={2.2} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                  ) : (
                     <span data-state={variant.state}>
                       {stateLabel(variant.state, t)}
                     </span>

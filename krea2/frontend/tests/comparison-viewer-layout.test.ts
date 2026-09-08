@@ -50,6 +50,29 @@ describe("comparison viewer layout", () => {
     );
   });
 
+  it("keeps compact result details readable without scrolling", () => {
+    const styles = readFileSync(
+      resolve("frontend/src/styles.css"),
+      "utf8",
+    );
+    const triggerRule = styles.match(
+      /\.comparison-grid__info-toggle\s*\{([^}]+)\}/,
+    )?.[1];
+    const detailsRule = styles.match(
+      /\.comparison-grid__details\s*\{([^}]+)\}/,
+    )?.[1];
+    const promptRule = styles.match(
+      /\.comparison-grid__details p\s*\{([^}]+)\}/,
+    )?.[1];
+
+    expect(triggerRule).not.toContain("position: absolute");
+    expect(detailsRule).toContain("inset: 0");
+    expect(detailsRule).toContain("overflow: hidden");
+    expect(detailsRule).toContain("border-radius: 12px");
+    expect(promptRule).toContain("text-overflow: ellipsis");
+    expect(promptRule).toContain("-webkit-line-clamp: 7");
+  });
+
   it("adapts a mixed image group to the viewport without overlapping tiles", () => {
     const images = Array.from({ length: 5 }, (_, index) => ({
       id: `image-${index}`,

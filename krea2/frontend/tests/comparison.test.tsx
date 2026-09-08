@@ -957,11 +957,20 @@ describe("CompareView", () => {
     const detailsButton = cell?.querySelector<HTMLButtonElement>(
       ".comparison-grid__info-toggle",
     );
+    expect(caption?.contains(detailsButton ?? null)).toBe(true);
+    expect(
+      cell?.querySelector(".comparison-grid__media")
+        ?.contains(detailsButton ?? null),
+    ).toBe(false);
     expect(detailsButton?.getAttribute("aria-expanded")).toBe("false");
     await harness.act(async () => {
       detailsButton?.click();
     });
     const compactDetails = cell?.querySelector(".comparison-grid__details");
+    expect(
+      cell?.querySelector(".comparison-grid__media")
+        ?.contains(compactDetails ?? null),
+    ).toBe(true);
     expect(detailsButton?.getAttribute("aria-expanded")).toBe("true");
     expect(compactDetails?.textContent).toContain("euler/beta");
     expect(compactDetails?.textContent).toContain("Baseline · LoRA off");
