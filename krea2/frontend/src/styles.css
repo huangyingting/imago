@@ -4287,16 +4287,11 @@ textarea {
 }
 
 .image-detail__head {
-  position: sticky;
-  top: -12px;
-  z-index: 3;
   display: grid;
-  gap: 8px;
-  margin: -12px -12px 0;
-  padding: 10px 12px 11px;
+  gap: 6px;
+  padding: 11px 12px;
   border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  backdrop-filter: blur(14px);
+  background: var(--surface);
 }
 
 .image-detail__headline {
@@ -4438,14 +4433,20 @@ textarea {
 .image-detail__tools {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .image-detail__remix {
+  width: 36px;
   min-height: 32px;
-  padding-inline: 10px;
+  padding: 0;
+}
+
+.image-detail__remix span {
+  display: none;
 }
 
 .icon-button--danger:hover:not(:disabled) {
@@ -4517,19 +4518,32 @@ textarea {
 
 .image-detail__drawer {
   grid-area: info;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.image-detail__scroll {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  padding: 12px;
-  border-left: 1px solid var(--line);
+  padding: 10px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
-.image-detail__drawer > * {
-  flex: 0 0 auto;
+.image-detail__controls {
+  display: grid;
+  gap: 7px;
+  padding: 9px 12px max(9px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
 }
 
 .image-detail__metadata {
@@ -4621,23 +4635,47 @@ textarea {
 }
 
 .prompt-panel {
-  display: grid;
-  gap: 8px;
-  padding: 11px;
+  display: block;
   background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+  overflow: hidden;
 }
 
 .prompt-panel__head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 24px;
+  gap: 8px;
+  min-height: 36px;
+  padding: 7px 9px;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
 }
 
-.prompt-panel__head .eyebrow {
-  margin: 0;
+.prompt-panel__head::-webkit-details-marker {
+  display: none;
+}
+
+.prompt-panel__chevron {
+  transition: transform 0.16s var(--ease);
+}
+
+.prompt-panel[open] .prompt-panel__chevron {
+  transform: rotate(90deg);
+}
+
+.prompt-panel__content {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
 }
 
 .prompt-panel__status {
@@ -4686,7 +4724,7 @@ textarea {
   scrollbar-width: thin;
 }
 
-.prompt-panel > div {
+.prompt-panel__negative {
   display: grid;
   gap: 4px;
   padding-top: 8px;
@@ -4738,12 +4776,12 @@ textarea {
 }
 
 .prompt-panel__body.is-inactive,
-.prompt-panel > div p.is-inactive {
+.prompt-panel__negative p.is-inactive {
   color: var(--muted);
   opacity: 0.75;
 }
 
-.prompt-panel > div p {
+.prompt-panel__negative p {
   max-height: 96px;
   overflow-y: auto;
   color: var(--muted);
@@ -5269,14 +5307,16 @@ textarea {
   }
 
   .image-detail__drawer {
-    padding: 10px;
     border-left: 0;
     border-top: 1px solid var(--line);
   }
 
   .image-detail__head {
-    top: -10px;
-    margin: -10px -10px 0;
+    padding-inline: 10px;
+  }
+
+  .image-detail__scroll,
+  .image-detail__controls {
     padding-inline: 10px;
   }
 
@@ -5287,7 +5327,7 @@ textarea {
 
 @media (max-width: 720px) {
   .image-detail__tools {
-    justify-content: flex-start;
+    justify-content: center;
     gap: 5px;
   }
 
@@ -5300,11 +5340,7 @@ textarea {
     touch-action: pan-y;
   }
 
-  .image-detail__drawer {
-    gap: 8px;
-  }
-
-  .prompt-panel {
+  .prompt-panel__content {
     padding: 9px;
   }
 }
@@ -5317,6 +5353,7 @@ textarea {
   }
 
   .image-detail__remix {
+    width: 42px;
     min-height: 42px;
   }
 }
@@ -5471,15 +5508,6 @@ textarea {
 
   .recipe-bar__actions {
     justify-content: flex-start;
-  }
-
-  .image-detail__remix {
-    width: 36px;
-    padding: 0;
-  }
-
-  .image-detail__remix span {
-    display: none;
   }
 
   .segmented__option {

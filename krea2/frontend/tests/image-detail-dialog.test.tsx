@@ -116,6 +116,16 @@ describe("Image detail dialog", () => {
     expect(
       overlay().querySelectorAll('[aria-label="Describe this image"]'),
     ).toHaveLength(1);
+    const promptPanel = overlay().querySelector<HTMLDetailsElement>(
+      ".prompt-panel",
+    );
+    expect(promptPanel?.open).toBe(true);
+    await harness.act(async () => {
+      if (promptPanel) {
+        promptPanel.open = false;
+        promptPanel.dispatchEvent(new Event("toggle"));
+      }
+    });
 
     await harness.act(async () => {
       overlay()
@@ -127,6 +137,7 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
+    expect(promptPanel?.open).toBe(true);
     expect(
       overlay().querySelector<HTMLTextAreaElement>(
         '[aria-label="Described prompt"]',
@@ -163,6 +174,10 @@ describe("Image detail dialog", () => {
       overlay().querySelector(".delete-confirmation");
     expect(confirmation).not.toBeNull();
     expect(confirmation?.closest(".image-detail__drawer")).toBeNull();
+    expect(
+      overlay().querySelector(".image-detail__controls")
+        ?.closest(".image-detail__scroll"),
+    ).toBeNull();
     expect(
       overlay().querySelector(".delete-confirmation .button--danger"),
     ).not.toBeNull();

@@ -196,7 +196,7 @@ describe("ImageDetailDrawer", () => {
     expect(html).toContain('class="image-detail__layer">Preview');
     expect(html).toContain("2048");
     expect(html).not.toContain('class="viewer__layer viewer__layer--full');
-    expect(html).toContain("/v1/images/abc123/file");
+    expect(html).not.toContain("/v1/images/abc123/file");
   });
 
   it("omits browsing controls when no neighbours exist", () => {
@@ -213,7 +213,7 @@ describe("ImageDetailDrawer", () => {
 
     expect(html).not.toContain('class="image-detail__bar"');
     expect(html).toContain('class="image-detail__head"');
-    expect(html).toContain('aria-label="Download original"');
+    expect(html).not.toContain('aria-label="Download original"');
     expect(html).toContain('aria-label="Delete image"');
     expect(html).toContain('aria-label="Close image detail"');
     expect(html).not.toContain("viewer__bar");
@@ -221,7 +221,12 @@ describe("ImageDetailDrawer", () => {
     expect(html).not.toContain("image-detail__visual-meta");
     const drawer = html.slice(html.indexOf('class="image-detail__drawer"'));
     expect(drawer).toContain('class="image-detail__head"');
+    expect(drawer).toContain('class="image-detail__scroll"');
+    expect(drawer).toContain('class="image-detail__controls"');
     expect(drawer).toContain('class="image-detail__tools"');
+    expect(drawer.indexOf('class="image-detail__scroll"')).toBeLessThan(
+      drawer.indexOf('class="image-detail__controls"'),
+    );
   });
 
   it("offers previous and next browsing with a position readout", () => {
@@ -247,5 +252,10 @@ describe("ImageDetailDrawer", () => {
     expect(drawer).toContain('class="image-detail__navigation"');
     expect(drawer).toContain('aria-label="Previous image"');
     expect(drawer).toContain('aria-label="Next image"');
+    const controls = drawer.slice(
+      drawer.indexOf('class="image-detail__controls"'),
+    );
+    expect(controls).toContain('aria-label="Previous image"');
+    expect(controls).toContain('aria-label="Next image"');
   });
 });
