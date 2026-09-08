@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  LayoutGrid,
   Trash2,
   X,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -43,6 +45,10 @@ import {
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../lib/images";
+import {
+  calculateComparisonViewerLayout,
+  type ComparisonViewerPlacement,
+} from "../lib/comparisonViewer";
 import type {
   ComparisonCategory,
   ComparisonCase,
@@ -82,6 +88,22 @@ interface SelectedComparisonResult {
   item: ComparisonCase;
   caseIndex: number;
   variantIndex: number;
+}
+
+type ComparisonViewerMode = "single" | "group";
+
+function applyViewerPlacement(
+  node: HTMLElement | null,
+  placement: ComparisonViewerPlacement | undefined,
+): void {
+  if (!node || !placement) return;
+  node.style.setProperty("--viewer-column", String(placement.column));
+  node.style.setProperty("--viewer-row", String(placement.row));
+  node.style.setProperty(
+    "--viewer-column-span",
+    String(placement.columnSpan),
+  );
+  node.style.setProperty("--viewer-row-span", String(placement.rowSpan));
 }
 
 function targetLabel(
@@ -386,7 +408,13 @@ function FullscreenResult({
 }) {
   const { locale, t } = useI18n();
   const dialogRef = useRef<HTMLElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [mode, setMode] = useState<ComparisonViewerMode>("group");
+  const [viewerSize, setViewerSize] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
   useScrollLock(true);
   useDialogFocus(true, onClose, dialogRef, closeRef);
   const swipe = useSwipe({
@@ -395,16 +423,59 @@ function FullscreenResult({
   });
 
   const { variant, item, caseIndex, variantIndex } = selection;
-  const caseResults = item.variants.flatMap((candidate, candidateIndex) =>
-    candidate.image
-      ? [{
-          variant: candidate,
-          item,
-          caseIndex,
-          variantIndex: candidateIndex,
-        }]
-      : []
+  const caseResults = useMemo(
+    () => item.variants.flatMap((candidate, candidateIndex) =>
+      candidate.image
+        ? [{
+            variant: candidate,
+            item,
+            caseIndex,
+            variantIndex: candidateIndex,
+          }]
+        : []
+    ),
+    [caseIndex, item],
   );
+  const visibleResults = mode === "group" ? caseResults : [selection];
+  const layout = calculateComparisonViewerLayout(
+    visibleResults.map((result) => ({
+      id: result.variant.id,
+      width: result.variant.image?.width ?? 1,
+      height: result.variant.image?.height ?? 1,
+    })),
+    viewerSize.width,
+    viewerSize.height,
+    variant.id,
+    mode === "group",
+  );
+  useLayoutEffect(() => {
+    const node = layoutRef.current;
+    if (!node) return;
+    node.style.setProperty("--viewer-columns", String(layout.columns));
+    node.style.setProperty("--viewer-rows", String(layout.rows));
+  }, [layout.columns, layout.rows]);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const bounds = dialogRef.current?.getBoundingClientRect();
+      const width = bounds?.width || window.innerWidth;
+      const height = bounds?.height || window.innerHeight;
+      setViewerSize((current) =>
+        current.width === width && current.height === height
+          ? current
+          : { width, height }
+      );
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(measure);
+    if (dialogRef.current) observer?.observe(dialogRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "ArrowLeft" && onPrevious) {
@@ -428,18 +499,23 @@ function FullscreenResult({
         aria-modal="true"
         aria-labelledby="comparison-image-title"
         aria-describedby="comparison-image-prompt"
-        data-image-count={caseResults.length}
-        data-image-shape={
-          variant.image.width > variant.image.height * 1.2
-            ? "landscape"
-            : "portrait"
-        }
+        data-view-mode={mode}
+        data-layout={`${layout.columns}x${layout.rows}`}
       >
-        <div className="comparison-image-viewer__layout" {...swipe}>
-          {caseResults.map((result) => {
+        <div
+          ref={layoutRef}
+          className="comparison-image-viewer__layout"
+          data-view-mode={mode}
+          {...swipe}
+        >
+          {visibleResults.map((result) => {
             const selected = result.variant.id === variant.id;
+            const placement = layout.images.find(
+              (candidate) => candidate.id === result.variant.id,
+            );
             return (
               <button
+                ref={(node) => applyViewerPlacement(node, placement)}
                 type="button"
                 className={`comparison-image-viewer__tile ${
                   selected ? "is-selected" : ""
@@ -448,7 +524,9 @@ function FullscreenResult({
                 aria-label={t("Show {label} details", {
                   label: result.variant.label,
                 })}
-                onClick={() => onSelect(result)}
+                onClick={() => {
+                  if (mode === "group") onSelect(result);
+                }}
                 key={result.variant.id}
               >
                 <span className="comparison-image-viewer__media">
@@ -473,8 +551,42 @@ function FullscreenResult({
               </button>
             );
           })}
-          <aside className="comparison-image-viewer__info">
+          <aside
+            ref={(node) => applyViewerPlacement(node, layout.info)}
+            className="comparison-image-viewer__info"
+            data-position={`${layout.info.column}:${layout.info.row}`}
+          >
             <div className="comparison-image-viewer__content">
+              {caseResults.length > 1 && (
+                <div
+                  className="segmented segmented--tight comparison-image-viewer__mode"
+                  role="group"
+                  aria-label={t("Viewer mode")}
+                >
+                  <button
+                    type="button"
+                    className={`segmented__option ${
+                      mode === "single" ? "is-active" : ""
+                    }`}
+                    aria-pressed={mode === "single"}
+                    onClick={() => setMode("single")}
+                  >
+                    <ImageIcon size={14} aria-hidden="true" />
+                    <span>{t("Single image")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented__option ${
+                      mode === "group" ? "is-active" : ""
+                    }`}
+                    aria-pressed={mode === "group"}
+                    onClick={() => setMode("group")}
+                  >
+                    <LayoutGrid size={14} aria-hidden="true" />
+                    <span>{t("Image group")}</span>
+                  </button>
+                </div>
+              )}
               <header>
                 <span className="comparison-image-viewer__index">
                   {position} / {total}

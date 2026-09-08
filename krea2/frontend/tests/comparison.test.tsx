@@ -973,6 +973,23 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(2);
+    expect(
+      imageDialog?.querySelector('[role="group"][aria-label="Viewer mode"]'),
+    ).not.toBeNull();
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__layout")
+        ?.getAttribute("data-view-mode"),
+    ).toBe("group");
+    expect(
+      imageDialog?.querySelector<HTMLElement>(
+        ".comparison-image-viewer__layout",
+      )?.style.getPropertyValue("--viewer-columns"),
+    ).not.toBe("");
+    expect(
+      imageDialog?.querySelector<HTMLElement>(
+        ".comparison-image-viewer__info",
+      )?.style.getPropertyValue("--viewer-column"),
+    ).not.toBe("");
     expect(imageDialog?.querySelector("h2")?.textContent).toBe("Baseline");
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__meta")
@@ -1001,7 +1018,27 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__close")
         ?.textContent,
     ).toContain("Close");
-    expect(imageDialog?.querySelectorAll("button")).toHaveLength(5);
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(7);
+    await harness.act(async () => {
+      [...imageDialog!.querySelectorAll<HTMLButtonElement>("button")]
+        .find((item) => item.textContent?.includes("Single"))
+        ?.click();
+    });
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__layout")
+        ?.getAttribute("data-view-mode"),
+    ).toBe("single");
+    expect(
+      imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
+    ).toHaveLength(1);
+    await harness.act(async () => {
+      [...imageDialog!.querySelectorAll<HTMLButtonElement>("button")]
+        .find((item) => item.textContent?.includes("Group"))
+        ?.click();
+    });
+    expect(
+      imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
+    ).toHaveLength(2);
     expect(
       imageDialog?.querySelector<HTMLButtonElement>(
         '[aria-label="Previous image"]',
