@@ -1260,10 +1260,12 @@ browsing, labelling samples, and Gallery thumbnail prewarming. The
 `comparisons/` top-level job subdirectory is reserved for this purpose and is
 rejected in ordinary jobs and recipes. Comparison notifications reconcile
 aggregate run progress, so one variant cannot report the entire run as complete
-or failed. Run
-definitions and durable job IDs live
-beside their jobs in the submitted-job SQLite database; the oldest plan is
-pruned after 200 retained runs. `GET
+or failed. Run definitions and durable job IDs live beside their jobs in the
+submitted-job SQLite database. The result toolbar keeps management behind one
+compact action: rename changes only the display name, **Use settings** opens a
+fresh planner without mutating the retained run, and guarded deletion removes
+one terminal plan with its exact WebP result tree. Retention keeps active runs
+and prunes the oldest terminal plan and output tree above 200 runs. `GET
 /v1/comparisons/{id}` reconciles current queue state and resolves completed
 images dynamically, so restarts do not require a second result database.
 
@@ -1643,6 +1645,8 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
 | `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled model/LoRA evaluation; an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
+| `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
+| `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |

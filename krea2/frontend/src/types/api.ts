@@ -500,6 +500,7 @@ export interface JobEvent {
   event: JobState | "cancelled" | "cleared";
   job?: Job;
   cleared?: number;
+  comparison_ids?: string[];
   counts?: JobCounts;
 }
 

@@ -80,6 +80,8 @@ export default function App() {
   const [comparisonFocus, setComparisonFocus] =
     useState<ComparisonFocus | null>(null);
   const comparisonFocusSequence = useRef(0);
+  const comparisonRefreshInFlight = useRef(new Set<string>());
+  const comparisonRefreshPending = useRef(new Set<string>());
   const [studioRemix, setStudioRemix] =
     useState<PendingGenerationRemix | null>(null);
   const studioRemixSequence = useRef(0);
@@ -193,40 +195,55 @@ export default function App() {
   );
 
   const refreshComparisonNotification = useCallback((runId: string) => {
-    void api.comparison(runId).then(({ run }) => {
-      const { progress } = run;
-      const terminal = progress.state === "succeeded"
-        || progress.state === "failed";
-      const statePriority = terminal
-        ? 2
-        : progress.state === "running"
-          ? 1
-          : 0;
-      notify({
-        key: `comparison:${runId}`,
-        priority: progress.completed * 4 + statePriority,
-        tone: progress.state === "succeeded"
-          ? "success"
-          : progress.state === "failed"
-            ? "error"
-            : "progress",
-        title: progress.state === "succeeded"
-          ? t("Comparison ready")
-          : progress.state === "failed"
-            ? t("Comparison incomplete")
-            : t("Generating comparison"),
-        description: t("{completed} of {total} prompts rendered", {
-          completed: progress.completed,
-          total: progress.total,
-        }),
-        action: {
-          label: t("Compare"),
-          onSelect: () => handleOpenComparison(runId),
-        },
-      });
-    }).catch((error: unknown) => {
-      console.warn(`Could not refresh comparison ${runId}`, error);
-    });
+    if (comparisonRefreshInFlight.current.has(runId)) {
+      comparisonRefreshPending.current.add(runId);
+      return;
+    }
+    comparisonRefreshInFlight.current.add(runId);
+    const refresh = async () => {
+      try {
+        const { run } = await api.comparison(runId);
+        const { progress } = run;
+        const terminal = progress.state === "succeeded"
+          || progress.state === "failed";
+        const statePriority = terminal
+          ? 2
+          : progress.state === "running"
+            ? 1
+            : 0;
+        notify({
+          key: `comparison:${runId}`,
+          priority: progress.completed * 4 + statePriority,
+          tone: progress.state === "succeeded"
+            ? "success"
+            : progress.state === "failed"
+              ? "error"
+              : "progress",
+          title: progress.state === "succeeded"
+            ? t("Comparison ready")
+            : progress.state === "failed"
+              ? t("Comparison incomplete")
+              : t("Generating comparison"),
+          description: t("{completed} of {total} prompts rendered", {
+            completed: progress.completed,
+            total: progress.total,
+          }),
+          action: {
+            label: t("Compare"),
+            onSelect: () => handleOpenComparison(runId),
+          },
+        });
+      } catch (error) {
+        console.warn(`Could not refresh comparison ${runId}`, error);
+      } finally {
+        if (comparisonRefreshPending.current.delete(runId)) {
+          void refresh();
+        } else {
+          comparisonRefreshInFlight.current.delete(runId);
+        }
+      }
+    };
+    void refresh();
   }, [handleOpenComparison, notify, t]);
 
   const handleJobEvent = useCallback(
@@ -238,6 +255,9 @@ export default function App() {
       if (event.event === "cleared") {
         setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
         setJobsVersion((version) => version + 1);
+        for (const runId of event.comparison_ids ?? []) {
+          refreshComparisonNotification(runId);
+        }
         return;
       }
       if (!job || event.event === "cancelled") {
