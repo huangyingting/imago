@@ -1559,86 +1559,55 @@ textarea {
 }
 
 .prompt-trigger-buckets {
-  display: grid;
-  gap: 7px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  background: color-mix(in srgb, var(--amber-soft) 72%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--amber) 24%, var(--line));
-  border-radius: var(--radius-md);
-}
-
-.prompt-trigger-buckets__intro {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.prompt-trigger-buckets__intro strong {
-  color: var(--amber);
-  font-size: var(--step-1);
-  font-weight: 650;
-}
-
-.prompt-trigger-buckets__intro span {
-  color: var(--muted);
-  font-size: 0.68rem;
-  text-align: right;
-}
-
-.prompt-trigger-bucket {
-  display: grid;
-  grid-template-columns: minmax(110px, 0.28fr) minmax(0, 1fr);
   align-items: center;
-  gap: 8px 12px;
-  min-width: 0;
-}
-
-.prompt-trigger-bucket__label {
-  overflow: hidden;
-  color: var(--ink);
-  font-size: var(--step-1);
-  font-weight: 560;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.prompt-trigger-bucket code,
-.prompt-trigger-chip {
-  width: fit-content;
-  max-width: 100%;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-}
-
-.prompt-trigger-bucket code {
-  overflow: hidden;
-  padding: 5px 8px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.prompt-trigger-bucket__options {
-  display: flex;
   flex-wrap: wrap;
   gap: 5px;
   min-width: 0;
+  margin-bottom: 8px;
 }
 
+.prompt-trigger-tag,
 .prompt-trigger-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 27px;
-  padding: 4px 8px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  width: max-content;
+  max-width: 100%;
+  min-height: 25px;
+  padding: 3px 8px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--amber-soft) 64%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--amber) 22%, var(--line));
   border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.prompt-trigger-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prompt-trigger-select .select__trigger {
+  min-height: 25px;
+  padding: 3px 7px 3px 8px;
+  border-color: color-mix(in srgb, var(--amber) 28%, var(--line));
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.prompt-trigger-select .select__trigger svg {
+  width: 13px;
+  height: 13px;
+}
+
+.prompt-trigger-chip {
+  gap: 4px;
   cursor: pointer;
 }
 
@@ -1699,7 +1668,7 @@ textarea {
   max-width: var(--page-wide);
   margin-inline: auto;
   width: 100%;
-  /* The prompt and its action share a column; the inspector uses the full row. */
+  /* Recipe controls and the prompt share the editor; settings own the rail. */
   height: calc(100dvh - var(--topbar-h) - var(--main-pad) * 2);
   min-height: 440px;
 }
@@ -1707,14 +1676,12 @@ textarea {
 .composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(360px, 32vw, 440px);
-  grid-template-rows: auto minmax(0, 1fr);
   gap: 0;
   height: 100%;
   min-height: 0;
 }
 
 .recipe-bar {
-  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: auto minmax(160px, 1fr) auto;
   align-items: center;
@@ -5027,7 +4994,6 @@ textarea {
 
   .composer {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
     height: auto;
   }
 
