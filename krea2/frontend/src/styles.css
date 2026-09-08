@@ -6975,7 +6975,7 @@ textarea {
   display: flex;
   grid-row: 5;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
   width: 100%;
 }
@@ -6989,7 +6989,6 @@ textarea {
 .comparison-image-viewer__close {
   width: auto;
   min-width: 104px;
-  margin-left: auto;
 }
 
 .comparison-image-viewer__info-step {
@@ -7015,44 +7014,6 @@ textarea {
 .comparison-image-viewer__info-step:disabled {
   opacity: 0.35;
   cursor: not-allowed;
-}
-
-@container comparison-viewer-info (max-height: 190px) and (min-width: 720px) {
-  .comparison-image-viewer__content {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto;
-    align-content: center;
-    column-gap: 10px;
-  }
-
-  .comparison-image-viewer__mode-switch {
-    grid-column: 1;
-    grid-row: 1 / span 3;
-    align-self: center;
-  }
-
-  .comparison-image-viewer__content header {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .comparison-image-viewer__meta {
-    grid-column: 2;
-    grid-row: 2;
-  }
-
-  .comparison-image-viewer__prompt {
-    grid-column: 2;
-    grid-row: 3;
-    -webkit-line-clamp: 1;
-  }
-
-  .comparison-image-viewer__content footer {
-    grid-column: 3;
-    grid-row: 1 / span 3;
-    align-self: center;
-    width: auto;
-  }
 }
 
 @container comparison-viewer-info (max-height: 190px) and (max-width: 719px) {
