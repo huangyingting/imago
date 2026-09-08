@@ -860,158 +860,154 @@ export function ImageDetailDrawer({
           </div>
 
           <footer className="image-detail__controls">
-            <div className="image-detail__control-row">
-              <div className="image-detail__tools">
-                {remix && onRemix && (
-                  <Tooltip label={t("Remix in Studio")} placement="top">
-                    <button
-                      type="button"
-                      className="button button--primary button--small image-detail__remix"
-                      onClick={() => onRemix(remix)}
-                      aria-label={t("Remix in Studio")}
-                    >
-                      <Sparkles size={15} aria-hidden="true" />
-                      <span>{t("Remix")}</span>
-                    </button>
-                  </Tooltip>
-                )}
-                {onToggleFavorite && (
-                  <Tooltip
-                    label={
+            <div className="image-detail__tools">
+              {remix && onRemix && (
+                <Tooltip label={t("Remix in Studio")} placement="top">
+                  <button
+                    type="button"
+                    className="button button--primary button--small image-detail__remix"
+                    onClick={() => onRemix(remix)}
+                    aria-label={t("Remix in Studio")}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{t("Remix")}</span>
+                  </button>
+                </Tooltip>
+              )}
+              {onToggleFavorite && (
+                <Tooltip
+                  label={
+                    image.favorite ? t("Remove from saved") : t("Save this image")
+                  }
+                  placement="top"
+                >
+                  <button
+                    type="button"
+                    className={`icon-button icon-button--quiet ${
+                      image.favorite ? "is-favorite" : ""
+                    }`.trim()}
+                    onClick={() => onToggleFavorite(image)}
+                    aria-pressed={image.favorite === true}
+                    aria-label={
                       image.favorite
                         ? t("Remove from saved")
                         : t("Save this image")
                     }
-                    placement="top"
                   >
-                    <button
-                      type="button"
-                      className={`icon-button icon-button--quiet ${
-                        image.favorite ? "is-favorite" : ""
-                      }`.trim()}
-                      onClick={() => onToggleFavorite(image)}
-                      aria-pressed={image.favorite === true}
-                      aria-label={
-                        image.favorite
-                          ? t("Remove from saved")
-                          : t("Save this image")
-                      }
-                    >
-                      <Heart size={17} aria-hidden="true" />
-                    </button>
-                  </Tooltip>
-                )}
+                    <Heart size={17} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip
+                label={t("Describe this image with Qwen")}
+                placement="top"
+              >
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet"
+                  onClick={handleDescribe}
+                  disabled={describing}
+                  aria-busy={describing}
+                  aria-label={t("Describe this image")}
+                >
+                  {describing ? (
+                    <LoaderCircle
+                      size={17}
+                      className="spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <MessageSquareText size={17} aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
+              {offersFullResolution && !fullLoaded && (
                 <Tooltip
-                  label={t("Describe this image with Qwen")}
+                  label={t("Load full resolution · {size}", {
+                    size: formatBytes(image.size),
+                  })}
                   placement="top"
                 >
                   <button
                     type="button"
                     className="icon-button icon-button--quiet"
-                    onClick={handleDescribe}
-                    disabled={describing}
-                    aria-busy={describing}
-                    aria-label={t("Describe this image")}
+                    onClick={() => setFullRequestedFor(imageRevision)}
+                    disabled={fullRequested}
+                    aria-busy={fullRequested}
+                    aria-label={t("Load full resolution, {size}", {
+                      size: formatBytes(image.size),
+                    })}
                   >
-                    {describing ? (
+                    {fullRequested ? (
                       <LoaderCircle
                         size={17}
                         className="spin"
                         aria-hidden="true"
                       />
                     ) : (
-                      <MessageSquareText size={17} aria-hidden="true" />
+                      <Maximize2 size={17} aria-hidden="true" />
                     )}
                   </button>
                 </Tooltip>
-                {offersFullResolution && !fullLoaded && (
-                  <Tooltip
-                    label={t("Load full resolution · {size}", {
-                      size: formatBytes(image.size),
-                    })}
-                    placement="top"
-                  >
-                    <button
-                      type="button"
-                      className="icon-button icon-button--quiet"
-                      onClick={() => setFullRequestedFor(imageRevision)}
-                      disabled={fullRequested}
-                      aria-busy={fullRequested}
-                      aria-label={t("Load full resolution, {size}", {
-                        size: formatBytes(image.size),
-                      })}
-                    >
-                      {fullRequested ? (
-                        <LoaderCircle
-                          size={17}
-                          className="spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Maximize2 size={17} aria-hidden="true" />
-                      )}
-                    </button>
-                  </Tooltip>
-                )}
-                <Tooltip label={t("Delete image")} placement="top">
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--danger"
-                    onClick={() => setConfirmingDelete(true)}
-                    disabled={deleting}
-                    aria-label={t("Delete image")}
-                  >
-                    <Trash2 size={17} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              </div>
-              <button
-                type="button"
-                className="button button--secondary button--small image-detail__close"
-                onClick={onClose}
-                aria-label={t("Close image detail")}
-                ref={closeRef}
-                disabled={deleting}
-              >
-                <X size={16} aria-hidden="true" />
-                <span>{t("Close")}</span>
-              </button>
+              )}
+              <Tooltip label={t("Delete image")} placement="top">
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet icon-button--danger"
+                  onClick={() => setConfirmingDelete(true)}
+                  disabled={deleting}
+                  aria-label={t("Delete image")}
+                >
+                  <Trash2 size={17} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
 
-            {(onPrevious || onNext) && (
-              <nav
-                className="image-detail__navigation"
-                aria-label={t("Image navigation")}
-              >
-                <Tooltip label={t("Previous image (←)")} placement="top">
-                  <button
-                    type="button"
-                    className="image-detail__nav-button"
-                    onClick={() => onPrevious?.()}
-                    disabled={!onPrevious || deleting}
-                    aria-label={t("Previous image")}
-                  >
-                    <ChevronLeft size={18} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+            <nav
+              className="image-detail__navigation"
+              aria-label={t("Image navigation")}
+            >
+              <Tooltip label={t("Previous image (←)")} placement="top">
+                <button
+                  type="button"
+                  className="image-detail__nav-button"
+                  onClick={() => onPrevious?.()}
+                  disabled={!onPrevious || deleting}
+                  aria-label={t("Previous image")}
+                >
+                  <ChevronLeft size={18} aria-hidden="true" />
+                </button>
+              </Tooltip>
+              <div className="image-detail__navigation-center">
                 {position !== undefined && total !== undefined && total > 0 && (
                   <span className="image-detail__count">
                     {position} / {total}
                   </span>
                 )}
-                <Tooltip label={t("Next image (→)")} placement="top">
-                  <button
-                    type="button"
-                    className="image-detail__nav-button"
-                    onClick={() => onNext?.()}
-                    disabled={!onNext || deleting}
-                    aria-label={t("Next image")}
-                  >
-                    <ChevronRight size={18} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              </nav>
-            )}
+                <button
+                  type="button"
+                  className="button button--secondary button--small image-detail__close"
+                  onClick={onClose}
+                  aria-label={t("Close image detail")}
+                  ref={closeRef}
+                  disabled={deleting}
+                >
+                  <X size={16} aria-hidden="true" />
+                  <span>{t("Close")}</span>
+                </button>
+              </div>
+              <Tooltip label={t("Next image (→)")} placement="top">
+                <button
+                  type="button"
+                  className="image-detail__nav-button"
+                  onClick={() => onNext?.()}
+                  disabled={!onNext || deleting}
+                  aria-label={t("Next image")}
+                >
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </nav>
           </footer>
         </aside>
       </section>
