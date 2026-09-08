@@ -455,6 +455,12 @@ textarea {
   padding: var(--main-pad) var(--gutter);
 }
 
+.main-content--studio {
+  --studio-main-pad: clamp(8px, 1vw, 14px);
+  padding-block: var(--studio-main-pad);
+  padding-inline: clamp(12px, 2vw, 28px);
+}
+
 .main-content:focus {
   outline: none;
 }
@@ -1110,29 +1116,6 @@ textarea {
   font-weight: 550;
 }
 
-.field__label-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 0;
-  background: none;
-  border: 0;
-  color: var(--accent);
-  font-size: var(--step-1);
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.field__label-action:hover {
-  color: var(--accent-ink);
-}
-
-.field__label-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
-
 .field input,
 .field select,
 .field textarea,
@@ -1546,7 +1529,7 @@ textarea {
 
 .prompt-input textarea {
   padding-bottom: 30px;
-  font-size: var(--step-4);
+  font-size: var(--step-3);
 }
 
 .prompt-input__count {
@@ -1563,10 +1546,11 @@ textarea {
 .prompt-trigger-buckets {
   display: flex;
   align-items: center;
+  flex: 1;
   flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 5px;
   min-width: 0;
-  margin-bottom: 8px;
 }
 
 .prompt-trigger-tag,
@@ -1671,7 +1655,9 @@ textarea {
   margin-inline: auto;
   width: 100%;
   /* Recipe controls and the prompt share the editor; settings own the rail. */
-  height: calc(100dvh - var(--topbar-h) - var(--main-pad) * 2);
+  height: calc(
+    100dvh - var(--topbar-h) - var(--studio-main-pad, var(--main-pad)) * 2
+  );
   min-height: 440px;
 }
 
@@ -1687,9 +1673,9 @@ textarea {
   display: grid;
   grid-template-columns: auto minmax(160px, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-  padding: 0 0 10px;
+  padding: 0 0 7px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1703,7 +1689,7 @@ textarea {
 }
 
 .recipe-bar__identity {
-  gap: 9px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -1733,7 +1719,7 @@ textarea {
 }
 
 .recipe-bar__picker {
-  gap: 9px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -1856,10 +1842,10 @@ textarea {
 .composer__canvas {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-height: 0;
   min-width: 0;
-  padding: 14px clamp(22px, 3vw, 44px) 0 0;
+  padding: 8px clamp(14px, 2vw, 28px) 0 0;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -1901,6 +1887,16 @@ textarea {
   flex-direction: column;
   flex: 1;
   min-height: 230px;
+  gap: 5px;
+}
+
+.field--grow > .field__label-row {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.field--grow > .field__label-row > .field__label {
+  flex: none;
 }
 
 .field--grow .prompt-input {
@@ -1914,9 +1910,9 @@ textarea {
   min-height: 0;
   height: 100%;
   resize: none;
-  padding: 16px 18px 32px;
-  font-size: 0.95rem;
-  line-height: 1.8;
+  padding: 14px 16px 30px;
+  font-size: var(--step-3);
+  line-height: 1.68;
   border-color: var(--line);
   background: var(--surface);
 }
@@ -2791,7 +2787,7 @@ textarea {
 .composer__submit {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
   justify-content: space-between;
 }
 
@@ -2801,12 +2797,33 @@ textarea {
   font-weight: 500;
 }
 
-.button--generate {
-  min-width: 180px;
-  min-height: 44px;
-  padding: 10px 24px;
-  font-size: var(--step-3);
+.composer__primary-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
+}
+
+.composer__primary-actions .button {
+  min-height: 40px;
+  padding: 8px 16px;
+  gap: 7px;
+  font-size: var(--step-2);
+}
+
+.button--describe {
+  min-width: 132px;
+}
+
+.button--describe[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.button--generate {
+  min-width: 156px;
+  font-size: var(--step-2);
 }
 
 /* ------------------------------------------------------ image description */
@@ -2823,8 +2840,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
+  gap: 10px;
+  padding: 8px 0;
 }
 
 .image-description__head {
@@ -2834,13 +2851,13 @@ textarea {
 .image-description__heading {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
 .image-description__heading h2 {
-  margin-top: 2px;
-  font-size: var(--step-3);
+  margin-top: 1px;
+  font-size: var(--step-2);
 }
 
 .image-description__mark,
@@ -2854,17 +2871,17 @@ textarea {
 }
 
 .image-description__mark {
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
 }
 
 .image-description__body {
   display: grid;
   align-content: start;
-  gap: 16px;
+  gap: 12px;
   min-height: 0;
-  padding: 12px 0;
+  padding: 10px 0;
 }
 
 .image-description__dropzone {
@@ -2872,8 +2889,8 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 140px;
-  padding: 16px;
+  min-height: 116px;
+  padding: 14px;
   background: var(--surface-2);
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-sm);
@@ -2892,18 +2909,18 @@ textarea {
 }
 
 .image-description__dropzone > strong {
-  font-size: var(--step-4);
+  font-size: var(--step-3);
 }
 
 .image-description__dropzone > span:not(.image-description__drop-icon) {
   margin-top: 5px;
   color: var(--muted);
-  font-size: var(--step-2);
+  font-size: var(--step-1);
 }
 
 .image-description__picker {
   position: relative;
-  margin-top: 20px;
+  margin-top: 14px;
 }
 
 .image-description__picker:focus-within {
@@ -2913,18 +2930,18 @@ textarea {
 
 .image-description__source {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr) auto;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  padding: 10px;
+  gap: 12px;
+  padding: 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
 
 .image-description__source img {
-  width: 104px;
-  height: 82px;
+  width: 88px;
+  height: 68px;
   object-fit: cover;
   background: var(--surface-3);
   border-radius: 10px;
@@ -2944,13 +2961,13 @@ textarea {
 }
 
 .image-description__source strong {
-  font-size: var(--step-2);
+  font-size: var(--step-1);
 }
 
 .image-description__source span {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.63rem;
+  font-size: 0.6rem;
   letter-spacing: 0.04em;
 }
 
@@ -2961,9 +2978,9 @@ textarea {
 .image-description__status {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 108px;
-  padding: 18px;
+  gap: 10px;
+  min-height: 88px;
+  padding: 14px;
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid var(--accent-line);
@@ -2977,12 +2994,12 @@ textarea {
 
 .image-description__status strong {
   color: var(--ink);
-  font-size: var(--step-3);
+  font-size: var(--step-2);
 }
 
 .image-description__status span {
   color: var(--muted);
-  font-size: var(--step-2);
+  font-size: var(--step-1);
 }
 
 .image-description__result {
@@ -2992,16 +3009,16 @@ textarea {
 
 .image-description__result textarea {
   width: 100%;
-  min-height: 210px;
-  padding: 13px 14px;
+  min-height: 160px;
+  padding: 11px 12px;
   resize: vertical;
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   color: var(--ink);
   font: inherit;
-  font-size: var(--step-3);
-  line-height: 1.6;
+  font-size: var(--step-2);
+  line-height: 1.55;
 }
 
 .image-description__result textarea:focus {
@@ -3015,13 +3032,13 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 14px;
+  gap: 12px;
+  padding: 10px 12px;
   color: var(--hot);
   background: var(--hot-soft);
   border: 1px solid color-mix(in srgb, var(--hot) 38%, transparent);
   border-radius: var(--radius-sm);
-  font-size: var(--step-2);
+  font-size: var(--step-1);
   font-weight: 560;
 }
 
@@ -3031,6 +3048,17 @@ textarea {
 
 .image-description__footer p {
   color: var(--muted);
+  font-size: var(--step-0);
+}
+
+.image-description .button {
+  min-height: 38px;
+  padding: 8px 14px;
+  gap: 7px;
+  font-size: var(--step-2);
+}
+
+.image-description .text-button {
   font-size: var(--step-1);
 }
 
@@ -5064,6 +5092,20 @@ textarea {
   .image-description__footer .button {
     width: 100%;
   }
+
+  .composer__submit {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .composer__primary-actions {
+    width: 100%;
+  }
+
+  .composer__primary-actions .button {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 @media (max-width: 1080px) {
@@ -5365,8 +5407,7 @@ textarea {
   .recipe-bar .button,
   .labelling__actions .button,
   .gallery-discovery .segmented__option,
-  .composer__submit .text-button,
-  .field__label-action {
+  .composer__submit .text-button {
     min-height: 44px;
   }
 
@@ -5707,8 +5748,7 @@ textarea {
     height: 36px;
   }
 
-  .button--small,
-  .field__label-action {
+  .button--small {
     min-height: 36px;
   }
 

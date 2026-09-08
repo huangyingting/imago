@@ -35,6 +35,9 @@ describe("App", () => {
     expect(html).toContain(">Prompt</label>");
     expect(html).toContain('aria-controls="advanced-controls"');
     expect(html).toContain('class="view-swap"');
+    expect(html).toContain(
+      'class="main-content main-content--studio"',
+    );
   });
 
   it("unifies the prompt canvas and settings rail in one workspace", () => {
@@ -53,6 +56,8 @@ describe("App", () => {
     expect(html).not.toContain('class="composer__canvas panel"');
     expect(html).not.toContain('class="composer__rail panel"');
     expect(html).toContain('class="composer__rail-scroll"');
+    expect(html).toContain('class="composer__primary-actions"');
+    expect(html).toContain('class="button button--secondary button--describe"');
     expect(html).not.toContain('class="workspace-heading"');
     expect(html).not.toContain('class="run-summary"');
     for (const heading of [

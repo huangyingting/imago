@@ -176,7 +176,11 @@ export function AppShell({
         </div>
       </header>
 
-      <main id="main-content" className="main-content" tabIndex={-1}>
+      <main
+        id="main-content"
+        className={`main-content main-content--${view}`}
+        tabIndex={-1}
+      >
         <div className="view-swap" key={view}>
           {children}
         </div>

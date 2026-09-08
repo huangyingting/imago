@@ -2673,144 +2673,95 @@ function CreateViewComponent({
             </div>
           )}
 
-          {descriptionDialog.open && (
-            <ImageDescriptionPanel
-              session={descriptionDialog}
-              hasPrompt={Boolean(values.prompt.trim())}
-              onClose={() => {
-                setDescriptionDialog((current) => ({
-                  ...current,
-                  open: false,
-                }));
-                window.requestAnimationFrame(() => {
-                  formRef.current
-                    ?.querySelector<HTMLButtonElement>(".field__label-action")
-                    ?.focus();
-                });
-              }}
-              onFile={(file) => void describeFile(file)}
-              onDescriptionChange={(description) =>
-                setDescriptionDialog((current) => ({ ...current, description }))
-              }
-              onRetry={() => {
-                if (descriptionDialog.file) {
-                  void describeFile(descriptionDialog.file);
-                }
-              }}
-              onUse={useImageDescription}
-            />
-          )}
-
           <Field
             id="prompt"
             label={c("Prompt")}
             error={promptError}
             className="field--grow"
             action={
-              <button
-                type="button"
-                className="field__label-action"
-                aria-expanded={descriptionDialog.open}
-                aria-controls="image-description"
-                onClick={() =>
-                  setDescriptionDialog((current) => ({
-                    ...current,
-                    open: true,
-                  }))
-                }
-              >
-                {descriptionDialog.loading ? (
-                  <LoaderCircle className="spin" size={14} aria-hidden="true" />
-                ) : (
-                  <ImagePlus size={14} aria-hidden="true" />
-                )}
-                {descriptionDialog.loading
-                  ? c("Describing…")
-                  : c("Describe image")}
-              </button>
+              triggerBuckets.length > 0 ? (
+                <div
+                  className="prompt-trigger-buckets"
+                  aria-label={c("Automatic LoRA triggers")}
+                >
+                  {triggerBuckets.flatMap(({ entry, item }) => {
+                    const available = item.trigger_words ?? [];
+                    const active = entry.triggers.filter((trigger) =>
+                      available.includes(trigger),
+                    );
+                    if (item.trigger_policy === "required_one") {
+                      return [
+                        available.length === 1 ? (
+                          <span
+                            className="prompt-trigger-tag"
+                            key={entry.name}
+                            title={item.label}
+                          >
+                            {available[0]}
+                          </span>
+                        ) : (
+                          <div
+                            className="prompt-trigger-select"
+                            key={entry.name}
+                            title={item.label}
+                          >
+                            <Select
+                              id={`prompt-trigger-${item.id}`}
+                              compact
+                              ariaLabel={c("Prompt concept for {label}", {
+                                label: item.label,
+                              })}
+                              value={active[0] ?? ""}
+                              placeholder={c("Required trigger")}
+                              onChange={(trigger) =>
+                                setLoraTriggers(entry.name, [trigger])
+                              }
+                              options={available.map((trigger) => ({
+                                value: trigger,
+                                label: trigger.split(",", 1)[0],
+                                hint: trigger,
+                              }))}
+                            />
+                          </div>
+                        ),
+                      ];
+                    }
+                    return available.map((trigger) => {
+                      const enabled = active.includes(trigger);
+                      return (
+                        <button
+                          key={`${entry.name}:${trigger}`}
+                          type="button"
+                          className="prompt-trigger-chip"
+                          aria-pressed={enabled}
+                          aria-label={c(
+                            enabled
+                              ? "Disable {trigger}"
+                              : "Enable {trigger}",
+                            { trigger },
+                          )}
+                          title={item.label}
+                          onClick={() =>
+                            setLoraTriggers(
+                              entry.name,
+                              enabled
+                                ? entry.triggers.filter(
+                                    (candidate) => candidate !== trigger,
+                                  )
+                                : [...entry.triggers, trigger],
+                            )
+                          }
+                        >
+                          {enabled && <Check size={12} aria-hidden="true" />}
+                          {trigger}
+                        </button>
+                      );
+                    });
+                  })}
+                </div>
+              ) : undefined
             }
           >
-            {triggerBuckets.length > 0 && (
-              <div
-                className="prompt-trigger-buckets"
-                aria-label={c("Automatic LoRA triggers")}
-              >
-                {triggerBuckets.flatMap(({ entry, item }) => {
-                  const available = item.trigger_words ?? [];
-                  const active = entry.triggers.filter((trigger) =>
-                    available.includes(trigger),
-                  );
-                  if (item.trigger_policy === "required_one") {
-                    return [
-                      available.length === 1 ? (
-                        <span
-                          className="prompt-trigger-tag"
-                          key={entry.name}
-                          title={item.label}
-                        >
-                          {available[0]}
-                        </span>
-                      ) : (
-                        <div
-                          className="prompt-trigger-select"
-                          key={entry.name}
-                          title={item.label}
-                        >
-                          <Select
-                            id={`prompt-trigger-${item.id}`}
-                            compact
-                            ariaLabel={c("Prompt concept for {label}", {
-                              label: item.label,
-                            })}
-                            value={active[0] ?? ""}
-                            placeholder={c("Required trigger")}
-                            onChange={(trigger) =>
-                              setLoraTriggers(entry.name, [trigger])
-                            }
-                            options={available.map((trigger) => ({
-                              value: trigger,
-                              label: trigger.split(",", 1)[0],
-                              hint: trigger,
-                            }))}
-                          />
-                        </div>
-                      ),
-                    ];
-                  }
-                  return available.map((trigger) => {
-                    const enabled = active.includes(trigger);
-                    return (
-                      <button
-                        key={`${entry.name}:${trigger}`}
-                        type="button"
-                        className="prompt-trigger-chip"
-                        aria-pressed={enabled}
-                        aria-label={c(
-                          enabled
-                            ? "Disable {trigger}"
-                            : "Enable {trigger}",
-                          { trigger },
-                        )}
-                        title={item.label}
-                        onClick={() =>
-                          setLoraTriggers(
-                            entry.name,
-                            enabled
-                              ? entry.triggers.filter(
-                                  (candidate) => candidate !== trigger,
-                                )
-                              : [...entry.triggers, trigger],
-                          )
-                        }
-                      >
-                        {enabled && <Check size={12} aria-hidden="true" />}
-                        {trigger}
-                      </button>
-                    );
-                  });
-                })}
-              </div>
-            )}
             <div className="prompt-input">
               <textarea
                 id="prompt"
@@ -2834,6 +2785,34 @@ function CreateViewComponent({
               </span>
             </div>
           </Field>
+
+          {descriptionDialog.open && (
+            <ImageDescriptionPanel
+              session={descriptionDialog}
+              hasPrompt={Boolean(values.prompt.trim())}
+              onClose={() => {
+                setDescriptionDialog((current) => ({
+                  ...current,
+                  open: false,
+                }));
+                window.requestAnimationFrame(() => {
+                  formRef.current
+                    ?.querySelector<HTMLButtonElement>(".button--describe")
+                    ?.focus();
+                });
+              }}
+              onFile={(file) => void describeFile(file)}
+              onDescriptionChange={(description) =>
+                setDescriptionDialog((current) => ({ ...current, description }))
+              }
+              onRetry={() => {
+                if (descriptionDialog.file) {
+                  void describeFile(descriptionDialog.file);
+                }
+              }}
+              onUse={useImageDescription}
+            />
+          )}
 
           {serviceWarning && (
             <p className="composer__service-note" role="status">
@@ -2867,23 +2846,50 @@ function CreateViewComponent({
                   {c("Reset settings")}
                 </button>
               )}
-              <button
-                type="submit"
-                className="button button--primary button--generate"
-                disabled={
-                  submitting ||
-                  identityBusy ||
-                  defaults === null ||
-                  (identityEnabled && !options?.identity_edit.available)
-                }
-              >
-                {submitting ? (
-                  <LoaderCircle className="spin" size={17} aria-hidden="true" />
-                ) : (
-                  <Sparkles size={17} aria-hidden="true" />
-                )}
-                {submitting ? c("Submitting…") : c("Generate")}
-              </button>
+              <div className="composer__primary-actions">
+                <button
+                  type="button"
+                  className="button button--secondary button--describe"
+                  aria-expanded={descriptionDialog.open}
+                  aria-controls="image-description"
+                  onClick={() =>
+                    setDescriptionDialog((current) => ({
+                      ...current,
+                      open: true,
+                    }))
+                  }
+                >
+                  {descriptionDialog.loading ? (
+                    <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                  ) : (
+                    <ImagePlus size={15} aria-hidden="true" />
+                  )}
+                  {descriptionDialog.loading
+                    ? c("Describing…")
+                    : c("Describe image")}
+                </button>
+                <button
+                  type="submit"
+                  className="button button--primary button--generate"
+                  disabled={
+                    submitting ||
+                    identityBusy ||
+                    defaults === null ||
+                    (identityEnabled && !options?.identity_edit.available)
+                  }
+                >
+                  {submitting ? (
+                    <LoaderCircle
+                      className="spin"
+                      size={15}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Sparkles size={15} aria-hidden="true" />
+                  )}
+                  {submitting ? c("Submitting…") : c("Generate")}
+                </button>
+              </div>
             </div>
           </footer>
         </section>
