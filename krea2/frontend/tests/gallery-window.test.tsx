@@ -285,7 +285,7 @@ describe("gallery row window", () => {
     const opener = cards(harness)[0].querySelector<HTMLButtonElement>("button")!;
     await harness.act(async () => { opener.focus(); opener.click(); });
     await harness.act(async () => overlay().querySelector<HTMLButtonElement>('[aria-label="Delete image"]')!.click());
-    await harness.act(async () => overlay().querySelector<HTMLButtonElement>(".delete-confirmation .button--danger")!.click());
+    await harness.act(async () => overlay().querySelector<HTMLButtonElement>(".image-delete-dialog .button--danger")!.click());
     expect(opener.isConnected).toBe(false);
     await scrollTo(harness, 30000);
     expect(harness.container.querySelector('[data-gallery-id="1"]')).toBeNull();
@@ -302,7 +302,7 @@ describe("gallery row window", () => {
     const opener = harness.container.querySelector<HTMLButtonElement>('[data-gallery-id="400"] .gallery-card__button')!;
     await harness.act(async () => { opener.focus(); opener.click(); });
     await harness.act(async () => overlay().querySelector<HTMLButtonElement>('[aria-label="Delete image"]')!.click());
-    await harness.act(async () => overlay().querySelector<HTMLButtonElement>(".delete-confirmation .button--danger")!.click());
+    await harness.act(async () => overlay().querySelector<HTMLButtonElement>(".image-delete-dialog .button--danger")!.click());
     expect(opener.isConnected).toBe(false);
     expect(scroll).toBeCloseTo(position);
     expect(overlay().querySelector(".image-detail")!.textContent).toContain("image-401.jpg");

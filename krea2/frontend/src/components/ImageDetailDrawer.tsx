@@ -52,6 +52,7 @@ import type {
   GenerationData,
   ImageRecord,
 } from "../types/api";
+import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
 
 interface ImageDetailDrawerProps {
@@ -226,18 +227,20 @@ export function ImageDetailDrawer({
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
   const [promptOpen, setPromptOpen] = useState(true);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLDetailsElement>(null);
   const deletingRef = useRef(false);
+  const confirmingDeleteRef = useRef(false);
   const handlersRef = useRef({ onClose, onPrevious, onNext, onRestoreFocus });
   handlersRef.current = { onClose, onPrevious, onNext, onRestoreFocus };
+  confirmingDeleteRef.current = confirmingDelete;
   // Touch users get the same paging the arrow keys give the desktop.
   const swipe = useSwipe({
     onSwipeLeft: onNext,
     onSwipeRight: onPrevious,
-    disabled: deleting,
+    disabled: deleting || confirmingDelete,
   });
   const summary = useMemo(
     () => summarizeMetadata(metadata, image, locale, t),
@@ -354,6 +357,11 @@ export function ImageDetailDrawer({
       if (deletingRef.current) {
         return;
       }
+      // The nested confirmation modal owns Escape, arrows, and its own focus
+      // trap while it is open.
+      if (confirmingDeleteRef.current) {
+        return;
+      }
       if (event.key === "Escape") {
         close();
         return;
@@ -410,17 +418,17 @@ export function ImageDetailDrawer({
     };
   }, []);
 
-  useEffect(() => {
-    if (confirmingDelete) {
-      confirmRef.current?.focus();
-    }
-  }, [confirmingDelete]);
+  const cancelDelete = () => {
+    setConfirmingDelete(false);
+    setDeleteError(null);
+  };
 
   const deleteImage = async () => {
     setDeleting(true);
     setDeleteError(null);
     try {
       await api.deleteImage(image.id);
+      setConfirmingDelete(false);
       onNotify({
         tone: "success",
         title: t("Image deleted"),
@@ -447,6 +455,8 @@ export function ImageDetailDrawer({
   return createPortal(
     <div
       className="lightbox"
+      aria-hidden={confirmingDelete || undefined}
+      inert={confirmingDelete || undefined}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !deleting) {
           onClose();
@@ -461,44 +471,54 @@ export function ImageDetailDrawer({
         ref={dialogRef}
       >
         {confirmingDelete && (
-          <div className="delete-confirmation" role="alert">
-            <CircleAlert size={18} aria-hidden="true" />
-            <div>
-              <strong>{t("Delete this image permanently?")}</strong>
-              <p>{t("This removes the local file and cannot be undone.")}</p>
+          <Modal
+            title={t("Delete this image permanently?")}
+            onClose={cancelDelete}
+            closeLabel={t("Cancel")}
+            closeDisabled={deleting}
+            className="image-delete-modal"
+            initialFocusRef={cancelDeleteRef}
+          >
+            <div className="image-delete-dialog">
+              <div className="image-delete-dialog__message">
+                <span className="image-delete-dialog__icon" aria-hidden="true">
+                  <CircleAlert size={20} />
+                </span>
+                <p>{t("This removes the local file and cannot be undone.")}</p>
+              </div>
               {deleteError && <p className="field__error">{deleteError}</p>}
+              <div className="image-delete-dialog__actions">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={cancelDelete}
+                  disabled={deleting}
+                  ref={cancelDeleteRef}
+                >
+                  {t("Cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="button button--danger"
+                  onClick={() => void deleteImage()}
+                  disabled={deleting}
+                  aria-busy={deleting}
+                >
+                  {deleting ? (
+                    <LoaderCircle
+                      size={16}
+                      className="spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Trash2 size={16} aria-hidden="true" />
+                  )}
+                  {t("Delete permanently")}
+                </button>
+              </div>
             </div>
-            <div className="delete-confirmation__actions">
-              <button
-                type="button"
-                className="button button--secondary button--small"
-                onClick={() => {
-                  setConfirmingDelete(false);
-                  setDeleteError(null);
-                }}
-                disabled={deleting}
-              >
-                {t("Cancel")}
-              </button>
-              <button
-                type="button"
-                className="button button--danger button--small"
-                onClick={() => void deleteImage()}
-                disabled={deleting}
-                aria-busy={deleting}
-                ref={confirmRef}
-              >
-                {deleting ? (
-                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                ) : (
-                  <Trash2 size={15} aria-hidden="true" />
-                )}
-                {t("Delete permanently")}
-              </button>
-            </div>
-          </div>
+          </Modal>
         )}
-
         <div className="image-detail__stage" {...swipe}>
           <div
             className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
