@@ -328,9 +328,12 @@ describe("CompareView", () => {
         ?.getAttribute("data-scroll-region"),
     ).toBe("sidebar");
     expect(
-      harness.container.querySelector(".comparison__results")
+      harness.container.querySelector(".comparison__results-body")
         ?.getAttribute("data-scroll-region"),
     ).toBe("results");
+    expect(
+      harness.container.querySelector(".comparison__toolbar")?.parentElement,
+    ).toBe(harness.container.querySelector(".comparison__results"));
     await harness.act(async () => {
       button(harness, "Add LoRA")?.click();
       await new Promise((resolve) => window.setTimeout(resolve, 120));
@@ -932,18 +935,42 @@ describe("CompareView", () => {
     ).toBe("4");
     expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
     const cell = harness.container.querySelector(".comparison-grid__cell");
-    expect(cell?.children[0]?.classList.contains("comparison-grid__image")).toBe(true);
+    expect(cell?.children[0]?.classList.contains("comparison-grid__media")).toBe(true);
     expect(cell?.children[1]?.classList.contains("comparison-grid__caption")).toBe(true);
-    expect(harness.container.textContent).toContain(
-      "Only the target changes",
-    );
+    expect(
+      harness.container.querySelector(".comparison__toolbar")?.textContent,
+    ).toContain("Quick");
+    expect(
+      harness.container.querySelector(".comparison__toolbar")?.textContent,
+    ).toContain("1024 × 1024");
+    expect(
+      harness.container.querySelector(".comparison__toolbar")?.textContent,
+    ).toContain("8 steps");
     const caption = harness.container.querySelector(
       ".comparison-grid__caption",
     );
-    expect(caption?.textContent).toContain("euler/beta");
-    expect(caption?.textContent).not.toContain(scenario.purpose);
-    expect(caption?.textContent).not.toContain(run.profile?.label);
-    expect(caption?.textContent).not.toContain(run.cases[0]?.seed);
+    expect(caption?.textContent?.trim()).toBe("Baseline");
+    expect(caption?.textContent).not.toContain("euler/beta");
+    expect(caption?.textContent).not.toContain("Only the target changes");
+    expect(caption?.textContent).not.toContain(scenario.prompt);
+
+    const detailsButton = cell?.querySelector<HTMLButtonElement>(
+      ".comparison-grid__info-toggle",
+    );
+    expect(detailsButton?.getAttribute("aria-expanded")).toBe("false");
+    await harness.act(async () => {
+      detailsButton?.click();
+    });
+    const compactDetails = cell?.querySelector(".comparison-grid__details");
+    expect(detailsButton?.getAttribute("aria-expanded")).toBe("true");
+    expect(compactDetails?.textContent).toContain("euler/beta");
+    expect(compactDetails?.textContent).toContain("Baseline · LoRA off");
+    expect(compactDetails?.textContent).toContain(scenario.prompt);
+    expect(document.querySelector(".comparison-image-viewer")).toBeNull();
+    await harness.act(async () => {
+      detailsButton?.click();
+    });
+    expect(cell?.querySelector(".comparison-grid__details")).toBeNull();
 
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>(
