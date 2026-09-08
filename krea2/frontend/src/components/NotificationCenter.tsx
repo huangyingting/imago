@@ -31,6 +31,10 @@ function NotificationCenterComponent({
   onDismiss,
 }: NotificationCenterProps) {
   const { t } = useI18n();
+  if (notifications.length === 0) {
+    return null;
+  }
+
   return (
     <div
       className="notification-stack"
