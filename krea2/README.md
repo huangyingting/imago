@@ -131,11 +131,11 @@ safety** in the configuration inspector.
 
 Tuning a detector against renders nobody has adjudicated cannot work: an
 unlabelled control set makes a false flag and a real catch look identical, so
-every measured "detection rate" is unfalsifiable. The **Label** view in Krea2
-Studio exists to produce the missing ground truth. It draws 64 images at a
-time and stores what you flag. Click a tile to inspect it in a large dialog;
-the dialog can load the full-resolution original. Use the separate warning
-button on the tile or the **Flag defect** button in the dialog to mark it.
+every measured "detection rate" is unfalsifiable. The labelling implementation
+and `/v1/labels` API remain available for this work, but the **Label** page is
+temporarily hidden from Krea2 Studio navigation while its workflow is being
+reconsidered. The retained page draws 64 images at a time and stores what is
+flagged; its tests and server contract remain intact for later re-enablement.
 
 Two decisions are deliberate:
 
@@ -212,7 +212,7 @@ python -m krea2pipe.anatomy_score report.jsonl \
   --labels /data/krea2/state/anatomy-labels.json
 ```
 
-grades that report against the labels collected in the Label view, reporting
+grades that report against the labels collected by the retained labelling workflow, reporting
 the detection rate, the false-flag rate, and how many report entries nobody has
 labelled yet. Any change to a prompt or threshold should be justified by this
 number rather than by how the reply reads.
@@ -1128,7 +1128,7 @@ default-recipe-id = "default"
 
 Probe and benchmark tools write their evidence below
 `/data/krea2/probe-output`. This third root is intentionally not a configured
-catalog root, so probe images never appear in Gallery or Label.
+catalog root, so probe images never appear in Gallery or the labelling API.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -1145,10 +1145,10 @@ local proxy if another trust boundary is needed. Source service mode requires
 `prompt-count`, generation becomes idle but the API continues running.
 
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
-provides a responsive Studio workspace and Gallery over the same-origin API,
+provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, guarded image deletion, and a Label view
-for building the anatomy defect set described above. Studio reads
+jobs, generation metadata, downloads, guarded image deletion, and persistent
+paired model and LoRA evaluations. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
 have applied, so the form shows real numbers instead of "Default" placeholders.
 Recipe-aware discard actions restore the selected recipe, while temporary
@@ -1191,6 +1191,39 @@ prepended only when the render is encoded.
 Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
+
+The **Compare** workspace evaluates one variable at a time. A model run pairs a
+base checkpoint with one target checkpoint; a LoRA run pairs the selected base
+checkpoint with the adapter disabled and enabled. Every variant in one case
+uses the same prompt, concrete 64-bit seed, dimensions, step count, sampler, and
+scheduler. The planner explicitly selects `base-only@1`, clears unrelated
+LoRAs and negative guidance, and submits the complete run through one atomic
+`SubmittedJobQueue.submit_many()` transaction, including the persistent run
+plan. A fixed sampling profile uses
+the chosen pair throughout; the varied profile rotates Euler/beta,
+ER-SDE/simple, Euler ancestral/normal, and Heun++/SGM uniform while preserving
+the paired invariant inside every case.
+
+Quick and Standard suites choose curated English and Chinese prompts rather
+than constructing a large Cartesian product. Together they cover one person,
+two people, and groups; close, medium, and wide shots; headshot, half-body, and
+full-body framing; and ancient, early-modern, and contemporary settings.
+Character, human-control, image-control, style, and other adapters receive
+different prompt selections. Controls use their manifest's recommended low and
+high strengths by default, while styles and characters use the published
+default strength. Advanced controls can select exact templates, one explicit
+strength, 1024 or 2048 square output, and sampling coverage without making
+those choices part of the ordinary path.
+
+Clinical, non-erotic adult anatomy prompts are marked sensitive and never enter
+a run unless `include_sensitive` is explicitly true. Sensitive LoRAs require
+that opt-in. Results are always WebP under
+`job-output-dir/comparisons/<run-id>/<case-id>/<variant>/`, so they enter the
+normal image catalog and retain generation metadata. Run definitions and
+durable job IDs live beside their jobs in the submitted-job SQLite database;
+the oldest plan is pruned after 200 retained runs. `GET
+/v1/comparisons/{id}` reconciles current queue state and resolves completed
+images dynamically, so restarts do not require a second result database.
 
 Identity Edit remains available through the service API and profile tooling,
 but it is not exposed as a separate top-level web workspace. Historical
@@ -1238,7 +1271,7 @@ its exact original request, or cancel a job that has not started yet, and a
 banner above the list clears the entire backlog behind one confirmation while
 leaving running work to finish. The composer
 uses a flat, paper-and-graphite workspace with a deep-green accent, shared
-with Gallery and Label in both light and dark themes. The workspace starts
+with Gallery and Compare in both light and dark themes. The workspace starts
 with its recipe controls, without promotional headings or introductory copy.
 On a desktop, the prompt canvas and configuration inspector scroll
 independently. **Describe image** and **Generate** sit directly below the prompt
@@ -1348,11 +1381,12 @@ consistently. Development upgrades may replace this non-queue state rather than
 carrying compatibility aliases or migrations; durable submitted-job queues keep
 their independent migration guarantees.
 
-Gallery and Label start with compact task controls instead of introductory
+Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
-and filters. Label shows the current flagged/clean counts beside batch actions,
-keeps labelling guidance on demand, and asks inline before a new batch discards
-unsaved flag changes.
+and filters. Compare keeps the turnkey target, base model, and suite choices in
+a narrow planner, with prompt, strength, sampling, size, and sensitive controls
+behind progressive disclosure; run history and paired results remain on the
+same page.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
@@ -1561,6 +1595,9 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
 | `PUT /v1/recipes/{id}` | Replace a saved recipe while retaining its stable id and creation timestamp; Original is immutable |
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
+| `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets, curated bilingual prompt and sampling suites, and newest persistent run summaries; `limit` accepts 1–100 |
+| `POST /v1/comparisons` | Atomically queue a Quick, Standard, or explicitly selected paired model/LoRA evaluation; results are forced to base-only WebP output and sensitive templates require explicit opt-in |
+| `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |

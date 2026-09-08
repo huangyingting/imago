@@ -1,4 +1,4 @@
-export type ViewId = "studio" | "gallery" | "label";
+export type ViewId = "studio" | "gallery" | "compare";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed";
 
@@ -507,4 +507,155 @@ export interface ImagesEvent {
   outputs: string[];
   count: number;
   deleted?: string[];
+}
+
+export type ComparisonKind = "model" | "lora";
+export type ComparisonCategory =
+  | "model"
+  | "style"
+  | "character"
+  | "human-control"
+  | "image-control"
+  | "other";
+export type ComparisonSuite = "quick" | "standard";
+export type ComparisonSamplingProfile = "fixed" | "varied";
+export type ComparisonRunState = JobState | "missing";
+
+export interface ComparisonPrompt {
+  id: string;
+  label: string;
+  native_label: string;
+  prompt: string;
+  language: "en" | "zh";
+  people: "one" | "two" | "group";
+  shot: "close" | "medium" | "wide";
+  framing: "headshot" | "half-body" | "full-body";
+  era: "ancient" | "early-modern" | "contemporary";
+  wardrobe: "clothed" | "nude";
+  sensitive: boolean;
+}
+
+export interface ComparisonLoraTarget {
+  id: string;
+  item_id: string;
+  label: string;
+  native_label?: string;
+  collection_id: string;
+  collection_label: string;
+  category: Exclude<ComparisonCategory, "model">;
+  description: string;
+  default_strength: number;
+  min_strength: number;
+  max_strength: number;
+  recommended_min_strength: number;
+  recommended_max_strength: number;
+  trigger_words: string[];
+  trigger_policy: "optional" | "required_one";
+  sensitive: boolean;
+  translations?: Record<
+    string,
+    {
+      label?: string;
+      description?: string;
+      category?: string;
+    }
+  >;
+}
+
+export interface ComparisonProgress {
+  state: ComparisonRunState;
+  completed: number;
+  total: number;
+  succeeded: number;
+  failed: number;
+}
+
+export interface ComparisonVariant {
+  id: string;
+  label: string;
+  model: string;
+  loras: LoraSelection[];
+  job_id: string;
+  state: ComparisonRunState;
+  job: Job | null;
+  image: ImageRecord | null;
+}
+
+export interface ComparisonCase {
+  id: string;
+  prompt: ComparisonPrompt;
+  seed: number | string;
+  sampler: Sampler;
+  scheduler: Scheduler;
+  variants: ComparisonVariant[];
+}
+
+export interface ComparisonRunSummary {
+  id: string;
+  name: string;
+  kind: ComparisonKind;
+  category: ComparisonCategory;
+  suite: ComparisonSuite;
+  base_model: string;
+  target_model: string | null;
+  target_lora: ComparisonLoraTarget | null;
+  include_sensitive: boolean;
+  sampling_profile: ComparisonSamplingProfile;
+  width: number;
+  height: number;
+  steps: number;
+  created_at: string;
+  case_count: number;
+  job_count: number;
+  progress: ComparisonProgress;
+}
+
+export interface ComparisonRun
+  extends Omit<ComparisonRunSummary, "case_count" | "job_count"> {
+  schema: 1;
+  cases: ComparisonCase[];
+}
+
+export interface ComparisonOptions {
+  models: string[];
+  default_model: string;
+  loras: ComparisonLoraTarget[];
+  prompts: ComparisonPrompt[];
+  suites: Array<{
+    id: ComparisonSuite;
+    label: string;
+    description: string;
+  }>;
+  sampling_profiles: Array<{
+    id: ComparisonSamplingProfile;
+    label: string;
+    description: string;
+  }>;
+}
+
+export interface ComparisonsResponse {
+  options: ComparisonOptions;
+  runs: ComparisonRunSummary[];
+}
+
+export interface ComparisonRunResponse {
+  run: ComparisonRun;
+}
+
+export interface ComparisonSubmission {
+  name?: string;
+  kind: ComparisonKind;
+  base_model: string;
+  target_model?: string;
+  target_lora?: string;
+  suite: ComparisonSuite;
+  prompt_ids?: string[];
+  include_sensitive?: boolean;
+  strengths?: number[];
+  sampling_profile?: ComparisonSamplingProfile;
+  sampler?: Sampler;
+  scheduler?: Scheduler;
+  width?: number;
+  height?: number;
+  steps?: number;
 }

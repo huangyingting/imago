@@ -1,5 +1,5 @@
 import {
-  ClipboardCheck,
+  GitCompareArrows,
   Images,
   Moon,
   Sparkles,
@@ -31,7 +31,7 @@ interface NavigationItem {
 const NAVIGATION: NavigationItem[] = [
   { id: "studio", label: "Studio", icon: Sparkles },
   { id: "gallery", label: "Gallery", icon: Images },
-  { id: "label", label: "Label", icon: ClipboardCheck },
+  { id: "compare", label: "Compare", icon: GitCompareArrows },
 ];
 
 function Brand() {

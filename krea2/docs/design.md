@@ -227,11 +227,20 @@ starting it. Failed startup or health checks restore the previous deployment.
 ## Service and API trust boundary
 
 The HTTP API exposes health, status, parameterized job submission/status and
-recent-job pagination, output catalog, downloads, thumbnails, embedded
-generation data, and deletion. The bundled browser UI is a static same-origin
-client of those routes. Request threads may validate and snapshot a job into
-the submitted-job queue but never perform generation; the main worker remains
-the only workflow caller.
+recent-job pagination, persistent paired comparison plans, output catalog,
+downloads, thumbnails, embedded generation data, and deletion. The bundled
+browser UI is a static same-origin client of those routes. Request threads may
+validate and atomically snapshot a job batch into the submitted-job queue but
+never perform generation; the main worker remains the only workflow caller.
+
+Comparison cases hold prompt, browser-safe seed, dimensions, steps, sampler, and scheduler
+constant across variants. Model or LoRA selection is the only changing
+variable; enhancement is fixed to base-only and output to WebP. Curated
+bilingual prompt suites are category-specific, while clinical adult evaluation
+templates require explicit opt-in. Plans share one SQLite transaction with their submitted jobs rather than
+duplicating job lifecycle, and completed paths resolve through the normal image
+catalog. Missing or deleted outputs are reported as missing rather than as
+successful results.
 
 There is no authentication or TLS, so the server accepts only numeric loopback
 addresses. Remote access must cross an independently authenticated local proxy

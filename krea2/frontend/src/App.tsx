@@ -25,12 +25,12 @@ import type {
   ServiceStatus,
 } from "./types/api";
 import { CreateView } from "./views/CreateView";
+import { CompareView } from "./views/CompareView";
 import {
   GalleryView,
   type GalleryFocus,
   type GalleryUpdate,
 } from "./views/GalleryView";
-import { LabelView } from "./views/LabelView";
 
 const FALLBACK_POLL_MS = 5_000;
 
@@ -335,7 +335,7 @@ export default function App() {
           onNotify={notify}
         />
       )}
-      {view === "label" && <LabelView onNotify={notify} />}
+      {view === "compare" && <CompareView onNotify={notify} />}
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}
