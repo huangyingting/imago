@@ -1174,6 +1174,9 @@ textarea {
 
 .select {
   position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .select__trigger {
@@ -5738,8 +5741,8 @@ textarea {
 .comparison-planner__head {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
-  padding: 14px 15px 12px;
+  gap: 8px;
+  padding: 10px 12px 9px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -5748,8 +5751,8 @@ textarea {
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   background: var(--accent-soft);
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-sm);
@@ -5764,7 +5767,7 @@ textarea {
 
 .comparison-planner__head h2,
 .comparison-history h2 {
-  font-size: var(--step-4);
+  font-size: var(--step-2);
 }
 
 .comparison-planner__head p,
@@ -5773,21 +5776,39 @@ textarea {
 .comparison-empty p {
   margin: 0;
   color: var(--muted);
-  font-size: var(--step-1);
+  font-size: var(--step-0);
 }
 
 .comparison-planner__body {
   display: grid;
   align-content: start;
-  gap: 11px;
-  padding: 12px 15px;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 11px 11px;
+}
+
+.comparison-planner__body > * {
+  min-width: 0;
 }
 
 .comparison-planner__body .select__trigger,
-.comparison-planner__body .field input {
-  min-height: 36px;
-  padding-block: 7px;
-  font-size: var(--step-2);
+.comparison-planner__body .field input[type="number"] {
+  min-height: 32px;
+  padding-block: 5px;
+  font-size: var(--step-1);
+}
+
+.comparison-planner__mode {
+  display: flex;
+  width: 100%;
+}
+
+.comparison-planner__mode .segmented__option {
+  flex: 1;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: var(--step-0);
 }
 
 .comparison-planner__suite {
@@ -5806,8 +5827,9 @@ textarea {
 
 .comparison-target-config {
   display: grid;
-  gap: 10px;
-  padding: 10px;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -5816,23 +5838,34 @@ textarea {
 .comparison-target-config > header {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 
 .comparison-target-config > header strong {
-  font-size: var(--step-2);
+  font-size: var(--step-1);
 }
 
 .comparison-target-config > header small,
 .comparison-lora-targets .field__label-row small {
   color: var(--muted);
-  font-size: 0.6rem;
+  font-size: 0.56rem;
+}
+
+.comparison-target-config > .field,
+.comparison-lora-targets {
+  min-width: 0;
+  gap: 5px;
+}
+
+.comparison-planner .field__label-row label {
+  font-size: var(--step-0);
 }
 
 .comparison-stack {
   display: grid;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 8px;
+  gap: 5px;
+  margin-top: 5px;
+  padding: 6px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -5842,7 +5875,7 @@ textarea {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 28px;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
 }
 
 .comparison-stack__member[data-fixed-strength] {
@@ -5885,7 +5918,7 @@ textarea {
 .comparison-stack__member small,
 .comparison-stack > small {
   color: var(--muted);
-  font-size: 0.6rem;
+  font-size: 0.56rem;
 }
 
 .comparison-stack__member input {
@@ -5897,19 +5930,19 @@ textarea {
 .comparison-stack__add {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 7px;
-  margin-top: 8px;
+  gap: 5px;
+  margin-top: 5px;
 }
 
 .comparison-stack__add .button {
-  min-height: 36px;
+  min-height: 32px;
 }
 
 .comparison-profile {
   display: grid;
   gap: 2px;
-  min-height: 56px;
-  padding: 9px 10px;
+  min-height: 50px;
+  padding: 7px 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -5924,7 +5957,7 @@ textarea {
 }
 
 .comparison-profile strong {
-  font-size: var(--step-2);
+  font-size: var(--step-1);
 }
 
 .comparison-profile > span,
@@ -5955,7 +5988,7 @@ textarea {
 }
 
 .comparison-advanced > summary {
-  padding-top: 12px;
+  padding-top: 8px;
 }
 
 .comparison-advanced > summary::-webkit-details-marker,
@@ -5978,25 +6011,25 @@ textarea {
 
 .comparison-advanced__body {
   display: grid;
-  gap: 13px;
-  padding-top: 13px;
+  gap: 8px;
+  padding-top: 8px;
 }
 
 .comparison-advanced__pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
+  gap: 7px;
 }
 
 .comparison-advanced .field__switch {
-  min-height: 36px;
-  padding: 7px 9px;
+  min-height: 32px;
+  padding: 5px 7px;
 }
 
 .comparison-planner__footer {
   display: grid;
-  gap: 10px;
-  padding: 12px 16px 15px;
+  gap: 8px;
+  padding: 9px 11px 11px;
   background: var(--surface-2);
   border-top: 1px solid var(--line);
 }

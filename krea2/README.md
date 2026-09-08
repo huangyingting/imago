@@ -1192,18 +1192,15 @@ Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
-The **Compare** workspace evaluates one unified target configuration against a
-base checkpoint. The target checkpoint may remain the same, change to another
-installed model, add an ordered stack of up to four LoRAs, or combine a model
-change with that stack. A model-only run pairs the base and target checkpoints.
-A single-LoRA run compares the published strength schedule against an
-adapter-off baseline. A stack run fixes one strength per member. Combined runs
-render the base checkpoint first, then the target checkpoint without adapters,
-then cumulative LoRA prefixes in the chosen order, ending with the complete
-target configuration. This isolates the model change before showing each
-adapter's contribution without expanding every possible subset. Every variant
-in one case uses the same effective prompt, browser-safe stable seed,
-dimensions, step count, sampler, and scheduler. Required trigger words stay
+The **Compare** workspace exposes separate **Models** and **LoRA** planner
+modes so every run has one clear experimental variable. A model run pairs a
+base and target checkpoint without LoRAs. A LoRA run fixes one checkpoint and
+evaluates an ordered stack of up to four LoRAs: a single-LoRA run compares its
+published strength schedule against an adapter-off baseline, while a stack run
+fixes one strength per member and renders cumulative prefixes in the chosen
+order. The API rejects requests that mix a target checkpoint with LoRAs.
+Every variant in one case uses the same effective prompt, browser-safe stable
+seed, dimensions, step count, sampler, and scheduler. Required trigger words stay
 prompt-equivalent across the adapter-off and cumulative variants. The planner
 explicitly selects `base-only@1`, clears unrelated LoRAs and negative guidance,
 and submits the complete run through one atomic
@@ -1652,7 +1649,7 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
 | `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
 | `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
-| `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled target-configuration evaluation; model changes and ordered LoRA stacks may be combined, an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
+| `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled evaluation; model runs compare two checkpoints and LoRA runs evaluate an ordered stack on one fixed checkpoint, an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
