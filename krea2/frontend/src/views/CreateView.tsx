@@ -2612,80 +2612,6 @@ function CreateViewComponent({
                           : recipe.description || c("Saved recipe"),
                     }))}
                   />
-                  {selectedRecipe?.id === defaultRecipeId && (
-                    <span className="recipe-bar__state" role="status">
-                      {c("Default")}
-                    </span>
-                  )}
-                  {recipeDirty && (
-                    <span
-                      className="recipe-bar__state is-dirty"
-                      role="status"
-                    >
-                      {c("Modified")}
-                    </span>
-                  )}
-                  {!selectedRecipe && hasUnsavedRecipeChanges && (
-                    <span
-                      className="recipe-bar__state is-temporary"
-                      role="status"
-                    >
-                      {c("Temporary")}
-                    </span>
-                  )}
-                </div>
-                <div className="recipe-bar__actions">
-                  {selectedRecipe && recipeDirty && (
-                    <>
-                      <button
-                        type="button"
-                        className="button button--secondary button--small"
-                        onClick={() =>
-                          applyRecipe(selectedRecipe.id, true)
-                        }
-                        disabled={recipeBusy || !recipeDataReady}
-                      >
-                        <RotateCcw size={15} aria-hidden="true" />
-                        {c("Discard changes")}
-                      </button>
-                      {selectedRecipe.id !== originalRecipeId && (
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={updateRecipe}
-                          disabled={recipeBusy || !recipeDataReady}
-                        >
-                          <Save size={15} aria-hidden="true" />
-                          {c("Save changes")}
-                        </button>
-                      )}
-                    </>
-                  )}
-                  {!selectedRecipe && hasUnsavedRecipeChanges && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={() => applyRecipe(defaultRecipeId, true)}
-                      disabled={recipeBusy || !recipeDataReady}
-                    >
-                      <RotateCcw size={15} aria-hidden="true" />
-                      {c("Discard temporary settings")}
-                    </button>
-                  )}
-                  {((selectedRecipe?.id === originalRecipeId &&
-                    recipeDirty) ||
-                    (!selectedRecipe && hasUnsavedRecipeChanges)) && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      ref={saveRecipeRef}
-                      onClick={() => openRecipeEditor()}
-                      disabled={recipeBusy || !recipeDataReady}
-                    >
-                      <BookmarkPlus size={15} aria-hidden="true" />
-                      {c("Save as new recipe")}
-                    </button>
-                  )}
                   {selectedRecipe &&
                     (!recipeDirty ||
                       selectedRecipe.id !== originalRecipeId) && (
@@ -2766,6 +2692,80 @@ function CreateViewComponent({
                         )}
                       </div>
                     )}
+                  {selectedRecipe?.id === defaultRecipeId && (
+                    <span className="recipe-bar__state" role="status">
+                      {c("Default")}
+                    </span>
+                  )}
+                  {recipeDirty && (
+                    <span
+                      className="recipe-bar__state is-dirty"
+                      role="status"
+                    >
+                      {c("Modified")}
+                    </span>
+                  )}
+                  {!selectedRecipe && hasUnsavedRecipeChanges && (
+                    <span
+                      className="recipe-bar__state is-temporary"
+                      role="status"
+                    >
+                      {c("Temporary")}
+                    </span>
+                  )}
+                </div>
+                <div className="recipe-bar__actions">
+                  {selectedRecipe && recipeDirty && (
+                    <>
+                      <button
+                        type="button"
+                        className="button button--secondary button--small"
+                        onClick={() =>
+                          applyRecipe(selectedRecipe.id, true)
+                        }
+                        disabled={recipeBusy || !recipeDataReady}
+                      >
+                        <RotateCcw size={15} aria-hidden="true" />
+                        {c("Discard changes")}
+                      </button>
+                      {selectedRecipe.id !== originalRecipeId && (
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={updateRecipe}
+                          disabled={recipeBusy || !recipeDataReady}
+                        >
+                          <Save size={15} aria-hidden="true" />
+                          {c("Save changes")}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {!selectedRecipe && hasUnsavedRecipeChanges && (
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={() => applyRecipe(defaultRecipeId, true)}
+                      disabled={recipeBusy || !recipeDataReady}
+                    >
+                      <RotateCcw size={15} aria-hidden="true" />
+                      {c("Discard temporary settings")}
+                    </button>
+                  )}
+                  {((selectedRecipe?.id === originalRecipeId &&
+                    recipeDirty) ||
+                    (!selectedRecipe && hasUnsavedRecipeChanges)) && (
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      ref={saveRecipeRef}
+                      onClick={() => openRecipeEditor()}
+                      disabled={recipeBusy || !recipeDataReady}
+                    >
+                      <BookmarkPlus size={15} aria-hidden="true" />
+                      {c("Save as new recipe")}
+                    </button>
+                  )}
                 </div>
               </>
             )}

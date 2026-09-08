@@ -910,6 +910,11 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__info")
         ?.contains(imageDialog.querySelector(".comparison-image-viewer__close")!),
     ).toBe(true);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__content")?.parentElement,
+    ).toBe(
+      imageDialog?.querySelector(".comparison-image-viewer__info"),
+    );
     expect(imageDialog?.querySelectorAll("button")).toHaveLength(3);
     expect(
       imageDialog?.querySelector<HTMLButtonElement>(

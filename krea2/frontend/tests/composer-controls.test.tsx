@@ -1520,10 +1520,14 @@ describe("Configuration sections", () => {
 
 describe("Composer layout", () => {
   it("keeps recipes and Generate in the editor while settings own the rail", async () => {
+    mockDefaultRecipeCatalog();
     const harness = await mount(DEFAULTS, false);
     const composer = harness.container.querySelector(".composer");
     const canvas = harness.container.querySelector(".composer__canvas");
     const recipe = harness.container.querySelector(".recipe-bar");
+    const recipePicker = harness.container.querySelector(".recipe-bar__picker");
+    const recipeSelect = harness.container.querySelector("#generation-recipe");
+    const recipeMenu = harness.container.querySelector(".recipe-actions-menu");
     const prompt = harness.container.querySelector("#prompt");
     const action = harness.container.querySelector(".composer__footer");
     const primaryActions = harness.container.querySelector(
@@ -1538,6 +1542,8 @@ describe("Composer layout", () => {
     ]);
     expect(recipe?.parentElement).toBe(canvas);
     expect(canvas?.firstElementChild).toBe(recipe);
+    expect(recipePicker?.contains(recipeSelect)).toBe(true);
+    expect(recipeMenu?.parentElement).toBe(recipePicker);
     expect(action?.parentElement).toBe(canvas);
     expect(action?.previousElementSibling).toBe(prompt?.closest(".field"));
     expect(primaryActions?.parentElement).toBe(
