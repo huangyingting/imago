@@ -56,7 +56,7 @@ def test_service_installer_provisions_requested_paths():
     assert '"${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md"' in script
     assert "backup_queue_state" in script
     assert "restore_queue_state" in script
-    assert 'GENERATION_TEMPLATES_NAME="generation-templates.json"' in script
+    assert 'RECIPES_NAME="recipes.json"' in script
     assert '".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"' in script
     assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
     assert 'KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
@@ -81,18 +81,18 @@ def test_service_installer_provisions_requested_paths():
             "rollback_deployment()"
         )
     ]
-    assert '"${state_dir}/${GENERATION_TEMPLATES_NAME}"' in backup_state
-    assert '"${temporary_dir}/${GENERATION_TEMPLATES_NAME}"' in backup_state
-    assert 'rm -f "${state_dir}/${templates}"' in restore_state
-    template_restore = (
+    assert '"${state_dir}/${RECIPES_NAME}"' in backup_state
+    assert '"${temporary_dir}/${RECIPES_NAME}"' in backup_state
+    assert 'rm -f "${state_dir}/${recipes}"' in restore_state
+    recipe_restore = (
         'mv -f \\\n'
-        '            "${template_temporary}" \\\n'
-        '            "${state_dir}/${templates}"'
+        '            "${recipe_temporary}" \\\n'
+        '            "${state_dir}/${recipes}"'
     )
-    assert template_restore in restore_state
+    assert recipe_restore in restore_state
     assert restore_state.index(
-        'rm -f "${state_dir}/${templates}"'
-    ) < restore_state.index(template_restore)
+        'rm -f "${state_dir}/${recipes}"'
+    ) < restore_state.index(recipe_restore)
     assert "install -d -m 2770" in script
     assert '"${APP_HOME}/state"' in script
     assert '"${APP_HOME}/job-output"' in script
@@ -123,7 +123,7 @@ def test_service_installer_provisions_requested_paths():
     assert "systemctl enable --now" in script
 
 
-def test_queue_state_rollback_restores_template_store_and_database(tmp_path):
+def test_queue_state_rollback_restores_recipe_store_and_database(tmp_path):
     script = INSTALLER.read_text()
     state_functions = script[: script.index("rollback_deployment()")]
     harness = state_functions + r'''
@@ -131,7 +131,7 @@ STATE_DIR="$1"
 DEPLOY_BACKUP="$2"
 APP_HOME="$3"
 QUEUE_NAMES=("queue.sqlite3")
-GENERATION_TEMPLATES_NAME="generation-templates.json"
+RECIPES_NAME="recipes.json"
 SERVICE_USER="$(id -un)"
 SERVICE_GROUP="$(id -gn)"
 
@@ -149,12 +149,12 @@ runuser() {
 
 backup_queue_state
 printf 'mutated queue' >"${STATE_DIR}/queue.sqlite3"
-printf 'new templates' >"${STATE_DIR}/${GENERATION_TEMPLATES_NAME}"
+printf 'new recipes' >"${STATE_DIR}/${RECIPES_NAME}"
 restore_queue_state
 '''
 
-    for had_template in (False, True):
-        case_root = tmp_path / ("present" if had_template else "absent")
+    for had_recipe in (False, True):
+        case_root = tmp_path / ("present" if had_recipe else "absent")
         state_dir = case_root / "state"
         backup_dir = case_root / "backup"
         app_home = case_root / "app"
@@ -167,9 +167,9 @@ restore_queue_state
         with sqlite3.connect(queue_path) as database:
             database.execute("CREATE TABLE marker (value TEXT)")
             database.execute("INSERT INTO marker VALUES ('before')")
-        template_path = state_dir / "generation-templates.json"
-        if had_template:
-            template_path.write_text("previous templates")
+        recipe_path = state_dir / "recipes.json"
+        if had_recipe:
+            recipe_path.write_text("previous recipes")
 
         subprocess.run(
             [
@@ -188,10 +188,10 @@ restore_queue_state
             assert database.execute("SELECT value FROM marker").fetchone() == (
                 "before",
             )
-        if had_template:
-            assert template_path.read_text() == "previous templates"
+        if had_recipe:
+            assert recipe_path.read_text() == "previous recipes"
         else:
-            assert not template_path.exists()
+            assert not recipe_path.exists()
 
 
 def test_generated_systemd_unit_has_one_restart_path():

@@ -6,7 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "krea2-studio-draft-v5";
+export const STUDIO_DRAFT_KEY = "krea2-studio-draft-v6";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -35,7 +35,7 @@ function isIdentityReference(value: unknown): boolean {
 function isDraft(value: unknown): value is GenerationDraft {
   if (
     typeof value !== "object" || value === null ||
-    !("templateId" in value) || typeof value.templateId !== "string" ||
+    !("recipeId" in value) || typeof value.recipeId !== "string" ||
     !("values" in value) || typeof value.values !== "object" ||
     value.values === null || Array.isArray(value.values)
   ) {

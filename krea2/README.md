@@ -888,14 +888,14 @@ The public CLI has generation, inspection, and profile-management forms:
 | `krea2pipe --config FILE` | Run the `source` or `theme` mode configured in TOML |
 | `krea2pipe --config FILE --prompt TEXT` | Generate `TEXT` once; configured source/theme queue settings are ignored |
 | `krea2pipe --config FILE --reset-status` | Clear completion state for the selected mode and exit |
-| `krea2pipe --generate-config [FILE]` | Write a complete documented TOML template and exit |
+| `krea2pipe --generate-config [FILE]` | Write a complete documented TOML recipe and exit |
 | `krea2pipe --list-profiles` | List packaged profiles and revisions |
 | `krea2pipe --show-profile NAME` | Inspect a packaged profile and its Identity Edit layer |
 | `krea2pipe --config FILE --show-effective-config` | Print the fully resolved TOML |
 | `krea2pipe --config FILE --apply-profile NAME` | Apply or switch to the latest named profile |
 | `krea2pipe --config FILE --upgrade-profile` | Upgrade the pinned profile revision |
 
-Generation always requires `--config FILE`; only template generation does not.
+Generation always requires `--config FILE`; only recipe generation does not.
 All model, sampling, resolution, stage, output, batch, queue, and logging
 settings live in TOML. Configuration switches such as `--source`, `--theme`,
 `--batch-size`, and `--device` are intentionally not accepted by the CLI.
@@ -1138,7 +1138,7 @@ catalog root, so probe images never appear in Gallery or Label.
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
 | `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
-| `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `generation-templates.json`. |
+| `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `recipes.json`. |
 
 There is intentionally no authentication or TLS. Loopback-only binding is
 therefore mandatory; use operating-system access controls or an authenticated
@@ -1152,8 +1152,9 @@ including advanced generation overrides, live worker progress, durable recent
 jobs, generation metadata, downloads, guarded image deletion, and a Label view
 for building the anatomy defect set described above. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
-have applied, so the form shows real numbers instead of "Default" placeholders,
-and a reset link restores the published defaults after an edit. The workspace
+have applied, so the form shows real numbers instead of "Default" placeholders.
+Recipe-aware discard actions restore the selected recipe, while temporary
+settings can be discarded back to the active default. The workspace
 organizes its right-side inspector as Framing & upscale, Model, Sampling,
 Style, Image, Character, Human controls, Negative prompt, and Delivery &
 safety. Base steps and CFG are part of Sampling, while negative text and its
@@ -1242,12 +1243,12 @@ uses a flat, paper-and-graphite workspace with a deep-green accent, shared
 with Gallery and Label in both light and dark themes. The workspace starts
 with its recipe controls, without promotional headings or introductory copy.
 On a desktop, the prompt canvas and configuration inspector scroll
-independently. **Generate** sits directly below the prompt editor, alongside
-**Reset settings** after an edit, leaving the inspector the full height below
-the recipe bar. Narrow viewports use a single document flow: prompt, Generate,
-then configuration, without a floating action bar. Short desktop windows keep
-both columns and allow the page to scroll when needed. Text editors use a
-single border that changes color on focus, without an additional outline.
+independently. **Describe image** and **Generate** sit directly below the prompt
+editor; image description opens as a focused dialog instead of expanding the
+canvas. Narrow viewports use a single document flow: prompt, actions, then
+configuration, without a floating action bar. Short desktop windows keep both
+columns and allow the page to scroll when needed. Text editors use a single
+border that changes color on focus, without an additional outline.
 Size is chosen as a framing rather
 than as pixels: a **Framing** dropdown lists every aspect ratio the service
 publishes without exposing its internal base dimensions. Each entry leads with
@@ -1315,14 +1316,24 @@ stretched it to the full height of the gallery.
 
 The Studio treats reusable generation setups as **recipes**, not as another
 advanced-settings subsection. A compact recipe bar spans the prompt canvas and
-settings inspector: selecting one restores its prompt, framing, step count,
-checkpoint, LoRA stack, guidance, sampler, scheduler, anatomy review, and job
-output folder. **Save as** replaces the recipe toolbar with an inline name
-field; description is available on demand, Enter saves, and Escape cancels
-without changing the canvas. Failed saves keep the entered name and description.
-Saving or cancelling returns focus to **Save as**.
-**Update** appears only after a selected saved recipe has changed; delete and
-**Set as default** use inline confirmation rather than surprise actions. The
+settings inspector: selecting one restores framing, step count, checkpoint,
+LoRA stack and trigger choices, guidance, sampler, scheduler, anatomy review,
+enhancement, and output settings. The positive prompt remains independent on
+the canvas, never marks a recipe as modified, is never saved in a recipe, and
+survives recipe switches. The negative prompt remains recipe data because it is
+part of negative-guidance sampling. Recipe save buttons appear only when
+settings require a decision. Editable recipes expose **Discard changes** and
+**Save changes**; modified Original and temporary settings expose **Save as new
+recipe** instead. Clean recipes show no save action. Low-frequency duplication,
+default selection, and deletion live in a compact More menu. Naming or
+duplicating opens a focused dialog with name and optional description; failed
+saves retain both fields for correction. Choosing another recipe while settings
+are modified opens a blocking dialog with Save and switch, Discard and switch,
+and Cancel; Original and temporary settings can be named and saved as a copy
+without leaving that dialog. Delete and **Set as default** use focused
+confirmation dialogs rather than surprise actions or expanding the recipe bar.
+Deleting preserves the current canvas settings as temporary work unless they
+exactly match another saved recipe. The
 built-in **Original** recipe is an immutable recovery point seeded during first
 initialization: it cannot be updated, renamed, or deleted. Setting another saved
 recipe as default changes only the persisted default pointer, so Original and
@@ -1332,10 +1343,12 @@ restarting the service. TOML retains operational settings and the stable
 internal `default-recipe-id` used to identify Original; source paths, state,
 device/API settings, and source/theme output layout never become recipe data.
 Recipes and the active default pointer live in
-`state-dir/generation-templates.json`, written via a sibling temporary file,
+`state-dir/recipes.json`, written via a sibling temporary file,
 because they are user data rather than service topology.
-Version 3 stores migrate atomically: their former Default record becomes
-Original and remains selected until the user chooses another default.
+The recipe store and `/v1/recipes` contract use Recipe terminology
+consistently. Development upgrades may replace this non-queue state rather than
+carrying compatibility aliases or migrations; durable submitted-job queues keep
+their independent migration guarantees.
 
 Gallery and Label start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
@@ -1545,11 +1558,11 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
 | `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
-| `PUT /v1/defaults` | Select a saved `template_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
-| `GET /v1/templates` | List recipes plus the active `default_recipe_id` and immutable `original_recipe_id` under the state directory |
-| `POST /v1/templates` | Save a named recipe containing an optional prompt and a complete validated generation setup |
-| `PUT /v1/templates/{id}` | Replace a saved recipe while retaining its stable id and creation timestamp; Original is immutable |
-| `DELETE /v1/templates/{id}` | Delete a named recipe that is neither Original nor the active default |
+| `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
+| `GET /v1/recipes` | List prompt-free recipes plus the active `default_recipe_id` and immutable `original_recipe_id` under the state directory |
+| `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
+| `PUT /v1/recipes/{id}` | Replace a saved recipe while retaining its stable id and creation timestamp; Original is immutable |
+| `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |

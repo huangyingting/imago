@@ -20,7 +20,7 @@ describe("Studio draft storage", () => {
     const trigger =
       "windowspy, spy shot, a woman undressing, window frame, at night/day";
     const draft = {
-      templateId: "saved-recipe",
+      recipeId: "saved-recipe",
       values: {
         prompt: "A quiet street",
         negativePrompt: "",
@@ -43,8 +43,8 @@ describe("Studio draft storage", () => {
 
   it.each([
     "not json",
-    JSON.stringify({ templateId: "", values: { loras: [{ name: "x", strength: "bad" }] } }),
-    JSON.stringify({ templateId: "", values: { negativePrompt: null } }),
+    JSON.stringify({ recipeId: "", values: { loras: [{ name: "x", strength: "bad" }] } }),
+    JSON.stringify({ recipeId: "", values: { negativePrompt: null } }),
   ])("reports an unreadable saved draft rather than crashing: %s", (stored) => {
     window.sessionStorage.setItem(STUDIO_DRAFT_KEY, stored);
     const notify = vi.fn();
@@ -60,7 +60,7 @@ describe("Studio draft storage", () => {
     });
     const notify = vi.fn();
     const harness = renderHook(() => useStudioDraft(notify));
-    const draft = { templateId: "", values: { negativePrompt: "blur" } };
+    const draft = { recipeId: "", values: { negativePrompt: "blur" } };
     act(() => harness.current.saveDraft(draft));
     act(() => vi.advanceTimersByTime(STUDIO_DRAFT_DELAY_MS));
     act(() => harness.current.saveDraft(draft));
@@ -84,7 +84,7 @@ describe("Studio draft storage", () => {
     rendered.mockClear();
     for (let index = 0; index < 20; index++) {
       act(() => harness.current.saveDraft({
-        templateId: "recipe", values: { prompt: `edit ${index}`, cfg: "" },
+        recipeId: "recipe", values: { prompt: `edit ${index}`, cfg: "" },
       }));
       expect(harness.current.draft?.values.prompt).toBe(`edit ${index}`);
       act(() => vi.advanceTimersByTime(10));
@@ -94,7 +94,7 @@ describe("Studio draft storage", () => {
     act(() => vi.advanceTimersByTime(STUDIO_DRAFT_DELAY_MS));
     expect(write).toHaveBeenCalledTimes(1);
     expect(JSON.parse(write.mock.calls[0][1])).toEqual({
-      templateId: "recipe", values: { prompt: "edit 19", cfg: "" },
+      recipeId: "recipe", values: { prompt: "edit 19", cfg: "" },
     });
     harness.unmount();
     expect(write).toHaveBeenCalledTimes(1);
@@ -103,7 +103,7 @@ describe("Studio draft storage", () => {
   it.each(["pagehide", "navigation", "unmount"])("flushes the latest edit on %s", (event) => {
     const write = vi.spyOn(Storage.prototype, "setItem");
     const harness = renderHook(() => useStudioDraft(vi.fn()));
-    const draft = { templateId: "recipe", values: { prompt: "last edit" } };
+    const draft = { recipeId: "recipe", values: { prompt: "last edit" } };
     act(() => harness.current.saveDraft(draft));
     expect(write).not.toHaveBeenCalled();
     if (event === "unmount") harness.unmount();

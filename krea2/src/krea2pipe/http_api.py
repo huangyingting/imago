@@ -75,12 +75,12 @@ from .loaders import (
 from .metadata import manifest_from_image, read_generation_manifest
 from .profiles import enhancement_preset_options, get_base_profile
 from .resolution import aspect_ratio_presets, resolve_dimensions
-from .templates import (
-    GenerationTemplate,
-    GenerationTemplateStore,
-    InvalidTemplateRequest,
-    ProtectedTemplateError,
-    TemplateNotFoundError,
+from .recipes import (
+    Recipe,
+    RecipeStore,
+    InvalidRecipeRequest,
+    ProtectedRecipeError,
+    RecipeNotFoundError,
 )
 from .validation import identity_edit_models_available
 
@@ -1665,7 +1665,7 @@ class HttpApiServer:
         favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
         backfill_thumbnails: bool = True,
-        templates: GenerationTemplateStore | None = None,
+        recipes: RecipeStore | None = None,
         config_path: str | os.PathLike | None = None,
         config_valid: dict[str, str] | None = None,
         identity_references: IdentityReferenceStore | None = None,
@@ -1697,7 +1697,7 @@ class HttpApiServer:
                 else None
             )
         )
-        self.templates = templates or GenerationTemplateStore(
+        self.recipes = recipes or RecipeStore(
             catalog.thumbnail_root.parent,
             default_recipe_id=(
                 job_config.default_recipe_id
@@ -1715,11 +1715,11 @@ class HttpApiServer:
         self._defaults_lock = threading.RLock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
-            self.templates.initialize(
+            self.recipes.initialize(
                 self.job_config,
                 self.job_config.default_recipe_id,
             )
-            resolved = self.templates.resolve_default(
+            resolved = self.recipes.resolve_default(
                 self.job_config,
                 prompt=self.job_config.prompt,
             )
@@ -1827,59 +1827,55 @@ class HttpApiServer:
         value: object,
     ) -> dict[str, Any]:
         if self.job_config is None:
-            raise InvalidTemplateRequest(
+            raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
             )
         if not isinstance(value, dict):
-            raise InvalidTemplateRequest("request body must be a JSON object")
-        unknown = set(value) - {"template_id"}
+            raise InvalidRecipeRequest("request body must be a JSON object")
+        unknown = set(value) - {"recipe_id"}
         if unknown:
-            raise InvalidTemplateRequest(
+            raise InvalidRecipeRequest(
                 f"unknown defaults field: {sorted(unknown)[0]}"
             )
-        if "template_id" not in value:
-            raise InvalidTemplateRequest("default selection is missing template_id")
+        if "recipe_id" not in value:
+            raise InvalidRecipeRequest("default selection is missing recipe_id")
         with self._defaults_lock:
-            template = self.templates.select_default(
-                value["template_id"],
+            self.recipes.select_default(
+                value["recipe_id"],
                 self.job_config,
             )
-            resolved = self.templates.resolve_default(
-                self.job_config,
-                prompt=template.prompt,
-            )
+            resolved = self.recipes.resolve_default(self.job_config)
             self._replace_live_generation_config(resolved)
             return self._generation_defaults_payload()
 
-    def _update_generation_template(
+    def _update_generation_recipe(
         self,
-        template_id: str,
+        recipe_id: str,
         value: object,
-    ) -> GenerationTemplate:
+    ) -> Recipe:
         if (
-            template_id == self.templates.default_recipe_id
+            recipe_id == self.recipes.default_recipe_id
             and self.job_config is None
         ):
-            raise InvalidTemplateRequest(
+            raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
             )
         with self._defaults_lock:
-            template = self.templates.update(template_id, value)
-            if template_id == self.templates.default_recipe_id:
-                resolved = self.templates.resolve_default(
+            recipe = self.recipes.update(recipe_id, value)
+            if recipe_id == self.recipes.default_recipe_id:
+                resolved = self.recipes.resolve_default(
                     self.job_config,
-                    prompt=template.prompt,
                     validate_resources=True,
                 )
                 self._replace_live_generation_config(resolved)
-            return template
+            return recipe
 
     def _replace_live_generation_config(
         self,
         resolved: WorkflowConfig,
     ) -> None:
         if self.job_config is None:
-            raise InvalidTemplateRequest(
+            raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
             )
         for name in (
@@ -1932,18 +1928,18 @@ class HttpApiServer:
 
     def _generation_defaults_payload(self) -> dict[str, Any]:
         if self.job_config is None:
-            raise InvalidTemplateRequest(
+            raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
             )
-        default = self.templates.get_default()
-        output = self.templates.default_output()
+        default = self.recipes.get_default()
+        output = self.recipes.default_output()
         output["root"] = str(
             Path(self.job_config.job_output_dir).expanduser().resolve()
         )
         payload = {
-            "default_recipe_id": self.templates.default_recipe_id,
-            "original_recipe_id": self.templates.original_recipe_id,
-            "prompt": default.prompt,
+            "default_recipe_id": self.recipes.default_recipe_id,
+            "original_recipe_id": self.recipes.original_recipe_id,
+            "prompt": self.job_config.prompt or "",
             "params": deepcopy(default.settings["params"]),
             "output": output,
             "options": _composer_options(self.job_config),
@@ -1979,7 +1975,7 @@ class HttpApiServer:
         favorites = self.favorites
         runtime = self.status
         events = self.events
-        templates = self.templates
+        recipes = self.recipes
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
         deployment_marker = self.deployment_marker
@@ -2420,12 +2416,12 @@ class HttpApiServer:
                             payload = api._generation_defaults_payload()
                         self._json(HTTPStatus.OK, payload)
                         return
-                    if target.path == "/v1/templates":
+                    if target.path == "/v1/recipes":
                         if target.query:
                             raise InvalidImageRequest(
-                                "templates does not accept query parameters"
+                                "recipes does not accept query parameters"
                             )
-                        self._json(HTTPStatus.OK, templates.as_json())
+                        self._json(HTTPStatus.OK, recipes.as_json())
                         return
                     if target.path == "/v1/identity-references":
                         if identity_references is None:
@@ -2957,31 +2953,31 @@ class HttpApiServer:
                 parts = [part for part in target.path.split("/") if part]
                 if (
                     len(parts) == 3
-                    and parts[:2] == ["v1", "templates"]
+                    and parts[:2] == ["v1", "recipes"]
                     and not target.query
                 ):
                     try:
-                        templates.delete(parts[2])
-                    except ProtectedTemplateError as exc:
+                        recipes.delete(parts[2])
+                    except ProtectedRecipeError as exc:
                         self._error(
                             HTTPStatus.CONFLICT,
-                            "protected_template",
+                            "protected_recipe",
                             str(exc),
                         )
                         return
-                    except TemplateNotFoundError:
+                    except RecipeNotFoundError:
                         self._error(
                             HTTPStatus.NOT_FOUND,
-                            "template_not_found",
-                            "generation template not found",
+                            "recipe_not_found",
+                            "recipe not found",
                         )
                         return
                     except OSError:
-                        logger.exception("template deletion failed")
+                        logger.exception("recipe deletion failed")
                         self._error(
                             HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "template_store_error",
-                            "generation templates are unavailable",
+                            "recipe_store_error",
+                            "recipes are unavailable",
                         )
                         return
                     self._headers(
@@ -3062,7 +3058,7 @@ class HttpApiServer:
                 is_labels = target.path == "/v1/labels" and labels is not None
                 is_bulk_delete = target.path == "/v1/images/delete"
                 is_archive = target.path == "/v1/images/archive"
-                is_templates = target.path == "/v1/templates"
+                is_recipes = target.path == "/v1/recipes"
                 is_description = (
                     target.path == "/v1/images/describe"
                     and image_describer is not None
@@ -3078,7 +3074,7 @@ class HttpApiServer:
                     or is_identity_reference
                     or is_bulk_delete
                     or is_archive
-                    or is_templates
+                    or is_recipes
                 ):
                     self._method_not_allowed()
                     return
@@ -3247,27 +3243,27 @@ class HttpApiServer:
                 if is_archive:
                     self._archive_images(payload)
                     return
-                if is_templates:
+                if is_recipes:
                     try:
-                        template = templates.create(payload)
-                    except InvalidTemplateRequest as exc:
+                        recipe = recipes.create(payload)
+                    except InvalidRecipeRequest as exc:
                         self._error(
                             HTTPStatus.BAD_REQUEST,
-                            "invalid_template",
+                            "invalid_recipe",
                             str(exc),
                         )
                         return
                     except OSError:
-                        logger.exception("template creation failed")
+                        logger.exception("recipe creation failed")
                         self._error(
                             HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "template_store_error",
-                            "generation templates are unavailable",
+                            "recipe_store_error",
+                            "recipes are unavailable",
                         )
                         return
                     self._json(
                         HTTPStatus.CREATED,
-                        {"template": template.as_json()},
+                        {"recipe": recipe.as_json()},
                     )
                     return
                 if is_labels:
@@ -3340,7 +3336,7 @@ class HttpApiServer:
                     # share one lock, so a job sees one complete recipe.
                     with api._defaults_lock:
                         default_output = (
-                            templates.default_output()
+                            recipes.default_output()
                             if job_config is not None
                             else None
                         )
@@ -3397,11 +3393,11 @@ class HttpApiServer:
                     self._set_favorite(parts[2], True)
                     return
                 is_defaults = target.path == "/v1/defaults"
-                is_template = (
+                is_recipe = (
                     len(parts) == 3
-                    and parts[:2] == ["v1", "templates"]
+                    and parts[:2] == ["v1", "recipes"]
                 )
-                if not (is_defaults or is_template):
+                if not (is_defaults or is_recipe):
                     self._method_not_allowed()
                     return
                 if target.query:
@@ -3474,26 +3470,26 @@ class HttpApiServer:
                             api._select_default_recipe(payload),
                         )
                         return
-                    template = api._update_generation_template(
+                    recipe = api._update_generation_recipe(
                         parts[2],
                         payload,
                     )
-                except ProtectedTemplateError as exc:
+                except ProtectedRecipeError as exc:
                     self._error(
                         HTTPStatus.CONFLICT,
-                        "protected_template",
+                        "protected_recipe",
                         str(exc),
                     )
-                except TemplateNotFoundError:
+                except RecipeNotFoundError:
                     self._error(
                         HTTPStatus.NOT_FOUND,
-                        "template_not_found",
-                        "generation template not found",
+                        "recipe_not_found",
+                        "recipe not found",
                     )
-                except InvalidTemplateRequest as exc:
+                except InvalidRecipeRequest as exc:
                     self._error(
                         HTTPStatus.BAD_REQUEST,
-                        "invalid_template",
+                        "invalid_recipe",
                         str(exc),
                     )
                 except (OSError, ValueError, SystemExit) as exc:
@@ -3506,7 +3502,7 @@ class HttpApiServer:
                 else:
                     self._json(
                         HTTPStatus.OK,
-                        {"template": template.as_json()},
+                        {"recipe": recipe.as_json()},
                     )
 
             def _describe_catalog_image(
