@@ -1427,10 +1427,12 @@ their independent migration guarantees.
 
 Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
-and filters. Compare gives the result matrix the full workspace; its target,
-base model, Quick/Standard/Deep choices, advanced settings, and run history live
-in one focused planning dialog. Result annotations use a compact caption below
-each image rather than covering evaluation pixels.
+and filters. Compare keeps target, base model, Quick/Standard/Deep choices,
+advanced settings, and run history in a collapsible left sidebar. New and
+recent work share that sidebar through tabs, while the result surface uses four
+edge-to-edge images per desktop row. Result annotations use a compact caption
+below each image rather than covering evaluation pixels; selecting an image
+opens a focused, full-size preview dialog.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing

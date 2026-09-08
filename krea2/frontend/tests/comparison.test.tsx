@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 
 import { api } from "../src/lib/api";
 import type {
@@ -267,7 +268,16 @@ function setNativeValue(node: HTMLInputElement, value: string) {
 
 async function openControls(harness: RenderHarness, text = "New comparison") {
   await harness.act(async () => {
-    button(harness, text)?.click();
+    harness.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open comparison sidebar"]',
+    )?.click();
+  });
+  await harness.act(async () => {
+    [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '[role="tab"]',
+      ),
+    ].find((item) => item.textContent?.includes(text))?.click();
   });
 }
 
@@ -286,19 +296,26 @@ describe("CompareView", () => {
 
     const harness = await mount();
 
-    expect(harness.container.querySelector(".comparison__rail")).toBeNull();
-    await openControls(harness);
-    expect(document.querySelector(".comparison-control-modal")).not.toBeNull();
-    expect(document.querySelector("#comparison-base-model")?.textContent)
+    expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(harness.container.querySelector("#comparison-base-model")?.textContent)
       .toContain("base.safetensors");
-    expect(document.querySelector("#comparison-target-lora")?.textContent)
+    expect(harness.container.querySelector("#comparison-target-lora")?.textContent)
       .toContain("IU");
     expect(previewComparison).toHaveBeenCalled();
     expect(button(harness, "Queue comparison")?.disabled).toBe(false);
     expect(
-      document.querySelector<HTMLDetailsElement>(".comparison-advanced")
+      harness.container.querySelector<HTMLDetailsElement>(".comparison-advanced")
         ?.open,
     ).toBe(false);
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Close comparison sidebar"]',
+      )?.click();
+    });
+    expect(harness.container.querySelector(".comparison-sidebar")).toBeNull();
+    await openControls(harness);
+    expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
     expect(harness.container.textContent).toContain(
       "A controlled comparison starts here",
     );
@@ -536,6 +553,88 @@ describe("CompareView", () => {
       expect.any(AbortSignal),
     );
     expect(harness.container.textContent).toContain("Focused comparison");
+    expect(harness.container.querySelector(".comparison-sidebar")).toBeNull();
+    harness.unmount();
+  });
+
+  it("closes an old image preview when external focus changes runs", async () => {
+    const imageRun: ComparisonRun = {
+      ...run,
+      progress: {
+        state: "succeeded",
+        completed: 2,
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+      },
+      cases: [
+        {
+          ...run.cases[0],
+          variants: run.cases[0].variants.map((variant, index) => ({
+            ...variant,
+            state: "succeeded",
+            image: {
+              id: `focus-image-${index}`,
+              revision: `focus-revision-${index}`,
+              origin: "job",
+              path: `comparisons/${run.id}/${variant.id}/result.webp`,
+              width: 1024,
+              height: 1024,
+              format: "webp",
+              size: 4096,
+              modified_at: "2026-01-01T00:01:00Z",
+              urls: {
+                image: `/v1/images/focus-image-${index}/file`,
+                thumbnail: `/v1/images/focus-image-${index}/thumbnail`,
+                generation_data: `/v1/images/focus-image-${index}/generation-data`,
+              },
+            },
+          })),
+        },
+      ],
+    };
+    const nextRun = {
+      ...imageRun,
+      id: "fedcba9876543210fedcba9876543210",
+      name: "Next comparison",
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...imageRun, case_count: 1, job_count: 2 }],
+    });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    vi.spyOn(api, "comparison").mockImplementation(
+      async (id) => ({ run: id === nextRun.id ? nextRun : imageRun }),
+    );
+    let updateFocus = (_focus: ComparisonFocus) => {};
+    function FocusProbe() {
+      const [focus, setFocus] = useState<ComparisonFocus | undefined>();
+      updateFocus = setFocus;
+      return <CompareView onNotify={vi.fn()} focus={focus} />;
+    }
+    const harness = render(<FocusProbe />);
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        ".comparison-grid__image",
+      )?.click();
+    });
+    expect(document.querySelector(".comparison-image-dialog")).not.toBeNull();
+
+    await harness.act(async () => {
+      updateFocus({ runId: nextRun.id, token: 2 });
+      await Promise.resolve();
+    });
+
+    expect(document.querySelector(".comparison-image-dialog")).toBeNull();
+    expect(harness.container.textContent).toContain("Next comparison");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Open comparison sidebar",
+    );
     harness.unmount();
   });
 
@@ -594,11 +693,15 @@ describe("CompareView", () => {
       await Promise.resolve();
     });
 
-    const result = harness.container.querySelector<HTMLAnchorElement>(
+    const result = harness.container.querySelector<HTMLButtonElement>(
       ".comparison-grid__image",
     );
-    expect(result?.getAttribute("href")).toBe("/v1/images/image-0/file");
     expect(result?.querySelector("img")?.getAttribute("alt")).toBe("Baseline");
+    expect(
+      harness.container.querySelector(".comparison-grid")?.getAttribute(
+        "data-columns",
+      ),
+    ).toBe("4");
     expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
     const cell = harness.container.querySelector(".comparison-grid__cell");
     expect(cell?.children[0]?.classList.contains("comparison-grid__image")).toBe(true);
@@ -607,11 +710,32 @@ describe("CompareView", () => {
       "Only the target changes",
     );
 
-    await openControls(harness);
+    await harness.act(async () => {
+      result?.click();
+    });
+    const imageDialog = document.querySelector(".comparison-image-dialog");
+    expect(imageDialog).not.toBeNull();
+    expect(
+      imageDialog?.querySelector<HTMLImageElement>(
+        ".comparison-image-dialog__stage img",
+      )?.getAttribute("src"),
+    ).toBe("/v1/images/image-0/file");
+    await harness.act(async () => {
+      document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Close image detail"]',
+      )?.click();
+    });
+
+    await openControls(harness, "Recent runs");
     await harness.act(async () => {
       button(harness, completedRun.name)?.click();
+      await Promise.resolve();
     });
     expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
+    expect(harness.container.querySelector(".comparison-sidebar")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Open comparison sidebar",
+    );
     harness.unmount();
   });
 
@@ -657,7 +781,11 @@ describe("CompareView", () => {
 
     expect(rename).toHaveBeenCalledWith(completedRun.id, "Identity reference");
     expect(harness.container.textContent).toContain("Identity reference");
-    expect(harness.container.querySelector(".comparison__rail")).toBeNull();
+    expect(
+      harness.container.querySelector(".comparison-grid")?.getAttribute(
+        "data-columns",
+      ),
+    ).toBe("4");
 
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>(
@@ -667,8 +795,12 @@ describe("CompareView", () => {
     await harness.act(async () => {
       button(harness, "Use settings for new comparison")?.click();
     });
-    expect(document.querySelector(".comparison-control-modal")).not.toBeNull();
-    expect(document.querySelector("#comparison-target-lora")?.textContent)
+    expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
+    expect(
+      harness.container.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
+    ).toContain("New comparison");
+    expect(harness.container.querySelector("#comparison-target-lora")?.textContent)
       .toContain("IU");
     harness.unmount();
   });
