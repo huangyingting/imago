@@ -3833,32 +3833,6 @@ textarea {
   position: relative;
 }
 
-.gallery-head-update {
-  position: fixed;
-  z-index: 70;
-  top: calc(var(--topbar-h) + 10px);
-  left: 50%;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-
-.gallery-head-update button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 12px;
-  background: var(--accent-grad);
-  border: 1px solid var(--accent-line);
-  border-radius: 999px;
-  box-shadow: var(--shadow-pop);
-  color: #fff;
-  font-family: var(--font-sans);
-  font-size: var(--step-1);
-  font-weight: 650;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
 .gallery-search {
   display: flex;
   align-items: center;
