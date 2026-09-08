@@ -894,9 +894,44 @@ describe("CompareView", () => {
         "img",
       )?.getAttribute("src"),
     ).toBe("/v1/images/image-0/file");
-    expect(imageDialog?.querySelector("header")).toBeNull();
-    expect(imageDialog?.querySelector("footer")).toBeNull();
-    expect(imageDialog?.querySelectorAll("button")).toHaveLength(1);
+    expect(imageDialog?.querySelector("h2")?.textContent).toBe("Baseline");
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__meta")
+        ?.textContent,
+    ).toContain("euler/beta");
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__prompt")
+        ?.textContent,
+    ).toContain(scenario.prompt);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__info img"),
+    ).toBeNull();
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__info")
+        ?.contains(imageDialog.querySelector(".comparison-image-viewer__close")!),
+    ).toBe(true);
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(3);
+    expect(
+      imageDialog?.querySelector<HTMLButtonElement>(
+        '[aria-label="Previous image"]',
+      )?.disabled,
+    ).toBe(true);
+    await harness.act(async () => {
+      imageDialog?.querySelector<HTMLButtonElement>(
+        '[aria-label="Next image"]',
+      )?.click();
+    });
+    expect(
+      imageDialog?.querySelector<HTMLImageElement>("img")?.getAttribute("src"),
+    ).toBe("/v1/images/image-1/file");
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+      );
+    });
+    expect(
+      imageDialog?.querySelector<HTMLImageElement>("img")?.getAttribute("src"),
+    ).toBe("/v1/images/image-0/file");
     await harness.act(async () => {
       document.querySelector<HTMLButtonElement>(
         'button[aria-label="Close image detail"]',
