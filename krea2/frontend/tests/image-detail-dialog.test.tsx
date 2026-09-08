@@ -122,10 +122,18 @@ describe("Image detail dialog", () => {
     const settingsPanel = overlay().querySelector<HTMLDetailsElement>(
       ".image-detail__metadata",
     );
+    const rawPanel = overlay().querySelector<HTMLDetailsElement>(
+      ".raw-metadata",
+    );
     expect(settingsPanel).not.toBeNull();
     expect(promptPanel).not.toBeNull();
+    expect(rawPanel).not.toBeNull();
     expect(
       settingsPanel!.compareDocumentPosition(promptPanel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      promptPanel!.compareDocumentPosition(rawPanel!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(promptPanel?.open).toBe(true);
@@ -243,9 +251,11 @@ describe("Image detail dialog", () => {
     expect(settings).not.toBeNull();
     expect(settings?.open).toBe(false);
     expect(settings?.querySelector(".metadata-grid")).not.toBeNull();
-    expect(
-      settings?.querySelector(".raw-metadata"),
-    ).not.toBeNull();
+    expect(settings?.querySelector(".raw-metadata")).toBeNull();
+    const raw = overlay().querySelector<HTMLDetailsElement>(".raw-metadata");
+    expect(raw).not.toBeNull();
+    expect(raw?.open).toBe(false);
+    expect(raw?.parentElement?.classList).toContain("image-detail__scroll");
     harness.unmount();
   });
 
