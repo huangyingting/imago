@@ -4276,10 +4276,8 @@ textarea {
 .image-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, 340px);
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-areas:
-    "alert alert"
-    "stage info";
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "stage info";
   width: 100vw;
   height: 100dvh;
   background: var(--surface);
@@ -4876,47 +4874,58 @@ textarea {
   word-break: break-word;
 }
 
-/* Anchored under the header rather than inside the scrolling side panel, so
-   the prompt is always visible from wherever the Delete button was pressed. */
-.delete-confirmation {
-  grid-area: alert;
-  display: flex;
+.image-delete-modal {
+  width: min(440px, 100%);
+}
+
+.image-delete-dialog {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+}
+
+.image-delete-dialog__message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 11px;
-  padding: 11px 15px;
+  gap: 12px;
+}
+
+.image-delete-dialog__icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 50%;
   background: var(--hot-soft);
-  border-bottom: 1px solid color-mix(in srgb, var(--hot) 40%, transparent);
   color: var(--hot);
 }
 
-.delete-confirmation > div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.delete-confirmation p {
+.image-delete-dialog__message p {
   color: var(--ink-soft);
   font-size: var(--step-2);
+  line-height: 1.55;
 }
 
-.delete-confirmation__actions {
+.image-delete-dialog__actions {
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
-  flex: none;
   flex-wrap: wrap;
 }
 
-@media (max-width: 620px) {
-  .delete-confirmation {
-    align-items: flex-start;
-    flex-wrap: wrap;
+@media (max-width: 430px) {
+  .image-delete-dialog {
+    padding: 15px;
   }
 
-  .delete-confirmation__actions {
-    flex: 1;
-    justify-content: flex-end;
+  .image-delete-dialog__actions {
+    grid-template-columns: minmax(0, 1fr);
+    display: grid;
+  }
+
+  .image-delete-dialog__actions .button {
+    width: 100%;
   }
 }
 
@@ -5315,11 +5324,9 @@ textarea {
   .image-detail {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows:
-      auto
       minmax(0, 1fr)
       clamp(250px, 40dvh, 360px);
     grid-template-areas:
-      "alert"
       "stage"
       "info";
   }

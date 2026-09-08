@@ -250,7 +250,7 @@ describe("GalleryView focus", () => {
     });
     await harness.act(async () => {
       overlay().querySelector<HTMLButtonElement>(
-          ".delete-confirmation .button--danger",
+          ".image-delete-dialog .button--danger",
         )
         ?.click();
       await Promise.resolve();
