@@ -68,7 +68,12 @@ describe("comparison viewer layout", () => {
     expect(triggerRule).not.toContain("position: absolute");
     expect(detailsRule).toContain("inset: 0");
     expect(detailsRule).toContain("overflow: hidden");
-    expect(detailsRule).toContain("border-radius: 12px");
+    expect(detailsRule).toContain("place-content: center");
+    expect(detailsRule).toContain("justify-items: center");
+    expect(detailsRule).toContain("text-align: center");
+    expect(detailsRule).toContain("border: 0");
+    expect(detailsRule).toContain("border-radius: 0");
+    expect(detailsRule).toContain("transparent");
     expect(promptRule).toContain("text-overflow: ellipsis");
     expect(promptRule).toContain("-webkit-line-clamp: 7");
   });
