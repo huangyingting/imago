@@ -281,6 +281,8 @@ const ResultGrid = memo(function ResultGrid({
   ) => void;
 }) {
   const { locale, t } = useI18n();
+  const [openDetails, setOpenDetails] = useState<string | null>(null);
+  useEffect(() => setOpenDetails(null), [run.id]);
 
   return (
     <div className="comparison-grid-scroll">
@@ -292,50 +294,124 @@ const ResultGrid = memo(function ResultGrid({
               data-state={variant.state}
               key={`${item.id}:${variant.id}`}
             >
-              {variant.image ? (
-                <button
-                  type="button"
-                  className="comparison-grid__image"
-                  onClick={() =>
-                    onOpen(variant, item, caseIndex, variantIndex)
-                  }
-                  aria-label={t("Open {label} result", {
-                    label: variant.label,
-                  })}
-                >
-                  <img
-                    src={thumbnailUrl(
-                      variant.image,
-                      GRID_THUMBNAIL_SIDES[1],
+              <div className="comparison-grid__media">
+                {variant.image ? (
+                  <>
+                    <button
+                      type="button"
+                      className="comparison-grid__image"
+                      onClick={() =>
+                        onOpen(variant, item, caseIndex, variantIndex)
+                      }
+                      aria-label={t("Open {label} result", {
+                        label: variant.label,
+                      })}
+                    >
+                      <img
+                        src={thumbnailUrl(
+                          variant.image,
+                          GRID_THUMBNAIL_SIDES[1],
+                        )}
+                        srcSet={thumbnailSrcSet(variant.image)}
+                        sizes="(max-width: 420px) 100vw, (max-width: 720px) 50vw, 25vw"
+                        alt={variant.label}
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+                      />
+                    </button>
+                    <Tooltip
+                      label={
+                        openDetails === `${item.id}:${variant.id}`
+                          ? t("Hide {label} details", {
+                              label: variant.label,
+                            })
+                          : t("Show {label} details", {
+                              label: variant.label,
+                            })
+                      }
+                      placement="left"
+                    >
+                      <button
+                        type="button"
+                        className="comparison-grid__info-toggle"
+                        aria-label={
+                          openDetails === `${item.id}:${variant.id}`
+                            ? t("Hide {label} details", {
+                                label: variant.label,
+                              })
+                            : t("Show {label} details", {
+                                label: variant.label,
+                              })
+                        }
+                        aria-expanded={
+                          openDetails === `${item.id}:${variant.id}`
+                        }
+                        aria-controls={`comparison-details-${caseIndex}-${variantIndex}`}
+                        onClick={() =>
+                          setOpenDetails((current) =>
+                            current === `${item.id}:${variant.id}`
+                              ? null
+                              : `${item.id}:${variant.id}`
+                          )
+                        }
+                      >
+                        <Info size={14} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                    {openDetails === `${item.id}:${variant.id}` && (
+                      <div
+                        className="comparison-grid__details"
+                        id={`comparison-details-${caseIndex}-${variantIndex}`}
+                        role="region"
+                        aria-label={t("Show {label} details", {
+                          label: variant.label,
+                        })}
+                      >
+                        <strong>
+                          {String(caseIndex + 1).padStart(2, "0")}
+                          {" · "}
+                          {promptLabel(item.prompt, locale)}
+                        </strong>
+                        <div>
+                          {item.trigger && <span>{item.trigger}</span>}
+                          <span>
+                            {variantRoleLabel(
+                              run,
+                              variant,
+                              variantIndex,
+                              t,
+                            )}
+                          </span>
+                          <span>{item.sampler}/{item.scheduler}</span>
+                        </div>
+                        <p lang={item.prompt.language === "zh" ? "zh-CN" : "en"}>
+                          {item.prompt.prompt}
+                        </p>
+                      </div>
                     )}
-                    srcSet={thumbnailSrcSet(variant.image)}
-                    sizes="(max-width: 420px) 100vw, (max-width: 720px) 50vw, 25vw"
-                    alt={variant.label}
-                    loading="lazy"
-                    decoding="async"
-                    draggable={false}
-                  />
-                </button>
-              ) : (
-                <div
-                  className="comparison-grid__pending"
-                  data-state={variant.state}
-                >
-                  {variant.state === "failed" || variant.state === "missing" ? (
-                    <CircleAlert size={24} aria-hidden="true" />
-                  ) : variant.state === "running" ? (
-                    <LoaderCircle className="spin" size={24} aria-hidden="true" />
-                  ) : (
-                    <ImageIcon size={24} aria-hidden="true" />
-                  )}
-                  <span>
-                    {variant.job?.error
-                      || (variant.state === "queued"
-                        ? t("Waiting for a slot")
-                        : stateLabel(variant.state, t))}
-                  </span>
-                </div>
-              )}
+                  </>
+                ) : (
+                  <div
+                    className="comparison-grid__pending"
+                    data-state={variant.state}
+                  >
+                    {variant.state === "failed" || variant.state === "missing" ? (
+                      <CircleAlert size={24} aria-hidden="true" />
+                    ) : variant.state === "running" ? (
+                      <LoaderCircle className="spin" size={24} aria-hidden="true" />
+                    ) : (
+                      <ImageIcon size={24} aria-hidden="true" />
+                    )}
+                    <span>
+                      {variant.job?.error
+                        || (variant.state === "queued"
+                          ? t("Waiting for a slot")
+                          : stateLabel(variant.state, t))}
+                    </span>
+                  </div>
+                )}
+              </div>
 
               <figcaption className="comparison-grid__caption">
                 <div className="comparison-grid__variant">
@@ -347,36 +423,6 @@ const ResultGrid = memo(function ResultGrid({
                       {stateLabel(variant.state, t)}
                     </span>
                   )}
-                </div>
-                <div className="comparison-grid__explanation">
-                  <Tooltip
-                    label={promptLabel(item.prompt, locale)}
-                    placement="top"
-                  >
-                    <span
-                      className="comparison-grid__index"
-                      tabIndex={0}
-                    >
-                      {String(caseIndex + 1).padStart(2, "0")}
-                      {" · "}
-                      {promptLabel(item.prompt, locale)}
-                      {item.trigger ? ` · ${item.trigger}` : ""}
-                    </span>
-                  </Tooltip>
-                  <span>
-                    {variantRoleLabel(run, variant, variantIndex, t)}
-                    {" · "}
-                    {item.sampler}/{item.scheduler}
-                  </span>
-                  <details>
-                    <summary>{t("View prompt")}</summary>
-                    <p lang={item.prompt.language === "zh" ? "zh-CN" : "en"}>
-                      {item.prompt.prompt}
-                    </p>
-                    <small>
-                      {t("Fixed: effective prompt, seed, dimensions, steps and sampling")}
-                    </small>
-                  </details>
                 </div>
               </figcaption>
             </figure>
@@ -1369,120 +1415,148 @@ export function CompareView({
   const runLoading = selectedRunId !== null
     && displayedRun === null
     && loadError === null;
-
-  return (
-    <div className="comparison">
-      <h1 className="sr-only">{t("Compare")}</h1>
-      <header className="comparison__toolbar">
-        <div className="comparison__toolbar-leading">
-          <Tooltip
-            label={
+  const displayedTarget = displayedRun
+    ? displayedRun.kind === "model"
+      ? fileName(displayedRun.target_model ?? displayedRun.base_model)
+      : displayedRun.target_loras
+          .map((target) => targetLabel(target, locale))
+          .join(" + ")
+    : null;
+  const resultsToolbar = (
+    <header className="comparison__toolbar">
+      <div className="comparison__toolbar-leading">
+        <Tooltip
+          label={
+            sidebarOpen
+              ? t("Close comparison sidebar")
+              : t("Open comparison sidebar")
+          }
+          placement="right"
+        >
+          <button
+            type="button"
+            className="icon-button"
+            ref={sidebarToggleRef}
+            aria-label={
               sidebarOpen
                 ? t("Close comparison sidebar")
                 : t("Open comparison sidebar")
             }
-            placement="right"
+            aria-expanded={sidebarOpen}
+            aria-controls="comparison-sidebar"
+            onClick={() => setSidebarOpen((current) => !current)}
           >
-            <button
-              type="button"
-              className="icon-button"
-              ref={sidebarToggleRef}
-              aria-label={
-                sidebarOpen
-                  ? t("Close comparison sidebar")
-                  : t("Open comparison sidebar")
-              }
-              aria-expanded={sidebarOpen}
-              aria-controls="comparison-sidebar"
-              onClick={() => setSidebarOpen((current) => !current)}
+            {sidebarOpen ? (
+              <PanelLeftClose size={17} aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen size={17} aria-hidden="true" />
+            )}
+          </button>
+        </Tooltip>
+        <div className="comparison__current">
+          <strong>
+            {runLoading
+              ? t("Loading comparisons…")
+              : (displayedRun?.name ?? t("Compare"))}
+          </strong>
+          {displayedRun && (
+            <div
+              className="comparison__toolbar-summary"
+              aria-label={t("Comparison summary")}
             >
-              {sidebarOpen ? (
-                <PanelLeftClose size={17} aria-hidden="true" />
-              ) : (
-                <PanelLeftOpen size={17} aria-hidden="true" />
+              {displayedTarget && (
+                <span className="comparison__toolbar-target">
+                  {displayedTarget}
+                </span>
               )}
-            </button>
-          </Tooltip>
-          <div className="comparison__current">
-            <strong>
-              {runLoading
-                ? t("Loading comparisons…")
-                : (displayedRun?.name ?? t("Compare"))}
-            </strong>
-            {displayedRun && (
-              <small>
+              <span>
+                {protocolLabel(displayedRun.protocol ?? displayedRun.suite, t)}
+              </span>
+              <span>
+                {displayedRun.cases.length} {t("scenarios")}
+              </span>
+              <span>
+                {displayedRun.width} × {displayedRun.height}
+              </span>
+              <span>{displayedRun.steps} {t("steps")}</span>
+              <span data-state={displayedRun.progress.state}>
                 {displayedRun.progress.completed}/{displayedRun.progress.total}
                 {" · "}
                 {stateLabel(displayedRun.progress.state, t)}
-              </small>
-            )}
-          </div>
-        </div>
-        <div className="comparison__toolbar-actions">
-          {displayedRun && (
-            <div
-              className="comparison-run-menu"
-              ref={runMenuRef}
-              onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) {
-                  setRunMenuOpen(false);
-                }
-              }}
-            >
-              <Tooltip label={t("Manage comparison")} placement="bottom">
-                <button
-                  type="button"
-                  className="icon-button"
-                  ref={runMenuButtonRef}
-                  aria-label={t("Manage comparison")}
-                  aria-expanded={runMenuOpen}
-                  aria-controls="comparison-run-menu"
-                  onClick={() => setRunMenuOpen((current) => !current)}
-                >
-                  <Ellipsis size={17} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              {runMenuOpen && (
-                <div
-                  className="comparison-run-menu__popover"
-                  id="comparison-run-menu"
-                  role="menu"
-                >
-                  <button type="button" role="menuitem" onClick={openRenameRun}>
-                    <Pencil size={15} aria-hidden="true" />
-                    {t("Rename comparison")}
-                  </button>
-                  <button type="button" role="menuitem" onClick={useRunSettings}>
-                    <RotateCcw size={15} aria-hidden="true" />
-                    {t("Use settings for new comparison")}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="is-danger"
-                    disabled={
-                      displayedRun.progress.state === "queued"
-                      || displayedRun.progress.state === "running"
-                    }
-                    onClick={() => {
-                      setRunActionError(null);
-                      setRunMenuOpen(false);
-                      setRunAction("delete");
-                    }}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                    {displayedRun.progress.state === "queued"
-                      || displayedRun.progress.state === "running"
-                      ? t("Delete after completion")
-                      : t("Delete comparison")}
-                  </button>
-                </div>
-              )}
+              </span>
             </div>
           )}
         </div>
-      </header>
+      </div>
+      <div className="comparison__toolbar-actions">
+        {displayedRun && (
+          <div
+            className="comparison-run-menu"
+            ref={runMenuRef}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) {
+                setRunMenuOpen(false);
+              }
+            }}
+          >
+            <Tooltip label={t("Manage comparison")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                ref={runMenuButtonRef}
+                aria-label={t("Manage comparison")}
+                aria-expanded={runMenuOpen}
+                aria-controls="comparison-run-menu"
+                onClick={() => setRunMenuOpen((current) => !current)}
+              >
+                <Ellipsis size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            {runMenuOpen && (
+              <div
+                className="comparison-run-menu__popover"
+                id="comparison-run-menu"
+                role="menu"
+              >
+                <button type="button" role="menuitem" onClick={openRenameRun}>
+                  <Pencil size={15} aria-hidden="true" />
+                  {t("Rename comparison")}
+                </button>
+                <button type="button" role="menuitem" onClick={useRunSettings}>
+                  <RotateCcw size={15} aria-hidden="true" />
+                  {t("Use settings for new comparison")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="is-danger"
+                  disabled={
+                    displayedRun.progress.state === "queued"
+                    || displayedRun.progress.state === "running"
+                  }
+                  onClick={() => {
+                    setRunActionError(null);
+                    setRunMenuOpen(false);
+                    setRunAction("delete");
+                  }}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  {displayedRun.progress.state === "queued"
+                    || displayedRun.progress.state === "running"
+                    ? t("Delete after completion")
+                    : t("Delete comparison")}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+  );
 
+  return (
+    <div className="comparison">
+      <h1 className="sr-only">{t("Compare")}</h1>
       <div
         className="comparison__workspace"
         data-sidebar-open={sidebarOpen || undefined}
@@ -1494,31 +1568,45 @@ export function CompareView({
           data-scroll-region="sidebar"
           aria-label={t("Comparison controls")}
         >
-          <div
-            className="comparison-sidebar__tabs"
-            role="tablist"
-            aria-label={t("Comparison controls")}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidebarTab === "new"}
-              className={sidebarTab === "new" ? "is-active" : ""}
-              onClick={() => setSidebarTab("new")}
+          <header className="comparison-sidebar__head">
+            <div
+              className="comparison-sidebar__tabs"
+              role="tablist"
+              aria-label={t("Comparison controls")}
             >
-              {t("New comparison")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidebarTab === "recent"}
-              className={sidebarTab === "recent" ? "is-active" : ""}
-              onClick={() => setSidebarTab("recent")}
-            >
-              {t("Comparison history")}
-              {runs.length ? <span>{runs.length}</span> : null}
-            </button>
-          </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "new"}
+                className={sidebarTab === "new" ? "is-active" : ""}
+                onClick={() => setSidebarTab("new")}
+              >
+                {t("New comparison")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "recent"}
+                className={sidebarTab === "recent" ? "is-active" : ""}
+                onClick={() => setSidebarTab("recent")}
+              >
+                {t("Comparison history")}
+                {runs.length ? <span>{runs.length}</span> : null}
+              </button>
+            </div>
+            <Tooltip label={t("Close comparison sidebar")} placement="left">
+              <button
+                type="button"
+                className="icon-button comparison-sidebar__close"
+                aria-label={t("Close comparison sidebar")}
+                aria-expanded="true"
+                aria-controls="comparison-sidebar"
+                onClick={() => closeSidebar()}
+              >
+                <PanelLeftClose size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </header>
           {sidebarTab === "new" ? (
         <section
           className="comparison-planner"
@@ -2306,50 +2394,55 @@ export function CompareView({
 
       <section
         className="comparison__results"
-        data-scroll-region="results"
       >
-        {loading || runLoading ? (
-          <div className="comparison-empty">
-            <LoaderCircle className="spin" size={22} aria-hidden="true" />
-            <p>{t("Loading comparisons…")}</p>
-          </div>
-        ) : loadError && !displayedRun ? (
-          <div className="comparison-empty comparison-empty--error">
-            <CircleAlert size={22} aria-hidden="true" />
-            <h2>{t("Comparisons are unavailable")}</h2>
-            <p>{loadError}</p>
-            <button
-              type="button"
-              className="button button--secondary button--small"
-              onClick={() => void refreshIndex()}
-            >
-              {t("Try again")}
-            </button>
-          </div>
-        ) : !displayedRun ? (
-          <div className="comparison-empty">
-            <span className="comparison-empty__icon" aria-hidden="true">
-              <GitCompareArrows size={24} />
-            </span>
-            <h2>{t("A controlled comparison starts here")}</h2>
-            <p>
-              {t("Choose Models or LoRA in the sidebar to start a controlled comparison.")}
-            </p>
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() => {
-                setSidebarTab("new");
-                setSidebarOpen(true);
-              }}
-            >
-              <GitCompareArrows size={16} aria-hidden="true" />
-              {t("New comparison")}
-            </button>
-          </div>
-        ) : (
-          <ResultGrid run={displayedRun} onOpen={openResult} />
-        )}
+        {resultsToolbar}
+        <div
+          className="comparison__results-body"
+          data-scroll-region="results"
+        >
+          {loading || runLoading ? (
+            <div className="comparison-empty">
+              <LoaderCircle className="spin" size={22} aria-hidden="true" />
+              <p>{t("Loading comparisons…")}</p>
+            </div>
+          ) : loadError && !displayedRun ? (
+            <div className="comparison-empty comparison-empty--error">
+              <CircleAlert size={22} aria-hidden="true" />
+              <h2>{t("Comparisons are unavailable")}</h2>
+              <p>{loadError}</p>
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={() => void refreshIndex()}
+              >
+                {t("Try again")}
+              </button>
+            </div>
+          ) : !displayedRun ? (
+            <div className="comparison-empty">
+              <span className="comparison-empty__icon" aria-hidden="true">
+                <GitCompareArrows size={24} />
+              </span>
+              <h2>{t("A controlled comparison starts here")}</h2>
+              <p>
+                {t("Choose Models or LoRA in the sidebar to start a controlled comparison.")}
+              </p>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => {
+                  setSidebarTab("new");
+                  setSidebarOpen(true);
+                }}
+              >
+                <GitCompareArrows size={16} aria-hidden="true" />
+                {t("New comparison")}
+              </button>
+            </div>
+          ) : (
+            <ResultGrid run={displayedRun} onOpen={openResult} />
+          )}
+        </div>
       </section>
       </div>
 
