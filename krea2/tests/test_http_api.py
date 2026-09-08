@@ -2037,6 +2037,9 @@ def test_http_api_persists_default_selection_without_mutating_original(
         base = f"http://{host}:{port}"
         bootstrapped_config = config_file.read_bytes()
         original = server.templates.get_original()
+        assert config._generation_recipe_revision == (
+            f"{original.template_id}\0{original.updated_at}"
+        )
         payload = _template_payload()
         code, _content_type, body = _request(
             base,
@@ -2068,6 +2071,10 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert response["output"]["format"] == "webp"
         assert "backup" not in response
         assert server.templates.get_original() == original
+        assert config._generation_recipe_revision == (
+            f"{selected['id']}\0{selected['updated_at']}"
+        )
+        assert config._generation_recipe_uses_random_seed is True
         code, _content_type, body = _request(
             base,
             f"/v1/templates/{selected['id']}",

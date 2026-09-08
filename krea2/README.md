@@ -1001,10 +1001,12 @@ theme-system-prompt = "请将主题扩写成一个详细的中文图像生成提
 
 Theme progress, the resolved base/tiled redraw/SeedVR2 seeds, and the next prompt index
 are atomically persisted in
-`STATE_DIR/.krea2pipe-theme-progress.json`. Restarting resumes the same
-sequence; increasing a finite `prompt-count` continues it. The expanded prompt,
-original theme, index, prompt seed, and expansion-system source are also stored
-inside every image's reproducibility manifest.
+`STATE_DIR/.krea2pipe-theme-progress.json`. Each active recipe revision has an
+independent sequence, so switching the default recipe starts or resumes that
+revision with its own seeds. Restarting resumes the same sequence; increasing a
+finite `prompt-count` continues it. The expanded prompt, original theme, index,
+prompt seed, and expansion-system source are also stored inside every image's
+reproducibility manifest.
 
 Completion advances only after every output image is durably saved. Source mode
 then commits the prompt ID transactionally to SQLite; theme mode atomically
@@ -1016,7 +1018,8 @@ source or theme again, clear only its completion state:
 krea2pipe --config krea2pipe.toml --reset-status
 ```
 
-Resetting status does not delete existing images.
+Resetting theme status clears every saved recipe revision for that theme and
+expansion system prompt. It does not delete existing images.
 
 The recommended service configuration is TOML:
 

@@ -189,8 +189,9 @@ Its design assumes source files are normally immutable after publication:
 
 Theme mode keeps the Qwen text encoder resident and expands a theme into a
 deterministic sequence of prompts. A compact JSON file stores the next index
-and all resolved stage seeds. The same theme and expansion system prompt resume
-the same sequence after restart.
+and all resolved stage seeds. Each active recipe revision has its own entry;
+the same theme, expansion system prompt, and recipe revision resume the same
+sequence after restart.
 
 ## Reliability model
 

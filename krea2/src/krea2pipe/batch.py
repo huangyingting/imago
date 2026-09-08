@@ -1311,7 +1311,9 @@ class ThemeProgress:
 
     def __init__(self, state_dir: str | os.PathLike, theme: str,
                  seeds: dict[str, int],
-                 system_prompt: str = EXPANSION_SYSTEM_PROMPT):
+                 system_prompt: str = EXPANSION_SYSTEM_PROMPT,
+                 *, generation_revision: str | None = None,
+                 migrate_revisionless: bool = False):
         self.path = Path(state_dir).expanduser() / THEME_PROGRESS_NAME
         self.path.parent.mkdir(parents=True, exist_ok=True)
         identity = (
@@ -1319,6 +1321,8 @@ class ThemeProgress:
             if system_prompt == EXPANSION_SYSTEM_PROMPT
             else f"{theme}\0{system_prompt}"
         )
+        if generation_revision is not None:
+            identity = f"{identity}\0{generation_revision}"
         self.key = blake2b(identity.encode(), digest_size=16).hexdigest()
         if self.path.exists():
             try:
@@ -1340,10 +1344,43 @@ class ThemeProgress:
             }
 
         entry = self.state["themes"].get(self.key)
+        if entry is None and generation_revision is not None:
+            legacy_identity = (
+                theme
+                if system_prompt == EXPANSION_SYSTEM_PROMPT
+                else f"{theme}\0{system_prompt}"
+            )
+            legacy_key = blake2b(
+                legacy_identity.encode(),
+                digest_size=16,
+            ).hexdigest()
+            legacy_entry = self.state["themes"].get(legacy_key)
+            if (
+                isinstance(legacy_entry, dict)
+                and legacy_entry.get("theme") == theme
+                and legacy_entry.get(
+                    "system_prompt",
+                    EXPANSION_SYSTEM_PROMPT,
+                )
+                == system_prompt
+                and legacy_entry.get("generation_revision") is None
+                and (
+                    migrate_revisionless
+                    or legacy_entry.get("seeds") == dict(seeds)
+                )
+            ):
+                entry = {
+                    **legacy_entry,
+                    "generation_revision": generation_revision,
+                }
+                del self.state["themes"][legacy_key]
+                self.state["themes"][self.key] = entry
+                self._write()
         if entry is None:
             entry = {
                 "theme": theme,
                 "system_prompt": system_prompt,
+                "generation_revision": generation_revision,
                 "next_index": 0,
                 "seeds": dict(seeds),
             }
@@ -1353,6 +1390,8 @@ class ThemeProgress:
             raise ThemeProgressError(f"theme digest collision in {self.path}")
         elif entry.get("system_prompt", EXPANSION_SYSTEM_PROMPT) != system_prompt:
             raise ThemeProgressError(f"theme system prompt mismatch in {self.path}")
+        elif entry.get("generation_revision") != generation_revision:
+            raise ThemeProgressError(f"theme recipe revision mismatch in {self.path}")
         self.entry = entry
 
     @property
@@ -1394,6 +1433,43 @@ class ThemeProgress:
         del self.state["themes"][self.key]
         self._write()
         return completed
+
+    def reset_all_revisions(self) -> int:
+        """Reset every recipe revision for this theme and system prompt."""
+        theme = self.entry["theme"]
+        system_prompt = self.entry.get(
+            "system_prompt",
+            EXPANSION_SYSTEM_PROMPT,
+        )
+        matching: list[tuple[str, int]] = []
+        for key, entry in self.state["themes"].items():
+            if not isinstance(entry, dict):
+                raise ThemeProgressError(
+                    f"invalid theme progress entry in {self.path}"
+                )
+            if (
+                entry.get("theme") != theme
+                or entry.get(
+                    "system_prompt",
+                    EXPANSION_SYSTEM_PROMPT,
+                )
+                != system_prompt
+            ):
+                continue
+            next_index = entry.get("next_index")
+            if (
+                isinstance(next_index, bool)
+                or not isinstance(next_index, int)
+                or next_index < 0
+            ):
+                raise ThemeProgressError(
+                    f"invalid theme prompt index in {self.path}"
+                )
+            matching.append((key, next_index))
+        for key, _next_index in matching:
+            del self.state["themes"][key]
+        self._write()
+        return sum(next_index for _key, next_index in matching)
 
     def _write(self) -> None:
         with tempfile.NamedTemporaryFile(

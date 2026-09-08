@@ -688,12 +688,20 @@ class GenerationTemplateStore:
     ) -> WorkflowConfig:
         """Overlay the selected default recipe onto operational configuration."""
 
-        return self._resolve_template(
-            self.get_default(),
+        template = self.get_default()
+        resolved = self._resolve_template(
+            template,
             base,
             prompt=prompt,
             validate_resources=validate_resources,
         )
+        resolved._generation_recipe_revision = (
+            f"{template.template_id}\0{template.updated_at}"
+        )
+        resolved._generation_recipe_uses_random_seed = (
+            template.settings["params"]["seed"] == "random"
+        )
+        return resolved
 
     def default_output(self) -> dict[str, str]:
         output = self.get_default().settings["output"]

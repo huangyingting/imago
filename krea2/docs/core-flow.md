@@ -195,9 +195,11 @@ sequenceDiagram
     end
 ```
 
-`prompt-count = 0` means unbounded. A positive count is a resumable target.
-After a finite service-mode theme reaches its target, the generation worker
-becomes idle while the API remains available and wakes for submitted jobs.
+`prompt-count = 0` means unbounded. A positive count is a resumable target for
+each active recipe revision. Changing the default recipe switches to that
+revision's sequence between theme items. After a finite service-mode theme
+reaches its target, the generation worker becomes idle while the API remains
+available and wakes for submitted jobs.
 
 The image manifest includes the original theme, expansion index, prompt seed,
 expanded prompt, expansion system prompt, and whether the packaged system

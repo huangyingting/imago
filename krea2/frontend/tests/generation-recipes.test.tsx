@@ -124,6 +124,16 @@ const DOWNBLOUSE_TRIGGER =
 const WINDOWSPY_TRIGGER =
   "windowspy, spy shot, a woman undressing, window frame, at night/day";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
 function multiTriggerDefaults(): GenerationDefaults {
   return {
     ...DEFAULTS,
@@ -293,6 +303,108 @@ describe("Studio generation recipes", () => {
     expect(
       harness.container.querySelector('[aria-label="Delete Original"]'),
     ).toBeNull();
+    harness.unmount();
+  });
+
+  it("keeps a fixed default seed when the recipe catalog fails to load", async () => {
+    const fixedDefaults: GenerationDefaults = {
+      ...DEFAULTS,
+      default_recipe_id: RECIPE.id,
+      prompt: RECIPE.prompt,
+      params: { ...RECIPE.params, seed: 777 },
+      output: {
+        ...DEFAULTS.output,
+        ...RECIPE.output,
+        format: RECIPE.output.format ?? DEFAULTS.output.format,
+      },
+    };
+    const onNotify = vi.fn();
+    vi.spyOn(api, "defaults").mockResolvedValue(fixedDefaults);
+    vi.spyOn(api, "templates").mockRejectedValue(
+      new Error("Recipe catalog unavailable"),
+    );
+    const harness = render(
+      <CreateView
+        status={null}
+        statusError={null}
+        onAccepted={() => {}}
+        onNotify={onNotify}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await harness.act(() => {
+      button(harness.container, "Expand all").click();
+    });
+
+    expect(harness.container.querySelector(".seed-note")?.textContent)
+      .toContain("777");
+    expect(onNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "studio:templates",
+        description: "Recipe catalog unavailable",
+      }),
+    );
+    harness.unmount();
+  });
+
+  it("waits for complete initialization before enabling recipe mutations", async () => {
+    const pendingDefaults = deferred<GenerationDefaults>();
+    const defaults = vi.spyOn(api, "defaults").mockReturnValue(
+      pendingDefaults.promise,
+    );
+    const templates = vi.spyOn(api, "templates").mockResolvedValue({
+      templates: [DEFAULT_RECIPE, RECIPE],
+      total: 2,
+      default_recipe_id: DEFAULTS.default_recipe_id,
+      original_recipe_id: DEFAULTS.original_recipe_id,
+    });
+    const harness = render(
+      <CreateView
+        status={null}
+        statusError={null}
+        onAccepted={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#generation-recipe")
+        ?.disabled,
+    ).toBe(true);
+    expect(button(harness.container, "Save as").disabled).toBe(true);
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('.language-switch [lang="zh"]')
+        ?.click();
+    });
+    expect(defaults).toHaveBeenCalledTimes(1);
+    expect(templates).toHaveBeenCalledTimes(1);
+
+    pendingDefaults.resolve(DEFAULTS);
+    await harness.act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#generation-recipe")
+        ?.disabled,
+    ).toBe(false);
+    await chooseRecipe(harness);
+    expect(
+      harness.container.querySelector("#generation-recipe")?.textContent,
+    ).toContain(RECIPE.name);
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe(RECIPE.prompt);
     harness.unmount();
   });
 

@@ -1859,8 +1859,9 @@ class SubmittedJobQueue:
                     self._available.clear()
                     self._db.commit()
                     return None
+                queued = self._record(row)
                 started_at = self._now()
-                self._db.execute(
+                cursor = self._db.execute(
                     """
                     UPDATE submitted_jobs
                     SET state = 'running',
@@ -1873,13 +1874,25 @@ class SubmittedJobQueue:
                     """,
                     (started_at, row["sequence"]),
                 )
+                if cursor.rowcount != 1:
+                    raise RuntimeError(
+                        f"submitted job {row['job_id']} is no longer queued"
+                    )
                 self._sync_available_locked()
                 self._db.commit()
             except BaseException:
                 self._db.rollback()
                 raise
         self._counts_changed(1, queued=-1, running=1)
-        claimed = self.get(row["job_id"])
+        claimed = replace(
+            queued,
+            state="running",
+            attempts=queued.attempts + 1,
+            started_at=started_at,
+            finished_at=None,
+            result_paths=(),
+            error=None,
+        )
         self._notify_change("running", claimed)
         return claimed
 
@@ -2008,12 +2021,29 @@ class SubmittedJobQueue:
             None,
             2,
             3,
+            4,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
                 f"unsupported submitted-job request schema {schema_version}"
             )
-        parameters = JobParameters.from_json(request.get("params"))
+        raw_parameters = request.get("params")
+        if (
+            schema_version != JOB_REQUEST_SCHEMA_VERSION
+            and isinstance(raw_parameters, dict)
+        ):
+            raw_loras = raw_parameters.get("loras")
+            if isinstance(raw_loras, list):
+                raw_parameters = dict(raw_parameters)
+                raw_parameters["loras"] = [
+                    (
+                        {**item, "triggers": []}
+                        if isinstance(item, dict) and "triggers" not in item
+                        else item
+                    )
+                    for item in raw_loras
+                ]
+        parameters = JobParameters.from_json(raw_parameters)
         config_snapshot = request.get("config")
         if request.get("enhancement") is not None:
             base = (
