@@ -166,13 +166,6 @@ export interface HeadRefresh {
   preserveCursor: boolean;
 }
 
-interface PendingHeadRefresh {
-  images: ImageRecord[];
-  hasMore: boolean;
-  nextCursor: string | null;
-  count: number;
-}
-
 interface GalleryCardProps {
   image: ImageRecord;
   position: number;
@@ -335,8 +328,6 @@ function GalleryViewComponent({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [pendingHead, setPendingHead] =
-    useState<PendingHeadRefresh | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [density, setDensity] = useState<Density>(initialDensity);
   const [windowReplacement, setWindowReplacement] = useState(0);
@@ -627,34 +618,31 @@ function GalleryViewComponent({
         const freshImages = response.images.filter(
           (image) => !currentIds.has(image.id),
         );
-        const stageFreshHead =
+        const insertFreshHead =
           replace
           && keepTail
           && imagesRef.current.length > 0
           && freshImages.length > 0
           && freshImages.length < response.images.length;
-        const visibleHead = stageFreshHead
-          ? response.images.filter((image) => currentIds.has(image.id))
-          : response.images;
+        const previousHeadId = imagesRef.current[0]?.id ?? null;
+        const preserveVisibleRows =
+          insertFreshHead
+          && previousHeadId !== null
+          && (document
+            .querySelector<HTMLElement>(".gallery-grid")
+            ?.getBoundingClientRect().top ?? 0) < 0;
         const refreshed =
           replace && keepTail
             ? refreshHead(
                 imagesRef.current,
-                visibleHead,
+                response.images,
                 Boolean(response.next_cursor),
                 selectedIdRef.current,
                 continuity,
               )
             : null;
-        if (stageFreshHead) {
-          setPendingHead({
-            images: response.images,
-            hasMore: Boolean(response.next_cursor),
-            nextCursor: response.next_cursor,
-            count: freshImages.length,
-          });
-        } else if (replace) {
-          setPendingHead(null);
+        if (preserveVisibleRows) {
+          setGridBreakId((current) => current ?? previousHeadId);
         }
         const replacement = refreshed?.images ?? response.images;
         if (replace && (!keepTail || !refreshed?.preserveCursor)) {
@@ -669,14 +657,10 @@ function GalleryViewComponent({
           selectImage(null);
         }
         setImages((current) => {
-          const listed = new Set(current.map((image) => image.id));
-          const head = stageFreshHead
-            ? response.images.filter((image) => listed.has(image.id))
-            : response.images;
           const next = refreshed
             ? refreshHead(
                 current,
-                head,
+                response.images,
                 Boolean(response.next_cursor),
                 selectedIdRef.current,
                 continuity,
@@ -689,7 +673,7 @@ function GalleryViewComponent({
         });
         if (replace) {
           headRef.current = new Map(
-            visibleHead.map((image) => [image.id, image.revision]),
+            response.images.map((image) => [image.id, image.revision]),
           );
         }
         // A preserved tail already reaches further than the refreshed page,
@@ -730,29 +714,6 @@ function GalleryViewComponent({
     },
     [activeOrigin, debouncedQuery, favoritesOnly, selectImage],
   );
-
-  const revealPendingHead = () => {
-    if (!pendingHead) return;
-    const previousHeadId = imagesRef.current[0]?.id ?? null;
-    const refreshed = refreshHead(
-      imagesRef.current,
-      pendingHead.images,
-      pendingHead.hasMore,
-      selectedIdRef.current,
-      headRef.current,
-    );
-    imagesRef.current = refreshed.images;
-    setGridBreakId((current) => current ?? previousHeadId);
-    setImages(refreshed.images);
-    setPendingHead(null);
-    headRef.current = new Map(
-      pendingHead.images.map((image) => [image.id, image.revision]),
-    );
-    if (!refreshed.preserveCursor) {
-      nextCursorRef.current = pendingHead.nextCursor;
-      setNextCursor(pendingHead.nextCursor);
-    }
-  };
 
   useEffect(() => {
     if (gridBreakId && !images.some((image) => image.id === gridBreakId)) {
@@ -1285,15 +1246,6 @@ function GalleryViewComponent({
             onClick={() => void fetchPage(null, true)}
           >
             {t("Retry")}
-          </button>
-        </div>
-      )}
-
-      {pendingHead && (
-        <div className="gallery-head-update" aria-live="polite">
-          <button type="button" onClick={revealPendingHead}>
-            <RefreshCw size={14} aria-hidden="true" />
-            {t("Show new images ({count})", { count: pendingHead.count })}
           </button>
         </div>
       )}
