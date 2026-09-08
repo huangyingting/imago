@@ -6556,7 +6556,12 @@ textarea {
 
 .comparison-image-viewer__layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 430px);
+  grid-template-columns: repeat(
+    var(--viewer-columns, 2),
+    minmax(0, 1fr)
+  );
+  grid-template-rows: repeat(var(--viewer-rows, 1), minmax(0, 1fr));
+  gap: 1px;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -6576,10 +6581,11 @@ textarea {
   color: var(--ink);
   background: var(--mat);
   border: 0;
-  border-right: 1px solid var(--line);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  grid-column: var(--viewer-column) / span var(--viewer-column-span, 1);
+  grid-row: var(--viewer-row) / span var(--viewer-row-span, 1);
 }
 
 .comparison-image-viewer__tile.is-selected {
@@ -6611,6 +6617,27 @@ textarea {
 
 .comparison-image-viewer__tile:hover .comparison-image-viewer__media img {
   transform: scale(1.008);
+}
+
+.comparison-image-viewer__layout[data-view-mode="single"]
+  .comparison-image-viewer__tile {
+  cursor: default;
+}
+
+.comparison-image-viewer__layout[data-view-mode="single"]
+  .comparison-image-viewer__tile.is-selected {
+  box-shadow: none;
+}
+
+.comparison-image-viewer__layout[data-view-mode="single"]
+  .comparison-image-viewer__tile:hover
+  .comparison-image-viewer__media img {
+  transform: none;
+}
+
+.comparison-image-viewer__layout[data-view-mode="single"]
+  .comparison-image-viewer__tile-caption {
+  display: none;
 }
 
 .comparison-image-viewer__tile-caption {
@@ -6647,8 +6674,9 @@ textarea {
   overflow: hidden;
   color: var(--ink);
   background: var(--surface);
-  border-left: 1px solid var(--line);
   container: comparison-viewer-info / size;
+  grid-column: var(--viewer-column) / span var(--viewer-column-span, 1);
+  grid-row: var(--viewer-row) / span var(--viewer-row-span, 1);
 }
 
 .comparison-image-viewer__content {
@@ -6671,6 +6699,18 @@ textarea {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
+}
+
+.comparison-image-viewer__mode {
+  align-self: flex-start;
+  margin-bottom: clamp(9px, 1.5cqb, 14px);
+}
+
+.comparison-image-viewer__mode .segmented__option {
+  justify-content: center;
+  min-width: 0;
+  padding: 5px 9px;
+  font-size: 0.76em;
 }
 
 .comparison-image-viewer__info h2 {
@@ -6772,83 +6812,6 @@ textarea {
 .comparison-image-viewer__step:disabled {
   opacity: 0.2;
   cursor: not-allowed;
-}
-
-.comparison-image-viewer
-  > section[data-image-count="1"][data-image-shape="landscape"]
-  .comparison-image-viewer__layout,
-.comparison-image-viewer
-  > section[data-image-count="2"]
-  .comparison-image-viewer__layout {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(150px, 28dvh);
-}
-
-.comparison-image-viewer
-  > section[data-image-count="1"][data-image-shape="landscape"]
-  .comparison-image-viewer__info,
-.comparison-image-viewer
-  > section[data-image-count="2"]
-  .comparison-image-viewer__info {
-  grid-column: 1 / -1;
-  border-top: 1px solid var(--line);
-  border-left: 0;
-}
-
-.comparison-image-viewer
-  > section[data-image-count="2"]
-  .comparison-image-viewer__layout {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.comparison-image-viewer
-  > section[data-image-count="3"]
-  .comparison-image-viewer__layout {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-}
-
-.comparison-image-viewer
-  > section[data-image-count="4"]
-  .comparison-image-viewer__layout,
-.comparison-image-viewer
-  > section[data-image-count="5"]
-  .comparison-image-viewer__layout {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-}
-
-.comparison-image-viewer
-  > section[data-image-count="4"]
-  .comparison-image-viewer__info {
-  grid-column: span 2;
-}
-
-@media (max-width: 820px) {
-  .comparison-image-viewer
-    > section[data-image-count="1"]
-    .comparison-image-viewer__layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(160px, 36dvh);
-  }
-
-  .comparison-image-viewer
-    > section[data-image-count="1"]
-    .comparison-image-viewer__info {
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-
-  .comparison-image-viewer
-    > section[data-image-count="4"]
-    .comparison-image-viewer__layout,
-  .comparison-image-viewer
-    > section[data-image-count="5"]
-    .comparison-image-viewer__layout {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(3, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 720px) {
