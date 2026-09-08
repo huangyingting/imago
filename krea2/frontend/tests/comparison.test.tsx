@@ -867,9 +867,9 @@ describe("CompareView", () => {
       ...run,
       progress: {
         state: "succeeded",
-        completed: 2,
-        total: 2,
-        succeeded: 2,
+        completed: 4,
+        total: 4,
+        succeeded: 4,
         failed: 0,
       },
       cases: [
@@ -896,6 +896,35 @@ describe("CompareView", () => {
             },
           })),
         },
+        {
+          ...run.cases[0],
+          id: "second-completed-case",
+          prompt: {
+            ...run.cases[0].prompt,
+            prompt: "Second scenario prompt",
+          },
+          variants: run.cases[0].variants.map((variant, index) => ({
+            ...variant,
+            state: "succeeded",
+            image: {
+              id: `next-image-${index}`,
+              revision: `next-revision-${index}`,
+              origin: "job",
+              path: `comparisons/${run.id}/second-${variant.id}/result.webp`,
+              width: 1024,
+              height: 1024,
+              format: "webp",
+              size: 4096,
+              modified_at: "2026-01-01T00:02:00Z",
+              urls: {
+                image: `/v1/images/next-image-${index}/file`,
+                thumbnail: `/v1/images/next-image-${index}/thumbnail`,
+                generation_data:
+                  `/v1/images/next-image-${index}/generation-data`,
+              },
+            },
+          })),
+        },
       ],
     };
     vi.spyOn(api, "comparisons").mockResolvedValue({
@@ -903,8 +932,8 @@ describe("CompareView", () => {
       runs: [
         {
           ...completedRun,
-          case_count: 1,
-          job_count: 2,
+          case_count: 2,
+          job_count: 4,
         },
       ],
     });
@@ -933,7 +962,7 @@ describe("CompareView", () => {
         "data-columns",
       ),
     ).toBe("4");
-    expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
+    expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(4);
     const cell = harness.container.querySelector(".comparison-grid__cell");
     expect(cell?.children[0]?.classList.contains("comparison-grid__media")).toBe(true);
     expect(cell?.children[1]?.classList.contains("comparison-grid__caption")).toBe(true);
@@ -1031,9 +1060,13 @@ describe("CompareView", () => {
     ).not.toBe("");
     expect(
       imageDialog?.querySelector<HTMLElement>(
-        ".comparison-image-viewer__info",
-      )?.style.getPropertyValue("--viewer-column"),
+        ".comparison-image-viewer__layout",
+      )?.style.getPropertyValue("--viewer-stage-width"),
     ).not.toBe("");
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__layout")
+        ?.getAttribute("data-info-position"),
+    ).toMatch(/^(right|bottom)$/);
     expect(imageDialog?.querySelector("h2")?.textContent).toBe("Baseline");
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__meta")
@@ -1053,12 +1086,12 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__info")
         ?.contains(
-          imageDialog.querySelector('[aria-label="Previous image"]')!,
+          imageDialog.querySelector('[aria-label="Previous group"]')!,
         ),
     ).toBe(true);
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__info")
-        ?.contains(imageDialog.querySelector('[aria-label="Next image"]')!),
+        ?.contains(imageDialog.querySelector('[aria-label="Next group"]')!),
     ).toBe(true);
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__content")?.parentElement,
@@ -1073,6 +1106,35 @@ describe("CompareView", () => {
         ?.textContent,
     ).toContain("Close");
     expect(imageDialog?.querySelectorAll("button")).toHaveLength(7);
+    expect(
+      imageDialog?.querySelector<HTMLButtonElement>(
+        '[aria-label="Previous group"]',
+      )?.disabled,
+    ).toBe(true);
+    await harness.act(async () => {
+      imageDialog?.querySelector<HTMLButtonElement>(
+        '[aria-label="Next group"]',
+      )?.click();
+    });
+    expect(
+      imageDialog?.querySelector<HTMLImageElement>(
+        ".comparison-image-viewer__tile img",
+      )?.getAttribute("src"),
+    ).toBe("/v1/images/next-image-0/file");
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__index")
+        ?.textContent,
+    ).toContain("2 / 2");
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+      );
+    });
+    expect(
+      imageDialog?.querySelector<HTMLImageElement>(
+        ".comparison-image-viewer__tile img",
+      )?.getAttribute("src"),
+    ).toBe("/v1/images/image-0/file");
     await harness.act(async () => {
       [...imageDialog!.querySelectorAll<HTMLButtonElement>("button")]
         .find((item) => item.textContent?.includes("Single"))
@@ -1085,32 +1147,23 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(1);
-    const singleStage = imageDialog?.querySelector(
-      ".comparison-image-viewer__single-stage",
+    const imageStage = imageDialog?.querySelector(
+      ".comparison-image-viewer__stage",
     );
-    expect(singleStage).not.toBeNull();
+    expect(imageStage).not.toBeNull();
     expect(
-      singleStage?.querySelector('[aria-label="Previous image"]'),
-    ).not.toBeNull();
-    expect(
-      singleStage?.querySelector('[aria-label="Next image"]'),
-    ).not.toBeNull();
-    expect(
-      imageDialog?.querySelector(".comparison-image-viewer__media")
-        ?.querySelector('[aria-label="Next image"]'),
+      imageStage?.querySelector('[aria-label="Previous image"]'),
     ).toBeNull();
-    await harness.act(async () => {
-      [...imageDialog!.querySelectorAll<HTMLButtonElement>("button")]
-        .find((item) => item.textContent?.includes("Group"))
-        ?.click();
-    });
     expect(
-      imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
-    ).toHaveLength(2);
+      imageStage?.querySelector('[aria-label="Next image"]'),
+    ).toBeNull();
     expect(
-      imageDialog?.querySelector<HTMLButtonElement>(
-        '[aria-label="Previous image"]',
-      )?.disabled,
+      imageDialog?.querySelector(".comparison-image-viewer__info")
+        ?.contains(imageDialog.querySelector('[aria-label="Previous image"]')!),
+    ).toBe(true);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__info")
+        ?.contains(imageDialog.querySelector('[aria-label="Next image"]')!),
     ).toBe(true);
     await harness.act(async () => {
       imageDialog?.querySelector<HTMLButtonElement>(
@@ -1121,10 +1174,36 @@ describe("CompareView", () => {
       imageDialog?.querySelector("h2")?.textContent,
     ).toBe(completedRun.cases[0]?.variants[1]?.label);
     expect(
+      imageDialog?.querySelector(".comparison-image-viewer__index")
+        ?.textContent,
+    ).toContain("2 / 4");
+    expect(
       imageDialog?.querySelectorAll<HTMLButtonElement>(
         ".comparison-image-viewer__tile",
-      )[1]?.getAttribute("aria-pressed"),
+      )[0]?.getAttribute("aria-pressed"),
     ).toBe("true");
+    await harness.act(async () => {
+      imageDialog?.querySelector<HTMLButtonElement>(
+        '[aria-label="Next image"]',
+      )?.click();
+    });
+    expect(
+      imageDialog?.querySelector<HTMLImageElement>(
+        ".comparison-image-viewer__tile img",
+      )?.getAttribute("src"),
+    ).toBe("/v1/images/next-image-0/file");
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__index")
+        ?.textContent,
+    ).toContain("3 / 4");
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+      );
+    });
+    expect(
+      imageDialog?.querySelector("h2")?.textContent,
+    ).toBe(completedRun.cases[0]?.variants[1]?.label);
     await harness.act(async () => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
@@ -1144,7 +1223,7 @@ describe("CompareView", () => {
       button(harness, completedRun.name)?.click();
       await Promise.resolve();
     });
-    expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(2);
+    expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(4);
     expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
     expect(
       harness.container.querySelector(

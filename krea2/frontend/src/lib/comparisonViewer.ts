@@ -20,198 +20,207 @@ export interface ComparisonViewerLayout {
   columns: number;
   rows: number;
   images: ComparisonViewerImagePlacement[];
-  info: ComparisonViewerPlacement;
+  infoPosition: "right" | "bottom";
+  stageWidth: number;
+  stageHeight: number;
 }
 
 interface LayoutCandidate extends ComparisonViewerLayout {
   score: number;
   emptyCells: number;
+  infoArea: number;
 }
 
 const GRID_GAP = 1;
-const GROUP_CAPTION_HEIGHT = 46;
 
-function occupiedCells(
-  column: number,
-  row: number,
-  columnSpan: number,
-  rowSpan: number,
-): Set<string> {
-  const occupied = new Set<string>();
-  for (let y = row; y < row + rowSpan; y += 1) {
-    for (let x = column; x < column + columnSpan; x += 1) {
-      occupied.add(`${x}:${y}`);
-    }
-  }
-  return occupied;
+function imageRatio(image: ComparisonViewerImage): number {
+  return image.width > 0 && image.height > 0
+    ? image.width / image.height
+    : 1;
 }
 
-function distanceToInfo(
-  image: ComparisonViewerPlacement,
-  info: ComparisonViewerPlacement,
+function fittedArea(
+  image: ComparisonViewerImage,
+  cellWidth: number,
+  cellHeight: number,
 ): number {
-  const columnDistance = Math.max(
-    info.column - (image.column + image.columnSpan),
-    image.column - (info.column + info.columnSpan),
-    0,
+  const ratio = imageRatio(image);
+  const width = Math.min(cellWidth, cellHeight * ratio);
+  const height = Math.min(cellHeight, width / ratio);
+  return width * height;
+}
+
+function imagePlacements(
+  images: ComparisonViewerImage[],
+  columns: number,
+): ComparisonViewerImagePlacement[] {
+  return images.map((image, index) => ({
+    id: image.id,
+    column: index % columns + 1,
+    row: Math.floor(index / columns) + 1,
+    columnSpan: 1,
+    rowSpan: 1,
+  }));
+}
+
+function candidateForRightInfo(
+  images: ComparisonViewerImage[],
+  width: number,
+  height: number,
+  columns: number,
+  rows: number,
+  minimumInfoWidth: number,
+): LayoutCandidate | null {
+  const maximumStageWidth = width - minimumInfoWidth - GRID_GAP;
+  const cellHeight =
+    (height - GRID_GAP * Math.max(0, rows - 1)) / rows;
+  const maximumCellWidth =
+    (
+      maximumStageWidth
+      - GRID_GAP * Math.max(0, columns - 1)
+    ) / columns;
+  if (maximumCellWidth <= 0 || cellHeight <= 0) return null;
+
+  const widestRatio = Math.max(...images.map(imageRatio));
+  const cellWidth = maximumCellWidth >= cellHeight * widestRatio
+    ? cellHeight * widestRatio
+    : maximumCellWidth;
+  const stageWidth =
+    cellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
+  const imageAreas = images.map((image) =>
+    fittedArea(image, cellWidth, cellHeight)
   );
-  const rowDistance = Math.max(
-    info.row - (image.row + image.rowSpan),
-    image.row - (info.row + info.rowSpan),
-    0,
+  const emptyCells = columns * rows - images.length;
+  const infoArea = Math.max(0, width - stageWidth - GRID_GAP) * height;
+  const totalImageArea = imageAreas.reduce((sum, area) => sum + area, 0);
+  const smallestImageArea = Math.min(...imageAreas);
+
+  return {
+    columns,
+    rows,
+    images: imagePlacements(images, columns),
+    infoPosition: "right",
+    stageWidth,
+    stageHeight: height,
+    emptyCells,
+    infoArea,
+    score:
+      totalImageArea
+      + smallestImageArea * 0.35
+      - emptyCells * cellWidth * cellHeight * 0.1,
+  };
+}
+
+function candidateForBottomInfo(
+  images: ComparisonViewerImage[],
+  width: number,
+  height: number,
+  columns: number,
+  rows: number,
+  minimumInfoHeight: number,
+): LayoutCandidate | null {
+  const maximumStageHeight = height - minimumInfoHeight - GRID_GAP;
+  const cellWidth =
+    (width - GRID_GAP * Math.max(0, columns - 1)) / columns;
+  const maximumCellHeight =
+    (
+      maximumStageHeight
+      - GRID_GAP * Math.max(0, rows - 1)
+    ) / rows;
+  if (cellWidth <= 0 || maximumCellHeight <= 0) return null;
+
+  const narrowestRatio = Math.min(...images.map(imageRatio));
+  const cellHeight = maximumCellHeight >= cellWidth / narrowestRatio
+    ? cellWidth / narrowestRatio
+    : maximumCellHeight;
+  const stageHeight =
+    cellHeight * rows + GRID_GAP * Math.max(0, rows - 1);
+  const imageAreas = images.map((image) =>
+    fittedArea(image, cellWidth, cellHeight)
   );
-  return columnDistance + rowDistance;
+  const emptyCells = columns * rows - images.length;
+  const infoArea = width * Math.max(0, height - stageHeight - GRID_GAP);
+  const totalImageArea = imageAreas.reduce((sum, area) => sum + area, 0);
+  const smallestImageArea = Math.min(...imageAreas);
+
+  return {
+    columns,
+    rows,
+    images: imagePlacements(images, columns),
+    infoPosition: "bottom",
+    stageWidth: width,
+    stageHeight,
+    emptyCells,
+    infoArea,
+    score:
+      totalImageArea
+      + smallestImageArea * 0.35
+      - emptyCells * cellWidth * cellHeight * 0.1,
+  };
 }
 
 /**
- * Finds a compact grid that gives every image the largest possible contained
- * area, then places the information tile without making it unreadable.
+ * Maximizes the contained image area first, then gives the remaining strip to
+ * the information panel. Images always occupy a regular M×N grid.
  */
 export function calculateComparisonViewerLayout(
   images: ComparisonViewerImage[],
   width: number,
   height: number,
-  selectedId: string,
-  showCaptions: boolean,
 ): ComparisonViewerLayout {
+  const safeImages = images.length > 0
+    ? images
+    : [{ id: "empty", width: 1, height: 1 }];
   const safeWidth = Math.max(1, width);
   const safeHeight = Math.max(1, height);
-  const viewportArea = safeWidth * safeHeight;
-  const itemCount = images.length;
-  const maximumDimension = Math.max(2, itemCount + 1);
+  const minimumInfoWidth = Math.min(
+    360,
+    Math.max(240, safeWidth * 0.2),
+  );
+  const minimumInfoHeight = Math.min(
+    220,
+    Math.max(150, safeHeight * 0.16),
+  );
   let best: LayoutCandidate | null = null;
 
-  for (let columns = 1; columns <= maximumDimension; columns += 1) {
-    for (let rows = 1; rows <= maximumDimension; rows += 1) {
-      const capacity = columns * rows;
-      for (let columnSpan = 1; columnSpan <= Math.min(2, columns); columnSpan += 1) {
-        for (let rowSpan = 1; rowSpan <= Math.min(2, rows); rowSpan += 1) {
-          const infoCells = columnSpan * rowSpan;
-          if (infoCells > 2 || capacity - infoCells < itemCount) {
-            continue;
-          }
-          const emptyCells = capacity - infoCells - itemCount;
-          if (emptyCells > 2) {
-            continue;
-          }
-
-          const cellWidth =
-            (safeWidth - GRID_GAP * Math.max(0, columns - 1)) / columns;
-          const cellHeight =
-            (safeHeight - GRID_GAP * Math.max(0, rows - 1)) / rows;
-          if (cellWidth <= 0 || cellHeight <= 0) {
-            continue;
-          }
-
-          for (let infoRow = 0; infoRow <= rows - rowSpan; infoRow += 1) {
-            for (
-              let infoColumn = 0;
-              infoColumn <= columns - columnSpan;
-              infoColumn += 1
-            ) {
-              const occupied = occupiedCells(
-                infoColumn,
-                infoRow,
-                columnSpan,
-                rowSpan,
-              );
-              const available: ComparisonViewerPlacement[] = [];
-              for (let row = 0; row < rows; row += 1) {
-                for (let column = 0; column < columns; column += 1) {
-                  if (!occupied.has(`${column}:${row}`)) {
-                    available.push({
-                      column: column + 1,
-                      row: row + 1,
-                      columnSpan: 1,
-                      rowSpan: 1,
-                    });
-                  }
-                }
-              }
-              const placements = images.map((image, index) => ({
-                ...available[index],
-                id: image.id,
-              }));
-              const captionHeight = showCaptions ? GROUP_CAPTION_HEIGHT : 0;
-              const imageAreas = images.map((image) => {
-                const ratio =
-                  image.width > 0 && image.height > 0
-                    ? image.width / image.height
-                    : 1;
-                const mediaHeight = Math.max(1, cellHeight - captionHeight);
-                const fittedWidth = Math.min(cellWidth, mediaHeight * ratio);
-                const fittedHeight = Math.min(
-                  mediaHeight,
-                  fittedWidth / ratio,
-                );
-                return fittedWidth * fittedHeight;
-              });
-              const totalImageArea = imageAreas.reduce(
-                (sum, area) => sum + area,
-                0,
-              );
-              const smallestImageArea = Math.min(...imageAreas);
-              const infoWidth =
-                cellWidth * columnSpan + GRID_GAP * (columnSpan - 1);
-              const infoHeight =
-                cellHeight * rowSpan + GRID_GAP * (rowSpan - 1);
-              const targetInfoWidth = Math.min(
-                320,
-                Math.max(200, safeWidth * 0.34),
-              );
-              const targetInfoHeight = Math.min(
-                190,
-                Math.max(140, safeHeight * 0.28),
-              );
-              const infoReadability =
-                Math.min(1, infoWidth / targetInfoWidth)
-                * Math.min(1, infoHeight / targetInfoHeight);
-              const info: ComparisonViewerPlacement = {
-                column: infoColumn + 1,
-                row: infoRow + 1,
-                columnSpan,
-                rowSpan,
-              };
-              const selected = placements.find(
-                (placement) => placement.id === selectedId,
-              );
-              const adjacency = selected
-                ? 1 / (1 + distanceToInfo(selected, info))
-                : 0;
-              const preferRightEdge =
-                safeWidth >= safeHeight && columns > 1;
-              const edgePreference = preferRightEdge
-                ? (infoColumn + columnSpan) / columns
-                : (infoRow + rowSpan) / rows;
-              const score =
-                totalImageArea
-                + smallestImageArea * 0.45
-                + viewportArea * 0.06 * infoReadability
-                - viewportArea * 0.4 * (1 - infoReadability) ** 2
-                - emptyCells * cellWidth * cellHeight * 0.12
-                + viewportArea * 0.012 * edgePreference
-                + viewportArea * 0.008 * adjacency;
-              const candidate: LayoutCandidate = {
-                columns,
-                rows,
-                images: placements,
-                info,
-                score,
-                emptyCells,
-              };
-              if (
-                !best
-                || candidate.score > best.score
-                || (
-                  candidate.score === best.score
-                  && candidate.emptyCells < best.emptyCells
-                )
-              ) {
-                best = candidate;
-              }
-            }
-          }
-        }
+  for (let columns = 1; columns <= safeImages.length; columns += 1) {
+    const rows = Math.ceil(safeImages.length / columns);
+    const candidates = [
+      candidateForRightInfo(
+        safeImages,
+        safeWidth,
+        safeHeight,
+        columns,
+        rows,
+        minimumInfoWidth,
+      ),
+      candidateForBottomInfo(
+        safeImages,
+        safeWidth,
+        safeHeight,
+        columns,
+        rows,
+        minimumInfoHeight,
+      ),
+    ];
+    for (const candidate of candidates) {
+      if (
+        candidate
+        && (
+          !best
+          || candidate.score > best.score
+          || (
+            candidate.score === best.score
+            && candidate.emptyCells < best.emptyCells
+          )
+          || (
+            candidate.score === best.score
+            && candidate.emptyCells === best.emptyCells
+            && candidate.infoArea > best.infoArea
+          )
+        )
+      ) {
+        best = candidate;
       }
     }
   }
@@ -219,20 +228,11 @@ export function calculateComparisonViewerLayout(
   if (!best) {
     return {
       columns: 1,
-      rows: itemCount + 1,
-      images: images.map((image, index) => ({
-        id: image.id,
-        column: 1,
-        row: index + 1,
-        columnSpan: 1,
-        rowSpan: 1,
-      })),
-      info: {
-        column: 1,
-        row: itemCount + 1,
-        columnSpan: 1,
-        rowSpan: 1,
-      },
+      rows: safeImages.length,
+      images: imagePlacements(safeImages, 1),
+      infoPosition: "bottom",
+      stageWidth: safeWidth,
+      stageHeight: Math.max(1, safeHeight - 1),
     };
   }
 
@@ -240,6 +240,8 @@ export function calculateComparisonViewerLayout(
     columns: best.columns,
     rows: best.rows,
     images: best.images,
-    info: best.info,
+    infoPosition: best.infoPosition,
+    stageWidth: best.stageWidth,
+    stageHeight: best.stageHeight,
   };
 }
