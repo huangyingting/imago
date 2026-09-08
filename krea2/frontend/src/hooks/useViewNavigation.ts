@@ -6,7 +6,7 @@ const STORAGE_KEY = "krea2-studio:view";
 const VIEWS = new Set<ViewId>([
   "studio",
   "gallery",
-  "label",
+  "compare",
 ]);
 
 function readHash(): string {
@@ -25,6 +25,9 @@ function initialView(): ViewId {
   const hashView = viewFromHash();
   if (hashView) {
     return hashView;
+  }
+  if (readHash() === "label") {
+    return "studio";
   }
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);

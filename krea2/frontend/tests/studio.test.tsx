@@ -294,6 +294,8 @@ describe("studio shell", () => {
     expect(html).toContain(">Studio<");
     expect(html).not.toContain(">Face transfer<");
     expect(html).toContain(">Gallery<");
+    expect(html).toContain(">Compare<");
+    expect(html).not.toContain(">Label<");
     expect(html).not.toContain('aria-current="page">Queue');
   });
 

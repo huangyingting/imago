@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1390,6 +1390,18 @@ class SubmittedJob:
         return self.parameters.apply(base, self.prompt, self.output_subdir)
 
 
+@dataclass(frozen=True)
+class _PreparedSubmission:
+    prompt: str
+    parameters: JobParameters
+    enhancement: JobEnhancement | None
+    identity: JobIdentityReferences | None
+    output_subdir: str
+    output_format: str | None
+    config_snapshot: dict[str, Any] | None
+    request_json: str
+
+
 class SubmittedJobQueue:
     """Thread-safe persistent queue shared by HTTP request and worker threads."""
 
@@ -1604,6 +1616,20 @@ class SubmittedJobQueue:
         identity_resolver: Callable[[str], os.PathLike] | None = None,
         default_output: tuple[str, str | None] | None = None,
     ) -> SubmittedJob:
+        return self.submit_many(
+            [request],
+            base_config,
+            identity_resolver,
+            default_output,
+        )[0]
+
+    def _prepare_submission(
+        self,
+        request: object,
+        base_config: WorkflowConfig | None,
+        identity_resolver: Callable[[str], os.PathLike] | None,
+        default_output: tuple[str, str | None] | None,
+    ) -> _PreparedSubmission:
         payload = request if isinstance(request, dict) else {"prompt": request}
         unknown = set(payload) - {
             "prompt",
@@ -1702,24 +1728,7 @@ class SubmittedJobQueue:
             ensure_ascii=False,
             separators=(",", ":"),
         )
-        job_id = uuid.uuid4().hex
-        created_at = self._now()
-        with self._lock, self._db:
-            cursor = self._db.execute(
-                """
-                INSERT INTO submitted_jobs(
-                    job_id, request_json, state, created_at
-                ) VALUES (?, ?, 'queued', ?)
-                """,
-                (job_id, request_json, created_at),
-            )
-            self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
-            sequence = int(cursor.lastrowid)
-            self._available.set()
-        self._counts_changed(1, queued=1)
-        job = SubmittedJob(
-            job_id=job_id,
-            sequence=sequence,
+        return _PreparedSubmission(
             prompt=normalized,
             parameters=parameters,
             enhancement=enhancement,
@@ -1727,18 +1736,82 @@ class SubmittedJobQueue:
             output_subdir=output_subdir,
             output_format=output_format,
             config_snapshot=config_snapshot,
-            state="queued",
-            attempts=0,
-            created_at=created_at,
-            started_at=None,
-            finished_at=None,
-            result_paths=(),
-            error=None,
-            request_schema_version=JOB_REQUEST_SCHEMA_VERSION,
+            request_json=request_json,
         )
+
+    def submit_many(
+        self,
+        requests: Iterable[object],
+        base_config: WorkflowConfig | None = None,
+        identity_resolver: Callable[[str], os.PathLike] | None = None,
+        default_output: tuple[str, str | None] | None = None,
+        before_commit: Callable[
+            [Sequence[SubmittedJob], sqlite3.Connection],
+            None,
+        ]
+        | None = None,
+    ) -> list[SubmittedJob]:
+        """Validate and enqueue a batch atomically in the supplied order.
+
+        ``before_commit`` can persist related state through the supplied
+        connection. If it fails, the whole transaction rolls back.
+        """
+
+        candidates = list(requests)
+        if not candidates:
+            raise InvalidJobRequest("at least one job request is required")
+        prepared = [
+            self._prepare_submission(
+                request,
+                base_config,
+                identity_resolver,
+                default_output,
+            )
+            for request in candidates
+        ]
+        created_at = self._now()
+        jobs: list[SubmittedJob] = []
+        with self._lock, self._db:
+            for item in prepared:
+                job_id = uuid.uuid4().hex
+                cursor = self._db.execute(
+                    """
+                    INSERT INTO submitted_jobs(
+                        job_id, request_json, state, created_at
+                    ) VALUES (?, ?, 'queued', ?)
+                    """,
+                    (job_id, item.request_json, created_at),
+                )
+                jobs.append(
+                    SubmittedJob(
+                        job_id=job_id,
+                        sequence=int(cursor.lastrowid),
+                        prompt=item.prompt,
+                        parameters=item.parameters,
+                        enhancement=item.enhancement,
+                        identity=item.identity,
+                        output_subdir=item.output_subdir,
+                        output_format=item.output_format,
+                        config_snapshot=item.config_snapshot,
+                        state="queued",
+                        attempts=0,
+                        created_at=created_at,
+                        started_at=None,
+                        finished_at=None,
+                        result_paths=(),
+                        error=None,
+                        request_schema_version=JOB_REQUEST_SCHEMA_VERSION,
+                    )
+                )
+            if before_commit is not None:
+                before_commit(jobs, self._db)
+            self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
+        self._available.set()
+        self._counts_changed(len(jobs), queued=len(jobs))
         self._notify_worker()
-        self._notify_change("queued", job)
-        return job
+        for job in jobs:
+            self._notify_change("queued", job)
+        return jobs
 
     def get(self, job_id: str) -> SubmittedJob:
         if not isinstance(job_id, str) or not JOB_ID_PATTERN.fullmatch(job_id):

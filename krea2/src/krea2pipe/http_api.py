@@ -32,6 +32,15 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from . import blend, color_match, sampling
 from .config import prune_recipe_generation_settings
+from .comparisons import (
+    ComparisonNotFoundError,
+    ComparisonStore,
+    InvalidComparisonRequest,
+    attach_job_ids,
+    comparison_options,
+    comparison_summary,
+    plan_comparison,
+)
 from .events import (
     Event,
     EventHub,
@@ -1652,6 +1661,7 @@ class HttpApiServer:
         config_path: str | os.PathLike | None = None,
         config_valid: dict[str, str] | None = None,
         identity_references: IdentityReferenceStore | None = None,
+        comparison_store: ComparisonStore | None = None,
     ):
         self.backfill_thumbnails = backfill_thumbnails
         self.host = host
@@ -1688,6 +1698,20 @@ class HttpApiServer:
                 else "default"
             ),
             initial_config=job_config,
+        )
+        if (
+            comparison_store is not None
+            and submitted_jobs is not None
+            and comparison_store.path != submitted_jobs.path.resolve()
+        ):
+            raise ValueError(
+                "comparison store and submitted jobs must share a database"
+            )
+        self.comparisons = comparison_store or ComparisonStore(
+            catalog.thumbnail_root.parent,
+            database_path=(
+                submitted_jobs.path if submitted_jobs is not None else None
+            ),
         )
         self.config_path = (
             Path(config_path).expanduser()
@@ -1931,6 +1955,85 @@ class HttpApiServer:
             payload["enhancement"] = deepcopy(default.settings["enhancement"])
         return payload
 
+    def _comparison_run_payload(
+        self,
+        run: dict[str, Any],
+        *,
+        include_cases: bool,
+    ) -> dict[str, Any]:
+        payload = deepcopy(run)
+        states: list[str] = []
+        completed = 0
+        for case in payload["cases"]:
+            for variant in case["variants"]:
+                job_id = variant["job_id"]
+                try:
+                    job = (
+                        self.submitted_jobs.get(job_id)
+                        if self.submitted_jobs is not None
+                        else None
+                    )
+                except JobNotFoundError:
+                    job = None
+                if job is None:
+                    variant["state"] = "missing"
+                    variant["job"] = None
+                    variant["image"] = None
+                    states.append("missing")
+                    continue
+                resolved_state = job.state
+                job_payload = job.as_json()
+                variant["job"] = job_payload
+                variant["image"] = None
+                if job.state == "succeeded":
+                    if job.result_paths:
+                        try:
+                            record = self.catalog.resolve_output_path(
+                                job.result_paths[0]
+                            )
+                        except (
+                            ImageNotFoundError,
+                            InvalidImageRequest,
+                            OSError,
+                        ):
+                            logger.warning(
+                                "comparison output is not in the image catalog: %s",
+                                job.result_paths[0],
+                            )
+                            resolved_state = "missing"
+                        else:
+                            variant["image"] = record.as_json(
+                                favorite=self.favorites.contains(record.image_id)
+                            )
+                    else:
+                        logger.warning(
+                            "comparison job %s succeeded without an output",
+                            job.job_id,
+                        )
+                        resolved_state = "missing"
+                variant["state"] = resolved_state
+                states.append(resolved_state)
+                if resolved_state in {"succeeded", "failed", "missing"}:
+                    completed += 1
+        total = len(states)
+        if any(state in {"queued", "running"} for state in states):
+            state = "running" if "running" in states else "queued"
+        elif states and all(state == "succeeded" for state in states):
+            state = "succeeded"
+        else:
+            state = "failed"
+        progress = {
+            "state": state,
+            "completed": completed,
+            "total": total,
+            "succeeded": states.count("succeeded"),
+            "failed": states.count("failed") + states.count("missing"),
+        }
+        if include_cases:
+            payload["progress"] = progress
+            return payload
+        return {**comparison_summary(payload), "progress": progress}
+
     def _backfill_thumbnails(self) -> None:
         try:
             self.catalog.warm_missing_thumbnails()
@@ -1959,6 +2062,7 @@ class HttpApiServer:
         runtime = self.status
         events = self.events
         recipes = self.recipes
+        comparisons = self.comparisons
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
         deployment_marker = self.deployment_marker
@@ -2405,6 +2509,85 @@ class HttpApiServer:
                                 "recipes does not accept query parameters"
                             )
                         self._json(HTTPStatus.OK, recipes.as_json())
+                        return
+                    if target.path == "/v1/comparisons":
+                        if submitted_jobs is None or job_config is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "comparison generation is not enabled",
+                            )
+                            return
+                        query = self._query(target.query, {"limit"})
+                        try:
+                            limit = int(query.get("limit", 20))
+                            runs = comparisons.list_recent(limit)
+                            options = comparison_options(job_config)
+                        except (InvalidComparisonRequest, ValueError) as exc:
+                            raise InvalidImageRequest(str(exc)) from exc
+                        except (OSError, sqlite3.DatabaseError):
+                            logger.exception("comparison listing failed")
+                            self._error(
+                                HTTPStatus.INTERNAL_SERVER_ERROR,
+                                "comparison_store_error",
+                                "comparison history is unavailable",
+                            )
+                            return
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "options": options,
+                                "runs": [
+                                    api._comparison_run_payload(
+                                        run,
+                                        include_cases=False,
+                                    )
+                                    for run in runs
+                                ],
+                            },
+                        )
+                        return
+                    if (
+                        len(parts) == 3
+                        and parts[:2] == ["v1", "comparisons"]
+                    ):
+                        if target.query:
+                            raise InvalidImageRequest(
+                                "comparison detail does not accept query parameters"
+                            )
+                        if submitted_jobs is None or job_config is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "comparison generation is not enabled",
+                            )
+                            return
+                        try:
+                            run = comparisons.get(parts[2])
+                        except ComparisonNotFoundError as exc:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "comparison_not_found",
+                                str(exc.args[0]),
+                            )
+                            return
+                        except (OSError, sqlite3.DatabaseError):
+                            logger.exception("comparison lookup failed")
+                            self._error(
+                                HTTPStatus.INTERNAL_SERVER_ERROR,
+                                "comparison_store_error",
+                                "comparison history is unavailable",
+                            )
+                            return
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "run": api._comparison_run_payload(
+                                    run,
+                                    include_cases=True,
+                                )
+                            },
+                        )
                         return
                     if target.path == "/v1/identity-references":
                         if identity_references is None:
@@ -3042,6 +3225,11 @@ class HttpApiServer:
                 is_bulk_delete = target.path == "/v1/images/delete"
                 is_archive = target.path == "/v1/images/archive"
                 is_recipes = target.path == "/v1/recipes"
+                is_comparisons = (
+                    target.path == "/v1/comparisons"
+                    and submitted_jobs is not None
+                    and job_config is not None
+                )
                 is_description = (
                     target.path == "/v1/images/describe"
                     and image_describer is not None
@@ -3058,11 +3246,17 @@ class HttpApiServer:
                     or is_bulk_delete
                     or is_archive
                     or is_recipes
+                    or is_comparisons
                 ):
                     self._method_not_allowed()
                     return
                 if (
-                    (is_jobs or is_description or is_identity_reference)
+                    (
+                        is_jobs
+                        or is_comparisons
+                        or is_description
+                        or is_identity_reference
+                    )
                     and _deployment_active(deployment_marker)
                 ):
                     self._error(
@@ -3247,6 +3441,66 @@ class HttpApiServer:
                     self._json(
                         HTTPStatus.CREATED,
                         {"recipe": recipe.as_json()},
+                    )
+                    return
+                if is_comparisons:
+                    run: dict[str, Any] | None = None
+                    try:
+                        with api._defaults_lock:
+                            plan, requests = plan_comparison(
+                                payload,
+                                job_config,
+                            )
+
+                            def persist_plan(
+                                staged: Any,
+                                transaction: sqlite3.Connection,
+                            ) -> None:
+                                nonlocal run
+                                run = comparisons.create(
+                                    attach_job_ids(
+                                        plan,
+                                        [job.job_id for job in staged],
+                                    ),
+                                    connection=transaction,
+                                )
+
+                            submitted_jobs.submit_many(
+                                requests,
+                                job_config,
+                                before_commit=persist_plan,
+                            )
+                    except (InvalidComparisonRequest, InvalidJobRequest) as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_comparison",
+                            str(exc),
+                        )
+                        return
+                    except (
+                        OSError,
+                        sqlite3.DatabaseError,
+                        SubmittedJobSchemaError,
+                    ):
+                        logger.exception("comparison creation failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "comparison_store_error",
+                            "comparison run could not be created",
+                        )
+                        return
+                    if run is None:
+                        raise RuntimeError(
+                            "comparison plan was not persisted"
+                        )
+                    self._json(
+                        HTTPStatus.ACCEPTED,
+                        {
+                            "run": api._comparison_run_payload(
+                                run,
+                                include_cases=True,
+                            )
+                        },
                     )
                     return
                 if is_labels:

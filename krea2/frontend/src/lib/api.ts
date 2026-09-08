@@ -2,6 +2,9 @@ import type {
   AppliedGenerationDefaults,
   BulkDeleteResponse,
   ClearedJobsResponse,
+  ComparisonRunResponse,
+  ComparisonSubmission,
+  ComparisonsResponse,
   FavoriteResponse,
   GenerationData,
   GenerationDefaults,
@@ -256,6 +259,31 @@ export const api = {
 
   status(signal?: AbortSignal): Promise<ServiceStatus> {
     return requestJson("/v1/status", { signal });
+  },
+
+  comparisons(signal?: AbortSignal): Promise<ComparisonsResponse> {
+    return requestJson("/v1/comparisons", { signal });
+  },
+
+  comparison(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ComparisonRunResponse> {
+    return requestJson(`/v1/comparisons/${encodeURIComponent(id)}`, {
+      signal,
+    });
+  },
+
+  createComparison(
+    payload: ComparisonSubmission,
+    signal?: AbortSignal,
+  ): Promise<ComparisonRunResponse> {
+    return requestJson("/v1/comparisons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
   },
 
   defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
