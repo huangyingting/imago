@@ -211,6 +211,33 @@ describe("Select", () => {
     view.unmount();
   });
 
+  it("keeps the portalled menu within the trigger width", async () => {
+    const view = render(<Harness />);
+    const control = trigger(view.container);
+    control.getBoundingClientRect = () =>
+      ({
+        left: 24,
+        right: 244,
+        top: 100,
+        bottom: 134,
+        width: 220,
+        height: 34,
+      }) as DOMRect;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 800,
+    });
+
+    await view.act(() => {
+      control.click();
+    });
+
+    const menu = document.querySelector<HTMLElement>(".select__menu");
+    expect(menu?.style.getPropertyValue("--menu-w")).toBe("220px");
+    expect(menu?.style.getPropertyValue("--menu-x")).toBe("24px");
+    view.unmount();
+  });
+
   it("closes when a click lands outside the widget", async () => {
     const view = render(<Harness />);
     await view.act(() => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { serializeJobSubmission } from "../src/lib/api";
 import type { Job } from "../src/types/api";
 import {
+  expectedOutputSize,
   generationRemixFromJob,
   generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
@@ -62,6 +63,46 @@ const EXPECTED_ENHANCEMENT = {
     mode: "normal",
   },
 };
+
+describe("expectedOutputSize", () => {
+  it("distinguishes the base canvas from the enhanced output", () => {
+    expect(expectedOutputSize(COMPLETE_FORM)).toEqual({
+      width: 4096,
+      height: 4096,
+    });
+    expect(expectedOutputSize({
+      ...COMPLETE_FORM,
+      width: "1536",
+      height: "1024",
+    })).toEqual({
+      width: 4096,
+      height: 2720,
+    });
+    expect(expectedOutputSize({
+      ...COMPLETE_FORM,
+      width: "496",
+      height: "264",
+      seedvr2MaxResolution: "8192",
+    })).toEqual({
+      width: 7680,
+      height: 4096,
+    });
+  });
+
+  it("uses the runtime's ties-to-even tiled redraw snapping", () => {
+    expect(expectedOutputSize({
+      ...COMPLETE_FORM,
+      width: "1016",
+      height: "1016",
+      tiledRedrawEnabled: true,
+      tiledRedrawUpscaleBy: "1.5",
+      seedvr2Enabled: false,
+    })).toEqual({
+      width: 1520,
+      height: 1520,
+    });
+  });
+});
 
 describe("validateGenerationForm", () => {
   it("returns localized validation messages without changing English defaults", () => {

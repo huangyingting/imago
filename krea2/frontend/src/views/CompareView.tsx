@@ -116,10 +116,6 @@ function promptLabel(prompt: ComparisonPrompt, locale: string): string {
   return locale === "zh-CN" ? prompt.native_label : prompt.label;
 }
 
-function purposeLabel(prompt: ComparisonPrompt, locale: string): string {
-  return locale === "zh-CN" ? prompt.purpose_zh : prompt.purpose;
-}
-
 function formatRunDate(value: string, locale: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
@@ -163,11 +159,6 @@ const ResultGrid = memo(function ResultGrid({
   onOpen: (variant: ComparisonVariant) => void;
 }) {
   const { locale, t } = useI18n();
-  const profileName = (
-    locale === "zh-CN"
-      ? run.profile?.native_label
-      : run.profile?.label
-  ) ?? categoryLabel(run.category, t);
 
   return (
     <div className="comparison-grid-scroll">
@@ -224,19 +215,23 @@ const ResultGrid = memo(function ResultGrid({
 
               <figcaption className="comparison-grid__caption">
                 <div className="comparison-grid__variant">
-                  <strong>{variant.label}</strong>
-                  <span data-state={variant.state}>
-                    {stateLabel(variant.state, t)}
-                  </span>
+                  <strong title={variant.label}>{variant.label}</strong>
+                  {variant.state !== "succeeded" && (
+                    <span data-state={variant.state}>
+                      {stateLabel(variant.state, t)}
+                    </span>
+                  )}
                 </div>
                 <div className="comparison-grid__explanation">
-                  <span className="comparison-grid__index">
+                  <span
+                    className="comparison-grid__index"
+                    title={promptLabel(item.prompt, locale)}
+                  >
                     {String(caseIndex + 1).padStart(2, "0")}
                     {" · "}
                     {promptLabel(item.prompt, locale)}
                     {item.trigger ? ` · ${item.trigger}` : ""}
                   </span>
-                  <b>{purposeLabel(item.prompt, locale)}</b>
                   <span>
                     {variantIndex === 0
                       ? (run.target_model
@@ -249,23 +244,7 @@ const ResultGrid = memo(function ResultGrid({
                         ? t("Cumulative LoRA stack step")
                         : t("Only the target changes")}
                     {" · "}
-                    {profileName}
-                    {" · "}
-                    {protocolLabel(run.protocol ?? run.suite, t)}
-                  </span>
-                  <span>
                     {item.sampler}/{item.scheduler}
-                    {" · "}
-                    {t("seed {seed}", { seed: item.seed })}
-                  </span>
-                  <span>
-                    {item.prompt.wardrobe}
-                    {" · "}
-                    {item.prompt.viewpoint}
-                    {" · "}
-                    {item.prompt.time}
-                    {" · "}
-                    {item.prompt.intensity}
                   </span>
                   <details>
                     <summary>{t("View prompt")}</summary>

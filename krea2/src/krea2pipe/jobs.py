@@ -30,6 +30,7 @@ from .profiles import (
     get_enhancement_preset,
     resolve_enhancement_preset,
 )
+from .resolution import expected_output_dimensions
 from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
 from .validation import (
@@ -1358,12 +1359,24 @@ class SubmittedJob:
                 legacy=self.request_schema_version
                 != JOB_REQUEST_SCHEMA_VERSION,
             )
+            base_width, base_height = cfg.resolve_size()
+            output_width, output_height = expected_output_dimensions(
+                base_width,
+                base_height,
+                tiled_redraw_enabled=cfg.run_tiled_redraw,
+                tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
+                seedvr2_enabled=cfg.run_seedvr2,
+                seedvr2_resolution=cfg.seedvr2.resolution,
+                seedvr2_max_resolution=cfg.seedvr2.max_resolution,
+            )
             response["effective"] = {
                 "params": JobParameters.effective_json(cfg),
                 "enhancement": JobEnhancement.from_config(cfg).as_json(),
                 "output": {
                     "subdir": self.output_subdir,
                     "format": cfg.extension,
+                    "width": output_width,
+                    "height": output_height,
                 },
             }
         return response

@@ -25,6 +25,7 @@ import { type MessageKey, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
+  expectedOutputSize,
   generationRemixFromJob,
   jobResubmission,
   type GenerationRemix,
@@ -152,13 +153,35 @@ const JobRow = memo(function JobRow({
 }) {
   const { locale, t } = useI18n();
   const effective = job.effective?.params;
-  const width = effective?.width;
-  const height = effective?.height;
+  const baseWidth = effective?.width;
+  const baseHeight = effective?.height;
+  const enhancement =
+    job.effective?.enhancement ?? job.request.enhancement;
+  const calculatedOutput =
+    baseWidth !== undefined && baseHeight !== undefined
+      ? expectedOutputSize({
+          width: baseWidth,
+          height: baseHeight,
+          tiledRedrawEnabled: enhancement?.tiled_redraw.enabled ?? false,
+          tiledRedrawUpscaleBy: enhancement?.tiled_redraw.upscale_by ?? 1,
+          seedvr2Enabled: enhancement?.seedvr2.enabled ?? false,
+          seedvr2Resolution: enhancement?.seedvr2.resolution ?? 1,
+          seedvr2MaxResolution: enhancement?.seedvr2.max_resolution ?? 1,
+        })
+      : null;
+  const outputWidth =
+    job.effective?.output.width ?? calculatedOutput?.width ?? baseWidth;
+  const outputHeight =
+    job.effective?.output.height ?? calculatedOutput?.height ?? baseHeight;
+  const outputDiffersFromBase =
+    outputWidth !== undefined &&
+    outputHeight !== undefined &&
+    baseWidth !== undefined &&
+    baseHeight !== undefined &&
+    (outputWidth !== baseWidth || outputHeight !== baseHeight);
   const steps = effective?.steps;
   const seed = effective?.seed;
   const model = effective?.model;
-  const enhancement =
-    job.effective?.enhancement ?? job.request.enhancement;
   const pipeline = enhancement
     ? [
         enhancement.tiled_redraw.enabled ? t("Tiled redraw") : null,
@@ -175,7 +198,7 @@ const JobRow = memo(function JobRow({
   // only appears once the row is expanded.
   const facts = [
     job.request.identity ? t("Identity Edit") : null,
-    width && height ? `${width}×${height}` : null,
+    outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
     pipeline,
     steps ? t("{count} steps", { count: steps }) : null,
     seed === undefined
@@ -265,9 +288,19 @@ const JobRow = memo(function JobRow({
 
           <dl className="job-specs">
             <div>
-              <dt>{t("Size")}</dt>
-              <dd>{width && height ? `${width} × ${height}` : t("Unavailable")}</dd>
+              <dt>{t("Output size")}</dt>
+              <dd>
+                {outputWidth && outputHeight
+                  ? `${outputWidth} × ${outputHeight}`
+                  : t("Unavailable")}
+              </dd>
             </div>
+            {outputDiffersFromBase && (
+              <div>
+                <dt>{t("Base render")}</dt>
+                <dd>{`${baseWidth} × ${baseHeight}`}</dd>
+              </div>
+            )}
             <div>
               <dt>{t("Steps")}</dt>
               <dd>{steps ?? t("Unavailable")}</dd>

@@ -122,6 +122,9 @@
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    != '.krea2-evaluation.json'
 
 - name: Install verified LoRA catalog files
   ansible.builtin.copy:
@@ -134,4 +137,7 @@
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    != '.krea2-evaluation.json'
 ...

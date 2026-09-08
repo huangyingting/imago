@@ -307,6 +307,8 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
         }
         assert payload["effective"]["params"]["seed"] == 4242
         assert payload["effective"]["params"]["width"] == 1536
+        assert payload["effective"]["output"]["width"] == 4096
+        assert payload["effective"]["output"]["height"] == 2720
 
     changed = replace(
         base,

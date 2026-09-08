@@ -56,8 +56,16 @@
     },
     {
       "id": "chest-volume",
-      "profile": "human.body-proportion@1",
-      "target_axis": "body.chest-volume"
+      "profile": "human.breast-anatomy@1",
+      "target_axis": "body.chest-volume",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the adult woman's chest and both breasts are unobstructed at a consistent scale",
+            "zh": "成年女性的胸部和双乳无遮挡，并以一致尺度呈现"
+          }
+        ]
+      }
     },
     {
       "id": "eyebrow",
@@ -89,13 +97,13 @@
     },
     {
       "id": "genital-color",
-      "profile": "human.female-genital@1",
+      "profile": "human.genital-color@1",
       "target_axis": "adult.color",
       "prompt_contract": {
         "required_concepts": [
           {
-            "en": "the adult vulva is evenly lit for accurate genital skin color",
-            "zh": "成年人的外阴光线均匀，可准确观察生殖器肤色"
+            "en": "the visible adult genitals are evenly lit for accurate skin color",
+            "zh": "成年人的可见生殖器光线均匀，可准确观察肤色"
           }
         ]
       }
@@ -122,8 +130,16 @@
     },
     {
       "id": "hip-volume",
-      "profile": "human.body-proportion@1",
-      "target_axis": "body.hip-volume"
+      "profile": "human.female-body-proportion@1",
+      "target_axis": "body.hip-volume",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the waist, hips, and outer hip contour are fully visible without loose clothing",
+            "zh": "腰部、臀部和外侧臀部轮廓完整可见，不受宽松衣物遮挡"
+          }
+        ]
+      }
     },
     {
       "id": "labia-minora",
@@ -158,11 +174,19 @@
     },
     {
       "id": "real-fake-breast",
-      "profile": "human.body-proportion@1",
+      "profile": "human.breast-anatomy@1",
       "target_axis": "body.chest-shape",
       "polarity": {
         "negative": "natural",
         "positive": "augmented"
+      },
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the adult woman's breast contour is unobstructed at the scenario's specified viewpoint",
+            "zh": "成年女性的乳房轮廓在场景指定视角下无遮挡"
+          }
+        ]
       }
     },
     {
@@ -205,12 +229,20 @@
     },
     {
       "id": "thigh-gap",
-      "profile": "human.body-proportion@1",
-      "target_axis": "body.thigh-gap"
+      "profile": "human.female-body-proportion@1",
+      "target_axis": "body.thigh-gap",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "both legs and the inner-thigh spacing are clearly visible from the pelvis to the knees",
+            "zh": "双腿及大腿内侧间距从骨盆到膝盖均清晰可见"
+          }
+        ]
+      }
     },
     {
       "id": "flaccid-erection",
-      "profile": "human.male-genital@1",
+      "profile": "human.male-arousal-state@1",
       "target_axis": "adult.state",
       "prompt_contract": {
         "required_concepts": [
