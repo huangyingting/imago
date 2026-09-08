@@ -556,6 +556,7 @@ export function ImageDetailDrawer({
                 className="icon-button icon-button--quiet"
                 onClick={handleDescribe}
                 disabled={describing}
+                aria-busy={describing}
                 aria-label={t("Describe this image")}
               >
                 {describing ? (
@@ -578,6 +579,7 @@ export function ImageDetailDrawer({
                   className="icon-button icon-button--quiet"
                   onClick={() => setFullRequestedFor(imageRevision)}
                   disabled={fullRequested}
+                  aria-busy={fullRequested}
                   aria-label={t("Load full resolution, {size}", {
                     size: formatBytes(image.size),
                   })}
@@ -652,6 +654,7 @@ export function ImageDetailDrawer({
                 className="button button--danger button--small"
                 onClick={() => void deleteImage()}
                 disabled={deleting}
+                aria-busy={deleting}
                 ref={confirmRef}
               >
                 {deleting ? (
@@ -659,7 +662,7 @@ export function ImageDetailDrawer({
                 ) : (
                   <Trash2 size={15} aria-hidden="true" />
                 )}
-                {deleting ? t("Deleting…") : t("Delete permanently")}
+                {t("Delete permanently")}
               </button>
             </div>
           </div>

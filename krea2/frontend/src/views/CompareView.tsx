@@ -1590,6 +1590,7 @@ export function CompareView({
               type="button"
               className="button button--primary"
               disabled={!canSubmit || submitting}
+              aria-busy={submitting}
               onClick={() => void submit()}
             >
               {submitting ? (
@@ -1597,7 +1598,7 @@ export function CompareView({
               ) : (
                 <Play size={16} aria-hidden="true" />
               )}
-              {submitting ? t("Queuing…") : t("Queue comparison")}
+              {t("Queue comparison")}
             </button>
           </footer>
         </section>
@@ -1614,6 +1615,7 @@ export function CompareView({
               className="icon-button"
               aria-label={t("Refresh comparisons")}
               disabled={refreshing}
+              aria-busy={refreshing}
               onClick={() => void refreshIndex()}
             >
               <RefreshCw
@@ -1747,9 +1749,12 @@ export function CompareView({
                 type="submit"
                 className="button button--primary"
                 disabled={runBusy || !runName.trim()}
+                aria-busy={runBusy}
               >
-                {runBusy && (
+                {runBusy ? (
                   <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                ) : (
+                  <Pencil size={15} aria-hidden="true" />
                 )}
                 {t("Rename")}
               </button>
@@ -1788,6 +1793,7 @@ export function CompareView({
                 type="button"
                 className="button button--danger"
                 disabled={runBusy}
+                aria-busy={runBusy}
                 onClick={() => void deleteRun()}
               >
                 {runBusy ? (

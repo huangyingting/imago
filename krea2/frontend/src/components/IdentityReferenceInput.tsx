@@ -134,7 +134,13 @@ export function IdentityReferenceInput({
             </span>
           </div>
           {loading ? (
-            <LoaderCircle className="spin" size={17} aria-hidden="true" />
+            <span
+              className="icon-button icon-button--quiet"
+              role="status"
+              aria-label={t("Preparing locally…")}
+            >
+              <LoaderCircle className="spin" size={17} aria-hidden="true" />
+            </span>
           ) : (
             <label
               className="icon-button icon-button--quiet"

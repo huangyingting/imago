@@ -24,7 +24,6 @@ export interface ImageDescriptionSession {
   description: string;
   loading: boolean;
   error: string | null;
-  image: { width: number; height: number } | null;
 }
 
 interface ImageDescriptionPanelProps {
@@ -50,6 +49,15 @@ export function ImageDescriptionPanel({
   const pickerRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const state = !session.file
+    ? "empty"
+    : session.loading
+      ? "loading"
+      : session.description
+        ? "result"
+        : session.error
+          ? "error"
+          : "ready";
 
   useEffect(() => {
     if (!session.file) {
@@ -74,7 +82,10 @@ export function ImageDescriptionPanel({
   };
 
   const picker = (
-    <label className="button button--secondary image-description__picker">
+    <label
+      className="button button--secondary image-description__picker"
+      aria-disabled={session.loading}
+    >
       <Upload size={16} aria-hidden="true" />
       <span>{session.file ? t("Choose another") : t("Choose image")}</span>
       <input
@@ -105,6 +116,7 @@ export function ImageDescriptionPanel({
     >
       <div
         className="image-description"
+        data-state={state}
         id="image-description"
         onPaste={(event) => {
           const file = clipboardImage(event.clipboardData);
@@ -137,21 +149,19 @@ export function ImageDescriptionPanel({
           ) : (
             <>
               <div className="image-description__source">
-                {previewUrl && (
-                  <img src={previewUrl} alt="" />
-                )}
+                <span
+                  className="image-description__preview"
+                  aria-hidden="true"
+                >
+                  {previewUrl && <img src={previewUrl} alt="" />}
+                </span>
                 <div>
                   <strong>
                     {fileName(session.file.name) || t("Pasted image")}
                   </strong>
-                  <span>
-                    {session.image
-                      ? `${session.image.width} × ${session.image.height} · `
-                      : ""}
-                    {formatBytes(session.file.size)}
-                  </span>
+                  <span>{formatBytes(session.file.size)}</span>
                 </div>
-                {!session.loading && picker}
+                {picker}
               </div>
 
               {session.loading && (

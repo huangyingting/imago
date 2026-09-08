@@ -169,6 +169,9 @@ describe("LabelView", () => {
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
     await harness.act(() => { saveButton(harness)?.click(); });
     expect(flagButtons(harness)[0]?.disabled).toBe(true);
+    expect(saveButton(harness)?.textContent).toContain("Save 1 labels");
+    expect(saveButton(harness)?.textContent).not.toContain("Saving");
+    expect(saveButton(harness)?.getAttribute("aria-busy")).toBe("true");
     await harness.act(() => { flagButtons(harness)[0]?.click(); });
     expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("false");
     await harness.act(() => {

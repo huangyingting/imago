@@ -225,8 +225,13 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
             className="button button--secondary"
             onClick={() => dirty ? setConfirmNewBatch(true) : void load()}
             disabled={loading || saving}
+            aria-busy={loading}
           >
-            <RefreshCw size={16} aria-hidden={true} />
+            <RefreshCw
+              size={16}
+              className={loading ? "spin" : undefined}
+              aria-hidden={true}
+            />
             <span>{t("New batch")}</span>
           </button>
           )}
@@ -236,6 +241,7 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
             onClick={() => void save()}
             disabled={loading || saving || !images.length}
             aria-describedby="labelling-save-hint"
+            aria-busy={saving}
           >
             {saving ? (
               <Loader2 size={16} aria-hidden={true} className="spin" />
@@ -243,11 +249,9 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
               <Check size={16} aria-hidden={true} />
             )}
             <span>
-              {saving
-                ? t("Saving…")
-                : t("Save {count} labels", {
-                    count: images.length.toLocaleString(locale),
-                  })}
+              {t("Save {count} labels", {
+                count: images.length.toLocaleString(locale),
+              })}
             </span>
           </button>
         </div>
