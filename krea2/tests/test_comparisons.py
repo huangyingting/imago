@@ -558,6 +558,46 @@ def test_ordered_lora_stack_builds_paired_cumulative_variants(tmp_path):
         )
 
 
+def test_ordered_lora_stack_deduplicates_shared_triggers(tmp_path):
+    cfg = _config(tmp_path)
+    first = _control_lora(
+        cfg,
+        item_id="brightness",
+        trigger_words=["shared-control"],
+        trigger_policy="required_one",
+    )
+    second = _control_lora(
+        cfg,
+        item_id="detail",
+        trigger_words=["shared-control"],
+        trigger_policy="required_one",
+    )
+
+    _plan, requests = plan_comparison(
+        {
+            "kind": "lora",
+            "target_loras": [
+                {"id": first, "strength": 0.7},
+                {"id": second, "strength": 1.2},
+            ],
+            "protocol": "quick",
+        },
+        cfg,
+    )
+
+    baseline, first_step, full_stack = requests[:3]
+    assert baseline["prompt"].count("shared-control") == 1
+    for request in (first_step, full_stack):
+        buckets = tuple(
+            LoraTriggerBucket(item["name"], tuple(item["triggers"]))
+            for item in request["params"]["loras"]
+        )
+        assert assemble_effective_prompt(
+            request["prompt"],
+            buckets,
+        ) == baseline["prompt"]
+
+
 def test_lora_stack_rejects_duplicates_and_fingerprints_order(tmp_path):
     cfg = _config(tmp_path)
     first = _control_lora(cfg, item_id="brightness")
@@ -856,7 +896,7 @@ def test_comparison_store_renames_and_deletes_runs(tmp_path):
         store.get(run["id"])
 
 
-def test_comparison_store_prunes_oldest_runs_at_retention_limit(tmp_path):
+def test_comparison_store_preserves_active_runs_during_retention(tmp_path):
     store = ComparisonStore(tmp_path / "state")
     for index in range(MAX_COMPARISON_RUNS + 1):
         store.create(
@@ -864,12 +904,27 @@ def test_comparison_store_prunes_oldest_runs_at_retention_limit(tmp_path):
                 "schema": 1,
                 "id": f"{index:032x}",
                 "created_at": f"2026-01-01T00:00:{index:03d}Z",
-                "cases": [],
+                "cases": (
+                    [
+                        {
+                            "variants": [
+                                {"job_id": "active-job"}
+                            ]
+                        }
+                    ]
+                    if index == 0
+                    else []
+                ),
             }
         )
 
+    candidates = store.retention_candidates({"active-job"})
+
+    assert candidates == [f"{1:032x}"]
+    store.delete(candidates[0])
+    assert store.get(f"{0:032x}")["id"] == f"{0:032x}"
     with pytest.raises(ComparisonNotFoundError):
-        store.get(f"{0:032x}")
+        store.get(f"{1:032x}")
     assert store.get(f"{MAX_COMPARISON_RUNS:032x}")["id"] == (
         f"{MAX_COMPARISON_RUNS:032x}"
     )

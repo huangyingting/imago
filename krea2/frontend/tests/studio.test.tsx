@@ -764,6 +764,119 @@ describe("queue drawer", () => {
     harness.unmount();
   });
 
+  it("coalesces burst comparison events into one request plus one refresh", async () => {
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+    let resolveFirst!: (value: never) => void;
+    const refresh = vi.spyOn(api, "comparison")
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockResolvedValue({
+        run: {
+          progress: {
+            state: "running",
+            completed: 1,
+            total: 20,
+            succeeded: 1,
+            failed: 0,
+          },
+        },
+      } as never);
+    const harness = await mount();
+    const runId = "0123456789abcdef0123456789abcdef";
+    const job: Job = {
+      id: "comparison-job",
+      state: "queued",
+      request: {
+        prompt: "comparison",
+        output: {
+          subdir: `comparisons/${runId}/case/result`,
+          format: "webp",
+        },
+      },
+      attempts: 0,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: null,
+      error: null,
+      url: "/v1/jobs/comparison-job",
+    };
+
+    await harness.act(() => {
+      for (let index = 0; index < 20; index += 1) {
+        SilentEventSource.instances[0]?.emit("jobs", {
+          event: "queued",
+          job: { ...job, id: `comparison-job-${index}` },
+          counts: COUNTS,
+        });
+      }
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    await harness.act(async () => {
+      resolveFirst({
+        run: {
+          progress: {
+            state: "queued",
+            completed: 0,
+            total: 20,
+            succeeded: 0,
+            failed: 0,
+          },
+        },
+      } as never);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    harness.unmount();
+  });
+
+  it("refreshes affected comparison notifications after clearing the queue", async () => {
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+    const runId = "0123456789abcdef0123456789abcdef";
+    const refresh = vi.spyOn(api, "comparison").mockResolvedValue({
+      run: {
+        progress: {
+          state: "failed",
+          completed: 4,
+          total: 4,
+          succeeded: 0,
+          failed: 4,
+        },
+      },
+    } as never);
+    const harness = await mount();
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "cleared",
+        cleared: 4,
+        comparison_ids: [runId],
+        counts: { ...COUNTS, queued: 0 },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(refresh).toHaveBeenCalledWith(runId);
+    expect(document.body.textContent).toContain("Comparison incomplete");
+    harness.unmount();
+  });
+
   it("locks page scrolling only while an overlay is open", async () => {
     window.history.replaceState(null, "", "#studio");
     const harness = await mount();

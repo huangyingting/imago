@@ -237,6 +237,10 @@ Comparison cases hold prompt, browser-safe seed, dimensions, steps, sampler, and
 scheduler constant across variants. Model selection or an ordered cumulative
 LoRA prefix is the only changing variable; enhancement is fixed to base-only
 and output to WebP. Curated bilingual prompt suites are category-specific.
+Completed plans remain immutable: management may rename the display title,
+hydrate a new planner from the stored settings, or delete one terminal plan
+with its exact output tree. Active plans are never pruned; retention removes
+the oldest terminal plan and WebP tree after 200 retained runs.
 Adult-only aesthetic, anatomy, erotic, explicit, partnered, group, and bondage
 templates require explicit opt-in and use nested protocol budgets rather than
 being appended wholesale. Purpose-specific LoRAs select specialized profiles,
