@@ -864,10 +864,19 @@ def _generation_config_snapshot(cfg: WorkflowConfig) -> WorkflowConfig:
     lock = getattr(cfg, "_generation_defaults_lock", None)
     context = lock if lock is not None else nullcontext()
     with context:
-        return replace(
+        snapshot = replace(
             cfg,
             loras=[list(entry) for entry in cfg.loras],
         )
+        revision = getattr(cfg, "_generation_recipe_revision", None)
+        if revision is not None:
+            snapshot._generation_recipe_revision = revision
+        snapshot._generation_recipe_uses_random_seed = getattr(
+            cfg,
+            "_generation_recipe_uses_random_seed",
+            False,
+        )
+        return snapshot
 
 
 def _render_pending(
@@ -1143,6 +1152,21 @@ def _render_theme(
             "seedvr2": initial_cfg.seedvr2.seed,
         },
         initial_cfg.theme_system_prompt,
+        generation_revision=getattr(
+            initial_cfg,
+            "_generation_recipe_revision",
+            None,
+        ),
+        migrate_revisionless=getattr(
+            initial_cfg,
+            "_generation_recipe_uses_random_seed",
+            False,
+        ),
+    )
+    generation_revision = getattr(
+        initial_cfg,
+        "_generation_recipe_revision",
+        None,
     )
     seeds = progress.seeds
     index = progress.next_index
@@ -1154,14 +1178,41 @@ def _render_theme(
             target=None if prompt_count == 0 else prompt_count,
         )
     rendered = 0
-    while prompt_count == 0 or index < prompt_count:
+    while True:
+        current_cfg = _generation_config_snapshot(cfg)
+        current_revision = getattr(
+            current_cfg,
+            "_generation_recipe_revision",
+            None,
+        )
+        if current_revision != generation_revision:
+            progress = batch.ThemeProgress(
+                current_cfg.state_dir,
+                theme,
+                {
+                    "base": current_cfg.seed,
+                    "tiled_redraw": current_cfg.tiled_redraw_seed,
+                    "seedvr2": current_cfg.seedvr2.seed,
+                },
+                current_cfg.theme_system_prompt,
+                generation_revision=current_revision,
+            )
+            generation_revision = current_revision
+            seeds = progress.seeds
+            index = progress.next_index
+            if runtime is not None:
+                runtime.set_queue(
+                    completed=index,
+                    target=None if prompt_count == 0 else prompt_count,
+                )
+        if prompt_count != 0 and index >= prompt_count:
+            break
         if submitted_jobs is not None and _render_next_submitted(
             cfg,
             submitted_jobs,
             runtime,
         ):
             continue
-        current_cfg = _generation_config_snapshot(cfg)
         theme_cfg = replace(
             current_cfg,
             seed=seeds["base"],
@@ -1365,7 +1416,7 @@ def _reset_status(
             },
             cfg.theme_system_prompt,
         )
-        reset = progress.reset()
+        reset = progress.reset_all_revisions()
     print(f"reset {reset} completed {mode} prompts")
     return 0
 

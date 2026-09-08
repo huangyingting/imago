@@ -1921,6 +1921,14 @@ class HttpApiServer:
         ):
             setattr(self.job_config, name, getattr(resolved, name))
         self.job_config.seedvr2 = resolved.seedvr2
+        revision = getattr(resolved, "_generation_recipe_revision", None)
+        if revision is not None:
+            self.job_config._generation_recipe_revision = revision
+        self.job_config._generation_recipe_uses_random_seed = getattr(
+            resolved,
+            "_generation_recipe_uses_random_seed",
+            False,
+        )
 
     def _generation_defaults_payload(self) -> dict[str, Any]:
         if self.job_config is None:

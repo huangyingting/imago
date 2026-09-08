@@ -254,15 +254,17 @@ reconciliation. If the watcher fails, periodic reconciliation remains active.
 
 ### Theme progress
 
-The progress key hashes the theme plus a custom expansion system prompt. Each
-entry stores:
+The progress key hashes the theme, custom expansion system prompt, and active
+recipe revision. Each entry stores:
 
 - the original theme;
 - the expansion system prompt;
+- the recipe revision when a saved recipe is active;
 - the next prompt index;
 - resolved base, tiled redraw, and SeedVR2 seeds.
 
-Only the exact expected index may be marked complete.
+Only the exact expected index may be marked complete. Status reset removes all
+recipe revisions for the selected theme and expansion system prompt.
 
 ## Model architecture
 

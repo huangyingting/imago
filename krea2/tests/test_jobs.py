@@ -557,27 +557,40 @@ def test_submitted_job_normalizes_legacy_skipped_enhancements(tmp_path):
     assert render.run_blend is False
 
 
-def test_submitted_job_rejects_removed_schema_four(tmp_path):
+@pytest.mark.parametrize("schema_version", [2, 3, 4])
+def test_submitted_job_restores_legacy_loras_without_triggers(
+    tmp_path,
+    schema_version,
+):
     state = tmp_path / "state"
+    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
     with SubmittedJobQueue(state) as queue:
-        submitted = queue.submit("obsolete schema")
+        submitted = queue.submit("queued before trigger buckets", base)
         row = queue._db.execute(
             "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
             (submitted.job_id,),
         ).fetchone()
         request = json.loads(row["request_json"])
-        request["schema_version"] = 4
+        request["schema_version"] = schema_version
+        request["params"]["loras"] = [
+            {"name": "legacy.safetensors", "strength": 0.75}
+        ]
+        request["config"].pop("lora_trigger_buckets")
         with queue._db:
             queue._db.execute(
                 "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
                 (json.dumps(request), submitted.job_id),
             )
 
-        with pytest.raises(
-            jobs_module.SubmittedJobSchemaError,
-            match="unsupported submitted-job request schema 4",
-        ):
-            queue.get(submitted.job_id)
+        restored = queue.claim_next()
+
+    assert restored is not None
+    assert restored.state == "running"
+    assert restored.attempts == 1
+    assert restored.parameters.loras == (
+        JobLora("legacy.safetensors", 0.75, ()),
+    )
+    assert restored.render_config(base).lora_trigger_buckets == ()
 
 
 @pytest.mark.parametrize(
@@ -897,6 +910,125 @@ def test_submitted_theme_job_uses_service_seeds_not_resumed_theme_seeds(
         ) == 1
 
     assert observed == [("urgent prompt", 999), ("theme 101", 101)]
+
+
+def test_theme_switches_to_a_new_live_recipe_seed_sequence(
+    tmp_path,
+    monkeypatch,
+):
+    state = str(tmp_path / "state")
+    cfg = WorkflowConfig(
+        state_dir=state,
+        seed=100,
+        tiled_redraw_seed=200,
+    )
+    cfg.seedvr2 = replace(cfg.seedvr2, seed=300)
+    cfg._generation_recipe_revision = "recipe-a\0revision-1"
+    observed = []
+
+    monkeypatch.setattr(
+        cli,
+        "expand_theme",
+        lambda _cfg, _theme, seed: f"theme {seed}",
+    )
+
+    with SubmittedJobQueue(state) as submitted:
+        submitted.submit("urgent prompt", cfg)
+
+        def render(render_cfg, _runtime=None):
+            observed.append(
+                (
+                    render_cfg.prompt,
+                    render_cfg.seed,
+                    render_cfg.tiled_redraw_seed,
+                    render_cfg.seedvr2.seed,
+                )
+            )
+            if render_cfg.prompt == "urgent prompt":
+                cfg.seed = 500
+                cfg.tiled_redraw_seed = 600
+                cfg.seedvr2 = replace(cfg.seedvr2, seed=700)
+                cfg._generation_recipe_revision = "recipe-b\0revision-1"
+            return SimpleNamespace(paths=["image.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+
+        assert cli._render_theme(
+            cfg,
+            "portraits",
+            1,
+            submitted_jobs=submitted,
+        ) == 1
+
+    assert observed == [
+        ("urgent prompt", 100, 200, 300),
+        ("theme 500", 500, 600, 700),
+    ]
+
+
+def test_theme_does_not_render_past_a_switched_recipes_finite_target(
+    tmp_path,
+    monkeypatch,
+):
+    state = str(tmp_path / "state")
+    cfg = WorkflowConfig(state_dir=state, seed=100)
+    cfg._generation_recipe_revision = "recipe-a\0revision-1"
+    completed = batch.ThemeProgress(
+        state,
+        "portraits",
+        {"base": 500, "tiled_redraw": 600, "seedvr2": 700},
+        generation_revision="recipe-b\0revision-1",
+    )
+    completed.mark_completed(0)
+    observed = []
+
+    with SubmittedJobQueue(state) as submitted:
+        submitted.submit("urgent prompt", cfg)
+
+        def render(render_cfg, _runtime=None):
+            observed.append(render_cfg.prompt)
+            cfg.seed = 500
+            cfg.tiled_redraw_seed = 600
+            cfg.seedvr2 = replace(cfg.seedvr2, seed=700)
+            cfg._generation_recipe_revision = "recipe-b\0revision-1"
+            return SimpleNamespace(paths=["image.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+
+        assert cli._render_theme(
+            cfg,
+            "portraits",
+            1,
+            submitted_jobs=submitted,
+        ) == 0
+
+    assert observed == ["urgent prompt"]
+
+
+def test_theme_observes_a_recipe_change_after_the_previous_final_item(
+    tmp_path,
+    monkeypatch,
+):
+    cfg = WorkflowConfig(state_dir=str(tmp_path / "state"), seed=100)
+    cfg._generation_recipe_revision = "recipe-a\0revision-1"
+    observed = []
+    monkeypatch.setattr(
+        cli,
+        "expand_theme",
+        lambda _cfg, _theme, seed: f"theme {seed}",
+    )
+
+    def render(render_cfg, _runtime=None):
+        observed.append(render_cfg.seed)
+        if render_cfg.seed == 100:
+            cfg.seed = 500
+            cfg._generation_recipe_revision = "recipe-b\0revision-1"
+        return SimpleNamespace(paths=["image.png"])
+
+    monkeypatch.setattr(cli, "_render", render)
+
+    assert cli._render_theme(cfg, "portraits", 1) == 2
+    assert observed == [100, 500]
 
 
 def test_job_parameters_carry_the_anatomy_review_switch():
