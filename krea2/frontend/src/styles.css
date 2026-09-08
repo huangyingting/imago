@@ -4275,10 +4275,9 @@ textarea {
 
 .image-detail {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 390px);
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, 340px);
+  grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
-    "bar bar"
     "alert alert"
     "stage info";
   width: 100vw;
@@ -4287,16 +4286,24 @@ textarea {
   overflow: hidden;
 }
 
-/* Every control lives on one bar so nothing ever sits on top of the image. */
-.image-detail__bar {
-  grid-area: bar;
+.image-detail__head {
+  position: sticky;
+  top: -12px;
+  z-index: 3;
+  display: grid;
+  gap: 8px;
+  margin: -12px -12px 0;
+  padding: 10px 12px 11px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+.image-detail__headline {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 50px;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-2);
+  gap: 8px;
+  min-width: 0;
 }
 
 .image-detail__count {
@@ -4312,15 +4319,9 @@ textarea {
   text-align: center;
 }
 
-.image-detail__title {
-  display: grid;
-  gap: 1px;
+.image-detail__headline h2 {
   min-width: 0;
   flex: 1;
-}
-
-.image-detail__title h2 {
-  min-width: 0;
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -4354,18 +4355,20 @@ textarea {
   border-radius: 4px;
 }
 
-.image-detail__title p {
+.image-detail__summary {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.image-detail__title .origin-badge {
+.image-detail__summary .origin-badge {
   position: static;
 }
 
 .image-detail__facts {
+  flex: 1;
+  min-width: 0;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 0.54rem;
@@ -4396,24 +4399,16 @@ textarea {
   color: var(--accent);
 }
 
-/* Separates the creative actions from the file utilities in the toolbar. */
-.image-detail__tool-divider {
-  flex: none;
-  width: 1px;
-  align-self: stretch;
-  margin-inline: 2px;
-  background: var(--line);
-}
-
 .image-detail__tools {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex: none;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .image-detail__remix {
-  min-height: 34px;
+  min-height: 32px;
   padding-inline: 10px;
 }
 
@@ -4565,11 +4560,6 @@ textarea {
 
 .image-detail__drawer > * {
   flex: 0 0 auto;
-}
-
-.detail-divider {
-  height: 1px;
-  background: var(--line);
 }
 
 .metadata-grid {
@@ -5246,9 +5236,8 @@ textarea {
 @media (max-width: 820px) {
   .image-detail {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) minmax(180px, 36dvh);
+    grid-template-rows: auto minmax(0, 1fr) minmax(180px, 34dvh);
     grid-template-areas:
-      "bar"
       "alert"
       "stage"
       "info";
@@ -5278,40 +5267,25 @@ textarea {
     border-top: 1px solid var(--line);
   }
 
+  .image-detail__head {
+    top: -10px;
+    margin: -10px -10px 0;
+    padding-inline: 10px;
+  }
+
   .prompt-panel__body {
     max-height: 180px;
   }
 }
 
 @media (max-width: 720px) {
-  .image-detail__bar {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 5px 8px;
-    padding: 6px 8px;
-  }
-
-  .image-detail__title {
-    min-width: 0;
-  }
-
   .image-detail__tools {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 5px;
-  }
-
-  .image-detail__tool-divider {
-    display: none;
   }
 
   .image-detail__facts {
     letter-spacing: 0.04em;
-  }
-
-  .image-detail__title .origin-badge,
-  .image-detail__layer {
-    display: none;
   }
 
   .image-detail__stage {
