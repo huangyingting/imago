@@ -202,6 +202,8 @@ describe("ImageDetailDrawer", () => {
   it("omits browsing controls when no neighbours exist", () => {
     const html = drawerHtml();
 
+    expect(html).not.toContain("image-detail__navigation");
+    expect(html).not.toContain("image-detail__nav-button");
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("viewer__count");
   });
@@ -235,16 +237,15 @@ describe("ImageDetailDrawer", () => {
     const nextIndex = html.indexOf('aria-label="Next image"');
     expect(html.slice(nextIndex - 200, nextIndex)).toContain("disabled");
 
-    // Browsing stays on the image stage while identity and actions remain in
-    // the information panel.
-    const stage = html.slice(html.indexOf('class="image-detail__stage"'));
-    expect(stage).toContain("image-detail__step--prev");
-    expect(stage).toContain("image-detail__step--next");
-    expect(stage.indexOf("image-detail__step--prev")).toBeLessThan(
-      stage.indexOf('class="viewer'),
-    );
-    const drawer = html.slice(html.indexOf('class="image-detail__drawer"'));
-    expect(drawer).not.toContain('aria-label="Previous image"');
-    expect(drawer).not.toContain('aria-label="Next image"');
+    const stageStart = html.indexOf('class="image-detail__stage"');
+    const drawerStart = html.indexOf('class="image-detail__drawer"');
+    const stage = html.slice(stageStart, drawerStart);
+    expect(stage).not.toContain('aria-label="Previous image"');
+    expect(stage).not.toContain('aria-label="Next image"');
+    expect(stage).not.toContain("image-detail__step");
+    const drawer = html.slice(drawerStart);
+    expect(drawer).toContain('class="image-detail__navigation"');
+    expect(drawer).toContain('aria-label="Previous image"');
+    expect(drawer).toContain('aria-label="Next image"');
   });
 });
