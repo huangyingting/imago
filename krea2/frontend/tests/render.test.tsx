@@ -2,7 +2,7 @@ import { renderToString } from "react-dom/server";
 import type { ComponentProps } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import App from "../src/App";
+import App, { serviceInstanceChanged } from "../src/App";
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { GalleryView } from "../src/views/GalleryView";
 import type { ImageRecord } from "../src/types/api";
@@ -26,6 +26,43 @@ const image: ImageRecord = {
 };
 
 describe("App", () => {
+  it("detects a backend restart across a deployment", () => {
+    const previous = {
+      mode: "source",
+      state: "idle",
+      ready: true,
+      uptime_seconds: 120,
+      stage: null,
+      current: null,
+      queue: null,
+      last_error: null,
+      last_outputs: [],
+      instance_id: "old",
+    };
+
+    expect(serviceInstanceChanged(previous, {
+      ...previous,
+      uptime_seconds: 1,
+      instance_id: "new",
+    })).toBe(true);
+    expect(serviceInstanceChanged(previous, {
+      ...previous,
+      uptime_seconds: 125,
+    })).toBe(false);
+    expect(serviceInstanceChanged(
+      { ...previous, instance_id: undefined },
+      { ...previous, uptime_seconds: 1, instance_id: "new" },
+    )).toBe(true);
+    expect(serviceInstanceChanged(
+      previous,
+      { ...previous, uptime_seconds: 1, instance_id: undefined },
+    )).toBe(true);
+    expect(serviceInstanceChanged(
+      { ...previous, instance_id: undefined },
+      { ...previous, instance_id: undefined, uptime_seconds: 1 },
+    )).toBe(true);
+  });
+
   it("renders the Create workspace as the default view", () => {
     window.history.replaceState(null, "", "#studio");
 

@@ -171,6 +171,7 @@ def test_events_endpoint_streams_runtime_and_job_transitions(tmp_path):
             greeting = json.loads(hello["data"])
             assert int(hello["id"]) == greeting["last_event_id"]
             assert greeting["status"]["mode"] == "service"
+            assert greeting["status"]["instance_id"]
             assert greeting["counts"] == queue.counts()
             assert greeting["resumed"] is False
             assert greeting["replay_complete"] is True

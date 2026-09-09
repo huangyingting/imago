@@ -12,6 +12,7 @@ export interface StatusQueue {
 }
 
 export interface ServiceStatus {
+  instance_id?: string;
   mode: string;
   state: string;
   ready: boolean;

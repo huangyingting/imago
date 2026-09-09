@@ -3,6 +3,11 @@
 set -Eeuo pipefail
 
 APP_HOME="/data/krea2"
+RELEASES_DIR="${APP_HOME}/releases"
+RELEASE_A="${RELEASES_DIR}/release-a"
+RELEASE_B="${RELEASES_DIR}/release-b"
+CURRENT_LINK="${APP_HOME}/current"
+CONFIG_PATH="${APP_HOME}/krea2pipe.toml"
 MODEL_ROOT="/data/ComfyUI/models"
 DATA_MOUNT="/data"
 SERVICE_NAME="krea2pipe"
@@ -10,7 +15,13 @@ SERVICE_USER="azureuser"
 SERVICE_GROUP="${SERVICE_USER}"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 SERVICE_DRIVER="/usr/local/libexec/krea2pipe-service"
-DEPLOY_MARKER="${APP_HOME}/.krea2pipe-deploying"
+DEPLOY_LOCK="/run/lock/krea2pipe-deploy.lock"
+DEPLOY_MARKER="/run/krea2pipe-deploying"
+DEPLOY_MARKER_TEMP="${DEPLOY_MARKER}.new"
+DEPLOY_BACKUP="${APP_HOME}/.krea2pipe-deploy-rollback"
+TRANSACTION_JOURNAL="${APP_HOME}/.krea2pipe-deploy-transaction"
+TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
+CURRENT_LINK_NEXT="${APP_HOME}/.current.next"
 SUBMITTED_QUEUE_NAME=".krea2pipe-submitted-job-queue.sqlite3"
 LEGACY_SUBMITTED_QUEUE_NAME="submitted-jobs.sqlite3"
 RECIPES_NAME="recipes.json"
@@ -25,20 +36,36 @@ PIPELINE_PROFILE=""
 IDENTITY_REFERENCE=""
 IDENTITY_MODE=""
 UPGRADE_PROFILE=0
-DEPLOY_BACKUP=""
-ROLLBACK_READY=0
-SERVICE_WAS_ACTIVE=0
+ROLLBACK_RUNNING=0
+DEPLOY_ACTIVE=0
+QUEUE_BACKUP_READY=0
+SERVICE_STOPPED=0
+CURRENT_SWITCHED=0
+LEGACY_MIGRATION=0
+RECOVERING_INTERRUPTED=0
+STAGED_RELEASE=""
+PREVIOUS_RUNTIME=""
+UV_INSTALLER=""
+INSTALLER_PID="${BASHPID}"
 UV_VERSION="${UV_VERSION:-0.12.3}"
 UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba}"
+
+UNIT_MODEL_ROOT="${MODEL_ROOT}"
+UNIT_STATE_DIR="${APP_HOME}/state"
+UNIT_OUTPUT_DIR="${APP_HOME}/output"
+UNIT_JOB_OUTPUT_DIR="${APP_HOME}/job-output"
+UNIT_PROBE_OUTPUT_DIR="${APP_HOME}/probe-output"
+UNIT_LOG_FILE=""
 
 usage() {
     cat <<'EOF'
 Usage: sudo deploy/install-krea2pipe-service.sh [OPTIONS]
 
-Installs krea2pipe under /data/krea2 for the azureuser user and installs the
-krea2pipe systemd service. Existing runtime configuration and generated output
-are preserved. If uv is unavailable, the official Astral standalone installer
-installs it under /data/krea2/bin without modifying shell profiles.
+Installs krea2pipe in an inactive release slot under /data/krea2/releases and
+atomically switches /data/krea2/current. Runtime configuration, generated
+output, caches, and uv remain outside releases. If uv is unavailable, the
+official Astral standalone installer installs it under /data/krea2/bin without
+modifying shell profiles.
 
 Options:
   --pipeline PROFILE        Apply the latest packaged profile revision.
@@ -61,13 +88,413 @@ Environment:
 EOF
 }
 
+rollback_deployment() {
+    local reason="$1"
+    local rollback_failed=0
+
+    if [[ "${BASHPID}" != "${INSTALLER_PID}" ]]; then
+        trap - ERR INT TERM HUP
+        return 1
+    fi
+    trap - ERR
+    trap '' INT TERM HUP
+    set +e
+    ROLLBACK_RUNNING=1
+    DEPLOY_ACTIVE=0
+    if [[ ! -d "${DEPLOY_BACKUP}" \
+        || ! -f "${DEPLOY_BACKUP}/snapshot-ready" ]]; then
+        printf 'Error: %s No rollback snapshot is available; refusing destructive recovery.\n' \
+            "${reason}" >&2
+        exit 1
+    fi
+
+    if [[ "${SERVICE_STOPPED}" -eq 1 || "${CURRENT_SWITCHED}" -eq 1 ]]; then
+        systemctl stop "${SERVICE_NAME}.service" || rollback_failed=1
+    fi
+
+    if [[ -f "${DEPLOY_BACKUP}/had-current-link" ]]; then
+        rm -f -- "${CURRENT_LINK_NEXT}" || rollback_failed=1
+        if ! ln -s \
+            "$(cat "${DEPLOY_BACKUP}/current-target")" \
+            "${CURRENT_LINK_NEXT}" \
+            || ! mv -Tf -- "${CURRENT_LINK_NEXT}" "${CURRENT_LINK}"; then
+            rollback_failed=1
+        fi
+    else
+        rm -f -- "${CURRENT_LINK}" "${CURRENT_LINK_NEXT}" \
+            || rollback_failed=1
+    fi
+
+    if [[ -f "${DEPLOY_BACKUP}/had-config" ]]; then
+        cp -a "${DEPLOY_BACKUP}/krea2pipe.toml" "${CONFIG_PATH}" \
+            || rollback_failed=1
+    else
+        rm -f -- "${CONFIG_PATH}" || rollback_failed=1
+    fi
+    if [[ -f "${DEPLOY_BACKUP}/had-service-driver" ]]; then
+        cp -a "${DEPLOY_BACKUP}/service-driver" "${SERVICE_DRIVER}" \
+            || rollback_failed=1
+    else
+        rm -f -- "${SERVICE_DRIVER}" || rollback_failed=1
+    fi
+    if [[ -f "${DEPLOY_BACKUP}/had-service-unit" ]]; then
+        cp -a "${DEPLOY_BACKUP}/service-unit" "${UNIT_PATH}" \
+            || rollback_failed=1
+    else
+        rm -f -- "${UNIT_PATH}" || rollback_failed=1
+    fi
+    if [[ -f "${DEPLOY_BACKUP}/had-retry-unit" ]]; then
+        cp -a \
+            "${DEPLOY_BACKUP}/retry-unit" \
+            "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
+            || rollback_failed=1
+    else
+        rm -f -- "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
+            || rollback_failed=1
+    fi
+
+    if [[ "${QUEUE_BACKUP_READY}" -eq 1 \
+        || -f "${DEPLOY_BACKUP}/queue-ready" ]] \
+        && ! restore_queue_state; then
+        rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
+        printf 'Error: %s Queue rollback failed; service remains stopped.\n' \
+            "${reason}" >&2
+        exit 1
+    fi
+
+    rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}" \
+        || rollback_failed=1
+    systemctl daemon-reload || rollback_failed=1
+    if [[ -f "${DEPLOY_BACKUP}/service-was-enabled" ]]; then
+        systemctl enable "${SERVICE_NAME}.service" || rollback_failed=1
+    else
+        systemctl disable "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
+    fi
+    if [[ -f "${DEPLOY_BACKUP}/service-was-active" ]]; then
+        systemctl start "${SERVICE_NAME}.service" || rollback_failed=1
+    fi
+    if [[ -f "${DEPLOY_BACKUP}/retry-was-enabled" ]]; then
+        systemctl enable "${SERVICE_NAME}-retry.service" || rollback_failed=1
+    fi
+    if [[ -f "${DEPLOY_BACKUP}/retry-was-active" ]]; then
+        systemctl start "${SERVICE_NAME}-retry.service" || rollback_failed=1
+    fi
+
+    if [[ "${rollback_failed}" -ne 0 ]]; then
+        printf 'Error: %s Rollback was incomplete; snapshot retained at %s.\n' \
+            "${reason}" "${DEPLOY_BACKUP}" >&2
+        exit 1
+    fi
+
+    if ! clear_transaction_journal; then
+        printf 'Error: %s Could not durably clear the transaction journal; snapshot retained at %s.\n' \
+            "${reason}" "${DEPLOY_BACKUP}" >&2
+        exit 1
+    fi
+    cleanup_deploy_backup
+    if [[ "${RECOVERING_INTERRUPTED}" -eq 1 ]]; then
+        printf 'Error: Interrupted deployment recovered. Re-run the installer.\n' >&2
+    else
+        printf 'Error: %s Previous deployment restored without modifying its environment.\n' \
+            "${reason}" >&2
+    fi
+    exit 1
+}
+
 fail() {
+    if [[ "${DEPLOY_ACTIVE}" -eq 1 && "${ROLLBACK_RUNNING}" -eq 0 ]]; then
+        rollback_deployment "$*"
+    fi
     printf 'Error: %s\n' "$*" >&2
     exit 1
 }
 
 service_log() {
     printf 'krea2pipe preflight: %s\n' "$*" >&2
+}
+
+cleanup_deploy_backup() {
+    if [[ -d "${DEPLOY_BACKUP}" ]]; then
+        find "${DEPLOY_BACKUP}" -mindepth 1 -delete
+        rmdir "${DEPLOY_BACKUP}"
+    fi
+}
+
+mark_transaction_state() {
+    local name="$1"
+    local mode=0600
+    local parent="${DEPLOY_BACKUP}"
+    local target="${DEPLOY_BACKUP}/${name}"
+    local temporary="${DEPLOY_BACKUP}/.${name}.new"
+
+    case "${name}" in
+        transaction-active|queue-ready|service-stopped|current-switched)
+            ;;
+        *)
+            fail "Invalid deployment transaction state: ${name}"
+            ;;
+    esac
+    if [[ "${name}" == "transaction-active" ]]; then
+        mode=0644
+        parent="${APP_HOME}"
+        target="${TRANSACTION_JOURNAL}"
+        temporary="${TRANSACTION_JOURNAL_TEMP}"
+    fi
+    rm -f -- "${temporary}"
+    printf '%s %s\n' "${name}" "$$" >"${temporary}"
+    chmod "${mode}" "${temporary}"
+    sync -f "${temporary}"
+    mv -f -- "${temporary}" "${target}"
+    sync -f "${parent}"
+}
+
+clear_transaction_journal() {
+    local journal_record
+
+    journal_record="$(cat "${TRANSACTION_JOURNAL}")" || return 1
+    # The journal is the recovery authority. Flush every filesystem touched by
+    # the transaction before making its removal durable.
+    sync || return 1
+    rm -f -- "${TRANSACTION_JOURNAL}" "${TRANSACTION_JOURNAL_TEMP}" \
+        || return 1
+    if sync -f "${APP_HOME}"; then
+        return 0
+    fi
+
+    # A failed directory flush leaves journal removal uncertain. Republish the
+    # recovery authority and retain the snapshot instead of claiming commit.
+    printf '%s\n' "${journal_record}" >"${TRANSACTION_JOURNAL_TEMP}" \
+        || return 1
+    chmod 0644 "${TRANSACTION_JOURNAL_TEMP}" || return 1
+    sync -f "${TRANSACTION_JOURNAL_TEMP}" || return 1
+    mv -f -- "${TRANSACTION_JOURNAL_TEMP}" "${TRANSACTION_JOURNAL}" \
+        || return 1
+    sync -f "${APP_HOME}" || return 1
+    return 1
+}
+
+deployment_exit_cleanup() {
+    rm -f -- "${CURRENT_LINK_NEXT}"
+    if [[ -n "${UV_INSTALLER}" ]]; then
+        rm -f -- "${UV_INSTALLER}"
+    fi
+    rm -f -- "${TRANSACTION_JOURNAL_TEMP}"
+    rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
+}
+
+publish_deploy_marker() {
+    local phase="$1"
+
+    case "${phase}" in
+        drain|starting)
+            ;;
+        *)
+            fail "Invalid deployment marker phase: ${phase}"
+            ;;
+    esac
+    rm -f -- "${DEPLOY_MARKER_TEMP}"
+    printf '%s %s' "${phase}" "$$" >"${DEPLOY_MARKER_TEMP}"
+    chown root:root "${DEPLOY_MARKER_TEMP}"
+    chmod 0644 "${DEPLOY_MARKER_TEMP}"
+    mv -f -- "${DEPLOY_MARKER_TEMP}" "${DEPLOY_MARKER}"
+}
+
+clear_fixed_tree() {
+    local path="$1"
+
+    case "${path}" in
+        "${RELEASE_A}"|"${RELEASE_B}"|"${DEPLOY_BACKUP}")
+            ;;
+        *)
+            fail "Refusing to clear unexpected deployment path: ${path}"
+            ;;
+    esac
+    if [[ -d "${path}" && ! -L "${path}" ]]; then
+        find "${path}" -mindepth 1 -delete
+        rmdir "${path}"
+    elif [[ -e "${path}" || -L "${path}" ]]; then
+        rm -f -- "${path}"
+    fi
+}
+
+resolve_runtime_home() {
+    local resolved
+
+    if [[ -e "${CURRENT_LINK}" || -L "${CURRENT_LINK}" ]]; then
+        [[ -L "${CURRENT_LINK}" ]] || fail \
+            "${CURRENT_LINK} exists but is not a symbolic link."
+        resolved="$(readlink -f -- "${CURRENT_LINK}")" || fail \
+            "Could not resolve ${CURRENT_LINK}."
+        [[ -d "${resolved}" ]] || fail \
+            "Current release is unavailable: ${resolved}"
+        printf '%s\n' "${resolved}"
+    else
+        printf '%s\n' "${APP_HOME}"
+    fi
+}
+
+load_effective_paths() {
+    local runtime_home="$1"
+    local -a paths=()
+
+    [[ -x "${runtime_home}/.venv/bin/python" ]] || fail \
+        "Runtime Python is unavailable: ${runtime_home}/.venv/bin/python"
+    [[ -x "${runtime_home}/.venv/bin/krea2pipe" ]] || fail \
+        "Runtime executable is unavailable: ${runtime_home}/.venv/bin/krea2pipe"
+    [[ -f "${CONFIG_PATH}" ]] || fail \
+        "Configuration is unavailable: ${CONFIG_PATH}"
+
+    mapfile -t paths < <(
+        cd "${APP_HOME}"
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            "${runtime_home}/.venv/bin/python" \
+            -c 'import sys
+from pathlib import Path
+from krea2pipe.cli import parse_args
+
+app_home = Path(sys.argv[2])
+args = parse_args(["--config", sys.argv[1]])
+
+def configured_path(name, value, *, absolute_required=False):
+    if not isinstance(value, str) or not value:
+        raise SystemExit(f"{name} must be a non-empty path")
+    if "\n" in value or "\r" in value:
+        raise SystemExit(f"{name} contains an unsafe newline")
+    path = Path(value).expanduser()
+    if absolute_required and not path.is_absolute():
+        raise SystemExit(f"{name} must be absolute")
+    if not path.is_absolute():
+        path = app_home / path
+    path = path.resolve()
+    if name != "model-root" and path == Path("/"):
+        raise SystemExit(f"{name} must not be the filesystem root")
+    return str(path)
+
+model_root = configured_path("model-root", args.model_root, absolute_required=True)
+state_dir = configured_path("state-dir", args.state_dir)
+output_dir = configured_path("output-dir", args.output_dir)
+job_output_dir = configured_path("job-output-dir", args.job_output_dir)
+probe_output_dir = configured_path(
+    "probe-output-dir",
+    getattr(args, "probe_output_dir", str(app_home / "probe-output")),
+)
+log_file = getattr(args, "log_file", None)
+if log_file is None:
+    log_file = "-"
+else:
+    log_file = configured_path("log-file", log_file)
+
+for value in (
+    model_root,
+    state_dir,
+    output_dir,
+    job_output_dir,
+    probe_output_dir,
+    log_file,
+):
+    print(value)' \
+            "${CONFIG_PATH}" \
+            "${APP_HOME}"
+    )
+    [[ "${#paths[@]}" -eq 6 ]] || fail \
+        "Could not read effective runtime paths from ${CONFIG_PATH}."
+
+    UNIT_MODEL_ROOT="${paths[0]}"
+    UNIT_STATE_DIR="${paths[1]}"
+    UNIT_OUTPUT_DIR="${paths[2]}"
+    UNIT_JOB_OUTPUT_DIR="${paths[3]}"
+    UNIT_PROBE_OUTPUT_DIR="${paths[4]}"
+    if [[ "${paths[5]}" == "-" ]]; then
+        UNIT_LOG_FILE=""
+    else
+        UNIT_LOG_FILE="${paths[5]}"
+    fi
+}
+
+validate_release_config() {
+    local runtime_home="$1"
+
+    (
+        cd "${APP_HOME}"
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            "${runtime_home}/.venv/bin/krea2pipe" \
+            --config "${CONFIG_PATH}" \
+            --show-effective-config >/dev/null
+    )
+    load_effective_paths "${runtime_home}"
+}
+
+systemd_quote() {
+    local value="$1"
+
+    value="${value//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    printf '"%s"' "${value}"
+}
+
+render_unit() {
+    local log_parent=""
+    local path
+
+    if [[ -n "${UNIT_LOG_FILE}" ]]; then
+        log_parent="$(dirname -- "${UNIT_LOG_FILE}")"
+    fi
+
+    cat <<EOF
+[Unit]
+Description=Krea2 renderer and local image API
+After=cloud-init.service data.mount local-fs.target nvidia-persistenced.service
+Wants=data.mount nvidia-persistenced.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+OnFailure=
+
+[Service]
+Type=simple
+User=${SERVICE_USER}
+Group=${SERVICE_GROUP}
+Environment=HOME=${APP_HOME}
+Environment=PYTHONUNBUFFERED=1
+Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/krea2pipe/inductor
+Environment=KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}
+Environment=KREA2PIPE_DEPLOY_JOURNAL=${TRANSACTION_JOURNAL}
+CacheDirectory=krea2pipe
+ExecStartPre=+${SERVICE_DRIVER} --service-preflight
+ExecStart=${SERVICE_DRIVER} --service-run
+ExecStopPost=/bin/sh -c 'if [ "\$SERVICE_RESULT" != "success" ]; then touch /var/cache/krea2pipe/.inductor-cache-dirty; fi'
+Restart=on-failure
+RestartSec=${RETRY_INTERVAL}
+TimeoutStartSec=240
+KillSignal=SIGINT
+TimeoutStopSec=45min
+SuccessExitStatus=130 SIGINT
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=-$(systemd_quote "${UNIT_MODEL_ROOT}")
+ReadWritePaths=-$(systemd_quote "${APP_HOME}")
+EOF
+    for path in \
+        "${UNIT_STATE_DIR}" \
+        "${UNIT_OUTPUT_DIR}" \
+        "${UNIT_JOB_OUTPUT_DIR}" \
+        "${UNIT_PROBE_OUTPUT_DIR}" \
+        "${APP_HOME}/prompts"; do
+        printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${path}")"
+    done
+    if [[ -n "${log_parent}" ]]; then
+        printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${log_parent}")"
+        printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${UNIT_LOG_FILE}")"
+    fi
+    cat <<'EOF'
+
+[Install]
+WantedBy=multi-user.target
+EOF
 }
 
 refresh_data_mount_device() {
@@ -95,6 +522,8 @@ refresh_data_mount_device() {
 }
 
 service_preflight() {
+    local runtime_home
+
     [[ "${EUID}" -eq 0 ]] || fail "Service preflight must run as root."
 
     if ! mountpoint --quiet "${DATA_MOUNT}"; then
@@ -107,11 +536,17 @@ service_preflight() {
         mountpoint --quiet "${DATA_MOUNT}" \
             || fail "${DATA_MOUNT} is still not mounted."
     fi
-    [[ -x "${APP_HOME}/.venv/bin/python" \
-        && -x "${APP_HOME}/.venv/bin/krea2pipe" \
-        && -f "${APP_HOME}/krea2pipe.toml" \
-        && -d "${MODEL_ROOT}" ]] \
-        || fail "Application, configuration, or models are unavailable."
+
+    runtime_home="$(resolve_runtime_home)"
+    [[ -x "${runtime_home}/.venv/bin/python" \
+        && -x "${runtime_home}/.venv/bin/krea2pipe" ]] \
+        || fail "Runtime executable is unavailable in ${runtime_home}."
+    load_effective_paths "${runtime_home}"
+    [[ -f "${CONFIG_PATH}" && -d "${UNIT_MODEL_ROOT}" ]] \
+        || fail "Configuration or configured model root is unavailable."
+    runuser -u "${SERVICE_USER}" -- test -x "${UNIT_MODEL_ROOT}" || fail \
+        "${SERVICE_USER} cannot access model root ${UNIT_MODEL_ROOT}."
+
     timeout "${PROBE_TIMEOUT}" nvidia-modprobe >/dev/null 2>&1 \
         || fail "NVIDIA kernel devices are unavailable."
     timeout "${PROBE_TIMEOUT}" nvidia-smi \
@@ -121,7 +556,7 @@ service_preflight() {
         || fail "NVIDIA UVM initialization failed."
     timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
         HOME="${APP_HOME}" \
-        "${APP_HOME}/.venv/bin/python" \
+        "${runtime_home}/.venv/bin/python" \
         -c 'import torch; torch.cuda.init()' >/dev/null 2>&1 \
         || fail "PyTorch CUDA initialization failed."
     if [[ -e /var/cache/krea2pipe/.inductor-cache-dirty ]]; then
@@ -130,27 +565,26 @@ service_preflight() {
         fi
         rm -f /var/cache/krea2pipe/.inductor-cache-dirty
     fi
-    service_log "data mount and CUDA are ready"
+    service_log "data mount, runtime, configured model root, and CUDA are ready"
 }
 
 service_run() {
+    local runtime_home
+
+    runtime_home="$(resolve_runtime_home)"
+    [[ -x "${runtime_home}/.venv/bin/krea2pipe" ]] || fail \
+        "Runtime executable is unavailable in ${runtime_home}."
     cd "${APP_HOME}"
-    exec "${APP_HOME}/.venv/bin/krea2pipe" \
-        --config "${APP_HOME}/krea2pipe.toml"
+    exec "${runtime_home}/.venv/bin/krea2pipe" \
+        --config "${CONFIG_PATH}"
 }
 
-cleanup_deploy_backup() {
-    if [[ -n "${DEPLOY_BACKUP}" && -d "${DEPLOY_BACKUP}" ]]; then
-        find "${DEPLOY_BACKUP}" -mindepth 1 -delete
-        rmdir "${DEPLOY_BACKUP}"
-    fi
-}
-
-resolve_state_dir() {
-    runuser -u "${SERVICE_USER}" -- env \
-        HOME="${APP_HOME}" \
-        "${APP_HOME}/.venv/bin/python" \
-        -c 'import sys
+resolve_snapshot_state_dir() {
+    (
+        cd "${APP_HOME}"
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            python3 -c 'import sys
 import tomllib
 from pathlib import Path
 
@@ -158,30 +592,42 @@ with open(sys.argv[1], "rb") as handle:
     configured = tomllib.load(handle).get("state-dir", "state")
 if not isinstance(configured, str) or not configured:
     raise SystemExit("state-dir must be a non-empty string")
+if "\n" in configured or "\r" in configured:
+    raise SystemExit("state-dir contains an unsafe newline")
 path = Path(configured).expanduser()
 if not path.is_absolute():
     path = Path(sys.argv[2]) / path
-print(path.resolve())' \
-        "${CONFIG_PATH}" \
-        "${APP_HOME}"
+path = path.resolve()
+if path == Path("/"):
+    raise SystemExit("state-dir must not be the filesystem root")
+print(path)' \
+                "${DEPLOY_BACKUP}/krea2pipe.toml" \
+                "${APP_HOME}"
+    )
 }
 
 backup_queue_state() {
     local backup_dir="${DEPLOY_BACKUP}/queue-state"
-    local temporary_dir="${backup_dir}.tmp"
+    local pending_dir="${DEPLOY_BACKUP}/queue-state.pending"
     local database
     local name
     local state_dir
 
-    state_dir="$(resolve_state_dir)"
-    install -d "${temporary_dir}"
-    printf '%s\n' "${state_dir}" >"${temporary_dir}/state-dir"
+    [[ -f "${DEPLOY_BACKUP}/had-config" ]] || return 0
+    state_dir="$(resolve_snapshot_state_dir)"
+    [[ -d "${state_dir}" ]] || return 0
+    if [[ -d "${pending_dir}" ]]; then
+        find "${pending_dir}" -mindepth 1 -delete
+        rmdir "${pending_dir}"
+    elif [[ -e "${pending_dir}" || -L "${pending_dir}" ]]; then
+        rm -f -- "${pending_dir}"
+    fi
+    install -d "${pending_dir}"
+    printf '%s\n' "${state_dir}" >"${pending_dir}/state-dir"
     for name in "${QUEUE_NAMES[@]}"; do
         database="${state_dir}/${name}"
         [[ -f "${database}" ]] || continue
-        runuser -u "${SERVICE_USER}" -- env \
-            HOME="${APP_HOME}" \
-            "${APP_HOME}/.venv/bin/python" \
+        runuser -u "${SERVICE_USER}" -- python3 \
             -c 'import sqlite3
 import sys
 
@@ -195,14 +641,17 @@ try:
 finally:
     database.close()' \
             "${database}"
-        cp -a "${database}" "${temporary_dir}/${name}"
+        cp -a "${database}" "${pending_dir}/${name}"
     done
     if [[ -f "${state_dir}/${RECIPES_NAME}" ]]; then
         cp -a \
             "${state_dir}/${RECIPES_NAME}" \
-            "${temporary_dir}/${RECIPES_NAME}"
+            "${pending_dir}/${RECIPES_NAME}"
     fi
-    mv "${temporary_dir}" "${backup_dir}"
+    mv "${pending_dir}" "${backup_dir}"
+    sync -f "${backup_dir}"
+    QUEUE_BACKUP_READY=1
+    mark_transaction_state queue-ready
 }
 
 restore_queue_state() {
@@ -247,101 +696,119 @@ restore_queue_state() {
     fi
 }
 
-rollback_deployment() {
-    local reason="$1"
+snapshot_existing_installation() {
+    clear_fixed_tree "${DEPLOY_BACKUP}"
+    install -d -m 0750 -o root -g "${SERVICE_GROUP}" "${DEPLOY_BACKUP}"
 
-    trap - ERR
-    set +e
-    if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
-        systemctl stop "${SERVICE_NAME}.service"
-        rsync -a --delete "${DEPLOY_BACKUP}/src/" "${APP_HOME}/src/"
+    if [[ -L "${CURRENT_LINK}" ]]; then
+        : >"${DEPLOY_BACKUP}/had-current-link"
+        readlink -- "${CURRENT_LINK}" >"${DEPLOY_BACKUP}/current-target"
+    fi
+    if [[ -f "${CONFIG_PATH}" ]]; then
+        : >"${DEPLOY_BACKUP}/had-config"
+        cp -a "${CONFIG_PATH}" "${DEPLOY_BACKUP}/krea2pipe.toml"
+    fi
+    if [[ -f "${SERVICE_DRIVER}" ]]; then
+        : >"${DEPLOY_BACKUP}/had-service-driver"
+        cp -a "${SERVICE_DRIVER}" "${DEPLOY_BACKUP}/service-driver"
+    fi
+    if [[ -f "${UNIT_PATH}" ]]; then
+        : >"${DEPLOY_BACKUP}/had-service-unit"
+        cp -a "${UNIT_PATH}" "${DEPLOY_BACKUP}/service-unit"
+    fi
+    if [[ -f "/etc/systemd/system/${SERVICE_NAME}-retry.service" ]]; then
+        : >"${DEPLOY_BACKUP}/had-retry-unit"
         cp -a \
-            "${DEPLOY_BACKUP}/README.md" \
-            "${DEPLOY_BACKUP}/pyproject.toml" \
-            "${DEPLOY_BACKUP}/uv.lock" \
-            "${APP_HOME}/"
-        if [[ -f "${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md" ]]; then
-            cp -a \
-                "${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md" \
-                "${APP_HOME}/THIRD_PARTY_NOTICES.md"
-        else
-            rm -f "${APP_HOME}/THIRD_PARTY_NOTICES.md"
-        fi
-        cp -a "${DEPLOY_BACKUP}/krea2pipe.toml" "${CONFIG_PATH}"
-        if [[ -f "${DEPLOY_BACKUP}/service-driver" ]]; then
-            cp -a "${DEPLOY_BACKUP}/service-driver" "${SERVICE_DRIVER}"
-        fi
-        if [[ -f "${DEPLOY_BACKUP}/service-unit" ]]; then
-            cp -a "${DEPLOY_BACKUP}/service-unit" "${UNIT_PATH}"
-        fi
-        if ! restore_queue_state; then
-            rm -f "${DEPLOY_MARKER}"
-            cleanup_deploy_backup
-            printf 'Error: %s Queue rollback failed; service remains stopped.\n' \
-                "${reason}" >&2
-            exit 1
-        fi
-        rm -f "${DEPLOY_MARKER}"
-        runuser -u "${SERVICE_USER}" -- env \
-            HOME="${APP_HOME}" \
-            UV_CACHE_DIR="${APP_HOME}/.cache/uv" \
-            "${APP_HOME}/bin/uv" sync \
-                --project "${APP_HOME}" \
-                --frozen \
-                --no-dev
-        systemctl daemon-reload
-        if [[ "${SERVICE_WAS_ACTIVE}" -eq 1 ]]; then
-            systemctl enable --now "${SERVICE_NAME}.service"
-        fi
+            "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
+            "${DEPLOY_BACKUP}/retry-unit"
     fi
-    cleanup_deploy_backup
-    if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
-        printf 'Error: %s Previous deployment restored.\n' "${reason}" >&2
-    else
-        printf 'Error: %s\n' "${reason}" >&2
+    if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
+        : >"${DEPLOY_BACKUP}/service-was-active"
     fi
-    exit 1
+    if systemctl is-enabled --quiet "${SERVICE_NAME}.service"; then
+        : >"${DEPLOY_BACKUP}/service-was-enabled"
+    fi
+    if systemctl is-active --quiet "${SERVICE_NAME}-retry.service"; then
+        : >"${DEPLOY_BACKUP}/retry-was-active"
+    fi
+    if systemctl is-enabled --quiet "${SERVICE_NAME}-retry.service"; then
+        : >"${DEPLOY_BACKUP}/retry-was-enabled"
+    fi
+
+    : >"${DEPLOY_BACKUP}/snapshot-ready"
+    sync -f "${DEPLOY_BACKUP}"
+    DEPLOY_ACTIVE=1
+    trap 'rollback_deployment "Deployment command failed."' ERR
+    trap 'rollback_deployment "Deployment interrupted by SIGINT."' INT
+    trap 'rollback_deployment "Deployment interrupted by SIGTERM."' TERM
+    trap 'rollback_deployment "Deployment interrupted by SIGHUP."' HUP
+    mark_transaction_state transaction-active
 }
 
-render_unit() {
-    cat <<EOF
-[Unit]
-Description=Krea2 renderer and local image API
-After=cloud-init.service data.mount local-fs.target nvidia-persistenced.service
-Wants=data.mount nvidia-persistenced.service
-StartLimitIntervalSec=300
-StartLimitBurst=5
-OnFailure=
+recover_interrupted_deployment() {
+    [[ -f "${TRANSACTION_JOURNAL}" ]] || return 0
 
-[Service]
-Type=simple
-User=${SERVICE_USER}
-Group=${SERVICE_GROUP}
-Environment=HOME=${APP_HOME}
-Environment=PYTHONUNBUFFERED=1
-Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/krea2pipe/inductor
-Environment=KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}
-CacheDirectory=krea2pipe
-ExecStartPre=+${SERVICE_DRIVER} --service-preflight
-ExecStart=${SERVICE_DRIVER} --service-run
-ExecStopPost=/bin/sh -c 'if [ "\$SERVICE_RESULT" != "success" ]; then touch /var/cache/krea2pipe/.inductor-cache-dirty; fi'
-Restart=on-failure
-RestartSec=${RETRY_INTERVAL}
-TimeoutStartSec=240
-KillSignal=SIGINT
-TimeoutStopSec=30
-SuccessExitStatus=130 SIGINT
-UMask=0027
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
-ProtectSystem=strict
-ReadOnlyPaths=-${MODEL_ROOT}
-ReadWritePaths=-${APP_HOME}
+    printf 'Warning: interrupted Krea2 deployment detected; restoring its snapshot.\n' \
+        >&2
+    RECOVERING_INTERRUPTED=1
+    SERVICE_STOPPED=1
+    if [[ -f "${DEPLOY_BACKUP}/queue-ready" ]]; then
+        QUEUE_BACKUP_READY=1
+    fi
+    rollback_deployment "Interrupted deployment detected."
+}
 
-[Install]
-WantedBy=multi-user.target
-EOF
+choose_inactive_release() {
+    local active=""
+
+    if [[ -e "${CURRENT_LINK}" || -L "${CURRENT_LINK}" ]]; then
+        [[ -L "${CURRENT_LINK}" ]] || fail \
+            "${CURRENT_LINK} exists but is not a symbolic link."
+        active="$(readlink -f -- "${CURRENT_LINK}")" || fail \
+            "Could not resolve ${CURRENT_LINK}."
+        case "${active}" in
+            "${RELEASE_A}")
+                STAGED_RELEASE="${RELEASE_B}"
+                ;;
+            "${RELEASE_B}")
+                STAGED_RELEASE="${RELEASE_A}"
+                ;;
+            *)
+                fail "${CURRENT_LINK} must point to release-a or release-b, not ${active}."
+                ;;
+        esac
+    else
+        STAGED_RELEASE="${RELEASE_A}"
+    fi
+}
+
+preserve_existing_web_assets() {
+    local existing_assets="${PREVIOUS_RUNTIME}/src/krea2pipe/web/assets"
+    local staged_assets="${STAGED_RELEASE}/src/krea2pipe/web/assets"
+
+    [[ -d "${existing_assets}" ]] || return 0
+    install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+        "${staged_assets}"
+    rsync -a --ignore-existing \
+        --chown="${SERVICE_USER}:${SERVICE_GROUP}" \
+        "${existing_assets}/" "${staged_assets}/"
+}
+
+configure_runtime_directories() {
+    local log_parent=""
+
+    install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+        "${UNIT_STATE_DIR}" \
+        "${UNIT_OUTPUT_DIR}" \
+        "${UNIT_JOB_OUTPUT_DIR}" \
+        "${UNIT_PROBE_OUTPUT_DIR}"
+    if [[ -n "${UNIT_LOG_FILE}" ]]; then
+        log_parent="$(dirname -- "${UNIT_LOG_FILE}")"
+        install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+            "${log_parent}"
+    fi
+    runuser -u "${SERVICE_USER}" -- test -x "${UNIT_MODEL_ROOT}" || fail \
+        "${SERVICE_USER} cannot access model root ${UNIT_MODEL_ROOT}."
 }
 
 case "${1:-}" in
@@ -415,11 +882,56 @@ done
 
 [[ "${EUID}" -eq 0 ]] || fail "Run this installer as root, for example with sudo."
 
-for command in chmod cp find findmnt getent install mktemp mountpoint \
-    nvidia-modprobe nvidia-smi rsync runuser sh systemctl timeout udevadm \
-    usermod; do
+for command in chmod chown cp dirname find findmnt flock getent install ln mountpoint \
+    mv nvidia-modprobe nvidia-smi python3 readlink rsync runuser sh systemctl \
+    sync timeout touch udevadm usermod; do
     command -v "${command}" >/dev/null || fail "Required command not found: ${command}"
 done
+
+install -d -m 0755 -o root -g root "$(dirname -- "${DEPLOY_LOCK}")"
+[[ ! -L "${DEPLOY_LOCK}" ]] || fail \
+    "Deployment lock must not be a symbolic link: ${DEPLOY_LOCK}"
+touch "${DEPLOY_LOCK}"
+[[ -f "${DEPLOY_LOCK}" ]] || fail \
+    "Deployment lock is not a regular file: ${DEPLOY_LOCK}"
+chown root:root "${DEPLOY_LOCK}"
+chmod 0600 "${DEPLOY_LOCK}"
+exec 9<>"${DEPLOY_LOCK}"
+flock --nonblock 9 || fail "Another Krea2 deployment is already in progress."
+
+trap deployment_exit_cleanup EXIT
+
+if [[ -e "${CURRENT_LINK}" && ! -L "${CURRENT_LINK}" ]]; then
+    fail "${CURRENT_LINK} exists but is not a symbolic link."
+fi
+if [[ -L "${CURRENT_LINK}" ]]; then
+    current_target="$(readlink -f -- "${CURRENT_LINK}")" || fail \
+        "Could not resolve ${CURRENT_LINK}."
+    case "${current_target}" in
+        "${RELEASE_A}"|"${RELEASE_B}")
+            ;;
+        *)
+            fail "${CURRENT_LINK} must point to release-a or release-b."
+            ;;
+    esac
+fi
+
+if [[ ! -L "${CURRENT_LINK}" \
+    && ( -d "${APP_HOME}/src" || -d "${APP_HOME}/.venv" ) ]]; then
+    LEGACY_MIGRATION=1
+fi
+
+getent passwd "${SERVICE_USER}" >/dev/null || fail \
+    "Required service user does not exist: ${SERVICE_USER}"
+SERVICE_GROUP="$(id -gn "${SERVICE_USER}")"
+
+if [[ ! -e "${APP_HOME}" ]]; then
+    install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" "${APP_HOME}"
+elif [[ ! -d "${APP_HOME}" || -L "${APP_HOME}" ]]; then
+    fail "${APP_HOME} must be a real directory."
+fi
+recover_interrupted_deployment
+snapshot_existing_installation
 
 if ! command -v dpkg-query >/dev/null \
     || [[ "$(dpkg-query -W -f='${Status}' python3-dev 2>/dev/null || true)" \
@@ -430,6 +942,27 @@ if ! command -v dpkg-query >/dev/null \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         python3-dev
 fi
+
+[[ -f "${SOURCE_ROOT}/pyproject.toml" ]] || fail \
+    "Run this script from the krea2pipe source tree."
+[[ -f "${SOURCE_ROOT}/uv.lock" ]] || fail \
+    "Missing locked dependencies: ${SOURCE_ROOT}/uv.lock"
+[[ -f "${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md" ]] || fail \
+    "Missing third-party notices: ${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md"
+
+for group in video render; do
+    if getent group "${group}" >/dev/null; then
+        usermod --append --groups "${group}" "${SERVICE_USER}"
+    fi
+done
+
+install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+    "${APP_HOME}/bin" \
+    "${APP_HOME}/.cache" \
+    "${APP_HOME}/.cache/uv" \
+    "${RELEASES_DIR}"
+install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+    "${APP_HOME}/prompts"
 
 UV_SOURCE=""
 if [[ -n "${UV_BIN:-}" ]]; then
@@ -445,35 +978,6 @@ elif [[ -n "${SUDO_USER:-}" ]]; then
         UV_SOURCE="${sudo_home}/.local/bin/uv"
     fi
 fi
-[[ -d "${MODEL_ROOT}" ]] || fail "Model root does not exist: ${MODEL_ROOT}"
-[[ -f "${SOURCE_ROOT}/pyproject.toml" ]] || fail "Run this script from the krea2pipe source tree."
-[[ -f "${SOURCE_ROOT}/uv.lock" ]] || fail "Missing locked dependencies: ${SOURCE_ROOT}/uv.lock"
-
-getent passwd "${SERVICE_USER}" >/dev/null || fail \
-    "Required service user does not exist: ${SERVICE_USER}"
-SERVICE_GROUP="$(id -gn "${SERVICE_USER}")"
-
-for group in video render; do
-    if getent group "${group}" >/dev/null; then
-        usermod --append --groups "${group}" "${SERVICE_USER}"
-    fi
-done
-runuser -u "${SERVICE_USER}" -- test -x "${MODEL_ROOT}" || fail \
-    "${SERVICE_USER} cannot access model root ${MODEL_ROOT}."
-
-install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-    "${APP_HOME}" \
-    "${APP_HOME}/bin" \
-    "${APP_HOME}/.cache" \
-    "${APP_HOME}/.cache/uv"
-install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-    "${APP_HOME}/state"
-install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-    "${APP_HOME}/prompts"
-install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-    "${APP_HOME}/output" \
-    "${APP_HOME}/job-output" \
-    "${APP_HOME}/probe-output"
 
 if [[ -n "${UV_SOURCE}" ]]; then
     if [[ "${UV_SOURCE}" != "${APP_HOME}/bin/uv" ]]; then
@@ -483,11 +987,8 @@ if [[ -n "${UV_SOURCE}" ]]; then
 else
     [[ "${UV_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail \
         "UV_VERSION must be a stable semantic version such as 0.12.3"
-    UV_INSTALLER="$(mktemp)"
-    cleanup_uv_installer() {
-        rm -f -- "${UV_INSTALLER}"
-    }
-    trap cleanup_uv_installer EXIT
+    UV_INSTALLER="${APP_HOME}/.uv-installer-${UV_VERSION}.sh"
+    rm -f -- "${UV_INSTALLER}"
     UV_INSTALLER_URL="https://astral.sh/uv/${UV_VERSION}/install.sh"
     if command -v curl >/dev/null; then
         curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf \
@@ -508,83 +1009,50 @@ else
         sh "${UV_INSTALLER}"
     [[ -x "${APP_HOME}/bin/uv" ]] || fail \
         "Astral's uv installer did not create ${APP_HOME}/bin/uv"
-    cleanup_uv_installer
-    trap - EXIT
+    rm -f -- "${UV_INSTALLER}"
+    UV_INSTALLER=""
 fi
-trap 'rm -f "${DEPLOY_MARKER}"' EXIT
 runuser -u "${SERVICE_USER}" -- "${APP_HOME}/bin/uv" --version
 
-CONFIG_PATH="${APP_HOME}/krea2pipe.toml"
-if [[ -d "${APP_HOME}/src" \
-    && -f "${APP_HOME}/README.md" \
-    && -f "${APP_HOME}/pyproject.toml" \
-    && -f "${APP_HOME}/uv.lock" \
-    && -f "${CONFIG_PATH}" ]]; then
-    if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
-        SERVICE_WAS_ACTIVE=1
-    fi
-    DEPLOY_BACKUP="$(mktemp -d "/var/tmp/krea2pipe-deploy.XXXXXX")"
-    install -d "${DEPLOY_BACKUP}/src"
-    rsync -a "${APP_HOME}/src/" "${DEPLOY_BACKUP}/src/"
-    cp -a \
-        "${APP_HOME}/README.md" \
-        "${APP_HOME}/pyproject.toml" \
-        "${APP_HOME}/uv.lock" \
-        "${CONFIG_PATH}" \
-        "${DEPLOY_BACKUP}/"
-    if [[ -f "${APP_HOME}/THIRD_PARTY_NOTICES.md" ]]; then
-        cp -a \
-            "${APP_HOME}/THIRD_PARTY_NOTICES.md" \
-            "${DEPLOY_BACKUP}/THIRD_PARTY_NOTICES.md"
-    fi
-    if [[ -f "${SERVICE_DRIVER}" ]]; then
-        cp -a "${SERVICE_DRIVER}" "${DEPLOY_BACKUP}/service-driver"
-    fi
-    if [[ -f "${UNIT_PATH}" ]]; then
-        cp -a "${UNIT_PATH}" "${DEPLOY_BACKUP}/service-unit"
-    fi
-    ROLLBACK_READY=1
-    trap 'rollback_deployment "Deployment command failed."' ERR
-fi
-
-if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
-    systemctl stop "${SERVICE_NAME}.service"
-fi
-systemctl disable --now "${SERVICE_NAME}-retry.service" >/dev/null 2>&1 || true
-rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"
-if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
-    backup_queue_state
-fi
-
+PREVIOUS_RUNTIME="$(resolve_runtime_home)"
+choose_inactive_release
+clear_fixed_tree "${STAGED_RELEASE}"
+install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+    "${STAGED_RELEASE}" \
+    "${STAGED_RELEASE}/src"
 install -m 0644 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${SOURCE_ROOT}/README.md" \
     "${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md" \
     "${SOURCE_ROOT}/pyproject.toml" \
     "${SOURCE_ROOT}/uv.lock" \
-    "${APP_HOME}/"
-install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" "${APP_HOME}/src"
+    "${STAGED_RELEASE}/"
 rsync -a --delete --chown="${SERVICE_USER}:${SERVICE_GROUP}" \
-    "${SOURCE_ROOT}/src/" "${APP_HOME}/src/"
+    "${SOURCE_ROOT}/src/" "${STAGED_RELEASE}/src/"
+preserve_existing_web_assets
+
+runuser -u "${SERVICE_USER}" -- env \
+    HOME="${APP_HOME}" \
+    UV_CACHE_DIR="${APP_HOME}/.cache/uv" \
+    "${APP_HOME}/bin/uv" sync \
+        --project "${STAGED_RELEASE}" \
+        --frozen \
+        --no-dev
 
 if [[ ! -e "${CONFIG_PATH}" ]]; then
     install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
         "${SOURCE_ROOT}/krea2pipe.toml" "${CONFIG_PATH}"
     printf '\nsources = ["/data/krea2/prompts/**/*.txt"]\n' >>"${CONFIG_PATH}"
 fi
-
 chown "${SERVICE_USER}:${SERVICE_GROUP}" "${CONFIG_PATH}"
 chmod 0660 "${CONFIG_PATH}"
 
-runuser -u "${SERVICE_USER}" -- env \
-    HOME="${APP_HOME}" \
-    UV_CACHE_DIR="${APP_HOME}/.cache/uv" \
-    "${APP_HOME}/bin/uv" sync \
-        --project "${APP_HOME}" \
-        --frozen \
-        --no-dev
+# Validate the staged executable before allowing it to alter the shared profile.
+validate_release_config "${STAGED_RELEASE}"
+
+publish_deploy_marker drain
 
 PROFILE_COMMAND=(
-    "${APP_HOME}/.venv/bin/krea2pipe"
+    "${STAGED_RELEASE}/.venv/bin/krea2pipe"
     --config "${CONFIG_PATH}"
 )
 if [[ -n "${PIPELINE_PROFILE}" ]]; then
@@ -600,43 +1068,76 @@ elif [[ "${IDENTITY_MODE}" == "disable" ]]; then
     PROFILE_COMMAND+=(--disable-identity-edit)
 fi
 if [[ "${#PROFILE_COMMAND[@]}" -gt 3 ]]; then
-    runuser -u "${SERVICE_USER}" -- env \
-        HOME="${APP_HOME}" \
-        "${PROFILE_COMMAND[@]}"
+    (
+        cd "${APP_HOME}"
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            "${PROFILE_COMMAND[@]}"
+    )
 fi
-runuser -u "${SERVICE_USER}" -- env \
-    HOME="${APP_HOME}" \
-    "${APP_HOME}/.venv/bin/krea2pipe" \
-        --config "${CONFIG_PATH}" \
-        --show-effective-config >/dev/null
+
+# Revalidate and derive the sandbox from the final effective shared config while
+# the old service is still running.
+validate_release_config "${STAGED_RELEASE}"
+[[ -d "${UNIT_MODEL_ROOT}" ]] || fail \
+    "Configured model root does not exist: ${UNIT_MODEL_ROOT}"
+configure_runtime_directories
+
+if [[ "${LEGACY_MIGRATION}" -eq 1 ]]; then
+    printf '%s\n' \
+        'Warning: the legacy process may lack drain support and retry its one active item; subsequent release-slot upgrades drain before cutover.' \
+        >&2
+fi
 
 install -d -m 0755 /usr/local/libexec
 install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
 install -m 0644 <(render_unit) "${UNIT_PATH}"
 systemctl daemon-reload
+systemctl disable --now "${SERVICE_NAME}-retry.service" >/dev/null 2>&1 || true
+rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"
+
+if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
+    systemctl stop "${SERVICE_NAME}.service"
+    SERVICE_STOPPED=1
+fi
+mark_transaction_state service-stopped
+
+backup_queue_state
+
+sync -f "${STAGED_RELEASE}"
+sync -f "${DEPLOY_BACKUP}"
+rm -f -- "${CURRENT_LINK_NEXT}"
+ln -s "${STAGED_RELEASE}" "${CURRENT_LINK_NEXT}"
+mv -Tf -- "${CURRENT_LINK_NEXT}" "${CURRENT_LINK}"
+sync -f "${APP_HOME}"
+CURRENT_SWITCHED=1
+mark_transaction_state current-switched
+
 if systemctl is-failed --quiet "${SERVICE_NAME}.service"; then
     systemctl reset-failed "${SERVICE_NAME}.service"
 fi
 
 if [[ "${START_SERVICE}" -eq 1 ]]; then
-    printf '%s\n' "$$" >"${DEPLOY_MARKER}"
-    chmod 0644 "${DEPLOY_MARKER}"
+    publish_deploy_marker starting
     systemctl enable --now "${SERVICE_NAME}.service"
     if ! systemctl is-active --quiet "${SERVICE_NAME}.service"; then
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
         rollback_deployment "${SERVICE_NAME}.service did not become active."
     fi
-    HEALTH_URL="$(runuser -u "${SERVICE_USER}" -- env \
-        HOME="${APP_HOME}" \
-        "${APP_HOME}/.venv/bin/python" \
-        -c 'import sys
+    HEALTH_URL="$(
+        cd "${APP_HOME}"
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            "${STAGED_RELEASE}/.venv/bin/python" \
+            -c 'import sys
 from krea2pipe.cli import parse_args
 args = parse_args(["--config", sys.argv[1]])
 print(f"http://{args.api_host}:{args.api_port}/health")' \
-        "${CONFIG_PATH}")"
+            "${CONFIG_PATH}"
+    )"
     if ! timeout 60 runuser -u "${SERVICE_USER}" -- env \
         HOME="${APP_HOME}" \
-        "${APP_HOME}/.venv/bin/python" \
+        "${STAGED_RELEASE}/.venv/bin/python" \
         -c 'import sys
 import time
 import urllib.error
@@ -657,18 +1158,23 @@ while True:
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
         rollback_deployment "${SERVICE_NAME}.service health check failed."
     fi
-    rm -f "${DEPLOY_MARKER}"
     systemctl --no-pager --full status "${SERVICE_NAME}.service"
 else
     printf 'Installed %s without starting it.\n' "${SERVICE_NAME}.service"
     printf 'Start it with: systemctl enable --now %s.service\n' "${SERVICE_NAME}"
 fi
 
-trap - ERR
+if ! clear_transaction_journal; then
+    rollback_deployment "Could not durably commit the deployment."
+fi
+trap - ERR INT TERM HUP
+DEPLOY_ACTIVE=0
 cleanup_deploy_backup
+rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
+printf 'Active release: %s\n' "${STAGED_RELEASE}"
 printf 'Configuration: %s\n' "${CONFIG_PATH}"
-printf 'State directory: %s\n' "${APP_HOME}/state"
+printf 'State directory: %s\n' "${UNIT_STATE_DIR}"
 printf 'Prompt directory: %s\n' "${APP_HOME}/prompts"
-printf 'Output directory: %s\n' "${APP_HOME}/output"
-printf 'Job output directory: %s\n' "${APP_HOME}/job-output"
-printf 'Probe output directory: %s\n' "${APP_HOME}/probe-output"
+printf 'Output directory: %s\n' "${UNIT_OUTPUT_DIR}"
+printf 'Job output directory: %s\n' "${UNIT_JOB_OUTPUT_DIR}"
+printf 'Probe output directory: %s\n' "${UNIT_PROBE_OUTPUT_DIR}"
