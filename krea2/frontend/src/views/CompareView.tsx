@@ -1626,18 +1626,16 @@ export function CompareView({
                 {runs.length ? <span>{runs.length}</span> : null}
               </button>
             </div>
-            <Tooltip label={t("Close comparison sidebar")} placement="left">
-              <button
-                type="button"
-                className="icon-button comparison-sidebar__close"
-                aria-label={t("Close comparison sidebar")}
-                aria-expanded="true"
-                aria-controls="comparison-sidebar"
-                onClick={() => closeSidebar()}
-              >
-                <PanelRightClose size={17} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <button
+              type="button"
+              className="icon-button comparison-sidebar__close"
+              aria-label={t("Close comparison sidebar")}
+              aria-expanded="true"
+              aria-controls="comparison-sidebar"
+              onClick={() => closeSidebar()}
+            >
+              <PanelRightClose size={17} aria-hidden="true" />
+            </button>
           </header>
           {sidebarTab === "new" ? (
         <section
