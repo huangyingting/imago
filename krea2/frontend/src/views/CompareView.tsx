@@ -1666,20 +1666,6 @@ export function CompareView({
           role="tabpanel"
           aria-labelledby="comparison-tab-new"
         >
-          <header className="comparison-planner__head">
-            <span className="comparison-planner__icon" aria-hidden="true">
-              <GitCompareArrows size={18} />
-            </span>
-            <div className="comparison-planner__heading">
-              <h2 id="comparison-planner-title">{t("New comparison")}</h2>
-              <HelpTip
-                label={t(
-                  "Change one thing. Keep every paired render identical.",
-                )}
-              />
-            </div>
-          </header>
-
           <div className="comparison-planner__body">
             <div
               className="segmented comparison-planner__mode"

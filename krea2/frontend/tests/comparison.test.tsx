@@ -379,6 +379,9 @@ describe("CompareView", () => {
       .mockResolvedValue({ preview });
 
     const harness = await mount();
+    expect(
+      harness.container.querySelector("#comparison-panel-new h2"),
+    ).toBeNull();
 
     expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();

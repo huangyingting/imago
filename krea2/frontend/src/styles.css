@@ -5683,19 +5683,6 @@ textarea {
   scrollbar-gutter: stable;
 }
 
-.comparison-planner__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px 9px;
-  border-bottom: 1px solid var(--line);
-}
-
-.comparison-planner__head > div {
-  min-width: 0;
-}
-
-.comparison-planner__heading,
 .comparison-target-config > header > div,
 .comparison-field-label {
   display: flex;
@@ -5704,7 +5691,6 @@ textarea {
   min-width: 0;
 }
 
-.comparison-planner__icon,
 .comparison-empty__icon {
   display: grid;
   place-items: center;
@@ -5717,18 +5703,15 @@ textarea {
   color: var(--accent);
 }
 
-.comparison-planner__head h2,
 .comparison-history h2,
 .comparison-empty h2 {
   margin: 0;
 }
 
-.comparison-planner__head h2,
 .comparison-history h2 {
   font-size: var(--step-2);
 }
 
-.comparison-planner__head p,
 .comparison-planner__footer p,
 .comparison-history__empty,
 .comparison-empty p {
