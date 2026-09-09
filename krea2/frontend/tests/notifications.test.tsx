@@ -163,6 +163,30 @@ describe("useNotifications", () => {
     harness.unmount();
   });
 
+  it("collapses into a dot before it disappears", () => {
+    const harness = renderHook(() => useNotifications());
+
+    act(() => {
+      harness.current.notify({
+        tone: "success",
+        title: "Image ready",
+      });
+      vi.advanceTimersByTime(4_349);
+    });
+    expect(harness.current.notifications[0].closing).toBe(false);
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(harness.current.notifications[0].closing).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(650);
+    });
+    expect(harness.current.notifications).toHaveLength(0);
+    harness.unmount();
+  });
+
   it("uses a timed default when a non-positive duration is requested", () => {
     const harness = renderHook(() => useNotifications());
 
