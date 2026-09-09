@@ -113,8 +113,8 @@ Every asset requires:
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-Current inventory contains 11 model assets and four LoRAs. Together they
-require 92,857,371,804 bytes (about 86.5 GiB), excluding `.part` files, Git
+Current inventory contains 11 model assets and 11 LoRAs. Together they
+require 94,577,845,668 bytes (about 88.1 GiB), excluding `.part` files, Git
 checkouts, virtual environments, caches, and application output.
 
 LoRA catalog files are small, versioned deployment assets. Their source and

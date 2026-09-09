@@ -378,6 +378,52 @@ def test_apply_lora_honours_alpha():
     assert torch.allclose(linear.weight, before + (up @ down), atol=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("transformer.img_in", "first"),
+        ("transformer.final_layer.linear", "last.linear"),
+        ("transformer.time_embed.linear_1", "tmlp.0"),
+        ("transformer.time_embed.linear_2", "tmlp.2"),
+        ("transformer.time_mod_proj", "tproj.1"),
+        ("transformer.txt_in.linear_1", "txtmlp.1"),
+        ("transformer.txt_in.linear_2", "txtmlp.3"),
+        ("transformer.transformer_blocks.2.attn.to_gate", "blocks.2.attn.gate"),
+        ("transformer.transformer_blocks.2.attn.to_k", "blocks.2.attn.wk"),
+        ("transformer.transformer_blocks.2.attn.to_out.0", "blocks.2.attn.wo"),
+        ("transformer.transformer_blocks.2.attn.to_q", "blocks.2.attn.wq"),
+        ("transformer.transformer_blocks.2.attn.to_v", "blocks.2.attn.wv"),
+        ("transformer.transformer_blocks.2.ff.down", "blocks.2.mlp.down"),
+        (
+            "transformer.text_fusion.layerwise_blocks.0.ff.gate",
+            "txtfusion.layerwise_blocks.0.mlp.gate",
+        ),
+    ],
+)
+def test_diffusers_lora_targets_normalize_to_native_modules(source, target):
+    assert lora._normalize_target(source, "diffusion_model.") == target
+
+
+def test_apply_lora_accepts_diffusers_transformer_keys():
+    model = torch.nn.Module()
+    model.first = torch.nn.Linear(4, 6, bias=False)
+    before = model.first.weight.detach().clone()
+    down = torch.randn(2, 4)
+    up = torch.randn(6, 2)
+
+    patched = lora.apply_lora(
+        model,
+        {
+            "transformer.img_in.lora_A.weight": down,
+            "transformer.img_in.lora_B.weight": up,
+        },
+        strength=1.0,
+    )
+
+    assert patched == 1
+    assert torch.allclose(model.first.weight, before + up @ down, atol=1e-6)
+
+
 @pytest.mark.parametrize("strength", [-0.75, 0.75])
 def test_apply_lokr_merges_kronecker_product(strength):
     linear = torch.nn.Linear(6, 4, bias=False)
