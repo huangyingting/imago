@@ -230,7 +230,7 @@ describe("ImageDetailDrawer", () => {
     ).not.toBeNull();
   });
 
-  it("keeps identity and controls in the compact information panel", () => {
+  it("keeps identity over the image and controls in the compact panel", () => {
     const html = drawerHtml();
 
     expect(html).not.toContain('class="image-detail__bar"');
@@ -242,6 +242,12 @@ describe("ImageDetailDrawer", () => {
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("image-detail__visual-meta");
     const drawer = html.slice(html.indexOf('class="image-detail__drawer"'));
+    const stage = html.slice(
+      html.indexOf('class="image-detail__stage"'),
+      html.indexOf('class="image-detail__drawer"'),
+    );
+    expect(stage).toContain('class="image-detail__stage-info"');
+    expect(stage).toContain('class="image-detail__path"');
     expect(drawer).toContain('class="image-detail__head"');
     expect(drawer).toContain('class="image-detail__scroll"');
     expect(drawer).toContain('class="image-detail__controls"');
@@ -249,6 +255,7 @@ describe("ImageDetailDrawer", () => {
     const host = document.createElement("div");
     host.innerHTML = html;
     const head = host.querySelector(".image-detail__head");
+    expect(head?.querySelector(".image-detail__path")).toBeNull();
     expect(head?.contains(host.querySelector(".image-detail__tools"))).toBe(true);
     expect(
       head?.contains(host.querySelector('[aria-label="Close image detail"]')),

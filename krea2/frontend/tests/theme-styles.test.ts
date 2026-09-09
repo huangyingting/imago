@@ -106,4 +106,16 @@ describe("shared theme styles", () => {
       /\.comparison-image-viewer__layout\s*\{[^}]*grid-template-columns:[^}]*var\(--side-panel-width\)/s,
     );
   });
+
+  it("moves Gallery identity and generation facts onto the image stage", () => {
+    expect(styles).toMatch(
+      /\.image-detail__stage-info\s*\{[^}]*position:\s*absolute;[^}]*top:\s*14px;[^}]*left:\s*14px/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__head\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /@media \(max-width: 820px\) and \(orientation: portrait\),[\s\S]*\.image-detail__stage-info,[\s\S]*display:\s*none/s,
+    );
+  });
 });
