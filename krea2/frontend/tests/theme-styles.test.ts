@@ -82,4 +82,28 @@ describe("shared theme styles", () => {
     );
     expect(styles).not.toContain(".toast-region");
   });
+
+  it("uses one width for every desktop right-side panel", () => {
+    expect(styles).toMatch(
+      /:root\s*\{[^}]*--side-panel-width:\s*clamp\(340px,\s*25vw,\s*400px\)/s,
+    );
+    expect(styles).toMatch(
+      /\.drawer\s*\{[^}]*width:\s*min\(var\(--side-panel-width\),\s*100vw\)/s,
+    );
+    expect(styles).toMatch(
+      /\.composer\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison__workspace\[data-sidebar-open\]\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-sidebar\s*\{[^}]*grid-column:\s*2;[^}]*border-left:\s*1px solid var\(--line\)/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\s*\{[^}]*grid-template-columns:[^}]*var\(--side-panel-width\)/s,
+    );
+  });
 });

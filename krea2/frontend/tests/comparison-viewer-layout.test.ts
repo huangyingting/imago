@@ -143,7 +143,18 @@ describe("comparison viewer layout", () => {
     expect(layout.columns).toBe(2);
     expect(layout.rows).toBe(2);
     expect(layout.infoPosition).toBe("right");
-    expect(layout.stageWidth).toBeCloseTo(1080);
+    expect(1920 - layout.stageWidth - 1).toBeCloseTo(400);
     expect(layout.stageHeight).toBe(1080);
+  });
+
+  it("reserves the shared responsive width for a right-side panel", () => {
+    const layout = calculateComparisonViewerLayout(
+      [{ id: "portrait", width: 1024, height: 2048 }],
+      1200,
+      900,
+    );
+
+    expect(layout.infoPosition).toBe("right");
+    expect(1200 - layout.stageWidth - 1).toBeCloseTo(340);
   });
 });
