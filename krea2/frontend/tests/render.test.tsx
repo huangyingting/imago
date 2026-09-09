@@ -223,6 +223,10 @@ describe("ImageDetailDrawer", () => {
     ).toBe(true);
     expect(
       navigation?.querySelector('[aria-label="Close image detail"]'),
+    ).toBeNull();
+    expect(
+      host.querySelector(".image-detail__head")
+        ?.querySelector('[aria-label="Close image detail"]'),
     ).not.toBeNull();
   });
 
@@ -242,6 +246,13 @@ describe("ImageDetailDrawer", () => {
     expect(drawer).toContain('class="image-detail__scroll"');
     expect(drawer).toContain('class="image-detail__controls"');
     expect(drawer).toContain('class="image-detail__tools"');
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const head = host.querySelector(".image-detail__head");
+    expect(head?.contains(host.querySelector(".image-detail__tools"))).toBe(true);
+    expect(
+      head?.contains(host.querySelector('[aria-label="Close image detail"]')),
+    ).toBe(true);
     expect(drawer.indexOf('class="image-detail__scroll"')).toBeLessThan(
       drawer.indexOf('class="image-detail__controls"'),
     );
@@ -278,16 +289,19 @@ describe("ImageDetailDrawer", () => {
     const host = document.createElement("div");
     host.innerHTML = html;
     const footer = host.querySelector(".image-detail__controls");
-    const close = footer?.querySelector('[aria-label="Close image detail"]');
-    expect(close?.closest(".image-detail__tools")).toBeNull();
-    expect(close?.closest(".image-detail__navigation")).toBe(
-      footer?.querySelector(".image-detail__navigation"),
+    const navigation = footer?.querySelector(".image-detail__navigation");
+    expect(
+      footer?.querySelector('[aria-label="Close image detail"]'),
+    ).toBeNull();
+    expect(navigation?.children).toHaveLength(3);
+    expect(navigation?.firstElementChild?.getAttribute("aria-label")).toBe(
+      "Previous image",
     );
-    expect(close).toBe(
-      footer?.querySelector(".image-detail__navigation")?.lastElementChild,
+    expect(navigation?.lastElementChild?.getAttribute("aria-label")).toBe(
+      "Next image",
     );
     expect(footer?.lastElementChild).toBe(
-      footer?.querySelector(".image-detail__navigation"),
+      navigation,
     );
   });
 });
