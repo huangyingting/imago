@@ -135,15 +135,6 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
         title: t("Saved {count} labels", {
           count: result.saved.toLocaleString(locale),
         }),
-        description: t(
-          "{defect} defect / {clean} clean across {total} images · {captured} training thumbnails captured",
-          {
-            defect: result.summary.defect.toLocaleString(locale),
-            clean: result.summary.clean.toLocaleString(locale),
-            total: result.summary.total.toLocaleString(locale),
-            captured: result.captured.toLocaleString(locale),
-          },
-        ),
       });
       await load();
     } catch (cause) {

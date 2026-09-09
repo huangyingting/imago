@@ -1440,8 +1440,7 @@ describe("CompareView", () => {
 
     expect(notify).toHaveBeenCalledWith({
       tone: "error",
-      title: "Comparison settings unavailable",
-      description: "Combined comparisons must be recreated as separate runs.",
+      title: "Combined comparisons must be recreated as separate runs.",
     });
     expect(harness.container.querySelector(".comparison-stack__member")).toBeNull();
     harness.unmount();

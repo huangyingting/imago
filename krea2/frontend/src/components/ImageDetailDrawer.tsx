@@ -470,7 +470,6 @@ export function ImageDetailDrawer({
       onNotify({
         tone: "success",
         title: t("Image deleted"),
-        description: t("The file was removed from local storage."),
       });
       onDeleted(image);
     } catch (error) {
@@ -479,7 +478,6 @@ export function ImageDetailDrawer({
       onNotify({
         tone: "error",
         title: t("Could not delete that image"),
-        description: message,
       });
     } finally {
       setDeleting(false);

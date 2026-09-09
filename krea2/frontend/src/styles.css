@@ -4750,8 +4750,8 @@ textarea {
   box-shadow: var(--shadow-pop);
   overflow: hidden;
   pointer-events: auto;
-  transform-origin: left center;
-  animation: notification-expand 0.58s var(--ease) both;
+  transform-origin: left bottom;
+  animation: notification-pop 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: clip-path, opacity, transform;
 }
 
@@ -4800,11 +4800,20 @@ textarea {
 }
 
 .notification__body {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
   max-width: 278px;
-  animation: notification-content-in 0.24s 0.28s var(--ease) both;
+  overflow: hidden;
+}
+
+.notification__message {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .notification__title {
@@ -4813,22 +4822,29 @@ textarea {
   letter-spacing: -0.01em;
 }
 
+.notification__separator {
+  margin-inline: 0.45em;
+  color: var(--muted);
+}
+
 .notification__description {
   color: var(--muted);
   font-size: var(--step-1);
-  overflow-wrap: anywhere;
 }
 
 .notification__action {
-  justify-self: start;
-  margin-top: 5px;
+  flex: none;
+  max-width: 96px;
   padding: 0;
+  overflow: hidden;
   background: none;
   border: 0;
   color: var(--accent);
   font: inherit;
   font-size: var(--step-1);
   font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -4840,7 +4856,6 @@ textarea {
   width: 26px;
   height: 26px;
   flex: none;
-  animation: notification-content-in 0.2s 0.34s var(--ease) both;
 }
 
 .notification.is-collapsing .notification__body,
@@ -4869,16 +4884,22 @@ textarea {
   background: var(--teal);
 }
 
-@keyframes notification-expand {
-  from {
-    clip-path: inset(
-      0 calc(100% - var(--notification-dot-size)) 0 0 round 999px
-    );
+@keyframes notification-pop {
+  0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.88);
+    transform: translate3d(0, 16px, 0) rotate(-2deg) scale(0.78);
   }
-  to {
-    clip-path: inset(0 0 0 0 round 999px);
+  52% {
+    opacity: 1;
+    transform: translate3d(0, -5px, 0) rotate(0.6deg) scale(1.04);
+  }
+  72% {
+    transform: translate3d(0, 2px, 0) rotate(-0.25deg) scale(0.985);
+  }
+  88% {
+    transform: translate3d(0, -1px, 0) scale(1.008);
+  }
+  100% {
     opacity: 1;
     transform: none;
   }
@@ -4903,17 +4924,6 @@ textarea {
     );
     opacity: 0;
     transform: translateY(5px) scale(0.72);
-  }
-}
-
-@keyframes notification-content-in {
-  from {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
   }
 }
 
