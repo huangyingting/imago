@@ -380,6 +380,7 @@ const EN_US = {
   "Next image (→)": "Next image (→)",
   "Next image": "Next image",
   "Image navigation": "Image navigation",
+  "Image information": "Image information",
   "Generation settings": "Generation settings",
   "Prompt source": "Prompt source",
   "Qwen is reading this image. It takes about a minute.":
@@ -859,6 +860,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Next image (→)": "下一张图像（→）",
   "Next image": "下一张图像",
   "Image navigation": "图像浏览",
+  "Image information": "图像信息",
   "Generation settings": "生成设置",
   "Prompt source": "提示词来源",
   "Qwen is reading this image. It takes about a minute.": "Qwen 正在读取此图像，大约需要一分钟。",

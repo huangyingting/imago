@@ -107,15 +107,19 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("moves Gallery identity and generation facts onto the image stage", () => {
+  it("gives each Gallery detail section its own scroll area", () => {
     expect(styles).toMatch(
-      /\.image-detail__stage-info\s*\{[^}]*position:\s*absolute;[^}]*top:\s*14px;[^}]*left:\s*14px/s,
+      /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow:\s*hidden/s,
     );
     expect(styles).toMatch(
-      /\.image-detail__head\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center/s,
+      /\.image-detail__section\[open\]\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\);[^}]*flex:\s*1 1 auto/s,
     );
     expect(styles).toMatch(
-      /@media \(max-width: 820px\) and \(orientation: portrait\),[\s\S]*\.image-detail__stage-info,[\s\S]*display:\s*none/s,
+      /\.image-detail__section-content\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain/s,
+    );
+    expect(styles).not.toContain(".image-detail__stage-info");
+    expect(styles).toMatch(
+      /@media \(max-width: 820px\) and \(orientation: portrait\),[\s\S]*\.image-detail__scroll\s*\{[^}]*display:\s*none/s,
     );
   });
 });

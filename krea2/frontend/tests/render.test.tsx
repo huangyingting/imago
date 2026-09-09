@@ -230,7 +230,7 @@ describe("ImageDetailDrawer", () => {
     ).not.toBeNull();
   });
 
-  it("keeps identity over the image and controls in the compact panel", () => {
+  it("keeps identity in the first of three compact panel sections", () => {
     const html = drawerHtml();
 
     expect(html).not.toContain('class="image-detail__bar"');
@@ -246,15 +246,25 @@ describe("ImageDetailDrawer", () => {
       html.indexOf('class="image-detail__stage"'),
       html.indexOf('class="image-detail__drawer"'),
     );
-    expect(stage).toContain('class="image-detail__stage-info"');
-    expect(stage).toContain('class="image-detail__path"');
+    expect(stage).not.toContain("image-detail__stage-info");
+    expect(stage).not.toContain("image-detail__path");
     expect(drawer).toContain('class="image-detail__head"');
     expect(drawer).toContain('class="image-detail__scroll"');
     expect(drawer).toContain('class="image-detail__controls"');
     expect(drawer).toContain('class="image-detail__tools"');
+    expect(drawer).toContain("image-information");
+    expect(drawer).toContain("image-detail__path");
     const host = document.createElement("div");
     host.innerHTML = html;
     const head = host.querySelector(".image-detail__head");
+    const sections = host.querySelectorAll<HTMLDetailsElement>(
+      ".image-detail__section",
+    );
+    expect(sections).toHaveLength(3);
+    expect(sections[0]?.classList).toContain("image-information");
+    expect(sections[0]?.open).toBe(true);
+    expect(sections[1]?.open).toBe(false);
+    expect(sections[2]?.open).toBe(false);
     expect(head?.querySelector(".image-detail__path")).toBeNull();
     expect(head?.contains(host.querySelector(".image-detail__tools"))).toBe(true);
     expect(

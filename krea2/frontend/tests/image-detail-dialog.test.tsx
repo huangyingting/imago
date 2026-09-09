@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe("Image detail dialog", () => {
-  it("copies the full path from the filename over the image stage", async () => {
+  it("copies the full path from the image information section", async () => {
     const written: string[] = [];
     const notices: NotificationInput[] = [];
     vi.stubGlobal("navigator", {
@@ -80,15 +80,17 @@ describe("Image detail dialog", () => {
 
     const informationPanel = overlay().querySelector(".image-detail__drawer");
     const compactHeader = overlay().querySelector(".image-detail__head");
-    const stageInformation = overlay().querySelector(
-      ".image-detail__stage-info",
+    const imageInformation = overlay().querySelector(
+      ".image-information",
     );
     expect(overlay().querySelector(".image-detail__bar")).toBeNull();
-    expect(stageInformation?.closest(".image-detail__stage")).not.toBeNull();
-    expect(stageInformation?.closest(".image-detail__drawer")).toBeNull();
+    expect(imageInformation?.closest(".image-detail__stage")).toBeNull();
+    expect(imageInformation?.closest(".image-detail__drawer")).toBe(
+      informationPanel,
+    );
     expect(compactHeader?.closest(".image-detail__drawer")).toBe(informationPanel);
     expect(
-      stageInformation?.querySelector(".image-detail__path")?.textContent,
+      imageInformation?.querySelector(".image-detail__path")?.textContent,
     ).toBe("abc123.png");
     expect(
       compactHeader?.querySelector(".image-detail__path"),
@@ -139,6 +141,9 @@ describe("Image detail dialog", () => {
     const promptPanel = overlay().querySelector<HTMLDetailsElement>(
       ".prompt-panel",
     );
+    const informationPanel = overlay().querySelector<HTMLDetailsElement>(
+      ".image-information",
+    );
     const generationInfo = overlay().querySelector<HTMLElement>(
       ".image-detail__generation-inline",
     );
@@ -146,15 +151,23 @@ describe("Image detail dialog", () => {
       ".raw-metadata",
     );
     expect(generationInfo).not.toBeNull();
+    expect(informationPanel).not.toBeNull();
     expect(promptPanel).not.toBeNull();
     expect(rawPanel).not.toBeNull();
-    expect(generationInfo?.closest(".image-detail__stage-info")).not.toBeNull();
-    expect(generationInfo?.closest("details")).toBeNull();
+    expect(
+      overlay().querySelectorAll(".image-detail__section"),
+    ).toHaveLength(3);
+    expect(
+      overlay().querySelectorAll(".image-detail__section-content"),
+    ).toHaveLength(3);
+    expect(generationInfo?.closest(".image-information")).toBe(informationPanel);
+    expect(informationPanel?.open).toBe(true);
+    expect(promptPanel?.open).toBe(false);
+    expect(rawPanel?.open).toBe(false);
     expect(
       promptPanel!.compareDocumentPosition(rawPanel!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(promptPanel?.open).toBe(true);
     const copyButton = promptPanel?.querySelector<HTMLButtonElement>(
       'button[aria-label="Copy"]',
     );
@@ -167,6 +180,7 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
     expect(rawPanel?.open).toBe(true);
+    expect(informationPanel?.open).toBe(false);
     expect(promptPanel?.open).toBe(false);
 
     await harness.act(async () => {
@@ -271,7 +285,7 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("merges generation settings into the top file facts", async () => {
+  it("merges generation settings into the image information section", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
       await Promise.resolve();
@@ -287,8 +301,8 @@ describe("Image detail dialog", () => {
       ".image-detail__generation-inline",
     );
     expect(settings).not.toBeNull();
-    expect(settings?.closest(".image-detail__stage-info")).not.toBeNull();
-    expect(settings?.closest("details")).toBeNull();
+    expect(settings?.closest(".image-information")).not.toBeNull();
+    expect(settings?.closest("details")?.open).toBe(true);
     expect(
       overlay().querySelector(".image-detail__generation"),
     ).toBeNull();
