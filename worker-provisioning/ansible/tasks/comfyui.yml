@@ -1,20 +1,20 @@
 ---
-- name: Stop ComfyUI before updating its application environment
-  ansible.builtin.command:
-    argv:
-      - systemctl
-      - stop
-      - comfy.service
-  register: comfy_stop_before_update
-  changed_when: comfy_stop_before_update.rc == 0
-  failed_when: comfy_stop_before_update.rc not in [0, 5]
-
 - name: Require the RAID-backed data mount
   ansible.builtin.command:
     argv:
       - findmnt
       - --mountpoint
       - "{{ raid_mount_point }}"
+  changed_when: false
+
+- name: Inspect a pending ComfyUI restart request
+  ansible.builtin.stat:
+    path: "{{ comfyui_restart_marker_path }}"
+  register: comfyui_restart_marker
+
+- name: Restore the pending ComfyUI restart request
+  ansible.builtin.set_fact:
+    comfyui_restart_required: "{{ comfyui_restart_marker.stat.exists }}"
   changed_when: false
 
 - name: Create the ComfyUI directory
@@ -25,6 +25,14 @@
     group: "{{ worker_admin_user }}"
     mode: '0755'
 
+- name: Protect ComfyUI restart intent before runtime updates
+  ansible.builtin.file:
+    path: "{{ comfyui_restart_marker_path }}"
+    state: touch
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_user }}"
+    mode: '0644'
+
 - name: Update ComfyUI from its remote default branch  # noqa: latest[git]
   become: true
   become_user: "{{ worker_admin_user }}"
@@ -33,6 +41,7 @@
     dest: "{{ comfyui_path }}"
     update: true
     force: false
+  register: comfyui_checkout
 
 - name: Refresh the ComfyUI remote default branch
   become: true
@@ -93,6 +102,7 @@
       - venv
       - "{{ comfyui_path }}/.venv"
     creates: "{{ comfyui_path }}/.venv/bin/python"
+  register: comfyui_virtualenv
 
 - name: Install CUDA-enabled PyTorch for ComfyUI
   become: true
@@ -106,6 +116,7 @@
     virtualenv: "{{ comfyui_path }}/.venv"
     extra_args: >-
       --extra-index-url https://download.pytorch.org/whl/cu130
+  register: comfyui_torch_packages
 
 - name: Install ComfyUI Python requirements
   become: true
@@ -114,6 +125,7 @@
     requirements: "{{ comfyui_path }}/requirements.txt"
     state: present
     virtualenv: "{{ comfyui_path }}/.venv"
+  register: comfyui_requirements
 
 - name: Create the ComfyUI launch script
   ansible.builtin.copy:
@@ -126,6 +138,7 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_user }}"
     mode: '0755'
+  register: comfyui_launcher
 
 - name: Verify ComfyUI can use CUDA
   become: true
@@ -139,4 +152,21 @@
         assert torch.cuda.is_available(), 'PyTorch cannot access CUDA';
         print(torch.cuda.get_device_name(0))
   changed_when: false
+
+- name: Record a validated ComfyUI runtime change
+  ansible.builtin.set_fact:
+    comfyui_restart_required: true
+  when: >-
+    comfyui_checkout.changed
+    or comfyui_virtualenv.changed
+    or comfyui_torch_packages.changed
+    or comfyui_requirements.changed
+    or comfyui_launcher.changed
+  changed_when: false
+
+- name: Remove a speculative no-op ComfyUI restart request
+  ansible.builtin.file:
+    path: "{{ comfyui_restart_marker_path }}"
+    state: absent
+  when: not (comfyui_restart_required | bool)
 ...

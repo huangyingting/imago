@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -103,6 +105,7 @@ def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
         "seedvr2-seed = 44\n"
     )
     parser = cli.build_config_parser()
+    original = file.read_text()
 
     removed = config_module.prune_recipe_generation_settings(
         file,
@@ -130,6 +133,9 @@ def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
     assert parsed["extension"] == "png"
     assert "seed" not in parsed
     assert "pipeline-overrides" not in parsed
+    backups = list(tmp_path.glob("krea2pipe.toml.bak.*"))
+    assert len(backups) == 1
+    assert backups[0].read_text() == original
     assert config_from_args(
         parse_args(["--config", str(file)])
     ).default_recipe_id == "stable-default"
@@ -971,6 +977,114 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
     assert rendered[0].seedvr2.seed == (
         cfg.seedvr2.seed + prompt.seed_offset
     ) & cli.MAX_SEEDVR2
+
+
+def test_source_worker_finishes_current_prompt_before_shutdown(
+    tmp_path,
+    monkeypatch,
+):
+    from krea2pipe import batch
+    from krea2pipe.workflow import WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text("first prompt\nsecond prompt\n")
+    stop_event = threading.Event()
+    rendered: list[str] = []
+
+    def render(cfg):
+        rendered.append(cfg.prompt)
+        stop_event.set()
+        return SimpleNamespace(paths=["image.jpg"])
+
+    monkeypatch.setattr(cli, "_render", render)
+    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        assert cli._render_pending(cfg, queue, stop_event=stop_event) == 1
+        assert queue.counts() == (2, 1, 1)
+
+    assert rendered == ["first prompt"]
+
+
+def test_deployment_marker_drains_only_the_old_worker(tmp_path, monkeypatch):
+    marker = tmp_path / "deploying"
+    monkeypatch.setenv(cli.DEPLOYMENT_MARKER_ENV, str(marker))
+
+    marker.write_text(f"drain {os.getpid()}")
+    assert cli._shutdown_requested(None)
+
+    marker.write_text(f"starting {os.getpid()}")
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text("drain 999999999")
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text("starting 999999999")
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text(str(os.getpid()))
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text("malformed marker contents")
+    assert cli._shutdown_requested(None)
+
+    marker.write_text(f"drain {2**63}")
+    assert cli._shutdown_requested(None)
+
+
+def test_worker_waits_for_the_starting_deployment_phase(tmp_path, monkeypatch):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"starting {os.getpid()}")
+    monkeypatch.setenv(cli.DEPLOYMENT_MARKER_ENV, str(marker))
+    waits = 0
+
+    class StopEvent:
+        def wait(self, _timeout):
+            nonlocal waits
+            waits += 1
+            if waits == 2:
+                marker.unlink()
+            return False
+
+    cli._wait_for_deployment_start(StopEvent())
+
+    assert waits == 2
+
+
+def test_worker_waits_for_deployment_transaction_resolution(
+    tmp_path,
+    monkeypatch,
+):
+    journal = tmp_path / "transaction"
+    journal.write_text(f"transaction-active {os.getpid()}")
+    monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
+    waits = 0
+
+    class StopEvent:
+        def wait(self, _timeout):
+            nonlocal waits
+            waits += 1
+            journal.unlink()
+            return False
+
+    cli._wait_for_deployment_start(StopEvent())
+
+    assert waits == 1
+
+
+def test_worker_drains_only_an_abandoned_deployment_transaction(
+    tmp_path,
+    monkeypatch,
+):
+    journal = tmp_path / "transaction"
+    monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
+
+    journal.write_text(f"transaction-active {os.getpid()}")
+    assert not cli._shutdown_requested(None)
+
+    journal.write_text("transaction-active 999999999")
+    assert cli._shutdown_requested(None)
 
 
 def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(

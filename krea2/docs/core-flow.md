@@ -386,8 +386,11 @@ back to `queued`.
 
 ## Shutdown and failure flow
 
-- `SIGINT`/keyboard interruption logs that the active prompt remains pending
-  and exits with code 130.
+- In service mode, the first `SIGINT` or `SIGTERM` drains the worker: the active
+  render finishes and commits its queue state, but no new item is claimed. A
+  second signal forces the normal interruption path.
+- Outside service mode, `SIGINT` leaves the active prompt pending and exits
+  with code 130.
 - Expected configuration, state, device, filesystem, and database errors are
   logged and return code 1.
 - A stage-specific CUDA OOM reports the stage and relevant dimensions.
@@ -396,8 +399,8 @@ back to `queued`.
 - The HTTP status changes to degraded on fatal active prompt failure.
 - Context managers stop the API, watcher, database, and lock.
 - systemd restarts transient service failures according to its bounded policy.
-- A failed deployment health check restores the previous code, config, and
-  submitted-job queue.
+- A failed deployment health check atomically selects the previous release and
+  restores its config, service assets, and submitted-job queue.
 
 ## Observability
 

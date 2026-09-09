@@ -220,9 +220,16 @@ artifacts.
 
 ### Deployment rollback
 
-The installer snapshots deployed source, lock files, configuration, service
-driver, and systemd unit. It installs and validates the new application before
-starting it. Failed startup or health checks restore the previous deployment.
+The installer builds the inactive release slot from the locked dependency
+graph and validates it before stopping the running service. On
+release-to-release upgrades, the old worker finishes and commits its active
+item without claiming another; an atomic symlink then selects the staged
+release. The initial migration from an older in-place runtime may retry its
+active item because an already-running process cannot gain the new drain
+handler. Failed startup or health checks select the previous release and
+restore its configuration, queue checkpoints, service driver, and systemd
+unit. A durable transaction journal makes the next installer invocation
+perform the same restoration after a process interruption or host failure.
 
 ## Service and API trust boundary
 
@@ -286,11 +293,15 @@ pixel-affecting workflow configuration is stored with the request. Operational
 settings, model roots, devices, state paths, output policy, and API settings
 remain server-owned and are resolved when the worker claims the job.
 
-During deployment, a PID-bearing marker makes job submission return 503 while
-the new process is health-checked. The stopped service's submitted-job database
-is WAL-checkpointed and copied into the deployment backup; rollback restores it
-before the previous binary starts. A stale marker whose owner process no
-longer exists does not block submissions.
+During deployment, a phase- and PID-bearing marker makes every mutating API
+request return 503 throughout worker drain and new-process health checking.
+Only a live `drain` phase stops workers from claiming another item; the
+`starting` phase allows the new worker to initialize but not process work
+before the transaction commits. The stopped service's submitted-job database
+is WAL-checkpointed and copied into the deployment backup; rollback restores
+it before the previous binary starts. A persistent transaction journal keeps
+the API read-only and workers paused if the installer disappears, while a
+stale volatile marker alone does not block work.
 
 ## Model and backend policy
 

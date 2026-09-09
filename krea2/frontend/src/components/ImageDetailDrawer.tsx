@@ -197,7 +197,6 @@ function summarizeMetadata(
         value: displayValue(models?.diffusion, locale, t),
         wide: true,
       },
-      { label: t("Stage"), value: displayValue(imageData?.stage, locale, t) },
     ],
   };
 }

@@ -26,7 +26,7 @@ const record: ImageRecord = {
 const metadata: GenerationData = {
   prompt: { positive: "A quiet harbour.", negative: "blurry" },
   base: { seed: 42, steps: 30, cfg: 1 },
-  image: { width: 2048, height: 2048 },
+  image: { width: 2048, height: 2048, stage: "seedvr2" },
 };
 
 function drawer(onNotify: (input: NotificationInput) => void = () => {}) {
@@ -109,6 +109,12 @@ describe("Image detail dialog", () => {
       overlay().querySelector(".image-detail__controls")
         ?.querySelector('[aria-label="Close image detail"]'),
     ).toBeNull();
+    const facts = [...imageInformation!.querySelectorAll("dt")].map(
+      (term) => term.textContent,
+    );
+    expect(facts).toContain("File size");
+    expect(facts).toContain("Modified");
+    expect(facts).not.toContain("Stage");
     await harness.act(async () => {
       overlay()
         .querySelector<HTMLButtonElement>(".image-detail__path")
