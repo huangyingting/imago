@@ -13,6 +13,7 @@ path is what offline tooling and the manifests refer to.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import random
 import shutil
@@ -22,6 +23,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping, Sequence
+
+from .state import atomic_write_text
+
+logger = logging.getLogger(__name__)
 
 #: Verdicts a labeller may record. ``skip`` keeps an image in the pool.
 VERDICTS = ("defect", "clean", "skip")
@@ -79,32 +84,41 @@ class LabelStore:
     def _load_locked(self) -> None:
         if self._loaded:
             return
-        self._loaded = True
         if not self.path.exists():
+            self._loaded = True
             return
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            # A damaged file must not take the service down; labelling simply
-            # starts from empty and the next save rewrites it.
+        except OSError:
+            raise
+        except ValueError:
+            logger.warning("ignoring malformed label store %s", self.path)
+            self._loaded = True
             return
-        for record in payload.get("labels", []):
+        records = payload.get("labels") if isinstance(payload, dict) else None
+        if not isinstance(records, list):
+            logger.warning("ignoring malformed label store %s", self.path)
+            self._loaded = True
+            return
+        loaded: dict[str, Label] = {}
+        for record in records:
             if not isinstance(record, dict):
                 continue
             path = record.get("path")
             verdict = record.get("verdict")
             if not isinstance(path, str) or verdict not in VERDICTS:
                 continue
-            self._labels[path] = Label(
+            loaded[path] = Label(
                 path=path,
                 verdict=verdict,
                 note=str(record.get("note", "")),
                 labelled_at=str(record.get("labelled_at", "")),
                 thumbnail=str(record.get("thumbnail", "")),
             )
+        self._labels = loaded
+        self._loaded = True
 
     def _save_locked(self, labels: dict[str, Label]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "version": 2,
             "updated_at": _now(),
@@ -113,14 +127,10 @@ class LabelStore:
                 for label in labels.values()
             ],
         }
-        # Written via a sibling temp file so an interrupted save cannot leave a
-        # half-written dataset behind.
-        temp = self.path.with_suffix(".json.tmp")
-        temp.write_text(
+        atomic_write_text(
+            self.path,
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
         )
-        temp.replace(self.path)
 
     def all(self) -> dict[str, Label]:
         with self._lock:

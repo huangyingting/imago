@@ -95,7 +95,7 @@ Before use, review every fixed value, especially:
 - target subscription and region;
 - H100 Spot capacity/quota;
 - `C:\path\to\worker-key.pub` and `.pem` ownership;
-- Internet-wide SSH (`0.0.0.0/0`); and
+- the required trusted SSH source CIDR; and
 - cost/security exception tags.
 
 Narrow SSH to a trusted CIDR whenever practical. Treat the profile as a named

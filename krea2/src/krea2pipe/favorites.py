@@ -14,12 +14,16 @@ a file rewrite, and it is exactly what the HTTP surface already speaks.
 from __future__ import annotations
 
 import json
+import logging
 import os
-import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
+
+from .state import atomic_write_text
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -45,25 +49,30 @@ class FavoriteStore:
     def _load_locked(self) -> None:
         if self._loaded:
             return
-        self._loaded = True
         if not self.path.exists():
+            self._loaded = True
             return
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            # A corrupt file must not take the gallery down; the next write
-            # replaces it with a well-formed document.
+        except OSError:
+            raise
+        except ValueError:
+            logger.warning("ignoring malformed favorites store %s", self.path)
+            self._loaded = True
             return
         entries = payload.get("favorites") if isinstance(payload, dict) else None
         if not isinstance(entries, list):
+            logger.warning("ignoring malformed favorites store %s", self.path)
+            self._loaded = True
             return
+        loaded: dict[str, dict[str, str]] = {}
         for entry in entries:
             if not isinstance(entry, dict):
                 continue
             image_id = entry.get("id")
             if not isinstance(image_id, str) or not image_id:
                 continue
-            self._entries[image_id] = {
+            loaded[image_id] = {
                 "id": image_id,
                 "path": (
                     entry["path"] if isinstance(entry.get("path"), str) else ""
@@ -74,23 +83,16 @@ class FavoriteStore:
                     else ""
                 ),
             }
+        self._entries = loaded
+        self._loaded = True
 
     def _write_locked(self, entries: dict[str, dict[str, str]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"favorites": list(entries.values())}
-        handle, temporary = tempfile.mkstemp(
-            dir=str(self.path.parent),
-            prefix=f".{self.path.name}.",
-            suffix=".tmp",
+        atomic_write_text(
+            self.path,
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            + "\n",
         )
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                json.dump(payload, file, ensure_ascii=False, separators=(",", ":"))
-                file.write("\n")
-            os.replace(temporary, self.path)
-        except BaseException:
-            Path(temporary).unlink(missing_ok=True)
-            raise
 
     def ids(self) -> frozenset[str]:
         """Every favourited image id."""

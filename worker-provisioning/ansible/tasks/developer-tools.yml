@@ -118,20 +118,55 @@
     modification_time: preserve
     access_time: preserve
 
+- name: Inspect the NVM installation
+  ansible.builtin.stat:
+    path: "{{ worker_admin_home }}/.nvm/nvm.sh"
+  register: nvm_installation
+
+- name: Download the pinned NVM installer
+  ansible.builtin.get_url:
+    url: >-
+      https://raw.githubusercontent.com/nvm-sh/nvm/{{ nvm_version }}/install.sh
+    dest: "/tmp/nvm-install-{{ nvm_version }}.sh"
+    checksum: "sha256:{{ nvm_installer_sha256 }}"
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_user }}"
+    mode: '0700'
+  when: not nvm_installation.stat.exists
+
 - name: Install NVM for the administrator
   become: true
   become_user: "{{ worker_admin_user }}"
-  ansible.builtin.shell: |
-    set -euo pipefail
-    curl -o- \
-      https://raw.githubusercontent.com/nvm-sh/nvm/{{ nvm_version }}/install.sh \
-      | bash
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - "/tmp/nvm-install-{{ nvm_version }}.sh"
   args:
-    executable: /bin/bash
     creates: "{{ worker_admin_home }}/.nvm/nvm.sh"
   environment:
     HOME: "{{ worker_admin_home }}"
     PROFILE: "{{ worker_admin_home }}/.bashrc"
+  when: not nvm_installation.stat.exists
+
+- name: Remove the NVM installer
+  ansible.builtin.file:
+    path: "/tmp/nvm-install-{{ nvm_version }}.sh"
+    state: absent
+  when: not nvm_installation.stat.exists
+
+- name: Verify the pinned NVM revision
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ worker_admin_home }}/.nvm"
+      - rev-parse
+      - HEAD
+  register: nvm_revision_verify
+  changed_when: false
+  failed_when: (nvm_revision_verify.stdout | trim) != nvm_revision
 
 - name: Install Node.js 24 through NVM
   become: true

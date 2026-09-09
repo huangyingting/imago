@@ -1083,16 +1083,19 @@ journalctl -b -u data.mount -u krea2pipe
 
 The installer does not require uv to be installed beforehand. It first reuses,
 in order, an explicit `UV_BIN`, `/data/krea2/bin/uv`, uv from root's `PATH`, or
-the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads
-Astral's official standalone installer over HTTPS and runs it as `azureuser` with
-`UV_UNMANAGED_INSTALL=/data/krea2/bin` and `UV_NO_MODIFY_PATH=1`. This avoids
-root-owned uv state and does not alter shell profiles. Clean bootstrap requires
-`curl` or `wget`; later redeployments reuse the application-local binary and can
-run without downloading uv again. The bootstrap defaults to uv 0.12.3; override
-only the version when necessary:
+the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads and
+SHA-256 verifies Astral's versioned standalone installer, then runs it as
+`azureuser` with `UV_UNMANAGED_INSTALL=/data/krea2/bin` and
+`UV_NO_MODIFY_PATH=1`. This avoids root-owned uv state and does not alter shell
+profiles. Clean bootstrap requires `curl` or `wget`; later redeployments reuse
+the application-local binary and can run without downloading uv again. The
+bootstrap defaults to uv 0.12.3. A version override must include the reviewed
+installer checksum:
 
 ```bash
-sudo UV_VERSION=0.12.3 deploy/install-krea2pipe-service.sh
+sudo UV_VERSION=0.12.3 \
+  UV_INSTALLER_SHA256=d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba \
+  deploy/install-krea2pipe-service.sh
 # Or force a trusted existing executable:
 sudo UV_BIN=/path/to/uv deploy/install-krea2pipe-service.sh
 ```

@@ -1359,8 +1359,3 @@ class Krea2TextEncoder(torch.nn.Module):
         if not text:
             raise RuntimeError("Qwen returned an empty expanded prompt")
         return text
-
-
-def conditioning_zero_out(cond: torch.Tensor) -> torch.Tensor:
-    """Zero a conditioning tensor while preserving its shape."""
-    return torch.zeros_like(cond)

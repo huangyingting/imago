@@ -121,7 +121,8 @@ class RaidContractTests(unittest.TestCase):
             "AdminUsername = 'azureuser'",
             "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
             "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
+            "[string]$SshSourceAddressPrefix",
+            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
         )
         for expected_value in expected_values:
             self.assertIn(expected_value, VM01_DEPLOY)
@@ -143,7 +144,8 @@ class RaidContractTests(unittest.TestCase):
             "AdminUsername = 'azureuser'",
             "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
             "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
+            "[string]$SshSourceAddressPrefix",
+            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
         )
         for expected_value in expected_values:
             self.assertIn(expected_value, VM03_DEPLOY)
@@ -152,7 +154,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Region = 'SoutheastAsia'", VM03_DEPLOY)
         self.assertIn("Workload = 'Krea2'", VM03_DEPLOY)
         self.assertNotIn("AvailabilityZone", VM03_DEPLOY)
-        self.assertIn("SshSourceAddressPrefix = '0.0.0.0/0'", VM03_DEPLOY)
+        self.assertNotIn("0.0.0.0/0", VM03_DEPLOY)
+        self.assertNotIn("0.0.0.0/0", VM01_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
@@ -175,6 +178,11 @@ class RaidContractTests(unittest.TestCase):
             "applyStandardSecurityType = @{ value = $applyStandardSecurityType }",
             DEPLOY,
         )
+        self.assertIn("function Get-AzureVmDataDiskSizes", DEPLOY)
+        self.assertIn(
+            "Changing DataDiskSizeGB on an existing worker is unsupported",
+            DEPLOY,
+        )
 
     def test_cloud_init_is_applied_only_at_vm_creation_without_extensions(self):
         self.assertIn("param applyBootstrapCustomData bool = true", BICEP)
@@ -191,6 +199,18 @@ class RaidContractTests(unittest.TestCase):
     def test_deployment_accepts_rfc4716_public_keys(self):
         self.assertIn("BEGIN SSH2 PUBLIC KEY", DEPLOY)
         self.assertIn("-i -m RFC4716", DEPLOY)
+
+    def test_deployment_validates_cidr_octets_and_propagates_cli_failures(self):
+        self.assertIn("[System.Net.IPAddress]::TryParse", DEPLOY)
+        self.assertIn(
+            "[System.Net.Sockets.AddressFamily]::InterNetwork",
+            DEPLOY,
+        )
+        self.assertIn("'vm', 'list'", DEPLOY)
+        self.assertIn(
+            "Azure CLI failed while checking VM existence",
+            DEPLOY,
+        )
 
     def test_windows_paths_are_converted_without_shell_backslash_loss(self):
         self.assertIn(
@@ -363,6 +383,11 @@ class RaidContractTests(unittest.TestCase):
 
     def test_nvidia_uses_the_cuda_repository_without_an_extension(self):
         self.assertIn("cuda-keyring_1.1-1_all.deb", PLAYBOOK)
+        self.assertIn("nvidia_cuda_keyring_sha256:", PLAYBOOK)
+        self.assertIn(
+            'checksum: "sha256:{{ nvidia_cuda_keyring_sha256 }}"',
+            NVIDIA_TASKS,
+        )
         self.assertIn("- '10de:'", NVIDIA_TASKS)
         self.assertIn("name: cuda", NVIDIA_TASKS)
         self.assertIn("nvidia-smi", NVIDIA_TASKS)
@@ -391,6 +416,20 @@ class RaidContractTests(unittest.TestCase):
             DEVELOPER_TASKS.index("Extract Go under the official installation root"),
         )
         self.assertIn("nvm_version: v0.40.6", PLAYBOOK)
+        self.assertIn("nvm_installer_sha256:", PLAYBOOK)
+        self.assertIn(
+            "nvm_revision: b6cf55f6adf3b953d0e5e00a4049444e300e3af8",
+            PLAYBOOK,
+        )
+        self.assertIn(
+            'checksum: "sha256:{{ nvm_installer_sha256 }}"',
+            DEVELOPER_TASKS,
+        )
+        self.assertNotIn("curl -o-", DEVELOPER_TASKS)
+        self.assertIn(
+            "(nvm_revision_verify.stdout | trim) != nvm_revision",
+            DEVELOPER_TASKS,
+        )
         self.assertIn("node_major_version: '24'", PLAYBOOK)
         self.assertIn("nvm install", DEVELOPER_TASKS)
         self.assertIn("nvm version {{ node_major_version | quote }} || true", DEVELOPER_TASKS)
@@ -703,6 +742,10 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("--continue-at -", MODEL_DOWNLOAD_TASKS)
         self.assertIn("checksum_algorithm: sha256", MODEL_DOWNLOAD_TASKS)
         self.assertIn("Publish verified model atomically", MODEL_DOWNLOAD_TASKS)
+        self.assertNotIn(
+            "Remove an invalid installed model",
+            MODEL_DOWNLOAD_TASKS,
+        )
         self.assertIn("no_log: true", MODEL_DOWNLOAD_TASKS)
 
     def test_deployment_stages_civitai_token_outside_inventory(self):
@@ -741,6 +784,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=true", CADDY_SERVICE)
         self.assertIn("ProtectSystem=full", CADDY_SERVICE)
         self.assertIn("CAP_NET_BIND_SERVICE", CADDY_SERVICE)
+        self.assertNotIn("CAP_NET_ADMIN", CADDY_SERVICE)
         self.assertNotIn("--environ", CADDY_SERVICE)
         self.assertIn("enabled: true", CADDY_TASKS)
         self.assertIn("systemctl\n      - is-enabled", CADDY_TASKS)
