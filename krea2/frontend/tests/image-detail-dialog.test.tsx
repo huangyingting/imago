@@ -120,7 +120,7 @@ describe("Image detail dialog", () => {
       ".prompt-panel",
     );
     const generationInfo = overlay().querySelector<HTMLElement>(
-      ".image-detail__generation",
+      ".image-detail__generation-inline",
     );
     const rawPanel = overlay().querySelector<HTMLDetailsElement>(
       ".raw-metadata",
@@ -251,27 +251,29 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("does not repeat the file dimensions in the metadata grid", async () => {
+  it("merges generation settings into the top file facts", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
       await Promise.resolve();
     });
 
     const labels = [
-      ...overlay().querySelectorAll(".image-detail__generation-facts dt"),
+      ...overlay().querySelectorAll(".image-detail__generation-inline strong"),
     ].map((node) => node.textContent);
     expect(labels).not.toContain("Dimensions");
     expect(labels).not.toContain("Rendered at");
     expect(overlay().querySelector(".file-facts")).toBeNull();
     const settings = overlay().querySelector<HTMLElement>(
-      ".image-detail__generation",
+      ".image-detail__generation-inline",
     );
     expect(settings).not.toBeNull();
     expect(settings?.closest(".image-detail__head")).not.toBeNull();
     expect(settings?.closest("details")).toBeNull();
     expect(
-      settings?.querySelector(".image-detail__generation-facts"),
-    ).not.toBeNull();
+      overlay().querySelector(".image-detail__generation"),
+    ).toBeNull();
+    expect(settings?.textContent).toContain("Seed 42");
+    expect(settings?.textContent).toContain("Steps 30");
     expect(settings?.querySelector(".raw-metadata")).toBeNull();
     const raw = overlay().querySelector<HTMLDetailsElement>(".raw-metadata");
     expect(raw).not.toBeNull();
@@ -296,7 +298,7 @@ describe("Image detail dialog", () => {
     expect(
       [
         ...overlay().querySelectorAll(
-          ".image-detail__generation-facts dt",
+          ".image-detail__generation-inline strong",
         ),
       ].map((node) => node.textContent),
     ).not.toContain("Rendered at");
