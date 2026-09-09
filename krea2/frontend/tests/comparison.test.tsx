@@ -334,6 +334,11 @@ describe("CompareView", () => {
     expect(
       harness.container.querySelector(".comparison__toolbar")?.parentElement,
     ).toBe(harness.container.querySelector(".comparison__results"));
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(
+        '.comparison__toolbar-actions button[aria-label="Close comparison sidebar"]',
+      ),
+    ).not.toBeNull();
     await harness.act(async () => {
       button(harness, "Add LoRA")?.click();
       await new Promise((resolve) => window.setTimeout(resolve, 120));

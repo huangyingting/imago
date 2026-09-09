@@ -7,8 +7,8 @@ import {
   Image as ImageIcon,
   Info,
   LoaderCircle,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   Plus,
   Play,
@@ -1457,34 +1457,6 @@ export function CompareView({
   const resultsToolbar = (
     <header className="comparison__toolbar">
       <div className="comparison__toolbar-leading">
-        <Tooltip
-          label={
-            sidebarOpen
-              ? t("Close comparison sidebar")
-              : t("Open comparison sidebar")
-          }
-          placement="right"
-        >
-          <button
-            type="button"
-            className="icon-button"
-            ref={sidebarToggleRef}
-            aria-label={
-              sidebarOpen
-                ? t("Close comparison sidebar")
-                : t("Open comparison sidebar")
-            }
-            aria-expanded={sidebarOpen}
-            aria-controls="comparison-sidebar"
-            onClick={() => setSidebarOpen((current) => !current)}
-          >
-            {sidebarOpen ? (
-              <PanelLeftClose size={17} aria-hidden="true" />
-            ) : (
-              <PanelLeftOpen size={17} aria-hidden="true" />
-            )}
-          </button>
-        </Tooltip>
         <div className="comparison__current">
           <strong>
             {runLoading
@@ -1582,6 +1554,34 @@ export function CompareView({
             )}
           </div>
         )}
+        <Tooltip
+          label={
+            sidebarOpen
+              ? t("Close comparison sidebar")
+              : t("Open comparison sidebar")
+          }
+          placement="left"
+        >
+          <button
+            type="button"
+            className="icon-button"
+            ref={sidebarToggleRef}
+            aria-label={
+              sidebarOpen
+                ? t("Close comparison sidebar")
+                : t("Open comparison sidebar")
+            }
+            aria-expanded={sidebarOpen}
+            aria-controls="comparison-sidebar"
+            onClick={() => setSidebarOpen((current) => !current)}
+          >
+            {sidebarOpen ? (
+              <PanelRightClose size={17} aria-hidden="true" />
+            ) : (
+              <PanelRightOpen size={17} aria-hidden="true" />
+            )}
+          </button>
+        </Tooltip>
       </div>
     </header>
   );
@@ -1635,7 +1635,7 @@ export function CompareView({
                 aria-controls="comparison-sidebar"
                 onClick={() => closeSidebar()}
               >
-                <PanelLeftClose size={17} aria-hidden="true" />
+                <PanelRightClose size={17} aria-hidden="true" />
               </button>
             </Tooltip>
           </header>
