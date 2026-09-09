@@ -70,18 +70,15 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("keeps notifications in flow below the header without covering content", () => {
+  it("keeps notifications in the lower-left away from right-side panels", () => {
     expect(styles).toMatch(
-      /\.notification-stack\s*\{[^}]*justify-items:\s*end;[^}]*width:\s*100%;[^}]*max-width:\s*calc\(var\(--page-wide\)[^;]+;[^}]*margin:\s*0 auto/s,
-    );
-    expect(styles).toMatch(
-      /\.notification\s*\{[^}]*width:\s*min\(370px,\s*100%\)/s,
+      /\.notification-stack\s*\{[^}]*position:\s*fixed;[^}]*left:[^;]+;[^}]*bottom:[^;]+;[^}]*width:\s*min\(370px,\s*calc\(100vw - 24px\)\)/s,
     );
     expect(
       styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1],
-    ).not.toMatch(/\bposition:\s*(?:fixed|absolute)/);
+    ).not.toMatch(/\bright:/);
     expect(styles).toMatch(
-      /@keyframes notification-in\s*\{\s*from\s*\{[^}]*translateY\(-10px\)/s,
+      /@keyframes notification-in\s*\{\s*from\s*\{[^}]*translateY\(10px\)/s,
     );
     expect(styles).not.toContain(".toast-region");
   });

@@ -17,8 +17,6 @@ interface AppShellProps {
   onNavigate: (view: ViewId) => void;
   /** Service readout that shares the top bar with navigation. */
   status?: ReactNode;
-  /** Transient application feedback shown in flow below the main bar. */
-  notification?: ReactNode;
   /** Drawers and lightboxes that float above the shell. */
   overlay?: ReactNode;
   children: ReactNode;
@@ -154,7 +152,6 @@ export function AppShell({
   view,
   onNavigate,
   status,
-  notification,
   overlay,
   children,
 }: AppShellProps) {
@@ -177,7 +174,6 @@ export function AppShell({
           <LanguageSwitch />
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
-        {notification}
       </header>
 
       <main
