@@ -32,11 +32,11 @@ import {
   ImageDescriptionPanel,
   type ImageDescriptionSession,
 } from "../components/ImageDescriptionPanel";
-import { IdentityReferenceInput } from "../components/IdentityReferenceInput";
 import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { Tooltip } from "../components/Tooltip";
+import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n, type Locale, type Translate } from "../i18n";
 import { api, errorMessage } from "../lib/api";
@@ -68,7 +68,6 @@ import type {
   GenerationDefaults,
   Recipe,
   RecipeDraft,
-  IdentityReference,
   Job,
   LoraCollectionItem,
   LoraSelection,
@@ -97,8 +96,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Trigger: {trigger}": "触发短语：{trigger}",
   "Concept trigger required": "需要选择概念触发短语",
   Other: "其他",
-  "Face transfer is unavailable because its local models are not ready.":
-    "本地换脸模型尚未就绪，暂时无法使用换脸。",
   "Could not load {surface} configuration: {error}":
     "无法加载{surface}配置：{error}",
   "Could not load recipes": "无法加载配方",
@@ -114,10 +111,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "{name} will be used for new jobs and source renders.":
     "新任务和来源渲染将使用 {name}。",
   "Could not change default recipe": "无法更改默认配方",
-  "Wait for the reference images to finish preparing.":
-    "请等待参考图处理完成。",
-  "Choose a clear subject image for Identity Edit.":
-    "请为身份编辑选择一张主体清晰的图像。",
   "Queued for generation": "已加入生成队列",
   "You will be notified the moment it is ready.": "生成完成后会立即通知你。",
   "Could not queue that prompt": "无法将该提示词加入队列",
@@ -130,8 +123,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "减少步数可更快渲染，但细节会更宽松。",
   "More steps sharpen detail and take longer.":
     "增加步数可强化细节，但耗时更长。",
-  "{width} × {height} · kept within Identity Edit’s 2 MP base limit.":
-    "{width} × {height} · 保持在身份编辑 200 万像素的基础限制内。",
   "{width} × {height} · the long side is always 2048.":
     "{width} × {height} · 长边固定为 2048。",
   "{width} × {height} · carried over from a remix.":
@@ -163,13 +154,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "No negative prompt": "无负向提示词",
   "Review on": "审查已开启",
   "Review off": "审查已关闭",
-  "Subject ready": "主体已就绪",
-  "Subject required": "需要主体图",
   "Base only": "仅基础生成",
   Off: "关闭",
   On: "开启",
   Studio: "创作",
-  "Face transfer": "换脸",
   "Generation recipes": "生成配方",
   Recipe: "配方",
   "Choose recipe": "选择配方",
@@ -226,11 +214,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "电影感编辑人像，柔和窗光，富有质感的面料，从容自信…",
   "Review the highlighted fields before generating.": "生成前请检查高亮字段。",
   "Submitting…": "正在提交…",
-  "Transfer face": "开始换脸",
   Generate: "生成",
-  "Face transfer settings": "换脸设置",
   "Generation settings": "生成设置",
-  "Transfer setup": "换脸设置",
   "Generation setup": "生成设置",
   "Collapse all": "全部收起",
   "Expand all": "全部展开",
@@ -259,20 +244,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "{label} strength": "{label}强度",
   "Add a style": "添加风格",
   "Add a style…": "添加风格…",
-  References: "参考图",
-  "Identity Edit": "身份编辑",
-  "Choose a clear subject face and optionally a scene. References stay on this machine and use the dedicated identity pipeline.":
-    "请选择一张主体面部清晰的图像，并可选添加场景图。参考图仅保存在本机，并使用专用身份流程。",
-  "Recent references could not be loaded:": "无法加载最近参考图：",
-  Subject: "主体",
-  "Use a clear image with one prominent face.":
-    "使用一张只有一个突出面部的清晰图像。",
-  "Scene / composition": "场景／构图",
-  "Add a composition reference only when needed.": "仅在需要时添加构图参考图。",
-  "Guides layout and environment and may compete with the prompt. Leave empty when the prompt defines a different scene.":
-    "用于引导布局和环境，可能与提示词竞争。若提示词描述了不同场景，请留空。",
-  "The required local face-transfer models are unavailable.":
-    "所需的本地换脸模型不可用。",
   Sampling: "采样",
   "{count} steps": "{count} 步",
   loading: "加载中",
@@ -418,34 +389,6 @@ interface FieldProps {
   className?: string;
 }
 
-interface IdentityInputState {
-  file: File | null;
-  reference: IdentityReference | null;
-  loading: boolean;
-  error: string | null;
-}
-
-function identityInputState(
-  reference: IdentityReference | null = null,
-): IdentityInputState {
-  return { file: null, reference, loading: false, error: null };
-}
-
-function mergeIdentityReferences(
-  ...groups: Array<readonly (IdentityReference | null | undefined)[]>
-): IdentityReference[] {
-  const seen = new Set<string>();
-  const merged: IdentityReference[] = [];
-  for (const group of groups) {
-    for (const reference of group) {
-      if (!reference || seen.has(reference.id)) continue;
-      seen.add(reference.id);
-      merged.push(reference);
-    }
-  }
-  return merged;
-}
-
 /** Pixels remain internal while still providing a stable value for the ratio
  * selector and off-catalogue remixes. */
 function sizeKey(width: number | string, height: number | string) {
@@ -553,8 +496,6 @@ function recipeFormSnapshot(values: GenerationFormValues): string {
 }
 
 const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
-const SHOW_TECHNICAL_ENHANCEMENT_SETTINGS = false;
-const SHOW_IDENTITY_EDIT_IN_STUDIO = false;
 const SETTINGS_GROUPS = [
   "upscale",
   "model",
@@ -563,10 +504,8 @@ const SETTINGS_GROUPS = [
   "image",
   "character",
   "human",
-  "identity",
   "negative",
   "delivery",
-  "blend",
 ] as const;
 type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
@@ -576,7 +515,6 @@ const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
   human: ["loras"],
   image: ["loras"],
   style: ["loras"],
-  identity: [],
   negative: [
     "negativePrompt",
     "negativeGuidanceStrength",
@@ -606,13 +544,6 @@ const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
     "seedvr2Resolution",
     "seedvr2MaxResolution",
     "seedvr2ColorCorrection",
-  ],
-  blend: [
-    "blendEnabled",
-    "blendUpscaleModel",
-    "blendRefinerModel",
-    "blendFactor",
-    "blendMode",
   ],
 };
 
@@ -1061,40 +992,6 @@ function CreateViewComponent({
     ...INITIAL_GENERATION_FORM,
     ...overridesRef.current,
   }));
-  const [identityEnabled, setIdentityEnabled] = useState(
-    () =>
-      SHOW_IDENTITY_EDIT_IN_STUDIO &&
-      Boolean(
-        initialDraft?.identityEnabled ||
-          initialRemix?.identity?.subject,
-      ),
-  );
-  const [identityInputs, setIdentityInputs] = useState<{
-    subject: IdentityInputState;
-    scene: IdentityInputState;
-  }>(() => ({
-    subject: identityInputState(
-      initialRemix?.identity?.subject ??
-        initialDraft?.identity?.subject ??
-        null,
-    ),
-    scene: identityInputState(
-      initialRemix?.identity?.scene ?? initialDraft?.identity?.scene ?? null,
-    ),
-  }));
-  const [identityReferences, setIdentityReferences] = useState<
-    IdentityReference[]
-  >(() =>
-    mergeIdentityReferences([
-      initialRemix?.identity?.subject ?? initialDraft?.identity?.subject,
-      initialRemix?.identity?.scene ?? initialDraft?.identity?.scene,
-    ]),
-  );
-  const [identityLibraryError, setIdentityLibraryError] = useState<
-    string | null
-  >(null);
-  const identityUploadSequenceRef = useRef({ subject: 0, scene: 0 });
-  const identityLibraryRequestedRef = useRef(false);
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -1146,43 +1043,32 @@ function CreateViewComponent({
     error: null,
   });
   const descriptionRequestRef = useRef(0);
-  const generationValues = useMemo(
-    () =>
-      identityEnabled
-        ? {
-            ...values,
-            sampler: "euler" as const,
-            scheduler: "simple" as const,
-            loras: [],
-            tiledRedrawEnabled: false,
-            colorMatchEnabled: false,
-          }
-        : values,
-    [identityEnabled, values],
-  );
   const latestValuesRef = useRef(values);
   latestValuesRef.current = values;
-  const latestGenerationValuesRef = useRef(generationValues);
-  latestGenerationValuesRef.current = generationValues;
   const validation = useMemo(
-    () => validateGenerationForm(generationValues, locale),
-    [generationValues, locale],
+    () => validateGenerationForm(values, locale),
+    [values, locale],
   );
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(generationValues, locale),
-    [generationValues, locale],
+    () => validateGenerationSettings(values, locale),
+    [values, locale],
   );
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
   const saveRecipeRef = useRef<HTMLButtonElement>(null);
   const recipeMenuRef = useRef<HTMLDivElement>(null);
   const recipeMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const recipeMenu = useDismissiblePopover({
+    open: recipeMenuOpen,
+    containerRef: recipeMenuRef,
+    triggerRef: recipeMenuButtonRef,
+    onClose: () => setRecipeMenuOpen(false),
+  });
   const recipeEditorReturnTargetRef = useRef<"save" | "more">("save");
   const recipeSwitchCancelRef = useRef<HTMLButtonElement>(null);
   const recipeManagementCancelRef = useRef<HTMLButtonElement>(null);
   const restoreRecipeFocusRef = useRef(false);
   const standardSizes = options?.sizes ?? [];
-  const identitySizes = options?.identity_edit?.sizes ?? [];
   const selectedEnhancementPreset = options?.enhancement?.presets.find(
     (preset) => preset.id === values.enhancementPreset,
   );
@@ -1193,11 +1079,8 @@ function CreateViewComponent({
         presetSizes &&
         matchingSize(presetSizes, values.width, values.height),
     );
-  const sizes = identityEnabled
-    ? identitySizes
-    : selectedEnhancementPreset?.sizes ??
-      carriedPresetSizes ??
-      standardSizes;
+  const sizes =
+    selectedEnhancementPreset?.sizes ?? carriedPresetSizes ?? standardSizes;
   const selectedSize = matchingSize(sizes, values.width, values.height);
   const toggleSettings = (group: SettingsGroup) => {
     setOpenSettings((current) => {
@@ -1224,20 +1107,13 @@ function CreateViewComponent({
     onDraftChange?.({
       values: { ...overridesRef.current },
       recipeId: selectedRecipeId,
-      identityEnabled,
+      identityEnabled: false,
       identity: {
-        subject: identityInputs.subject.reference,
-        scene: identityInputs.scene.reference,
+        subject: null,
+        scene: null,
       },
     });
-  }, [
-    values,
-    selectedRecipeId,
-    identityEnabled,
-    identityInputs.subject.reference,
-    identityInputs.scene.reference,
-    onDraftChange,
-  ]);
+  }, [values, selectedRecipeId, onDraftChange]);
 
   useEffect(() => onDraftFlush, [onDraftFlush]);
 
@@ -1254,40 +1130,6 @@ function CreateViewComponent({
       target?.focus({ preventScroll: true });
     }
   }, [switchCopyEditorOpen, recipeEditorOpen]);
-
-  useEffect(() => {
-    if (!recipeMenuOpen) {
-      return;
-    }
-    const frame = window.requestAnimationFrame(() => {
-      recipeMenuRef.current
-        ?.querySelector<HTMLButtonElement>("button")
-        ?.focus({ preventScroll: true });
-    });
-    const closeOutside = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !recipeMenuRef.current?.contains(event.target)
-      ) {
-        setRecipeMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") {
-        return;
-      }
-      event.preventDefault();
-      setRecipeMenuOpen(false);
-      recipeMenuButtonRef.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [recipeMenuOpen]);
 
   const reportConfigurationLoadError = useEffectEvent((error: unknown) => {
     setConfigurationError(
@@ -1355,36 +1197,6 @@ function CreateViewComponent({
   }, []);
 
   useEffect(() => {
-    if (
-      !identityEnabled ||
-      !options?.identity_edit.available ||
-      identityLibraryRequestedRef.current
-    ) {
-      return;
-    }
-    identityLibraryRequestedRef.current = true;
-    const controller = new AbortController();
-    api
-      .identityReferences(controller.signal)
-      .then((response) => {
-        setIdentityLibraryError(null);
-        setIdentityReferences((current) =>
-          mergeIdentityReferences(current, response.references),
-        );
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          identityLibraryRequestedRef.current = false;
-          setIdentityLibraryError(errorMessage(error));
-        }
-      });
-    return () => {
-      controller.abort();
-      identityLibraryRequestedRef.current = false;
-    };
-  }, [identityEnabled, options?.identity_edit.available]);
-
-  useEffect(() => {
     if (!initialRemix) {
       return;
     }
@@ -1414,28 +1226,6 @@ function CreateViewComponent({
     [],
   );
 
-  const setEnhancementField = useCallback(
-    <K extends keyof GenerationFormValues>(
-      field: K,
-      value: GenerationFormValues[K],
-    ) => {
-      overridesRef.current = {
-        ...overridesRef.current,
-        [field]: value,
-        enhancementPreset: "custom",
-        enhancementRevision: "",
-      };
-      setValues((current) => ({
-        ...current,
-        [field]: value,
-        enhancementPreset: "custom",
-        enhancementRevision: "",
-      }));
-      setSubmitError(null);
-    },
-    [],
-  );
-
   const selectEnhancementPreset = (presetId: string) => {
     const preset = options?.enhancement?.presets.find(
       (entry) => entry.id === presetId,
@@ -1452,78 +1242,6 @@ function CreateViewComponent({
     );
     overridesRef.current = { ...overridesRef.current, ...next };
     setValues(next);
-    setSubmitError(null);
-  };
-
-  const setIdentityFile = async (role: "subject" | "scene", file: File) => {
-    const sequence = identityUploadSequenceRef.current[role] + 1;
-    identityUploadSequenceRef.current[role] = sequence;
-    const validationError = localizedImageError(descriptionImageError(file), t);
-    setIdentityInputs((current) => ({
-      ...current,
-      [role]: {
-        file: validationError ? null : file,
-        reference: null,
-        loading: !validationError,
-        error: validationError,
-      },
-    }));
-    setSubmitError(null);
-    if (validationError) {
-      return;
-    }
-    try {
-      const response = await api.uploadIdentityReference(file);
-      if (identityUploadSequenceRef.current[role] !== sequence) {
-        return;
-      }
-      setIdentityInputs((current) => ({
-        ...current,
-        [role]: {
-          file: null,
-          reference: response.reference,
-          loading: false,
-          error: null,
-        },
-      }));
-      setIdentityReferences((current) =>
-        mergeIdentityReferences([response.reference], current),
-      );
-      setIdentityLibraryError(null);
-    } catch (error) {
-      if (identityUploadSequenceRef.current[role] !== sequence) {
-        return;
-      }
-      setIdentityInputs((current) => ({
-        ...current,
-        [role]: {
-          file,
-          reference: null,
-          loading: false,
-          error: errorMessage(error),
-        },
-      }));
-    }
-  };
-
-  const clearIdentityFile = (role: "subject" | "scene") => {
-    identityUploadSequenceRef.current[role] += 1;
-    setIdentityInputs((current) => ({
-      ...current,
-      [role]: identityInputState(),
-    }));
-    setSubmitError(null);
-  };
-
-  const selectIdentityReference = (
-    role: "subject" | "scene",
-    reference: IdentityReference,
-  ) => {
-    identityUploadSequenceRef.current[role] += 1;
-    setIdentityInputs((current) => ({
-      ...current,
-      [role]: identityInputState(reference),
-    }));
     setSubmitError(null);
   };
 
@@ -1816,8 +1534,8 @@ function CreateViewComponent({
   const recipeDirty =
     selectedRecipeForm !== null &&
     recipeFormSnapshot(selectedRecipeForm) !==
-      recipeFormSnapshot(generationValues);
-  const currentRecipeSnapshot = recipeFormSnapshot(generationValues);
+      recipeFormSnapshot(values);
+  const currentRecipeSnapshot = recipeFormSnapshot(values);
   const matchingSavedRecipe =
     recipes.find(
       (recipe) =>
@@ -1900,28 +1618,8 @@ function CreateViewComponent({
         ? { seed: restoredSeedRef.current }
         : {}),
     };
-    let next = identityEnabled
-      ? remapFraming(recipeValues, standardSizes, identitySizes)
-      : recipeValues;
-    if (identityEnabled && next.tiledRedrawEnabled) {
-      const compatible = options?.enhancement?.presets.find(
-        (preset) => preset.id === "seedvr2-blend",
-      );
-      next = compatible
-        ? {
-            ...next,
-            ...generationFormFromEnhancement(compatible.settings),
-          }
-        : {
-            ...next,
-            enhancementPreset: "custom",
-            enhancementRevision: "",
-            tiledRedrawEnabled: false,
-            colorMatchEnabled: false,
-          };
-    }
-    overridesRef.current = next;
-    setValues(next);
+    overridesRef.current = recipeValues;
+    setValues(recipeValues);
     setTouched(new Set());
     setAttempted(false);
     setSubmitError(null);
@@ -1979,7 +1677,7 @@ function CreateViewComponent({
     if (!draft) {
       return;
     }
-    const submittedValues = recipeFormSnapshot(generationValues);
+    const submittedValues = recipeFormSnapshot(values);
     setRecipeBusy(true);
     setRecipeError(null);
     try {
@@ -1993,7 +1691,7 @@ function CreateViewComponent({
       setSwitchCopyEditorOpen(false);
       if (switchTargetId) {
         if (
-          recipeFormSnapshot(latestGenerationValuesRef.current) ===
+          recipeFormSnapshot(latestValuesRef.current) ===
           submittedValues
         ) {
           applyRecipe(switchTargetId, true);
@@ -2113,12 +1811,12 @@ function CreateViewComponent({
 
   const saveAndSwitchRecipe = async () => {
     const targetId = pendingRecipeId;
-    const submittedValues = recipeFormSnapshot(generationValues);
+    const submittedValues = recipeFormSnapshot(values);
     if (!targetId || !(await updateRecipe())) {
       return;
     }
     if (
-      recipeFormSnapshot(latestGenerationValuesRef.current) !== submittedValues
+      recipeFormSnapshot(latestValuesRef.current) !== submittedValues
     ) {
       return;
     }
@@ -2172,7 +1870,7 @@ function CreateViewComponent({
       );
       await api.deleteRecipe(selectedRecipe.id);
       const currentSnapshot = recipeFormSnapshot(
-        latestGenerationValuesRef.current,
+        latestValuesRef.current,
       );
       const matchingRecipe =
         nextRecipes.find(
@@ -2246,7 +1944,7 @@ function CreateViewComponent({
     event.preventDefault();
     setAttempted(true);
     setSubmitError(null);
-    const nextValidation = validateGenerationForm(generationValues, locale);
+    const nextValidation = validateGenerationForm(values, locale);
     if (!nextValidation.payload) {
       revealInvalidSettings(nextValidation.errors);
       window.requestAnimationFrame(() => {
@@ -2257,36 +1955,6 @@ function CreateViewComponent({
       });
       return;
     }
-    if (identityEnabled) {
-      if (identityInputs.subject.loading || identityInputs.scene.loading) {
-        setSubmitError(c("Wait for the reference images to finish preparing."));
-        return;
-      }
-      if (!identityInputs.subject.reference) {
-        setIdentityInputs((current) => ({
-          ...current,
-          subject: {
-            ...current.subject,
-            error:
-              current.subject.error ??
-              c("Choose a clear subject image for Identity Edit."),
-          },
-        }));
-        window.requestAnimationFrame(() => {
-          formRef.current
-            ?.querySelector<HTMLInputElement>("#identity-subject")
-            ?.focus();
-        });
-        return;
-      }
-      nextValidation.payload.identity = {
-        subject: identityInputs.subject.reference.id,
-        ...(identityInputs.scene.reference
-          ? { scene: identityInputs.scene.reference.id }
-          : {}),
-      };
-    }
-
     setSubmitting(true);
     try {
       const response = await api.submitJob(nextValidation.payload);
@@ -2426,14 +2094,6 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = SETTINGS_GROUPS.filter((group) => {
-    if (group === "blend") return false;
-    if (group === "identity") return SHOW_IDENTITY_EDIT_IN_STUDIO;
-    if (
-      identityEnabled &&
-      ["character", "human", "image", "style"].includes(group)
-    ) {
-      return false;
-    }
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return controlItems.length > 0;
     if (group === "image") return imageControlItems.length > 0;
@@ -2442,13 +2102,6 @@ function CreateViewComponent({
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
     openSettings.has(group),
   );
-  const identityBusy =
-    identityInputs.subject.loading || identityInputs.scene.loading;
-  const identitySubjectError =
-    identityInputs.subject.error ??
-    (attempted && identityEnabled && !identityInputs.subject.reference
-      ? c("Choose a clear subject image for Identity Edit.")
-      : null);
   const finalSize = expectedOutputSize(values);
   const upscaleSummary = `${
     selectedSize?.ratio ?? c("Custom")
@@ -2618,13 +2271,7 @@ function CreateViewComponent({
                       <div
                         className="recipe-actions-menu"
                         ref={recipeMenuRef}
-                        onBlur={(event) => {
-                          if (
-                            !event.currentTarget.contains(event.relatedTarget)
-                          ) {
-                            setRecipeMenuOpen(false);
-                          }
-                        }}
+                        onBlur={recipeMenu.onBlur}
                       >
                         <button
                           type="button"
@@ -2982,12 +2629,7 @@ function CreateViewComponent({
                 <button
                   type="submit"
                   className="button button--primary button--generate"
-                  disabled={
-                    submitting ||
-                    identityBusy ||
-                    defaults === null ||
-                    (identityEnabled && !options?.identity_edit.available)
-                  }
+                  disabled={submitting || defaults === null}
                   aria-busy={submitting}
                 >
                   {submitting ? (
@@ -3094,17 +2736,13 @@ function CreateViewComponent({
                               },
                             ]
                           : []),
-                        ...(options?.enhancement?.presets ?? [])
-                          .filter(
-                            (preset) =>
-                              !identityEnabled ||
-                              !preset.settings.tiled_redraw.enabled,
-                          )
-                          .map((preset) => ({
+                        ...(options?.enhancement?.presets ?? []).map(
+                          (preset) => ({
                             value: preset.id,
                             label: c(preset.label),
                             hint: c(preset.description),
-                          })),
+                          }),
+                        ),
                       ]}
                     />
                   </Field>
@@ -3125,378 +2763,6 @@ function CreateViewComponent({
                         })}
                       </strong>
                     </div>
-                  )}
-
-                  {SHOW_TECHNICAL_ENHANCEMENT_SETTINGS && (
-                    <>
-                  <Field
-                    id="tiled-redraw-enabled"
-                    label={c("Tiled redraw")}
-                    inline
-                    hint={c("Native tiled redraw. It runs before SeedVR2.")}
-                    error={displayedError("tiledRedrawEnabled")}
-                  >
-                    <label
-                      className="field__switch"
-                      htmlFor="tiled-redraw-enabled"
-                    >
-                      <input
-                        id="tiled-redraw-enabled"
-                        type="checkbox"
-                        checked={values.tiledRedrawEnabled}
-                        disabled={identityEnabled}
-                        onChange={(event) => {
-                          setEnhancementField(
-                            "tiledRedrawEnabled",
-                            event.target.checked,
-                          );
-                          if (
-                            !event.target.checked &&
-                            values.colorMatchEnabled
-                          ) {
-                            setEnhancementField("colorMatchEnabled", false);
-                          }
-                        }}
-                      />
-                      <span>{c(values.tiledRedrawEnabled ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-
-                  <Field id="seedvr2-enabled" label="SeedVR2" inline>
-                    <label className="field__switch" htmlFor="seedvr2-enabled">
-                      <input
-                        id="seedvr2-enabled"
-                        type="checkbox"
-                        checked={values.seedvr2Enabled}
-                        onChange={(event) => {
-                          setEnhancementField(
-                            "seedvr2Enabled",
-                            event.target.checked,
-                          );
-                          if (!event.target.checked && values.blendEnabled) {
-                            setEnhancementField("blendEnabled", false);
-                          }
-                        }}
-                      />
-                      <span>{c(values.seedvr2Enabled ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-
-                  {values.tiledRedrawEnabled && (
-                    <fieldset className="control-group field--wide">
-                      <legend>{c("Tiled redraw settings")}</legend>
-                      <div className="advanced-grid">
-                        <Field
-                          id="tiled-redraw-model"
-                          label={c("Upscaler")}
-                          inline
-                          error={displayedError("tiledRedrawUpscaleModel")}
-                        >
-                          <Select
-                            id="tiled-redraw-model"
-                            compact
-                            value={values.tiledRedrawUpscaleModel}
-                            onChange={(value) =>
-                              setEnhancementField(
-                                "tiledRedrawUpscaleModel",
-                                value,
-                              )
-                            }
-                            options={[
-                              values.tiledRedrawUpscaleModel,
-                              ...(options?.enhancement?.upscale_models ?? []),
-                            ]
-                              .filter(
-                                (name, index, all) =>
-                                  Boolean(name) && all.indexOf(name) === index,
-                              )
-                              .map((name) => ({
-                                value: name,
-                                label: name.replace(/\.[^.]+$/, ""),
-                              }))}
-                          />
-                        </Field>
-                        <Field
-                          id="tiled-redraw-scale"
-                          label={c("Scale")}
-                          inline
-                          error={displayedError("tiledRedrawUpscaleBy")}
-                        >
-                          <input
-                            id="tiled-redraw-scale"
-                            type="number"
-                            min="0.01"
-                            step="0.1"
-                            value={values.tiledRedrawUpscaleBy}
-                            onChange={(event) =>
-                              setEnhancementField(
-                                "tiledRedrawUpscaleBy",
-                                event.target.value,
-                              )
-                            }
-                          />
-                        </Field>
-                        <Field
-                          id="tiled-redraw-steps"
-                          label={c("Steps")}
-                          inline
-                          error={displayedError("tiledRedrawSteps")}
-                        >
-                          <input
-                            id="tiled-redraw-steps"
-                            type="number"
-                            min="1"
-                            max="100"
-                            step="1"
-                            value={values.tiledRedrawSteps}
-                            onChange={(event) =>
-                              setEnhancementField(
-                                "tiledRedrawSteps",
-                                event.target.value,
-                              )
-                            }
-                          />
-                        </Field>
-                        <Field
-                          id="tiled-redraw-denoise"
-                          label={c("Denoise")}
-                          inline
-                          error={displayedError("tiledRedrawDenoise")}
-                        >
-                          <input
-                            id="tiled-redraw-denoise"
-                            type="number"
-                            min="0"
-                            max="1"
-                            step="0.05"
-                            value={values.tiledRedrawDenoise}
-                            onChange={(event) =>
-                              setEnhancementField(
-                                "tiledRedrawDenoise",
-                                event.target.value,
-                              )
-                            }
-                          />
-                        </Field>
-                        <Field
-                          id="tiled-redraw-sampler"
-                          label={c("Sampler")}
-                          inline
-                        >
-                          <Select
-                            id="tiled-redraw-sampler"
-                            compact
-                            value={values.tiledRedrawSampler}
-                            onChange={(value) =>
-                              setEnhancementField("tiledRedrawSampler", value)
-                            }
-                            options={(options?.enhancement?.samplers ?? []).map(
-                              (name) => ({ value: name, label: name }),
-                            )}
-                          />
-                        </Field>
-                        <Field
-                          id="tiled-redraw-scheduler"
-                          label={c("Scheduler")}
-                          inline
-                        >
-                          <Select
-                            id="tiled-redraw-scheduler"
-                            compact
-                            value={values.tiledRedrawScheduler}
-                            onChange={(value) =>
-                              setEnhancementField("tiledRedrawScheduler", value)
-                            }
-                            options={(
-                              options?.enhancement?.schedulers ?? []
-                            ).map((name) => ({ value: name, label: name }))}
-                          />
-                        </Field>
-                        <Field
-                          id="tiled-redraw-traversal"
-                          label={c("Traversal")}
-                          inline
-                        >
-                          <Select
-                            id="tiled-redraw-traversal"
-                            compact
-                            value={values.tiledRedrawTraversal}
-                            onChange={(value) =>
-                              setEnhancementField("tiledRedrawTraversal", value)
-                            }
-                            options={["checkerboard", "linear", "disabled"].map(
-                              (name) => ({ value: name, label: name }),
-                            )}
-                          />
-                        </Field>
-                        <Field
-                          id="color-match-enabled"
-                          label="ColorMatch"
-                          inline
-                          error={displayedError("colorMatchEnabled")}
-                        >
-                          <label
-                            className="field__switch"
-                            htmlFor="color-match-enabled"
-                          >
-                            <input
-                              id="color-match-enabled"
-                              type="checkbox"
-                              checked={values.colorMatchEnabled}
-                              onChange={(event) =>
-                                setEnhancementField(
-                                  "colorMatchEnabled",
-                                  event.target.checked,
-                                )
-                              }
-                            />
-                            <span>
-                              {c(values.colorMatchEnabled ? "On" : "Off")}
-                            </span>
-                          </label>
-                        </Field>
-                        {values.colorMatchEnabled && (
-                          <>
-                            <Field
-                              id="color-match-method"
-                              label={c("Color method")}
-                              inline
-                            >
-                              <Select
-                                id="color-match-method"
-                                compact
-                                value={values.colorMatchMethod}
-                                onChange={(value) =>
-                                  setEnhancementField("colorMatchMethod", value)
-                                }
-                                options={(
-                                  options?.enhancement?.color_match_methods ??
-                                  []
-                                ).map((name) => ({ value: name, label: name }))}
-                              />
-                            </Field>
-                            <Field
-                              id="color-match-strength"
-                              label={c("Color strength")}
-                              inline
-                              error={displayedError("colorMatchStrength")}
-                            >
-                              <input
-                                id="color-match-strength"
-                                type="number"
-                                min="0"
-                                max="1"
-                                step="0.01"
-                                value={values.colorMatchStrength}
-                                onChange={(event) =>
-                                  setEnhancementField(
-                                    "colorMatchStrength",
-                                    event.target.value,
-                                  )
-                                }
-                              />
-                            </Field>
-                          </>
-                        )}
-                      </div>
-                    </fieldset>
-                  )}
-
-                  {values.seedvr2Enabled && (
-                    <fieldset className="control-group field--wide">
-                      <legend>{c("SeedVR2 settings")}</legend>
-                      <div className="advanced-grid">
-                        <Field
-                          id="seedvr2-model"
-                          label={c("Checkpoint")}
-                          inline
-                          error={displayedError("seedvr2Model")}
-                        >
-                          <Select
-                            id="seedvr2-model"
-                            compact
-                            value={values.seedvr2Model}
-                            onChange={(value) =>
-                              setEnhancementField("seedvr2Model", value)
-                            }
-                            options={[
-                              values.seedvr2Model,
-                              ...(options?.enhancement?.seedvr2_models ?? []),
-                            ]
-                              .filter(
-                                (name, index, all) =>
-                                  Boolean(name) && all.indexOf(name) === index,
-                              )
-                              .map((name) => ({
-                                value: name,
-                                label: name.replace(/\.[^.]+$/, ""),
-                              }))}
-                          />
-                        </Field>
-                        <Field
-                          id="seedvr2-resolution"
-                          label={c("Target")}
-                          inline
-                          error={displayedError("seedvr2Resolution")}
-                        >
-                          <input
-                            id="seedvr2-resolution"
-                            type="number"
-                            min="1"
-                            step="32"
-                            value={values.seedvr2Resolution}
-                            onChange={(event) =>
-                              setEnhancementField(
-                                "seedvr2Resolution",
-                                event.target.value,
-                              )
-                            }
-                          />
-                        </Field>
-                        <Field
-                          id="seedvr2-max-resolution"
-                          label={c("Long-edge cap")}
-                          inline
-                          error={displayedError("seedvr2MaxResolution")}
-                        >
-                          <input
-                            id="seedvr2-max-resolution"
-                            type="number"
-                            min="1"
-                            step="32"
-                            value={values.seedvr2MaxResolution}
-                            onChange={(event) =>
-                              setEnhancementField(
-                                "seedvr2MaxResolution",
-                                event.target.value,
-                              )
-                            }
-                          />
-                        </Field>
-                        <Field
-                          id="seedvr2-color-correction"
-                          label={c("Color correction")}
-                          inline
-                        >
-                          <Select
-                            id="seedvr2-color-correction"
-                            compact
-                            value={values.seedvr2ColorCorrection}
-                            onChange={(value) =>
-                              setEnhancementField(
-                                "seedvr2ColorCorrection",
-                                value,
-                              )
-                            }
-                            options={(
-                              options?.enhancement?.color_corrections ?? []
-                            ).map((name) => ({ value: name, label: name }))}
-                          />
-                        </Field>
-                      </div>
-                    </fieldset>
-                  )}
-                    </>
                   )}
                 </div>
               </SettingsSection>
@@ -3696,7 +2962,6 @@ function CreateViewComponent({
                     </Field>
                   </div>
                 </SettingsSection>
-
               {characterItems.length > 0 && (
                 <SettingsSection
                   id="settings-character"
@@ -3774,108 +3039,6 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {SHOW_IDENTITY_EDIT_IN_STUDIO && (
-                <SettingsSection
-                  id="settings-identity"
-                  title={c("Identity Edit")}
-                  summary={
-                    identityEnabled
-                      ? identityInputs.subject.reference
-                        ? c("Subject ready")
-                        : c("Subject required")
-                      : c("Off")
-                  }
-                  open={openSettings.has("identity")}
-                  onToggle={() => toggleSettings("identity")}
-                >
-                  <div className="advanced-grid">
-                    <Field
-                      id="identity-enabled"
-                      label={c("Identity Edit")}
-                      inline
-                      className="field--wide"
-                    >
-                      <label
-                        className="field__switch"
-                        htmlFor="identity-enabled"
-                      >
-                        <input
-                          id="identity-enabled"
-                          type="checkbox"
-                          checked={identityEnabled}
-                          disabled={!options?.identity_edit.available}
-                          onChange={(event) =>
-                            setIdentityEnabled(event.target.checked)
-                          }
-                        />
-                        <span>{c(identityEnabled ? "On" : "Off")}</span>
-                      </label>
-                    </Field>
-                    {identityEnabled && options?.identity_edit.available ? (
-                      <div className="identity-inputs field--wide">
-                        <p>
-                          {c(
-                            "Choose a clear subject face and optionally a scene. References stay on this machine and use the dedicated identity pipeline.",
-                          )}
-                        </p>
-                        {identityLibraryError && (
-                          <p className="identity-inputs__error" role="status">
-                            {c("Recent references could not be loaded:")}{" "}
-                            {identityLibraryError}
-                          </p>
-                        )}
-                        <IdentityReferenceInput
-                          id="identity-subject"
-                          label={c("Subject")}
-                          description={c(
-                            "Use a clear image with one prominent face.",
-                          )}
-                          file={identityInputs.subject.file}
-                          reference={identityInputs.subject.reference}
-                          loading={identityInputs.subject.loading}
-                          error={identitySubjectError}
-                          references={identityReferences}
-                          onFile={(file) =>
-                            void setIdentityFile("subject", file)
-                          }
-                          onSelect={(reference) =>
-                            selectIdentityReference("subject", reference)
-                          }
-                          onClear={() => clearIdentityFile("subject")}
-                        />
-                        <IdentityReferenceInput
-                          id="identity-scene"
-                          label={c("Scene / composition")}
-                          description={c(
-                            "Add a composition reference only when needed.",
-                          )}
-                          notice={c(
-                            "Guides layout and environment and may compete with the prompt. Leave empty when the prompt defines a different scene.",
-                          )}
-                          optional
-                          file={identityInputs.scene.file}
-                          reference={identityInputs.scene.reference}
-                          loading={identityInputs.scene.loading}
-                          error={identityInputs.scene.error}
-                          references={identityReferences}
-                          onFile={(file) => void setIdentityFile("scene", file)}
-                          onSelect={(reference) =>
-                            selectIdentityReference("scene", reference)
-                          }
-                          onClear={() => clearIdentityFile("scene")}
-                        />
-                      </div>
-                    ) : identityEnabled ? (
-                      <p className="identity-inputs__error field--wide">
-                        {c(
-                          "The required local face-transfer models are unavailable.",
-                        )}
-                      </p>
-                    ) : null}
-                  </div>
-                </SettingsSection>
-              )}
-
               <SettingsSection
                 id="settings-sampling"
                 title={c("Sampling")}
@@ -3888,8 +3051,7 @@ function CreateViewComponent({
                     <Select
                       id="sampler"
                       compact
-                      disabled={identityEnabled}
-                      value={identityEnabled ? "euler" : values.sampler}
+                      value={values.sampler}
                       onChange={(value) =>
                         setField(
                           "sampler",
@@ -3907,8 +3069,7 @@ function CreateViewComponent({
                     <Select
                       id="scheduler"
                       compact
-                      disabled={identityEnabled}
-                      value={identityEnabled ? "simple" : values.scheduler}
+                      value={values.scheduler}
                       onChange={(value) =>
                         setField(
                           "scheduler",
@@ -4166,144 +3327,8 @@ function CreateViewComponent({
                       }))}
                     />
                   </Field>
-
                 </div>
               </SettingsSection>
-
-              {SHOW_TECHNICAL_ENHANCEMENT_SETTINGS && (
-              <SettingsSection
-                id="settings-blend"
-                title={c("Blend")}
-                summary={c("Off")}
-                open={openSettings.has("blend")}
-                onToggle={() => toggleSettings("blend")}
-              >
-                <div className="advanced-grid">
-                  <Field
-                    id="blend-enabled"
-                    label={c("Final blend")}
-                    inline
-                    hint={c(
-                      "Blends a conventional model upscale into SeedVR2 output.",
-                    )}
-                    error={displayedError("blendEnabled")}
-                  >
-                    <label className="field__switch" htmlFor="blend-enabled">
-                      <input
-                        id="blend-enabled"
-                        type="checkbox"
-                        checked={values.blendEnabled}
-                        disabled={!values.seedvr2Enabled}
-                        onChange={(event) =>
-                          setEnhancementField(
-                            "blendEnabled",
-                            event.target.checked,
-                          )
-                        }
-                      />
-                      <span>{c(values.blendEnabled ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-                  {values.blendEnabled && (
-                    <>
-                      <Field
-                        id="blend-upscale-model"
-                        label={c("Upscaler")}
-                        inline
-                        error={displayedError("blendUpscaleModel")}
-                      >
-                        <Select
-                          id="blend-upscale-model"
-                          compact
-                          value={values.blendUpscaleModel}
-                          onChange={(value) =>
-                            setEnhancementField("blendUpscaleModel", value)
-                          }
-                          options={[
-                            values.blendUpscaleModel,
-                            ...(options?.enhancement?.upscale_models ?? []),
-                          ]
-                            .filter(
-                              (name, index, all) =>
-                                Boolean(name) && all.indexOf(name) === index,
-                            )
-                            .map((name) => ({
-                              value: name,
-                              label: name.replace(/\.[^.]+$/, ""),
-                            }))}
-                        />
-                      </Field>
-                      <Field
-                        id="blend-refiner-model"
-                        label={c("Refiner")}
-                        inline
-                        optional
-                        error={displayedError("blendRefinerModel")}
-                      >
-                        <Select
-                          id="blend-refiner-model"
-                          compact
-                          value={values.blendRefinerModel}
-                          placeholder={c("No refiner")}
-                          onChange={(value) =>
-                            setEnhancementField("blendRefinerModel", value)
-                          }
-                          options={[
-                            { value: "", label: c("No refiner") },
-                            ...[
-                              values.blendRefinerModel,
-                              ...(options?.enhancement?.upscale_models ?? []),
-                            ]
-                              .filter(
-                                (name, index, all) =>
-                                  Boolean(name) && all.indexOf(name) === index,
-                              )
-                              .map((name) => ({
-                                value: name,
-                                label: name.replace(/\.[^.]+$/, ""),
-                              })),
-                          ]}
-                        />
-                      </Field>
-                      <Field
-                        id="blend-factor"
-                        label={c("Strength")}
-                        inline
-                        error={displayedError("blendFactor")}
-                      >
-                        <input
-                          id="blend-factor"
-                          type="number"
-                          min="0"
-                          max="1"
-                          step="0.05"
-                          value={values.blendFactor}
-                          onChange={(event) =>
-                            setEnhancementField(
-                              "blendFactor",
-                              event.target.value,
-                            )
-                          }
-                        />
-                      </Field>
-                      <Field id="blend-mode" label={c("Mode")} inline>
-                        <Select
-                          id="blend-mode"
-                          compact
-                          value={values.blendMode}
-                          onChange={(value) =>
-                            setEnhancementField("blendMode", value)
-                          }
-                          options={(
-                            options?.enhancement?.blend_modes ?? []
-                          ).map((name) => ({ value: name, label: name }))}
-                        />
-                      </Field>
-                    </>
-                  )}
-                </div>
-              </SettingsSection>
-              )}
             </div>
           </div>
         </aside>

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   memo,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -34,6 +35,7 @@ import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { Tooltip } from "../components/Tooltip";
 import type { NotificationInput } from "../hooks/useNotifications";
+import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
 import { useI18n } from "../i18n";
@@ -750,6 +752,7 @@ export function CompareView({
   const [initialSelectedRunId] = useState(readStoredComparisonId);
   const selectedRunIdRef = useRef<string | null>(initialSelectedRunId);
   const [run, setRun] = useState<ComparisonRun | null>(null);
+  const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
   const [preview, setPreview] = useState<ComparisonPlan | null>(null);
   const [previewDraftKey, setPreviewDraftKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -773,6 +776,14 @@ export function CompareView({
   const restoreSidebarFocusRef = useRef(false);
   const runMenuRef = useRef<HTMLDivElement>(null);
   const runMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const runMenu = useDismissiblePopover({
+    open: runMenuOpen,
+    containerRef: runMenuRef,
+    triggerRef: runMenuButtonRef,
+    onClose: () => setRunMenuOpen(false),
+    initialFocusSelector: '[role="menuitem"]:not(:disabled)',
+    keyboardNavigation: true,
+  });
   const runNameRef = useRef<HTMLInputElement>(null);
 
   const [kind, setKind] = useState<ComparisonKind>("lora");
@@ -798,6 +809,28 @@ export function CompareView({
     restoreSidebarFocusRef.current = restoreFocus;
     setSidebarOpen(false);
   }, []);
+  const handleSidebarTabKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      let next: "new" | "recent" | null = null;
+      if (event.key === "Home") next = "new";
+      if (event.key === "End") next = "recent";
+      if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        next = sidebarTab === "new" ? "recent" : "new";
+      }
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        next = sidebarTab === "new" ? "recent" : "new";
+      }
+      if (!next) return;
+      event.preventDefault();
+      setSidebarTab(next);
+      window.requestAnimationFrame(() => {
+        document.getElementById(`comparison-tab-${next}`)?.focus({
+          preventScroll: true,
+        });
+      });
+    },
+    [sidebarTab],
+  );
 
   const selectRun = useCallback((id: string | null) => {
     if (selectedRunIdRef.current !== id) {
@@ -821,36 +854,6 @@ export function CompareView({
     restoreSidebarFocusRef.current = false;
     sidebarToggleRef.current?.focus({ preventScroll: true });
   }, [selectedResult, sidebarOpen]);
-
-  useEffect(() => {
-    if (!runMenuOpen) return;
-    const frame = window.requestAnimationFrame(() => {
-      runMenuRef.current
-        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
-        ?.focus({ preventScroll: true });
-    });
-    const closeOutside = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node
-        && !runMenuRef.current?.contains(event.target)
-      ) {
-        setRunMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setRunMenuOpen(false);
-      runMenuButtonRef.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [runMenuOpen]);
 
   useEffect(() => {
     if (!focus) return;
@@ -947,6 +950,10 @@ export function CompareView({
       } catch (error) {
         if (!controller.signal.aborted && !stopped) {
           setLoadError(errorMessage(error, locale));
+          timer = window.setTimeout(() => {
+            controller = new AbortController();
+            void refresh();
+          }, ACTIVE_POLL_MS);
         }
       }
     };
@@ -956,7 +963,7 @@ export function CompareView({
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [locale, selectedRunId]);
+  }, [detailRefreshVersion, locale, selectedRunId]);
 
   const selectedTargets = useMemo(
     () =>
@@ -1341,6 +1348,15 @@ export function CompareView({
     }
   };
 
+  const retryLoad = () => {
+    if (selectedRunId) {
+      setLoadError(null);
+      setDetailRefreshVersion((version) => version + 1);
+      return;
+    }
+    void refreshIndex();
+  };
+
   const submit = async () => {
     if (
       !draft
@@ -1497,11 +1513,7 @@ export function CompareView({
           <div
             className="comparison-run-menu"
             ref={runMenuRef}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) {
-                setRunMenuOpen(false);
-              }
-            }}
+            onBlur={runMenu.onBlur}
           >
             <Tooltip label={t("Manage comparison")} placement="bottom">
               <button
@@ -1510,6 +1522,7 @@ export function CompareView({
                 ref={runMenuButtonRef}
                 aria-label={t("Manage comparison")}
                 aria-expanded={runMenuOpen}
+                aria-haspopup="menu"
                 aria-controls="comparison-run-menu"
                 onClick={() => setRunMenuOpen((current) => !current)}
               >
@@ -1608,19 +1621,27 @@ export function CompareView({
             >
               <button
                 type="button"
+                id="comparison-tab-new"
                 role="tab"
                 aria-selected={sidebarTab === "new"}
+                aria-controls="comparison-panel-new"
+                tabIndex={sidebarTab === "new" ? 0 : -1}
                 className={sidebarTab === "new" ? "is-active" : ""}
                 onClick={() => setSidebarTab("new")}
+                onKeyDown={handleSidebarTabKeyDown}
               >
                 {t("New comparison")}
               </button>
               <button
                 type="button"
+                id="comparison-tab-recent"
                 role="tab"
                 aria-selected={sidebarTab === "recent"}
+                aria-controls="comparison-panel-recent"
+                tabIndex={sidebarTab === "recent" ? 0 : -1}
                 className={sidebarTab === "recent" ? "is-active" : ""}
                 onClick={() => setSidebarTab("recent")}
+                onKeyDown={handleSidebarTabKeyDown}
               >
                 {t("Comparison history")}
                 {runs.length ? <span>{runs.length}</span> : null}
@@ -1639,10 +1660,11 @@ export function CompareView({
           </header>
           {sidebarTab === "new" ? (
         <section
+          id="comparison-panel-new"
           className="comparison-planner"
           data-scroll-region="sidebar-panel"
           role="tabpanel"
-          aria-labelledby="comparison-planner-title"
+          aria-labelledby="comparison-tab-new"
         >
           <header className="comparison-planner__head">
             <span className="comparison-planner__icon" aria-hidden="true">
@@ -2215,9 +2237,10 @@ export function CompareView({
         </section>
           ) : (
         <section
+          id="comparison-panel-recent"
           className="comparison-history"
           role="tabpanel"
-          aria-labelledby="comparison-history-title"
+          aria-labelledby="comparison-tab-recent"
         >
           <header>
             <h2 id="comparison-history-title">{t("Comparison history")}</h2>
@@ -2443,7 +2466,7 @@ export function CompareView({
               <button
                 type="button"
                 className="button button--secondary button--small"
-                onClick={() => void refreshIndex()}
+                onClick={retryLoad}
               >
                 {t("Try again")}
               </button>

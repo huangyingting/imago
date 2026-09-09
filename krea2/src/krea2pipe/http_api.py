@@ -1815,27 +1815,43 @@ class HttpApiServer:
             if address.version == 6
             else _BacklogThreadingHTTPServer
         )
-        self.status.set_observer(self._publish_status)
-        if self.submitted_jobs is not None:
-            self.submitted_jobs.set_change_callback(self._publish_job)
-            self._prune_comparison_runs()
-        handler = self._handler_type()
-        self._server = server_type((self.host, self.port), handler)
-        self._server.daemon_threads = True
-        self._thread = threading.Thread(
-            target=self._server.serve_forever,
-            name="krea2-http-api",
-            daemon=True,
-        )
-        self._thread.start()
-        if self.backfill_thumbnails:
-            # Off the startup path: the walk and the encoding both take longer
-            # than a client is willing to wait for the first page.
-            threading.Thread(
-                target=self._backfill_thumbnails,
-                name="thumbnail-backfill",
+        try:
+            if self.submitted_jobs is not None:
+                self._prune_comparison_runs()
+            handler = self._handler_type()
+            self._server = server_type((self.host, self.port), handler)
+            self._server.daemon_threads = True
+            self._thread = threading.Thread(
+                target=self._server.serve_forever,
+                name="krea2-http-api",
                 daemon=True,
-            ).start()
+            )
+            self.status.set_observer(self._publish_status)
+            if self.submitted_jobs is not None:
+                self.submitted_jobs.set_change_callback(self._publish_job)
+            self._thread.start()
+            if self.backfill_thumbnails:
+                # Off the startup path: the walk and the encoding both take
+                # longer than a client waits for the first page.
+                threading.Thread(
+                    target=self._backfill_thumbnails,
+                    name="thumbnail-backfill",
+                    daemon=True,
+                ).start()
+        except BaseException:
+            self.status.set_observer(None)
+            if self.submitted_jobs is not None:
+                self.submitted_jobs.set_change_callback(None)
+            self.events.close()
+            if self._server is not None:
+                if self._thread is not None and self._thread.is_alive():
+                    self._server.shutdown()
+                self._server.server_close()
+            if self._thread is not None and self._thread.is_alive():
+                self._thread.join(timeout=5)
+            self._server = None
+            self._thread = None
+            raise
         host, port = self.address
         display_host = f"[{host}]" if ":" in host else host
         logger.info("HTTP API listening on http://%s:%d", display_host, port)

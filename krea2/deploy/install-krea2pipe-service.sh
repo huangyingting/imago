@@ -29,6 +29,7 @@ DEPLOY_BACKUP=""
 ROLLBACK_READY=0
 SERVICE_WAS_ACTIVE=0
 UV_VERSION="${UV_VERSION:-0.12.3}"
+UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba}"
 
 usage() {
     cat <<'EOF'
@@ -55,6 +56,8 @@ output, API, and logging remain independent of profile updates.
 Environment:
   UV_BIN      Use a specific existing uv executable.
   UV_VERSION  Bootstrap this uv version when installation is needed (default: 0.12.3).
+  UV_INSTALLER_SHA256
+              Expected SHA-256 for the versioned uv installer.
 EOF
 }
 
@@ -94,45 +97,40 @@ refresh_data_mount_device() {
 service_preflight() {
     [[ "${EUID}" -eq 0 ]] || fail "Service preflight must run as root."
 
-    while true; do
-        if ! mountpoint --quiet "${DATA_MOUNT}"; then
-            service_log "${DATA_MOUNT} is not mounted; retrying data.mount"
-            refresh_data_mount_device
-            systemctl daemon-reload
-            systemctl reset-failed data.mount
-            if timeout "${PROBE_TIMEOUT}" systemctl start data.mount; then
-                continue
-            fi
-        elif [[ ! -x "${APP_HOME}/.venv/bin/python" \
-            || ! -x "${APP_HOME}/.venv/bin/krea2pipe" \
-            || ! -f "${APP_HOME}/krea2pipe.toml" \
-            || ! -d "${MODEL_ROOT}" ]]; then
-            service_log "application, configuration, or models are unavailable"
-        elif ! timeout "${PROBE_TIMEOUT}" nvidia-modprobe >/dev/null 2>&1; then
-            service_log "NVIDIA kernel devices are unavailable"
-        elif ! timeout "${PROBE_TIMEOUT}" nvidia-smi \
-            --query-gpu=name --format=csv,noheader >/dev/null 2>&1; then
-            service_log "NVIDIA GPU initialization failed"
-        elif ! timeout "${PROBE_TIMEOUT}" nvidia-modprobe -u >/dev/null 2>&1; then
-            service_log "NVIDIA UVM initialization failed"
-        elif ! timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
-            HOME="${APP_HOME}" \
-            "${APP_HOME}/.venv/bin/python" \
-            -c 'import torch; torch.cuda.init()' >/dev/null 2>&1; then
-            service_log "PyTorch CUDA initialization failed"
-        else
-            if [[ -e /var/cache/krea2pipe/.inductor-cache-dirty ]]; then
-                if [[ -d /var/cache/krea2pipe/inductor ]]; then
-                    find /var/cache/krea2pipe/inductor -mindepth 1 -delete
-                fi
-                rm -f /var/cache/krea2pipe/.inductor-cache-dirty
-            fi
-            service_log "data mount and CUDA are ready"
-            return
+    if ! mountpoint --quiet "${DATA_MOUNT}"; then
+        service_log "${DATA_MOUNT} is not mounted; starting data.mount"
+        refresh_data_mount_device
+        systemctl daemon-reload
+        systemctl reset-failed data.mount
+        timeout "${PROBE_TIMEOUT}" systemctl start data.mount \
+            || fail "Could not start data.mount."
+        mountpoint --quiet "${DATA_MOUNT}" \
+            || fail "${DATA_MOUNT} is still not mounted."
+    fi
+    [[ -x "${APP_HOME}/.venv/bin/python" \
+        && -x "${APP_HOME}/.venv/bin/krea2pipe" \
+        && -f "${APP_HOME}/krea2pipe.toml" \
+        && -d "${MODEL_ROOT}" ]] \
+        || fail "Application, configuration, or models are unavailable."
+    timeout "${PROBE_TIMEOUT}" nvidia-modprobe >/dev/null 2>&1 \
+        || fail "NVIDIA kernel devices are unavailable."
+    timeout "${PROBE_TIMEOUT}" nvidia-smi \
+        --query-gpu=name --format=csv,noheader >/dev/null 2>&1 \
+        || fail "NVIDIA GPU initialization failed."
+    timeout "${PROBE_TIMEOUT}" nvidia-modprobe -u >/dev/null 2>&1 \
+        || fail "NVIDIA UVM initialization failed."
+    timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
+        HOME="${APP_HOME}" \
+        "${APP_HOME}/.venv/bin/python" \
+        -c 'import torch; torch.cuda.init()' >/dev/null 2>&1 \
+        || fail "PyTorch CUDA initialization failed."
+    if [[ -e /var/cache/krea2pipe/.inductor-cache-dirty ]]; then
+        if [[ -d /var/cache/krea2pipe/inductor ]]; then
+            find /var/cache/krea2pipe/inductor -mindepth 1 -delete
         fi
-
-        sleep "${RETRY_INTERVAL}"
-    done
+        rm -f /var/cache/krea2pipe/.inductor-cache-dirty
+    fi
+    service_log "data mount and CUDA are ready"
 }
 
 service_run() {
@@ -329,7 +327,7 @@ ExecStart=${SERVICE_DRIVER} --service-run
 ExecStopPost=/bin/sh -c 'if [ "\$SERVICE_RESULT" != "success" ]; then touch /var/cache/krea2pipe/.inductor-cache-dirty; fi'
 Restart=on-failure
 RestartSec=${RETRY_INTERVAL}
-TimeoutStartSec=infinity
+TimeoutStartSec=240
 KillSignal=SIGINT
 TimeoutStopSec=30
 SuccessExitStatus=130 SIGINT
@@ -499,6 +497,9 @@ else
     else
         fail "uv is unavailable and bootstrapping requires curl or wget."
     fi
+    printf '%s  %s\n' "${UV_INSTALLER_SHA256}" "${UV_INSTALLER}" \
+        | sha256sum --check --status \
+        || fail "uv installer checksum verification failed."
     chmod 0644 "${UV_INSTALLER}"
     runuser -u "${SERVICE_USER}" -- env \
         HOME="${APP_HOME}" \
@@ -549,9 +550,8 @@ fi
 if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
     systemctl stop "${SERVICE_NAME}.service"
 fi
-if systemctl is-active --quiet "${SERVICE_NAME}-retry.service"; then
-    systemctl stop "${SERVICE_NAME}-retry.service"
-fi
+systemctl disable --now "${SERVICE_NAME}-retry.service" >/dev/null 2>&1 || true
+rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"
 if [[ "${ROLLBACK_READY}" -eq 1 ]]; then
     backup_queue_state
 fi

@@ -293,6 +293,83 @@ afterEach(() => {
 });
 
 describe("CompareView", () => {
+  it("retries the index after its initial request fails", async () => {
+    window.localStorage.setItem(
+      "krea2-studio:selected-comparison",
+      run.id,
+    );
+    const completedRun: ComparisonRun = {
+      ...run,
+      progress: {
+        state: "succeeded",
+        completed: 2,
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+      },
+    };
+    const index = vi.spyOn(api, "comparisons")
+      .mockRejectedValueOnce(new Error("temporary network failure"))
+      .mockResolvedValue({
+        options,
+        runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
+      });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
+
+    const harness = await mount();
+    expect(harness.container.textContent).toContain(
+      "Comparisons are unavailable",
+    );
+
+    await harness.act(async () => {
+      button(harness, "Try again")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(index).toHaveBeenCalledTimes(2);
+    expect(harness.container.textContent).toContain(completedRun.name);
+    harness.unmount();
+  });
+
+  it("retries a selected comparison after a transient detail failure", async () => {
+    const completedRun: ComparisonRun = {
+      ...run,
+      progress: {
+        state: "succeeded",
+        completed: 2,
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+      },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
+    });
+    const detail = vi.spyOn(api, "comparison")
+      .mockRejectedValueOnce(new Error("temporary network failure"))
+      .mockResolvedValue({ run: completedRun });
+
+    const harness = await mount();
+    expect(harness.container.textContent).toContain(
+      "Comparisons are unavailable",
+    );
+
+    await harness.act(async () => {
+      button(harness, "Try again")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(detail).toHaveBeenCalledTimes(2);
+    expect(harness.container.textContent).toContain(completedRun.name);
+    expect(harness.container.textContent).not.toContain(
+      "Comparisons are unavailable",
+    );
+    harness.unmount();
+  });
+
   it("starts in a compact LoRA workflow with independent panes", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
       options,

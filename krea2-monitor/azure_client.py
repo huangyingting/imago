@@ -32,6 +32,7 @@ log = logging.getLogger("krea2monitor.azure")
 _ENV_VAR_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 _RUN_COMMAND_CONFLICT_RETRIES = 2
 _RUN_COMMAND_CONFLICT_BACKOFF_SECONDS = 10
+_VM_OPERATION_TIMEOUT_SECONDS = 900
 _GUEST_STDOUT_CAPTURE_BYTES = 2048
 _GUEST_STDERR_CAPTURE_BYTES = 1024
 _RETRYABLE_START_ERROR_CODES = {
@@ -363,12 +364,6 @@ class TenantCredentialCache:
         self._clients: Dict[Tuple[str, str], ComputeManagementClient] = {}
         self._lock = threading.Lock()
 
-    def credential_for(self, cred_name: str, cred_cfg: dict) -> TokenCredential:
-        with self._lock:
-            if cred_name not in self._credentials:
-                self._credentials[cred_name] = build_credential(cred_name, cred_cfg)
-            return self._credentials[cred_name]
-
     def compute_client(
         self, cred_name: str, cred_cfg: dict, subscription_id: str
     ) -> ComputeManagementClient:
@@ -421,7 +416,7 @@ class VmController:
             poller = self.client.virtual_machines.begin_start(
                 self.resource_group, self.vm_name
             )
-            poller.result()
+            poller.result(timeout=_VM_OPERATION_TIMEOUT_SECONDS)
             return StartResult(succeeded=True)
         except TimeoutError as exc:
             log.warning(
@@ -464,7 +459,7 @@ class VmController:
                 poller = self.client.virtual_machines.begin_power_off(
                     self.resource_group, self.vm_name
                 )
-            poller.result()
+            poller.result(timeout=_VM_OPERATION_TIMEOUT_SECONDS)
             return True
         except (AzureError, TimeoutError) as exc:
             log.error("Failed to stop VM %s: %s", self.vm_name, exc)

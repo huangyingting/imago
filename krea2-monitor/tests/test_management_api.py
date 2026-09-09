@@ -731,7 +731,7 @@ class ManagementDeploymentContractTests(unittest.TestCase):
         self.assertIn("KREA2_CONTROL_BLOB: 'control.json'", template)
         self.assertIn("KREA2_COMMAND_PREFIX: 'commands'", template)
 
-    def test_both_deployment_scripts_package_control_store(self):
+    def test_both_deployment_scripts_package_runtime_modules(self):
         powershell = self.read_project_file("infra", "deploy.ps1")
         bash = self.read_project_file("infra", "deploy.sh")
 
@@ -740,9 +740,13 @@ class ManagementDeploymentContractTests(unittest.TestCase):
         self.assertIn("'command_store.py'", powershell)
         self.assertIn("'blob_command_store.py'", powershell)
         self.assertIn("'guest_actions.py'", powershell)
+        self.assertIn("'durability.py'", powershell)
+        self.assertIn("'service_config.py'", powershell)
         self.assertIn('"$PROJECT_ROOT/command_store.py"', bash)
         self.assertIn('"$PROJECT_ROOT/blob_command_store.py"', bash)
         self.assertIn('"$PROJECT_ROOT/guest_actions.py"', bash)
+        self.assertIn('"$PROJECT_ROOT/durability.py"', bash)
+        self.assertIn('"$PROJECT_ROOT/service_config.py"', bash)
 
     def test_both_deployment_scripts_verify_all_registered_functions(self):
         powershell = self.read_project_file("infra", "deploy.ps1")

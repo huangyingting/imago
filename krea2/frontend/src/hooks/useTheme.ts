@@ -29,6 +29,9 @@ export function useTheme() {
   const [theme, setTheme] = useState<ThemePreference>(
     () => storedPreference() ?? systemPreference(),
   );
+  const [followsSystem, setFollowsSystem] = useState(
+    () => storedPreference() === null,
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -38,7 +41,7 @@ export function useTheme() {
   }, [theme]);
 
   useEffect(() => {
-    if (storedPreference() || !window.matchMedia) {
+    if (!followsSystem || !window.matchMedia) {
       return;
     }
     const query = window.matchMedia("(prefers-color-scheme: light)");
@@ -47,9 +50,10 @@ export function useTheme() {
     };
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
-  }, []);
+  }, [followsSystem]);
 
   const toggleTheme = useCallback(() => {
+    setFollowsSystem(false);
     setTheme((current) => {
       const next = current === "light" ? "dark" : "light";
       try {

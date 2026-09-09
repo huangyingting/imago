@@ -214,7 +214,8 @@ def test_generated_systemd_unit_has_one_restart_path():
     assert "StartLimitBurst=5" in unit
     assert "Restart=on-failure" in unit
     assert "RestartSec=30" in unit
-    assert "TimeoutStartSec=infinity" in unit
+    assert "TimeoutStartSec=240" in unit
+    assert "TimeoutStartSec=infinity" not in unit
     assert "OnFailure=" in unit
     assert "RequiresMountsFor=" not in unit
     assert "NoNewPrivileges=true" in unit
@@ -250,7 +251,29 @@ def test_preflight_consolidates_mount_and_cuda_readiness():
     assert 'timeout "${PROBE_TIMEOUT}" nvidia-modprobe -u' in preflight
     assert "-c 'import torch; torch.cuda.init()'" in preflight
     assert preflight.index("nvidia-smi") < preflight.index("nvidia-modprobe -u")
-    assert 'sleep "${RETRY_INTERVAL}"' in preflight
+    assert "while true" not in preflight
+    assert 'sleep "${RETRY_INTERVAL}"' not in preflight
+    assert '|| fail "NVIDIA GPU initialization failed."' in preflight
+
+
+def test_installer_removes_the_legacy_retry_unit():
+    script = INSTALLER.read_text()
+
+    assert (
+        'systemctl disable --now "${SERVICE_NAME}-retry.service"'
+        in script
+    )
+    assert 'rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"' in script
+
+
+def test_installer_verifies_the_uv_bootstrap_script():
+    script = INSTALLER.read_text()
+
+    assert 'UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-' in script
+    assert "sha256sum --check --status" in script
+    assert script.index("sha256sum --check --status") < script.index(
+        'sh "${UV_INSTALLER}"'
+    )
 
 
 def test_installer_resets_only_an_existing_failed_service():

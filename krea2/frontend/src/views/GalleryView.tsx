@@ -175,6 +175,7 @@ interface GalleryCardProps {
   highPriority: boolean;
   selectable: boolean;
   selected: boolean;
+  favoritePending: boolean;
   onSelect: (id: string, extend: boolean) => void;
   onToggleFavorite: (image: ImageRecord) => void;
 }
@@ -188,6 +189,7 @@ const GalleryCard = memo(function GalleryCard({
   highPriority,
   selectable,
   selected,
+  favoritePending,
   onSelect,
   onToggleFavorite,
 }: GalleryCardProps) {
@@ -253,6 +255,8 @@ const GalleryCard = memo(function GalleryCard({
         type="button"
         className={`gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
         onClick={() => onToggleFavorite(image)}
+        disabled={favoritePending}
+        aria-busy={favoritePending}
         aria-pressed={favorite}
         aria-label={t(favorite ? "Unsave {path}" : "Save {path}", {
           path: image.path,
@@ -348,6 +352,8 @@ function GalleryViewComponent({
   const [total, setTotal] = useState<number | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [favoriteCount, setFavoriteCount] = useState<number | null>(null);
+  const [favoritePendingIds, setFavoritePendingIds] =
+    useState<ReadonlySet<string>>(() => new Set());
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -370,6 +376,8 @@ function GalleryViewComponent({
   selectedIdRef.current = selectedId;
   const favoritesOnlyRef = useRef(favoritesOnly);
   favoritesOnlyRef.current = favoritesOnly;
+  const favoritePendingRef = useRef<ReadonlySet<string>>(favoritePendingIds);
+  favoritePendingRef.current = favoritePendingIds;
   const nextCursorRef = useRef<string | null>(nextCursor);
   nextCursorRef.current = nextCursor;
   const headRef = useRef<ReadonlyMap<string, string>>(new Map());
@@ -498,6 +506,13 @@ function GalleryViewComponent({
    */
   const handleToggleFavorite = useCallback(
     (image: ImageRecord) => {
+      if (favoritePendingRef.current.has(image.id)) {
+        return;
+      }
+      const pending = new Set(favoritePendingRef.current);
+      pending.add(image.id);
+      favoritePendingRef.current = pending;
+      setFavoritePendingIds(pending);
       const next = image.favorite !== true;
       const apply = (favorite: boolean) => {
         const updated = imagesRef.current.map((item) =>
@@ -512,8 +527,7 @@ function GalleryViewComponent({
       );
       void api
         .setFavorite(image.id, next)
-        .then((response) => {
-          setFavoriteCount(response.favorites);
+        .then(() => {
           // Unsaving inside the saved-only view must retire the tile, or the
           // grid keeps showing a row the filter no longer matches.
           if (!next && favoritesOnlyRef.current) {
@@ -532,9 +546,15 @@ function GalleryViewComponent({
               : t("Could not unsave it"),
             description: errorMessage(cause, locale),
           });
+        })
+        .finally(() => {
+          const remaining = new Set(favoritePendingRef.current);
+          remaining.delete(image.id);
+          favoritePendingRef.current = remaining;
+          setFavoritePendingIds(remaining);
         });
     },
-    [onNotify, removeImages, t],
+    [locale, onNotify, removeImages, t],
   );
 
   const replaceSelection = useCallback((ids: Iterable<string>) => {
@@ -1309,6 +1329,7 @@ function GalleryViewComponent({
                       highPriority={segment.start + offset < 4}
                       selectable={selectionMode}
                       selected={selectedIds.has(image.id)}
+                      favoritePending={favoritePendingIds.has(image.id)}
                       onSelect={handleCardActivate}
                       onToggleFavorite={handleToggleFavorite}
                     />
@@ -1397,6 +1418,7 @@ function GalleryViewComponent({
           }}
           onDeleted={handleDeleted}
           onToggleFavorite={handleToggleFavorite}
+          favoritePending={favoritePendingIds.has(selected.id)}
           onRemix={onRemix}
           onNotify={onNotify}
           onPrevious={

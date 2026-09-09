@@ -375,10 +375,6 @@ def _get_revision(
     return value
 
 
-def base_profile_names() -> tuple[str, ...]:
-    return tuple(sorted(_BASE_PROFILES))
-
-
 def enhancement_preset_names() -> tuple[str, ...]:
     return tuple(
         name

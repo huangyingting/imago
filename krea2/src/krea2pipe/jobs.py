@@ -335,10 +335,6 @@ def normalize_job_output(
     return normalized_subdir, output_format
 
 
-def normalize_output_subdir(value: object) -> str:
-    return normalize_job_output(value)[0]
-
-
 def _stage(
     value: object,
     name: str,
