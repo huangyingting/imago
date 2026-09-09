@@ -5,6 +5,7 @@ import {
   Copy,
   FileJson2,
   Heart,
+  ImageIcon,
   LoaderCircle,
   Maximize2,
   MessageSquareText,
@@ -95,6 +96,7 @@ function displayValue(value: unknown, locale: string, t: Translate): string {
 }
 
 type PromptTab = "recorded" | "described";
+type DetailSection = "information" | "prompt" | "raw";
 
 const PROMPT_TABS: Array<{ id: PromptTab; label: MessageKey }> = [
   { id: "recorded", label: "Recorded" },
@@ -223,13 +225,11 @@ export function ImageDetailDrawer({
   const [description, setDescription] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
-  const [promptOpen, setPromptOpen] = useState(true);
-  const [rawOpen, setRawOpen] = useState(false);
+  const [openSection, setOpenSection] =
+    useState<DetailSection | null>("information");
   const closeRef = useRef<HTMLButtonElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
-  const drawerRef = useRef<HTMLDivElement>(null);
-  const promptRef = useRef<HTMLDetailsElement>(null);
   const deletingRef = useRef(false);
   const confirmingDeleteRef = useRef(false);
   const handlersRef = useRef({ onClose, onPrevious, onNext, onRestoreFocus });
@@ -269,9 +269,7 @@ export function ImageDetailDrawer({
     setDescription(null);
     setDescriptionError(null);
     setPromptTab("recorded");
-    setPromptOpen(true);
-    setRawOpen(false);
-    drawerRef.current?.scrollTo({ top: 0 });
+    setOpenSection("information");
   }, [imageRevision]);
 
   const copyText = (value: string, label: string) => {
@@ -294,13 +292,9 @@ export function ImageDetailDrawer({
   const handleDescribe = async () => {
     setDescribing(true);
     setDescriptionError(null);
-    // The prompt panel sits at the top of the side column; scroll it into view
-    // so the result is never hidden below the fold.
+    // Keep progress and the result visible when Describe is launched elsewhere.
     setPromptTab("described");
-    setPromptOpen(true);
-    setRawOpen(false);
-    if (promptRef.current) promptRef.current.open = true;
-    drawerRef.current?.scrollTo({ top: 0 });
+    setOpenSection("prompt");
     try {
       const response = await api.describeCatalogImage(image.id);
       setDescription(response.description);
@@ -449,6 +443,13 @@ export function ImageDetailDrawer({
     }
   };
 
+  const setSectionOpen = (section: DetailSection, open: boolean) => {
+    setOpenSection((current) => {
+      if (open) return section;
+      return current === section ? null : current;
+    });
+  };
+
   /* Portalled to the body because the view wrapper animates a transform, and a
      transformed ancestor makes `position: fixed` resolve against that ancestor
      instead of the viewport — which parked this dialog below the fold and
@@ -521,81 +522,6 @@ export function ImageDetailDrawer({
           </Modal>
         )}
         <div className="image-detail__stage" {...swipe}>
-          <div className="image-detail__stage-info">
-            <div className="image-detail__headline">
-              <h2 id="image-detail-title">
-                <Tooltip
-                  label={t("{path} · click to copy", { path: image.path })}
-                  placement="right"
-                >
-                  <button
-                    type="button"
-                    className="image-detail__path"
-                    onClick={() => copyText(image.path, t("Path"))}
-                  >
-                    {fileName(image.path)}
-                  </button>
-                </Tooltip>
-              </h2>
-            </div>
-
-            <div className="image-detail__summary">
-              <span className={`origin-badge origin-badge--${image.origin}`}>
-                {image.origin === "job" ? t("Studio") : t("Source")}
-              </span>
-              <div className="image-detail__facts">
-                <span>{image.width} × {image.height}</span>
-                <span>{image.format.toUpperCase()}</span>
-                <span>{formatBytes(image.size)}</span>
-                <span>{formatDate(image.modified_at, {}, locale)}</span>
-                {summary.renderedSize && (
-                  <span>{t("Rendered at")} {summary.renderedSize}</span>
-                )}
-                <span
-                  className={`image-detail__generation-inline ${
-                    metadataError ? "is-error" : ""
-                  }`.trim()}
-                  aria-label={t("Generation settings")}
-                >
-                  {metadataLoading ? (
-                    <span className="skeleton skeleton--line image-detail__facts-loading" />
-                  ) : metadataMissing ? (
-                    <span>{t("No embedded generation data")}</span>
-                  ) : metadataError ? (
-                    <span>{metadataError}</span>
-                  ) : (
-                    summary.rows
-                      .filter((row) => row.value !== "—")
-                      .map((row) => (
-                        <span key={row.label}>
-                          <strong>{row.label}</strong> {row.value}
-                        </span>
-                      ))
-                  )}
-                </span>
-              </div>
-              <Tooltip
-                label={
-                  fullLoaded
-                    ? t("Showing the original file")
-                    : t("Showing a {width} × {height} WebP preview", {
-                        width: preview.width,
-                        height: preview.height,
-                      })
-                }
-                placement="right"
-              >
-                <span
-                  className={`image-detail__layer ${
-                    fullLoaded ? "is-full" : ""
-                  }`.trim()}
-                >
-                  {fullLoaded ? t("Full") : t("Preview")}
-                </span>
-              </Tooltip>
-            </div>
-          </div>
-
           <div
             className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
               fullLoaded ? "is-full-ready" : ""
@@ -757,18 +683,108 @@ export function ImageDetailDrawer({
             </Tooltip>
           </header>
 
-          <div className="image-detail__scroll" ref={drawerRef}>
+          <div className="image-detail__scroll">
+            <details
+              key={`information-${imageRevision}`}
+              className="image-detail__section image-information"
+              open={openSection === "information"}
+              onToggle={(event) =>
+                setSectionOpen("information", event.currentTarget.open)
+              }
+            >
+              <summary className="image-detail__section-head">
+                <ImageIcon size={15} aria-hidden="true" />
+                <span>{t("Image information")}</span>
+                <ChevronRight
+                  size={15}
+                  className="image-detail__section-chevron"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="image-detail__section-content image-information__content">
+                <div className="image-detail__headline">
+                  <h2 id="image-detail-title">
+                    <Tooltip
+                      label={t("{path} · click to copy", { path: image.path })}
+                      placement="left"
+                    >
+                      <button
+                        type="button"
+                        className="image-detail__path"
+                        onClick={() => copyText(image.path, t("Path"))}
+                      >
+                        {fileName(image.path)}
+                      </button>
+                    </Tooltip>
+                  </h2>
+                </div>
+
+                <div className="image-detail__summary">
+                  <span className={`origin-badge origin-badge--${image.origin}`}>
+                    {image.origin === "job" ? t("Studio") : t("Source")}
+                  </span>
+                  <div className="image-detail__facts">
+                    <span>{image.width} × {image.height}</span>
+                    <span>{image.format.toUpperCase()}</span>
+                    <span>{formatBytes(image.size)}</span>
+                    <span>{formatDate(image.modified_at, {}, locale)}</span>
+                    {summary.renderedSize && (
+                      <span>{t("Rendered at")} {summary.renderedSize}</span>
+                    )}
+                    <span
+                      className={`image-detail__generation-inline ${
+                        metadataError ? "is-error" : ""
+                      }`.trim()}
+                      aria-label={t("Generation settings")}
+                    >
+                      {metadataLoading ? (
+                        <span className="skeleton skeleton--line image-detail__facts-loading" />
+                      ) : metadataMissing ? (
+                        <span>{t("No embedded generation data")}</span>
+                      ) : metadataError ? (
+                        <span>{metadataError}</span>
+                      ) : (
+                        summary.rows
+                          .filter((row) => row.value !== "—")
+                          .map((row) => (
+                            <span key={row.label}>
+                              <strong>{row.label}</strong> {row.value}
+                            </span>
+                          ))
+                      )}
+                    </span>
+                  </div>
+                  <Tooltip
+                    label={
+                      fullLoaded
+                        ? t("Showing the original file")
+                        : t("Showing a {width} × {height} WebP preview", {
+                            width: preview.width,
+                            height: preview.height,
+                          })
+                    }
+                    placement="left"
+                  >
+                    <span
+                      className={`image-detail__layer ${
+                        fullLoaded ? "is-full" : ""
+                      }`.trim()}
+                    >
+                      {fullLoaded ? t("Full") : t("Preview")}
+                    </span>
+                  </Tooltip>
+                </div>
+              </div>
+            </details>
+
             <details
               key={`prompt-${imageRevision}`}
-              ref={promptRef}
-              className="prompt-panel"
+              className="image-detail__section prompt-panel"
               aria-label={t("Prompt")}
-              open={promptOpen}
-              onToggle={(event) => {
-                const open = event.currentTarget.open;
-                setPromptOpen(open);
-                if (open) setRawOpen(false);
-              }}
+              open={openSection === "prompt"}
+              onToggle={(event) =>
+                setSectionOpen("prompt", event.currentTarget.open)
+              }
             >
               <summary className="prompt-panel__head">
                 <MessageSquareText size={15} aria-hidden="true" />
@@ -779,7 +795,7 @@ export function ImageDetailDrawer({
                   aria-hidden="true"
                 />
               </summary>
-              <div className="prompt-panel__content">
+              <div className="image-detail__section-content prompt-panel__content">
                 {hasDescription && (
                   <div
                     className="segmented segmented--tight"
@@ -933,29 +949,35 @@ export function ImageDetailDrawer({
               </div>
             </details>
 
-            {metadata && (
-              <details
-                key={`raw-metadata-${imageRevision}`}
-                className="raw-metadata"
-                open={rawOpen}
-                onToggle={(event) => {
-                  const open = event.currentTarget.open;
-                  setRawOpen(open);
-                  if (open) setPromptOpen(false);
-                }}
-              >
-                <summary>
-                  <FileJson2 size={15} aria-hidden="true" />
-                  <span>{t("Raw generation data")}</span>
-                  <ChevronRight
-                    size={15}
-                    className="raw-metadata__chevron"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <pre>{JSON.stringify(metadata, null, 2)}</pre>
-              </details>
-            )}
+            <details
+              key={`raw-metadata-${imageRevision}`}
+              className="image-detail__section raw-metadata"
+              open={openSection === "raw"}
+              onToggle={(event) =>
+                setSectionOpen("raw", event.currentTarget.open)
+              }
+            >
+              <summary>
+                <FileJson2 size={15} aria-hidden="true" />
+                <span>{t("Raw generation data")}</span>
+                <ChevronRight
+                  size={15}
+                  className="raw-metadata__chevron"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="image-detail__section-content raw-metadata__content">
+                {metadataLoading ? (
+                  <div className="skeleton skeleton--block" />
+                ) : metadataMissing ? (
+                  <p>{t("No embedded generation data")}</p>
+                ) : metadataError ? (
+                  <p className="field__error">{metadataError}</p>
+                ) : (
+                  <pre>{JSON.stringify(metadata, null, 2)}</pre>
+                )}
+              </div>
+            </details>
           </div>
 
           <footer className="image-detail__controls">
