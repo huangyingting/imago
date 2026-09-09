@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe("Image detail dialog", () => {
-  it("copies the full path from the filename in the header", async () => {
+  it("copies the full path from the filename over the image stage", async () => {
     const written: string[] = [];
     const notices: NotificationInput[] = [];
     vi.stubGlobal("navigator", {
@@ -80,13 +80,33 @@ describe("Image detail dialog", () => {
 
     const informationPanel = overlay().querySelector(".image-detail__drawer");
     const compactHeader = overlay().querySelector(".image-detail__head");
-    expect(overlay().querySelector(".image-detail__bar")).toBeNull();
-    expect(compactHeader?.closest(".image-detail__drawer")).toBe(
-      informationPanel,
+    const stageInformation = overlay().querySelector(
+      ".image-detail__stage-info",
     );
+    expect(overlay().querySelector(".image-detail__bar")).toBeNull();
+    expect(stageInformation?.closest(".image-detail__stage")).not.toBeNull();
+    expect(stageInformation?.closest(".image-detail__drawer")).toBeNull();
+    expect(compactHeader?.closest(".image-detail__drawer")).toBe(informationPanel);
     expect(
-      compactHeader?.querySelector(".image-detail__path")?.textContent,
+      stageInformation?.querySelector(".image-detail__path")?.textContent,
     ).toBe("abc123.png");
+    expect(
+      compactHeader?.querySelector(".image-detail__path"),
+    ).toBeNull();
+    expect(
+      compactHeader?.querySelector('[aria-label="Close image detail"]'),
+    ).not.toBeNull();
+    expect(
+      compactHeader?.querySelector(".image-detail__tools"),
+    ).not.toBeNull();
+    expect(
+      overlay().querySelector(".image-detail__controls")
+        ?.querySelector(".image-detail__tools"),
+    ).toBeNull();
+    expect(
+      overlay().querySelector(".image-detail__controls")
+        ?.querySelector('[aria-label="Close image detail"]'),
+    ).toBeNull();
     await harness.act(async () => {
       overlay()
         .querySelector<HTMLButtonElement>(".image-detail__path")
@@ -128,7 +148,7 @@ describe("Image detail dialog", () => {
     expect(generationInfo).not.toBeNull();
     expect(promptPanel).not.toBeNull();
     expect(rawPanel).not.toBeNull();
-    expect(generationInfo?.closest(".image-detail__head")).not.toBeNull();
+    expect(generationInfo?.closest(".image-detail__stage-info")).not.toBeNull();
     expect(generationInfo?.closest("details")).toBeNull();
     expect(
       promptPanel!.compareDocumentPosition(rawPanel!) &
@@ -267,7 +287,7 @@ describe("Image detail dialog", () => {
       ".image-detail__generation-inline",
     );
     expect(settings).not.toBeNull();
-    expect(settings?.closest(".image-detail__head")).not.toBeNull();
+    expect(settings?.closest(".image-detail__stage-info")).not.toBeNull();
     expect(settings?.closest("details")).toBeNull();
     expect(
       overlay().querySelector(".image-detail__generation"),

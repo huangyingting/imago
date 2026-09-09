@@ -521,56 +521,12 @@ export function ImageDetailDrawer({
           </Modal>
         )}
         <div className="image-detail__stage" {...swipe}>
-          <div
-            className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
-              fullLoaded ? "is-full-ready" : ""
-            }`}
-          >
-            <div className="viewer__frame">
-              <img
-                key={`placeholder-${imageRevision}`}
-                className="viewer__layer viewer__layer--placeholder"
-                src={placeholder.src}
-                alt=""
-                aria-hidden="true"
-                decoding="async"
-              />
-              <img
-                key={`preview-${imageRevision}`}
-                className={`viewer__layer viewer__layer--preview ${
-                  previewLoaded ? "is-loaded" : ""
-                }`}
-                src={preview.src}
-                width={preview.width}
-                height={preview.height}
-                alt={summary.positivePrompt ?? image.path}
-                decoding="async"
-                onLoad={() => setPreviewLoadedFor(imageRevision)}
-              />
-              {fullRequested && (
-                <img
-                  key={`full-${imageRevision}`}
-                  className={`viewer__layer viewer__layer--full ${
-                    fullLoaded ? "is-loaded" : ""
-                  }`}
-                  src={image.urls.image}
-                  alt=""
-                  aria-hidden="true"
-                  decoding="async"
-                  onLoad={() => setFullLoadedFor(imageRevision)}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-
-        <aside className="image-detail__drawer">
-          <header className="image-detail__head">
+          <div className="image-detail__stage-info">
             <div className="image-detail__headline">
               <h2 id="image-detail-title">
                 <Tooltip
                   label={t("{path} · click to copy", { path: image.path })}
-                  placement="left"
+                  placement="right"
                 >
                   <button
                     type="button"
@@ -581,18 +537,6 @@ export function ImageDetailDrawer({
                   </button>
                 </Tooltip>
               </h2>
-              <Tooltip label={t("Close image detail")} placement="left">
-                <button
-                  type="button"
-                  className="icon-button icon-button--quiet image-detail__close"
-                  onClick={onClose}
-                  aria-label={t("Close image detail")}
-                  ref={closeRef}
-                  disabled={deleting}
-                >
-                  <X size={17} aria-hidden="true" />
-                </button>
-              </Tooltip>
             </div>
 
             <div className="image-detail__summary">
@@ -639,7 +583,7 @@ export function ImageDetailDrawer({
                         height: preview.height,
                       })
                 }
-                placement="left"
+                placement="right"
               >
                 <span
                   className={`image-detail__layer ${
@@ -650,7 +594,53 @@ export function ImageDetailDrawer({
                 </span>
               </Tooltip>
             </div>
+          </div>
 
+          <div
+            className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
+              fullLoaded ? "is-full-ready" : ""
+            }`}
+          >
+            <div className="viewer__frame">
+              <img
+                key={`placeholder-${imageRevision}`}
+                className="viewer__layer viewer__layer--placeholder"
+                src={placeholder.src}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+              />
+              <img
+                key={`preview-${imageRevision}`}
+                className={`viewer__layer viewer__layer--preview ${
+                  previewLoaded ? "is-loaded" : ""
+                }`}
+                src={preview.src}
+                width={preview.width}
+                height={preview.height}
+                alt={summary.positivePrompt ?? image.path}
+                decoding="async"
+                onLoad={() => setPreviewLoadedFor(imageRevision)}
+              />
+              {fullRequested && (
+                <img
+                  key={`full-${imageRevision}`}
+                  className={`viewer__layer viewer__layer--full ${
+                    fullLoaded ? "is-loaded" : ""
+                  }`}
+                  src={image.urls.image}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  onLoad={() => setFullLoadedFor(imageRevision)}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+
+        <aside className="image-detail__drawer">
+          <header className="image-detail__head">
             <div className="image-detail__tools">
               {remix && onRemix && (
                 <Tooltip label={t("Remix in Studio")} placement="bottom">
@@ -753,6 +743,18 @@ export function ImageDetailDrawer({
                 </button>
               </Tooltip>
             </div>
+            <Tooltip label={t("Close image detail")} placement="left">
+              <button
+                type="button"
+                className="icon-button icon-button--quiet image-detail__close"
+                onClick={onClose}
+                aria-label={t("Close image detail")}
+                ref={closeRef}
+                disabled={deleting}
+              >
+                <X size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </header>
 
           <div className="image-detail__scroll" ref={drawerRef}>
