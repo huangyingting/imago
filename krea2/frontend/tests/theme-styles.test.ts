@@ -115,7 +115,13 @@ describe("shared theme styles", () => {
       /\.image-detail__section\[open\]\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\);[^}]*flex:\s*1 1 auto/s,
     );
     expect(styles).toMatch(
-      /\.image-detail__section-content\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain/s,
+      /\.image-detail__section-content\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/s,
+    );
+    expect(styles).toMatch(
+      /\.image-information__facts\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s,
+    );
+    expect(styles).toMatch(
+      /\.prompt-panel__head-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center/s,
     );
     expect(styles).not.toContain(".image-detail__stage-info");
     expect(styles).toMatch(
