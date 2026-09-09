@@ -12,7 +12,6 @@ import glob
 import json
 import os
 import sqlite3
-import tempfile
 import threading
 import time
 from collections import Counter
@@ -25,7 +24,7 @@ from pathspec import PathSpec
 from watchfiles import watch
 
 from .prompting import EXPANSION_SYSTEM_PROMPT
-from .state import resolve_sqlite_state
+from .state import atomic_write_text, resolve_sqlite_state
 
 #: Text extensions considered prompt files when a folder is given.
 PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")
@@ -1472,25 +1471,7 @@ class ThemeProgress:
         return sum(next_index for _key, next_index in matching)
 
     def _write(self) -> None:
-        with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            dir=self.path.parent,
-            prefix=f".{self.path.name}-",
-            delete=False,
-        ) as fh:
-            temporary = Path(fh.name)
-            json.dump(self.state, fh, ensure_ascii=False, sort_keys=True)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        try:
-            os.replace(temporary, self.path)
-            directory_fd = os.open(self.path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except Exception:
-            temporary.unlink(missing_ok=True)
-            raise
+        atomic_write_text(
+            self.path,
+            json.dumps(self.state, ensure_ascii=False, sort_keys=True) + "\n",
+        )

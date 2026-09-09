@@ -5,9 +5,55 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+def fsync_directory(path: Path) -> None:
+    """Persist directory entry changes after an atomic replace or unlink."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    directory_fd = os.open(path, flags)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def atomic_write_text(
+    path: Path,
+    content: str,
+    *,
+    mode: int | None = None,
+    validate: Callable[[Path], None] | None = None,
+    before_replace: Callable[[Path], None] | None = None,
+) -> None:
+    """Crash-durably replace a text file with a validated sibling temp file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        suffix=f".tmp{path.suffix}" if path.suffix else ".tmp",
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(temporary, mode)
+        if validate is not None:
+            validate(temporary)
+        if before_replace is not None:
+            before_replace(temporary)
+        os.replace(temporary, path)
+        fsync_directory(path.parent)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def resolve_sqlite_state(
@@ -50,10 +96,6 @@ def resolve_sqlite_state(
     for suffix in ("-wal", "-shm"):
         Path(f"{legacy}{suffix}").unlink(missing_ok=True)
     os.replace(legacy, target)
-    directory_fd = os.open(state_dir, os.O_RDONLY)
-    try:
-        os.fsync(directory_fd)
-    finally:
-        os.close(directory_fd)
+    fsync_directory(state_dir)
     logger.info("migrated SQLite state %s -> %s", legacy, target)
     return target

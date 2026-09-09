@@ -106,6 +106,10 @@ intentional. The older `-SkipRaidConfiguration` name remains as an alias. The
 deployment reads port 22222 from the Bicep outputs and passes it to Ansible
 automatically. Standard security type and cloud-init custom data are supplied
 only when creating a VM because Azure treats both properties as create-only.
+`DataDiskSizeGB` is also creation-time policy for this wrapper. A later size
+change is rejected because Azure disk growth alone would leave the guest RAID
+and filesystem at their previous size; use a separately reviewed grow
+procedure instead.
 The Civitai token is accepted as a PowerShell `SecureString`, written only to a
 mode-0600 temporary WSL file, referenced by path from the ephemeral Ansible
 inventory, and removed with the staged SSH credentials. It is never stored in
@@ -126,17 +130,16 @@ when an asset-free guest setup is intentional.
 - Administrator `azadmin`
 - RFC4716 public key `C:\Tools\aiml.pub` and matching private key
   `C:\Tools\aiml.pem`
-- SSH TCP 22222 allowed from all IPv4 addresses (`0.0.0.0/0`)
+- SSH TCP 22222 allowed only from the operator-supplied IPv4 CIDR
 - VM tags `CostControl=Ignore` and `SecurityControl=Ignore`
 - Standard security with no zone, availability set, or VM extension
 
-The all-address SSH rule is intentionally permissive; narrow it to a trusted
-public CIDR in `deploy-aiid.ps1` when practical. The profile securely prompts
-for the Civitai token unless `-SkipModelDownloads` or
-`-SkipGuestConfiguration` is selected:
+The profile requires a trusted public CIDR and securely prompts for the Civitai
+token unless `-SkipModelDownloads` or `-SkipGuestConfiguration` is selected:
 
 ```powershell
-.\worker-provisioning\infra\deploy-aiid.ps1
+.\worker-provisioning\infra\deploy-aiid.ps1 `
+  -SshSourceAddressPrefix '203.0.113.10/32'
 ```
 
 Before running it, authenticate Azure CLI to a tenant in which the configured
@@ -157,19 +160,19 @@ capacity for `Standard_NC40ads_H100_v5`.
 - Administrator `azadmin`
 - RFC4716 public key `C:\Tools\aiml.pub` and matching private key
   `C:\Tools\aiml.pem`
-- SSH TCP 22222 allowed from all IPv4 addresses (`0.0.0.0/0`)
+- SSH TCP 22222 allowed only from the operator-supplied IPv4 CIDR
 - VM tags `Region=SoutheastAsia` and `Workload=Krea2`
 
 Run the profile after authenticating to tenant
 `952b8271-3fdc-4bb4-8ee9-37ffdd25d73e`:
 
 ```powershell
-.\worker-provisioning\infra\deploy-aisea2.ps1
+.\worker-provisioning\infra\deploy-aisea2.ps1 `
+  -SshSourceAddressPrefix '203.0.113.10/32'
 ```
 
-The all-address SSH rule is intentionally permissive and relies on public-key
-authentication. Narrow it to a trusted public CIDR in `deploy-aisea2.ps1` when
-practical. The profile securely prompts for the Civitai token unless
+The profile requires an explicit trusted IPv4 CIDR and uses public-key
+authentication. It securely prompts for the Civitai token unless
 `-SkipModelDownloads` or `-SkipGuestConfiguration` is selected.
 
 For historical context only, the smoke profile validated on August 12, 2026
@@ -266,9 +269,9 @@ automatically, while extra models and repository-specific setup outside
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`. Existing final
-files are revalidated, corrupt files are removed, and secrets are suppressed
-from Ansible output. The two Civitai assets use the official Bearer
-authorization header; the ten other assets are public downloads pinned to
+files are revalidated and retained until a verified replacement is ready, and
+secrets are suppressed from Ansible output. Five assets require Civitai
+authentication; the ten other assets are public downloads pinned to
 source revisions.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before

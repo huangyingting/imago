@@ -25,7 +25,15 @@ import json
 import os
 import tempfile
 import threading
+from contextlib import contextmanager
 from typing import Any, Dict
+
+from durability import fsync_directory
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - local service runtime is Linux
+    fcntl = None
 
 
 class StateStoreError(RuntimeError):
@@ -97,6 +105,7 @@ def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
     ):
         raise StateStoreError(f"{source} contains an invalid VM state entry")
     for vm_key, vm_state in data.items():
+        _validate_vm_state(vm_state, f"{source} VM {vm_key!r}")
         service_states = vm_state.get("service_states", {})
         if not isinstance(service_states, dict) or any(
             not isinstance(service_name, str)
@@ -107,7 +116,131 @@ def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
             raise StateStoreError(
                 f"{source} contains invalid service state for VM {vm_key!r}"
             )
+        for service_name, service_state in service_states.items():
+            _validate_service_state(
+                service_state,
+                f"{source} VM {vm_key!r} service {service_name!r}",
+            )
     return data
+
+
+def _validate_bool_fields(
+    state: Dict[str, Any],
+    fields: tuple[str, ...],
+    source: str,
+) -> None:
+    for field in fields:
+        if field in state and not isinstance(state[field], bool):
+            raise StateStoreError(f"{source}.{field} must be boolean")
+
+
+def _validate_non_negative_int_fields(
+    state: Dict[str, Any],
+    fields: tuple[str, ...],
+    source: str,
+) -> None:
+    for field in fields:
+        value = state.get(field)
+        if field in state and (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or value < 0
+        ):
+            raise StateStoreError(
+                f"{source}.{field} must be a non-negative integer"
+            )
+
+
+def _validate_optional_number_fields(
+    state: Dict[str, Any],
+    fields: tuple[str, ...],
+    source: str,
+) -> None:
+    for field in fields:
+        value = state.get(field)
+        if field in state and value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+        ):
+            raise StateStoreError(f"{source}.{field} must be a number or null")
+
+
+def _validate_optional_text_fields(
+    state: Dict[str, Any],
+    fields: tuple[str, ...],
+    source: str,
+) -> None:
+    for field in fields:
+        value = state.get(field)
+        if field in state and value is not None and not isinstance(value, str):
+            raise StateStoreError(f"{source}.{field} must be a string or null")
+
+
+def _validate_service_state(state: Dict[str, Any], source: str) -> None:
+    _validate_bool_fields(
+        state,
+        ("cloud_recovery_issued", "recovery_lockout"),
+        source,
+    )
+    _validate_non_negative_int_fields(state, ("restart_attempts",), source)
+    _validate_optional_number_fields(state, ("recovery_started_at",), source)
+    _validate_optional_text_fields(
+        state,
+        ("recovery_lockout_reason",),
+        source,
+    )
+
+
+def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
+    _validate_bool_fields(
+        state,
+        (
+            "cloud_recovery_issued",
+            "recovery_lockout",
+            "permanently_disabled",
+            "stopped_by_monitor",
+            "start_retry_pending",
+        ),
+        source,
+    )
+    _validate_non_negative_int_fields(
+        state,
+        (
+            "restart_attempts",
+            "start_retry_attempts",
+            "control_generation_applied",
+        ),
+        source,
+    )
+    _validate_optional_number_fields(
+        state,
+        (
+            "recovery_started_at",
+            "start_retry_last_attempt_at",
+            "control_applied_at",
+        ),
+        source,
+    )
+    _validate_optional_text_fields(
+        state,
+        (
+            "recovery_lockout_reason",
+            "recovery_service_name",
+            "recovery_reset_token_hash",
+            "disabled_reason",
+            "last_power_state",
+            "start_retry_error_code",
+            "start_retry_error_message",
+        ),
+        source,
+    )
+    if (
+        "control_mode_applied" in state
+        and state["control_mode_applied"]
+        not in {"managed", "observe", "suspended"}
+    ):
+        raise StateStoreError(
+            f"{source}.control_mode_applied must be managed, observe, or suspended"
+        )
 
 
 class BaseStateStore:
@@ -129,9 +262,19 @@ class BaseStateStore:
 
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock:
-            state = self._data.setdefault(vm_key, copy.deepcopy(DEFAULT_VM_STATE))
+            candidate = copy.deepcopy(self._data)
+            state = candidate.setdefault(
+                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
+            )
             state.update(kwargs)
-            self._save()
+            validate_state_data(candidate, "Monitor state")
+            previous = self._data
+            self._data = candidate
+            try:
+                self._save()
+            except BaseException:
+                self._data = previous
+                raise
 
     def all(self) -> Dict[str, Any]:
         with self._lock:
@@ -139,7 +282,7 @@ class BaseStateStore:
 
 
 class StateStore(BaseStateStore):
-    """Thread-safe local JSON state store, one monitor process at a time."""
+    """Thread- and process-safe local JSON state store."""
 
     def __init__(self, path: str):
         self.path = path
@@ -151,18 +294,73 @@ class StateStore(BaseStateStore):
                 f"Cannot create state directory {directory!r}: {exc}"
             ) from exc
 
-        if os.path.exists(path):
-            try:
-                with open(path, "r", encoding="utf-8") as fh:
-                    data = json.load(fh)
-            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                raise StateStoreError(
-                    f"Cannot load state file {path!r}: {exc}"
-                ) from exc
-            data = validate_state_data(data, f"State file {path!r}")
-        else:
-            data = {}
+        self._lock_path = f"{os.path.abspath(path)}.lock"
+        data = self._load()
         super().__init__(data)
+
+    def _load(self) -> Dict[str, Any]:
+        if not os.path.exists(self.path):
+            return {}
+        try:
+            with open(self.path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise StateStoreError(
+                f"Cannot load state file {self.path!r}: {exc}"
+            ) from exc
+        return validate_state_data(data, f"State file {self.path!r}")
+
+    @contextmanager
+    def _file_locked(self):
+        try:
+            descriptor = os.open(
+                self._lock_path,
+                os.O_RDWR | os.O_CREAT,
+                0o600,
+            )
+            with os.fdopen(descriptor, "a+b") as lock_file:
+                if fcntl is not None:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    if fcntl is not None:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        except OSError as exc:
+            raise StateStoreError(
+                f"Cannot lock state file {self.path!r}: {exc}"
+            ) from exc
+
+    def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
+        with self._lock, self._file_locked():
+            self._data = self._load()
+            state = self._data.setdefault(
+                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
+            )
+            for key, value in DEFAULT_VM_STATE.items():
+                state.setdefault(key, copy.deepcopy(value))
+            return copy.deepcopy(state)
+
+    def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
+        with self._lock, self._file_locked():
+            current = self._load()
+            state = current.setdefault(
+                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
+            )
+            state.update(kwargs)
+            validate_state_data(current, "Monitor state")
+            previous = self._data
+            self._data = current
+            try:
+                self._save()
+            except BaseException:
+                self._data = previous
+                raise
+
+    def all(self) -> Dict[str, Any]:
+        with self._lock, self._file_locked():
+            self._data = self._load()
+            return copy.deepcopy(self._data)
 
     def _save(self) -> None:
         directory = os.path.dirname(os.path.abspath(self.path)) or "."
@@ -180,6 +378,7 @@ class StateStore(BaseStateStore):
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp_path, self.path)
+            fsync_directory(directory)
         except (OSError, TypeError) as exc:
             raise StateStoreError(
                 f"Cannot save state file {self.path!r}: {exc}"

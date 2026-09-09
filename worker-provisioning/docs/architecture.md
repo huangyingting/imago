@@ -196,9 +196,8 @@ The shared NSG rule set is applied at subnet and NIC scopes:
 | 8080/TCP | Not allowed | ComfyUI is loopback-only |
 | 22/TCP | Not allowed | First-boot bootstrap moves SSH |
 
-The public IP is intentional. Operators should restrict SSH to a trusted `/32`
-or narrow CIDR. The AIID profile's `0.0.0.0/0` value is a documented exception,
-not a recommended generic setting.
+The public IP is intentional. Both named profiles require operators to provide
+a trusted `/32` or narrow CIDR and have no Internet-wide SSH default.
 
 ## Identity boundaries
 

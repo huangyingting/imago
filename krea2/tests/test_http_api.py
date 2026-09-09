@@ -487,6 +487,43 @@ def test_http_api_resolves_a_job_result_path_to_an_image(tmp_path):
     assert json.loads(missing_body)["error"]["code"] == "image_not_found"
 
 
+def test_http_api_cleans_up_when_its_server_thread_cannot_start(
+    tmp_path,
+    monkeypatch,
+):
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    runtime = RuntimeStatus("source")
+    reserved = socket.socket()
+    reserved.bind(("127.0.0.1", 0))
+    port = reserved.getsockname()[1]
+    reserved.close()
+    server = HttpApiServer(
+        "127.0.0.1",
+        port,
+        catalog,
+        runtime,
+        backfill_thumbnails=False,
+    )
+
+    def fail_start(_thread):
+        raise RuntimeError("thread creation failed")
+
+    monkeypatch.setattr(threading.Thread, "start", fail_start)
+    with pytest.raises(RuntimeError, match="thread creation failed"):
+        server.__enter__()
+
+    assert runtime._observer is None
+    assert server.events.publish("status") is None
+    assert server._server is None
+    assert server._thread is None
+    rebound = socket.socket()
+    try:
+        rebound.bind(("127.0.0.1", port))
+    finally:
+        rebound.close()
+        catalog.close()
+
+
 def test_label_save_captures_the_cached_1024px_training_image(
     tmp_path,
     monkeypatch,
@@ -3567,3 +3604,25 @@ def test_favorite_store_survives_a_restart_and_a_corrupt_file(tmp_path):
     assert recovered.ids() == frozenset()
     assert recovered.add("b" * 32) is True
     assert favorites_module.FavoriteStore(tmp_path).count() == 1
+
+
+def test_favorite_store_retries_after_a_transient_read_error(
+    tmp_path,
+    monkeypatch,
+):
+    stored = favorites_module.FavoriteStore(tmp_path)
+    assert stored.add("a" * 32, "one.png") is True
+    reopened = favorites_module.FavoriteStore(tmp_path)
+    read_text = Path.read_text
+
+    def fail_once(file, *args, **kwargs):
+        if file == reopened.path:
+            raise OSError("temporary filesystem failure")
+        return read_text(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_once)
+    with pytest.raises(OSError, match="temporary filesystem failure"):
+        reopened.count()
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+    assert reopened.contains("a" * 32)

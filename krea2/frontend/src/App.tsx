@@ -278,9 +278,7 @@ export default function App() {
         refreshComparisonNotification(runId);
         return;
       }
-      const notificationKey = runId
-        ? `comparison:${runId}`
-        : `job:${job.id}`;
+      const notificationKey = `job:${job.id}`;
       if (event.event === "running") {
         notify({
           key: notificationKey,

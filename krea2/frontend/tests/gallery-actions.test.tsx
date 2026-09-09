@@ -241,11 +241,29 @@ describe("Gallery favourites", () => {
       harness.container.querySelector(".gallery-card__favorite")
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(
+        ".gallery-card__favorite",
+      )?.disabled,
+    ).toBe(true);
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        ".gallery-card__favorite",
+      )?.click();
+      await Promise.resolve();
+    });
+    expect(setFavorite).toHaveBeenCalledTimes(1);
 
     await harness.act(async () => {
       settle?.({ image: image("one"), favorites: 1 });
       await Promise.resolve();
     });
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(
+        ".gallery-card__favorite",
+      )?.disabled,
+    ).toBe(false);
 
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>('[aria-label="Show saved images only"]')

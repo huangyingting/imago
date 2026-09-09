@@ -60,6 +60,7 @@ interface ImageDetailDrawerProps {
   onRestoreFocus?: () => void;
   onDeleted: (image: ImageRecord) => void;
   onToggleFavorite?: (image: ImageRecord) => void;
+  favoritePending?: boolean;
   onRemix?: (remix: GenerationRemix) => void;
   onNotify: (input: NotificationInput) => void;
   onPrevious?: (() => void) | null;
@@ -207,6 +208,7 @@ export function ImageDetailDrawer({
   onRestoreFocus,
   onDeleted,
   onToggleFavorite,
+  favoritePending = false,
   onRemix,
   onNotify,
   onPrevious = null,
@@ -234,6 +236,8 @@ export function ImageDetailDrawer({
   const closeRef = useRef<HTMLButtonElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
+  const descriptionControllerRef = useRef<AbortController | null>(null);
+  const descriptionRequestRef = useRef(0);
   const deletingRef = useRef(false);
   const confirmingDeleteRef = useRef(false);
   const handlersRef = useRef({ onClose, onPrevious, onNext, onRestoreFocus });
@@ -276,12 +280,21 @@ export function ImageDetailDrawer({
         : null;
 
   useEffect(() => {
+    descriptionRequestRef.current += 1;
+    descriptionControllerRef.current?.abort();
+    descriptionControllerRef.current = null;
+    setDescribing(false);
     setConfirmingDelete(false);
     setDeleteError(null);
     setDescription(null);
     setDescriptionError(null);
     setPromptTab("recorded");
     setOpenSection("information");
+    return () => {
+      descriptionRequestRef.current += 1;
+      descriptionControllerRef.current?.abort();
+      descriptionControllerRef.current = null;
+    };
   }, [imageRevision]);
 
   const copyText = (value: string, label: string) => {
@@ -302,18 +315,36 @@ export function ImageDetailDrawer({
   };
 
   const handleDescribe = async () => {
+    descriptionControllerRef.current?.abort();
+    const controller = new AbortController();
+    const request = descriptionRequestRef.current + 1;
+    descriptionRequestRef.current = request;
+    descriptionControllerRef.current = controller;
     setDescribing(true);
     setDescriptionError(null);
     // Keep progress and the result visible when Describe is launched elsewhere.
     setPromptTab("described");
     setOpenSection("prompt");
     try {
-      const response = await api.describeCatalogImage(image.id);
+      const response = await api.describeCatalogImage(
+        image.id,
+        controller.signal,
+      );
+      if (descriptionRequestRef.current !== request) return;
       setDescription(response.description);
     } catch (error) {
+      if (
+        descriptionRequestRef.current !== request
+        || (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return;
+      }
       setDescriptionError(errorMessage(error, locale));
     } finally {
-      setDescribing(false);
+      if (descriptionRequestRef.current === request) {
+        descriptionControllerRef.current = null;
+        setDescribing(false);
+      }
     }
   };
 
@@ -606,6 +637,8 @@ export function ImageDetailDrawer({
                       image.favorite ? "is-favorite" : ""
                     }`.trim()}
                     onClick={() => onToggleFavorite(image)}
+                    disabled={favoritePending}
+                    aria-busy={favoritePending}
                     aria-pressed={image.favorite === true}
                     aria-label={
                       image.favorite

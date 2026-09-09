@@ -1,5 +1,8 @@
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)]
+    [string]$SshSourceAddressPrefix,
+
     [System.Security.SecureString]$CivitaiToken,
 
     [switch]$SkipModelDownloads,
@@ -32,7 +35,7 @@ $deploymentParameters = @{
     }
     SshPublicKeyFile = 'C:\Tools\aiml.pub'
     SshPrivateKeyFile = 'C:\Tools\aiml.pem'
-    SshSourceAddressPrefix = '0.0.0.0/0'
+    SshSourceAddressPrefix = $SshSourceAddressPrefix
     SkipModelDownloads = $SkipModelDownloads
     SkipGuestConfiguration = $SkipGuestConfiguration
 }

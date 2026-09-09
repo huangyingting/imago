@@ -253,11 +253,13 @@ try {
         'blob_state_store.py',
         'command_store.py',
         'control_store.py',
+        'durability.py',
         'function_app.py',
         'guest_actions.py',
         'host.json',
         'monitor.py',
         'requirements.txt',
+        'service_config.py',
         'state_store.py'
     )) {
         Copy-Item -LiteralPath (Join-Path $projectRoot $file) -Destination $packageDirectory

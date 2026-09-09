@@ -29,7 +29,6 @@ import json
 import os
 import re
 import shutil
-import tempfile
 import tomllib
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -48,6 +47,7 @@ from .profiles import (
     resolve_profile,
     validate_identity_edit_profile,
 )
+from .state import atomic_write_text, fsync_directory
 
 __all__ = [
     "AppliedProfile",
@@ -602,23 +602,12 @@ def prune_recipe_generation_settings(
     raw["default-recipe-id"] = default_recipe_id
     rendered = _render_mapping(raw, overrides or None)
     mode = file.stat().st_mode
-    fd, temporary_name = tempfile.mkstemp(
-        prefix=f".{file.stem}.",
-        suffix=".recipe-prune.tmp.toml",
-        dir=file.parent,
+    atomic_write_text(
+        file,
+        rendered,
+        mode=mode,
+        validate=lambda temporary: load_config(str(temporary), valid),
     )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(rendered)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, mode)
-        load_config(str(temporary), valid)
-        os.replace(temporary, file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
     return (
         *removed,
         *((f"default-recipe-id={default_recipe_id}",) if added_reference else ()),
@@ -732,26 +721,25 @@ def apply_pipeline_profile(
 
     file.parent.mkdir(parents=True, exist_ok=True)
     mode = file.stat().st_mode
-    fd, temporary_name = tempfile.mkstemp(
-        prefix=f".{file.stem}.",
-        suffix=".tmp.toml",
-        dir=file.parent,
-    )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(rendered)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(temporary, mode)
-        load_config(str(temporary), valid)
+
+    def backup_current(_temporary: Path) -> None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        nonlocal backup
         backup = file.with_name(f"{file.name}.bak.{stamp}")
         shutil.copy2(file, backup)
-        temporary.replace(file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+        with backup.open("rb") as handle:
+            os.fsync(handle.fileno())
+        fsync_directory(file.parent)
+
+    backup: Path | None = None
+    atomic_write_text(
+        file,
+        rendered,
+        mode=mode,
+        validate=lambda temporary: load_config(str(temporary), valid),
+        before_replace=backup_current,
+    )
+    assert backup is not None
     return AppliedProfile(
         path=file,
         backup=backup,

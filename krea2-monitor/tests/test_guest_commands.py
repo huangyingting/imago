@@ -78,6 +78,24 @@ class FakeState:
 
 
 class FileCommandStoreTests(unittest.TestCase):
+    def test_directory_entries_are_fsynced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = FileCommandStore(directory)
+            with patch("command_store.fsync_directory") as fsync_directory:
+                record = store.submit(
+                    "vm-one",
+                    "inspect-service",
+                    reason="diagnose",
+                    requested_at="2026-08-20T00:00:00Z",
+                    requested_by="operator",
+                    expires_at="2026-08-20T01:00:00Z",
+                )
+                store.cancel(record["id"], "2026-08-20T00:02:00Z")
+                store.prune("2026-08-21T00:00:00Z")
+
+            self.assertEqual(fsync_directory.call_count, 3)
+            fsync_directory.assert_called_with(directory)
+
     def test_command_lifecycle_is_persisted(self):
         with tempfile.TemporaryDirectory() as directory:
             store = FileCommandStore(directory)
