@@ -112,7 +112,7 @@ describe("shared theme styles", () => {
       /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow:\s*hidden/s,
     );
     expect(styles).toMatch(
-      /\.image-detail__section\[open\]\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\);[^}]*flex:\s*1 1 auto/s,
+      /\.image-detail__section\.is-open\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\);[^}]*flex:\s*1 1 0/s,
     );
     expect(styles).toMatch(
       /\.image-detail__section-content\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/s,
@@ -121,7 +121,7 @@ describe("shared theme styles", () => {
       /\.image-information__facts\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s,
     );
     expect(styles).toMatch(
-      /\.prompt-panel__head-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center/s,
+      /\.prompt-panel__bar\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto/s,
     );
     expect(styles).not.toContain(".image-detail__stage-info");
     expect(styles).toMatch(

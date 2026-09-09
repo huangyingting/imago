@@ -696,15 +696,24 @@ export function ImageDetailDrawer({
           </header>
 
           <div className="image-detail__scroll">
-            <details
+            <section
               key={`information-${imageRevision}`}
-              className="image-detail__section image-information"
-              open={openSection === "information"}
-              onToggle={(event) =>
-                setSectionOpen("information", event.currentTarget.open)
-              }
+              className={`image-detail__section image-information ${
+                openSection === "information" ? "is-open" : ""
+              }`.trim()}
             >
-              <summary className="image-detail__section-head">
+              <button
+                type="button"
+                className="image-detail__section-head"
+                aria-expanded={openSection === "information"}
+                aria-controls="image-detail-information-content"
+                onClick={() =>
+                  setSectionOpen(
+                    "information",
+                    openSection !== "information",
+                  )
+                }
+              >
                 <ImageIcon size={15} aria-hidden="true" />
                 <span>{t("Image information")}</span>
                 <ChevronRight
@@ -712,8 +721,12 @@ export function ImageDetailDrawer({
                   className="image-detail__section-chevron"
                   aria-hidden="true"
                 />
-              </summary>
-              <div className="image-detail__section-content image-information__content">
+              </button>
+              <div
+                id="image-detail-information-content"
+                className="image-detail__section-content image-information__content"
+                hidden={openSection !== "information"}
+              >
                 <div className="image-information__identity">
                   <div className="image-detail__headline">
                     <h2 id="image-detail-title">
@@ -821,45 +834,51 @@ export function ImageDetailDrawer({
                   )}
                 </section>
               </div>
-            </details>
+            </section>
 
-            <details
+            <section
               key={`prompt-${imageRevision}`}
-              className="image-detail__section prompt-panel"
+              className={`image-detail__section prompt-panel ${
+                openSection === "prompt" ? "is-open" : ""
+              }`.trim()}
               aria-label={t("Prompt")}
-              open={openSection === "prompt"}
-              onToggle={(event) =>
-                setSectionOpen("prompt", event.currentTarget.open)
-              }
             >
-              <summary className="prompt-panel__head">
-                <MessageSquareText size={15} aria-hidden="true" />
-                <span>{t("Prompt")}</span>
-                <span className="prompt-panel__head-actions">
-                  {promptCopyValue && (
-                    <Tooltip label={t("Copy")} placement="left">
-                      <button
-                        type="button"
-                        className="icon-button prompt-panel__copy"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          copyText(promptCopyValue, t("Prompt"));
-                        }}
-                        aria-label={t("Copy")}
-                      >
-                        <Copy size={15} aria-hidden="true" />
-                      </button>
-                    </Tooltip>
-                  )}
+              <div className="prompt-panel__bar">
+                <button
+                  type="button"
+                  className="prompt-panel__head"
+                  aria-expanded={openSection === "prompt"}
+                  aria-controls="image-detail-prompt-content"
+                  onClick={() =>
+                    setSectionOpen("prompt", openSection !== "prompt")
+                  }
+                >
+                  <MessageSquareText size={15} aria-hidden="true" />
+                  <span>{t("Prompt")}</span>
                   <ChevronRight
                     size={15}
                     className="prompt-panel__chevron"
                     aria-hidden="true"
                   />
-                </span>
-              </summary>
-              <div className="image-detail__section-content prompt-panel__content">
+                </button>
+                {promptCopyValue && (
+                  <Tooltip label={t("Copy")} placement="left">
+                    <button
+                      type="button"
+                      className="icon-button prompt-panel__copy"
+                      onClick={() => copyText(promptCopyValue, t("Prompt"))}
+                      aria-label={t("Copy")}
+                    >
+                      <Copy size={15} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
+              <div
+                id="image-detail-prompt-content"
+                className="image-detail__section-content prompt-panel__content"
+                hidden={openSection !== "prompt"}
+              >
                 {hasDescription && (
                   <div
                     className="segmented segmented--tight"
@@ -983,17 +1002,21 @@ export function ImageDetailDrawer({
                   </>
                 )}
               </div>
-            </details>
+            </section>
 
-            <details
+            <section
               key={`raw-metadata-${imageRevision}`}
-              className="image-detail__section raw-metadata"
-              open={openSection === "raw"}
-              onToggle={(event) =>
-                setSectionOpen("raw", event.currentTarget.open)
-              }
+              className={`image-detail__section raw-metadata ${
+                openSection === "raw" ? "is-open" : ""
+              }`.trim()}
             >
-              <summary>
+              <button
+                type="button"
+                className="image-detail__section-head"
+                aria-expanded={openSection === "raw"}
+                aria-controls="image-detail-raw-content"
+                onClick={() => setSectionOpen("raw", openSection !== "raw")}
+              >
                 <FileJson2 size={15} aria-hidden="true" />
                 <span>{t("Raw generation data")}</span>
                 <ChevronRight
@@ -1001,8 +1024,12 @@ export function ImageDetailDrawer({
                   className="raw-metadata__chevron"
                   aria-hidden="true"
                 />
-              </summary>
-              <div className="image-detail__section-content raw-metadata__content">
+              </button>
+              <div
+                id="image-detail-raw-content"
+                className="image-detail__section-content raw-metadata__content"
+                hidden={openSection !== "raw"}
+              >
                 {metadataLoading ? (
                   <div className="skeleton skeleton--block" />
                 ) : metadataMissing ? (
@@ -1013,7 +1040,7 @@ export function ImageDetailDrawer({
                   <pre>{JSON.stringify(metadata, null, 2)}</pre>
                 )}
               </div>
-            </details>
+            </section>
           </div>
 
           <footer className="image-detail__controls">
