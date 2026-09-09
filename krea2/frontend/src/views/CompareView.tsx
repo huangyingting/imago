@@ -1205,8 +1205,7 @@ export function CompareView({
     ) {
       onNotify({
         tone: "error",
-        title: t("Comparison settings unavailable"),
-        description: t("One or more models are no longer installed."),
+        title: t("One or more models are no longer installed."),
       });
       return;
     }
@@ -1214,8 +1213,7 @@ export function CompareView({
       if (!run.target_model) {
         onNotify({
           tone: "error",
-          title: t("Comparison settings unavailable"),
-          description: t("The target model is no longer installed."),
+          title: t("The target model is no longer installed."),
         });
         return;
       }
@@ -1226,8 +1224,7 @@ export function CompareView({
       if (run.target_model !== null) {
         onNotify({
           tone: "error",
-          title: t("Comparison settings unavailable"),
-          description: t(
+          title: t(
             "Combined comparisons must be recreated as separate runs.",
           ),
         });
@@ -1243,8 +1240,7 @@ export function CompareView({
       if (!resolved.length || missing) {
         onNotify({
           tone: "error",
-          title: t("Comparison settings unavailable"),
-          description: t("One or more LoRAs are no longer installed."),
+          title: t("One or more LoRAs are no longer installed."),
         });
         return;
       }
@@ -1305,7 +1301,6 @@ export function CompareView({
       onNotify({
         tone: "success",
         title: t("Comparison renamed"),
-        description: response.run.name,
       });
     } catch (error) {
       setRunActionError(errorMessage(error, locale));
@@ -1328,7 +1323,6 @@ export function CompareView({
       onNotify({
         tone: "success",
         title: t("Comparison deleted"),
-        description: run.name,
       });
     } catch (error) {
       setRunActionError(errorMessage(error, locale));
@@ -1384,7 +1378,6 @@ export function CompareView({
         priority: -1,
         tone: "success",
         title: t("Comparison queued"),
-        description: response.run.name,
       });
     } catch (error) {
       onNotify({
