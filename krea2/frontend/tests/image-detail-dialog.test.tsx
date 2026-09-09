@@ -145,7 +145,7 @@ describe("Image detail dialog", () => {
       ".image-information",
     );
     const generationInfo = overlay().querySelector<HTMLElement>(
-      ".image-detail__generation-inline",
+      ".image-information__group",
     );
     const rawPanel = overlay().querySelector<HTMLDetailsElement>(
       ".raw-metadata",
@@ -172,6 +172,12 @@ describe("Image detail dialog", () => {
       'button[aria-label="Copy"]',
     );
     expect(copyButton?.textContent?.trim()).toBe("");
+    expect(copyButton?.closest("summary")).toBe(
+      promptPanel?.querySelector("summary"),
+    );
+    expect(
+      promptPanel?.querySelectorAll('button[aria-label="Copy"]'),
+    ).toHaveLength(1);
     await harness.act(async () => {
       if (rawPanel) {
         rawPanel.open = true;
@@ -192,6 +198,11 @@ describe("Image detail dialog", () => {
     });
     expect(promptPanel?.open).toBe(true);
     expect(rawPanel?.open).toBe(false);
+    await harness.act(async () => {
+      copyButton?.click();
+      await Promise.resolve();
+    });
+    expect(promptPanel?.open).toBe(true);
 
     await harness.act(async () => {
       if (promptPanel) {
@@ -285,20 +296,22 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("merges generation settings into the image information section", async () => {
+  it("separates image facts from generation settings", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
       await Promise.resolve();
     });
 
     const labels = [
-      ...overlay().querySelectorAll(".image-detail__generation-inline strong"),
+      ...overlay().querySelectorAll(
+        ".image-information__facts--generation dt",
+      ),
     ].map((node) => node.textContent);
     expect(labels).not.toContain("Dimensions");
     expect(labels).not.toContain("Rendered at");
     expect(overlay().querySelector(".file-facts")).toBeNull();
     const settings = overlay().querySelector<HTMLElement>(
-      ".image-detail__generation-inline",
+      ".image-information__group",
     );
     expect(settings).not.toBeNull();
     expect(settings?.closest(".image-information")).not.toBeNull();
@@ -306,8 +319,13 @@ describe("Image detail dialog", () => {
     expect(
       overlay().querySelector(".image-detail__generation"),
     ).toBeNull();
-    expect(settings?.textContent).toContain("Seed 42");
-    expect(settings?.textContent).toContain("Steps 30");
+    expect(labels).toContain("Seed");
+    expect(labels).toContain("Steps");
+    expect(
+      [...(settings?.querySelectorAll("dd") ?? [])].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(expect.arrayContaining(["42", "30"]));
     expect(settings?.querySelector(".raw-metadata")).toBeNull();
     const raw = overlay().querySelector<HTMLDetailsElement>(".raw-metadata");
     expect(raw).not.toBeNull();
@@ -326,13 +344,16 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
-    expect(
-      overlay().querySelector(".image-detail__facts")?.textContent,
-    ).toContain("Rendered at 1024 × 1536");
+    const renderedFact = [
+      ...overlay().querySelectorAll(
+        ".image-information__facts:not(.image-information__facts--generation) .image-information__fact",
+      ),
+    ].find((node) => node.querySelector("dt")?.textContent === "Rendered at");
+    expect(renderedFact?.querySelector("dd")?.textContent).toBe("1024 × 1536");
     expect(
       [
         ...overlay().querySelectorAll(
-          ".image-detail__generation-inline strong",
+          ".image-information__facts--generation dt",
         ),
       ].map((node) => node.textContent),
     ).not.toContain("Rendered at");
