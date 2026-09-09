@@ -143,7 +143,9 @@ Idempotent does not mean immutable:
 - Python requirements may resolve newer dependency versions;
 - Node.js 24 resolves the current remote Node 24 release;
 - CUDA package state follows the configured NVIDIA repository; and
-- service installers intentionally restart services after updates.
+- service handlers restart services only when their runtime inputs change;
+  ComfyUI persists that restart intent until validation and restart both
+  succeed, so a failed provisioning run cannot lose it.
 
 Operators should treat a provisioning run as a controlled rolling update, not
 as a bit-for-bit image rebuild.

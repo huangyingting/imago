@@ -37,6 +37,19 @@ import {
 
 const FALLBACK_POLL_MS = 5_000;
 
+export function serviceInstanceChanged(
+  previous: ServiceStatus | null,
+  next: ServiceStatus,
+): boolean {
+  if (!previous) {
+    return false;
+  }
+  if (previous.instance_id || next.instance_id) {
+    return previous.instance_id !== next.instance_id;
+  }
+  return next.uptime_seconds + 30 < previous.uptime_seconds;
+}
+
 function comparisonRunId(job: Job): string | null {
   const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
   return /^comparisons\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
@@ -58,6 +71,7 @@ export default function App() {
   }, [flushStudioDraft, navigate]);
   const [acceptedJobs, setAcceptedJobs] = useState<Job[]>([]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
+  const statusRef = useRef<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -111,9 +125,19 @@ export default function App() {
     );
   }, []);
 
-  const handleStatus = useCallback((next: ServiceStatus) => {
+  const acceptStatus = useCallback((next: ServiceStatus): boolean => {
+    if (serviceInstanceChanged(statusRef.current, next)) {
+      window.location.reload();
+      return false;
+    }
+    statusRef.current = next;
     setStatus(next);
+    return true;
   }, []);
+
+  const handleStatus = useCallback((next: ServiceStatus) => {
+    acceptStatus(next);
+  }, [acceptStatus]);
 
   const handleHello = useCallback(
     (
@@ -122,7 +146,9 @@ export default function App() {
       replayComplete: boolean,
       nextCounts?: JobCounts,
     ) => {
-      setStatus(next);
+      if (!acceptStatus(next)) {
+        return;
+      }
       if (nextCounts) {
         setCounts(nextCounts);
       }
@@ -137,7 +163,7 @@ export default function App() {
         }));
       }
     },
-    [],
+    [acceptStatus],
   );
 
   const handleGalleryFocusHandled = useCallback((token: number) => {
@@ -339,9 +365,9 @@ export default function App() {
 
   useEffect(() => {
     if (fallback.data) {
-      setStatus(fallback.data);
+      acceptStatus(fallback.data);
     }
-  }, [fallback.data]);
+  }, [acceptStatus, fallback.data]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });

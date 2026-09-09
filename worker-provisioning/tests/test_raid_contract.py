@@ -803,7 +803,58 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertIn("name: comfy.service", COMFY_SERVICE_TASKS)
         self.assertIn("enabled: true", COMFY_SERVICE_TASKS)
-        self.assertIn("state: restarted", COMFY_SERVICE_TASKS)
+        self.assertIn("state: started", COMFY_SERVICE_TASKS)
+        self.assertIn("notify: Restart ComfyUI", COMFY_SERVICE_TASKS)
+        self.assertIn("ansible.builtin.meta: flush_handlers", COMFY_SERVICE_TASKS)
+        self.assertNotIn("Stop ComfyUI", COMFYUI_TASKS)
+        self.assertIn("comfyui_restart_marker_path", COMFYUI_TASKS)
+        self.assertIn("comfyui_restart_marker_path", CUSTOM_NODE_TASKS)
+        self.assertIn("comfyui_restart_marker_path", COMFY_SERVICE_TASKS)
+        self.assertIn(
+            ".comfyui-provisioning-restart-required", PLAYBOOK
+        )
+        self.assertIn("comfyui_restart_required: true", COMFYUI_TASKS)
+        self.assertLess(
+            COMFYUI_TASKS.index("Verify ComfyUI can use CUDA"),
+            COMFYUI_TASKS.index("Record a validated ComfyUI runtime change"),
+        )
+        self.assertLess(
+            COMFYUI_TASKS.index(
+                "Protect ComfyUI restart intent before runtime updates"
+            ),
+            COMFYUI_TASKS.index("Update ComfyUI from its remote default branch"),
+        )
+        self.assertLess(
+            CUSTOM_NODE_TASKS.index(
+                "Protect ComfyUI restart intent before custom-node updates"
+            ),
+            CUSTOM_NODE_TASKS.index(
+                "Update ComfyUI custom-node repositories"
+            ),
+        )
+        self.assertLess(
+            CUSTOM_NODE_TASKS.index(
+                "Update ComfyUI custom-node repositories"
+            ),
+            CUSTOM_NODE_TASKS.index(
+                "Verify the combined ComfyUI Python environment"
+            ),
+        )
+        self.assertLess(
+            COMFY_SERVICE_TASKS.index(
+                "Protect ComfyUI restart intent before unit updates"
+            ),
+            COMFY_SERVICE_TASKS.index(
+                "Install the ComfyUI systemd service"
+            ),
+        )
+        self.assertIn(
+            "comfyui_restart_required: true", CUSTOM_NODE_INSTALL_TASKS
+        )
+        self.assertIn("notify: Restart ComfyUI", CUSTOM_NODE_TASKS)
+        self.assertIn("name: Restart ComfyUI", PLAYBOOK)
+        self.assertIn("notify: Clear ComfyUI restart request", PLAYBOOK)
+        self.assertIn("name: Clear ComfyUI restart request", PLAYBOOK)
         self.assertIn("host: 127.0.0.1", COMFY_SERVICE_TASKS)
         self.assertIn("port: 8080", COMFY_SERVICE_TASKS)
         self.assertIn("User={{ worker_admin_user }}", COMFY_SERVICE)

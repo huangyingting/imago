@@ -9,8 +9,10 @@ import math
 import os
 import secrets
 import shutil
+import signal
 import sqlite3
 import sys
+import threading
 import time
 from collections.abc import Collection
 from contextlib import ExitStack, nullcontext
@@ -30,7 +32,18 @@ from .config import (
     render_effective_config,
     write_config_template,
 )
-from .http_api import HttpApiServer, ImageCatalog, RuntimeStatus
+from .deployment import (
+    DEPLOYMENT_JOURNAL_ENV,
+    DEPLOYMENT_MARKER_ENV,
+    deployment_marker_phase,
+    deployment_transaction_abandoned,
+    deployment_transaction_active,
+)
+from .http_api import (
+    HttpApiServer,
+    ImageCatalog,
+    RuntimeStatus,
+)
 from .int8 import INT8_BACKENDS
 from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
@@ -62,6 +75,39 @@ MAX_SEEDVR2 = (1 << 32) - 1
 DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 DEFAULT_THEME_PROMPT_COUNT = 0
 logger = logging.getLogger(__name__)
+
+
+def _shutdown_requested(stop_event: threading.Event | None) -> bool:
+    if stop_event is not None and stop_event.is_set():
+        return True
+    marker = os.environ.get(DEPLOYMENT_MARKER_ENV)
+    if marker and deployment_marker_phase(Path(marker)) in {
+        "drain",
+        "malformed",
+    }:
+        return True
+    journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+    return bool(
+        journal
+        and deployment_transaction_abandoned(Path(journal))
+    )
+
+
+def _wait_for_deployment_start(stop_event: threading.Event) -> None:
+    marker = os.environ.get(DEPLOYMENT_MARKER_ENV)
+    journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+    if not marker and not journal:
+        return
+    marker_path = Path(marker) if marker else None
+    journal_path = Path(journal) if journal else None
+    while (
+        (
+            deployment_marker_phase(marker_path) == "starting"
+            or deployment_transaction_active(journal_path)
+        )
+        and not stop_event.wait(0.1)
+    ):
+        pass
 
 
 def _seed_value(value: object) -> int | str:
@@ -805,8 +851,11 @@ def _render_next_submitted(
     cfg: WorkflowConfig,
     submitted_jobs: jobs.SubmittedJobQueue,
     runtime: RuntimeStatus | None = None,
+    stop_event: threading.Event | None = None,
 ) -> bool:
     """Render the oldest submitted prompt, if one is queued."""
+    if _shutdown_requested(stop_event):
+        return False
     job = submitted_jobs.claim_next()
     if job is None:
         return False
@@ -884,6 +933,7 @@ def _render_pending(
     announce_empty: bool = False,
     max_prompts: int | None = None,
     runtime: RuntimeStatus | None = None,
+    stop_event: threading.Event | None = None,
 ) -> int:
     """Render pending prompts directly from the durable source index."""
     pending: int | None = None
@@ -896,7 +946,10 @@ def _render_pending(
         if runtime is not None:
             runtime.set_queue(total=total, completed=done, pending=pending)
     rendered = 0
-    while (prompt := queue.next_pending()) is not None:
+    while (
+        not _shutdown_requested(stop_event)
+        and (prompt := queue.next_pending()) is not None
+    ):
         rendered += 1
         queue_status = (
             f"{pending - rendered + 1} pending"
@@ -963,6 +1016,7 @@ def _run_source_queue(
     reconcile_interval: float,
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
+    stop_event: threading.Event | None = None,
 ) -> int:
     """Run an event-driven source queue with periodic full reconciliation."""
     with batch.SourceQueue(
@@ -975,8 +1029,15 @@ def _run_source_queue(
                 queue,
                 submitted_jobs,
                 runtime,
+                stop_event,
             )
-            _render_pending(cfg, queue, announce_empty=True, runtime=runtime)
+            _render_pending(
+                cfg,
+                queue,
+                announce_empty=True,
+                runtime=runtime,
+                stop_event=stop_event,
+            )
             return 0
 
         try:
@@ -989,16 +1050,18 @@ def _run_source_queue(
                         queue,
                         submitted_jobs,
                         runtime,
+                        stop_event,
                     )
                     last_reconcile = time.monotonic()
                     announce = True
-                    while True:
+                    while not _shutdown_requested(stop_event):
                         if (
                             submitted_jobs is not None
                             and _render_next_submitted(
                                 cfg,
                                 submitted_jobs,
                                 runtime,
+                                stop_event,
                             )
                         ):
                             announce = False
@@ -1006,15 +1069,22 @@ def _run_source_queue(
                         options = {"announce_empty": announce, "max_prompts": 1}
                         if runtime is not None:
                             options["runtime"] = runtime
+                        if stop_event is not None:
+                            options["stop_event"] = stop_event
                         rendered = _render_pending(cfg, queue, **options)
+                        if _shutdown_requested(stop_event):
+                            break
                         announce = False
                         remaining = max(
                             0.1,
                             reconcile_interval
                             - (time.monotonic() - last_reconcile),
                         )
+                        wait_seconds = remaining
+                        if stop_event is not None:
+                            wait_seconds = min(wait_seconds, 1.0)
                         changed_paths = watcher.wait(
-                            0 if rendered else remaining
+                            0 if rendered else wait_seconds
                         )
                         if changed_paths:
                             queue.update_paths(changed_paths)
@@ -1028,6 +1098,7 @@ def _run_source_queue(
                                 queue,
                                 submitted_jobs,
                                 runtime,
+                                stop_event,
                             )
                             _update_source_status(queue, runtime)
                             last_reconcile = time.monotonic()
@@ -1046,6 +1117,7 @@ def _run_source_queue(
                 reconcile_interval,
                 runtime,
                 submitted_jobs,
+                stop_event,
             )
 
 
@@ -1064,18 +1136,28 @@ def _reconcile_source_with_priority(
     queue: batch.SourceQueue,
     submitted_jobs: jobs.SubmittedJobQueue | None,
     runtime: RuntimeStatus | None,
+    stop_event: threading.Event | None = None,
 ) -> None:
-    while True:
+    while not _shutdown_requested(stop_event):
         while submitted_jobs is not None and _render_next_submitted(
             cfg,
             submitted_jobs,
             runtime,
+            stop_event,
         ):
             pass
-        if submitted_jobs is None:
-            queue.reconcile()
+        if _shutdown_requested(stop_event):
             return
-        if queue.reconcile(submitted_jobs.has_queued) is not None:
+        if submitted_jobs is None:
+            if stop_event is None:
+                queue.reconcile()
+            else:
+                queue.reconcile(lambda: _shutdown_requested(stop_event))
+            return
+        if queue.reconcile(
+            lambda: submitted_jobs.has_queued()
+            or _shutdown_requested(stop_event)
+        ) is not None:
             return
 
 
@@ -1085,6 +1167,7 @@ def _run_reconciliation_fallback(
     reconcile_interval: float,
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
+    stop_event: threading.Event | None = None,
 ) -> None:
     """Keep reconciliation periodic when filesystem events are unavailable."""
     _reconcile_source_with_priority(
@@ -1092,21 +1175,27 @@ def _run_reconciliation_fallback(
         queue,
         submitted_jobs,
         runtime,
+        stop_event,
     )
     last_reconcile = time.monotonic()
     announce = True
-    while True:
+    while not _shutdown_requested(stop_event):
         if submitted_jobs is not None and _render_next_submitted(
             cfg,
             submitted_jobs,
             runtime,
+            stop_event,
         ):
             announce = False
             continue
         options = {"announce_empty": announce, "max_prompts": 1}
         if runtime is not None:
             options["runtime"] = runtime
+        if stop_event is not None:
+            options["stop_event"] = stop_event
         rendered = _render_pending(cfg, queue, **options)
+        if _shutdown_requested(stop_event):
+            break
         announce = False
         now = time.monotonic()
         if now - last_reconcile >= reconcile_interval:
@@ -1115,20 +1204,30 @@ def _run_reconciliation_fallback(
                 queue,
                 submitted_jobs,
                 runtime,
+                stop_event,
             )
             _update_source_status(queue, runtime)
             last_reconcile = time.monotonic()
         elif not rendered:
             delay = reconcile_interval - (now - last_reconcile)
-            if submitted_jobs is not None and submitted_jobs.wait(delay):
+            wait_seconds = min(delay, 1.0) if stop_event is not None else delay
+            if submitted_jobs is not None and submitted_jobs.wait(wait_seconds):
                 continue
             if submitted_jobs is None:
-                time.sleep(delay)
+                if stop_event is None:
+                    time.sleep(wait_seconds)
+                else:
+                    stop_event.wait(wait_seconds)
+            if _shutdown_requested(stop_event):
+                break
+            if wait_seconds < delay:
+                continue
             _reconcile_source_with_priority(
                 cfg,
                 queue,
                 submitted_jobs,
                 runtime,
+                stop_event,
             )
             _update_source_status(queue, runtime)
             last_reconcile = time.monotonic()
@@ -1140,6 +1239,7 @@ def _render_theme(
     prompt_count: int,
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
+    stop_event: threading.Event | None = None,
 ) -> int:
     initial_cfg = _generation_config_snapshot(cfg)
     progress = batch.ThemeProgress(
@@ -1177,7 +1277,7 @@ def _render_theme(
             target=None if prompt_count == 0 else prompt_count,
         )
     rendered = 0
-    while True:
+    while not _shutdown_requested(stop_event):
         current_cfg = _generation_config_snapshot(cfg)
         current_revision = getattr(
             current_cfg,
@@ -1210,6 +1310,7 @@ def _render_theme(
             cfg,
             submitted_jobs,
             runtime,
+            stop_event,
         ):
             continue
         theme_cfg = replace(
@@ -1280,12 +1381,18 @@ def _run_submitted_idle(
     cfg: WorkflowConfig,
     submitted_jobs: jobs.SubmittedJobQueue,
     runtime: RuntimeStatus,
+    stop_event: threading.Event | None = None,
 ) -> None:
     """Keep a finite service available for future submitted prompts."""
-    while True:
-        if _render_next_submitted(cfg, submitted_jobs, runtime):
+    while not _shutdown_requested(stop_event):
+        if _render_next_submitted(
+            cfg,
+            submitted_jobs,
+            runtime,
+            stop_event,
+        ):
             continue
-        submitted_jobs.wait(3600)
+        submitted_jobs.wait(1.0 if stop_event is not None else 3600)
 
 
 def _configure_logging(level_name: str, verbose: bool, log_file: str | None) -> None:
@@ -1590,8 +1697,21 @@ def main(argv: list[str] | None = None) -> int:
         if cfg.service_mode and not args.reset_status and mode != "prompt"
         else None
     )
+    stop_event = threading.Event()
     try:
         with ExitStack() as stack:
+            if runtime is not None:
+                def request_shutdown(
+                    _signum: int,
+                    _frame: object,
+                ) -> None:
+                    if stop_event.is_set():
+                        raise KeyboardInterrupt
+                    stop_event.set()
+
+                for shutdown_signal in (signal.SIGINT, signal.SIGTERM):
+                    previous = signal.signal(shutdown_signal, request_shutdown)
+                    stack.callback(signal.signal, shutdown_signal, previous)
             stack.enter_context(lock)
             if not args.reset_status:
                 recipes = RecipeStore(
@@ -1654,6 +1774,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if runtime is not None:
                 runtime.ready()
+                _wait_for_deployment_start(stop_event)
             logger.info(
                 "starting device=%s batch-size=%d model-root=%s "
                 "state-dir=%s output-dir=%s",
@@ -1682,8 +1803,15 @@ def main(argv: list[str] | None = None) -> int:
                         args.prompt_count,
                         runtime,
                         submitted_jobs,
+                        stop_event,
                     )
-                    _run_submitted_idle(cfg, submitted_jobs, runtime)
+                    _run_submitted_idle(
+                        cfg,
+                        submitted_jobs,
+                        runtime,
+                        stop_event,
+                    )
+                    runtime.stopping()
                 return 0
 
             if source_spec is None:
@@ -1695,6 +1823,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.reconcile_interval,
                     runtime,
                     submitted_jobs,
+                    stop_event,
                 )
                 if runtime is not None
                 else _run_source_queue(
@@ -1708,7 +1837,13 @@ def main(argv: list[str] | None = None) -> int:
                     raise RuntimeError(
                         "service mode requires a submitted-job queue"
                     )
-                _run_submitted_idle(cfg, submitted_jobs, runtime)
+                _run_submitted_idle(
+                    cfg,
+                    submitted_jobs,
+                    runtime,
+                    stop_event,
+                )
+                runtime.stopping()
             return result
     except KeyboardInterrupt:
         logger.warning("interrupted; the active prompt remains pending for the next run")

@@ -1024,9 +1024,13 @@ sudo deploy/install-krea2pipe-service.sh
 journalctl -u krea2pipe -f
 ```
 
-The installer runs the service as `azadmin`, installs the locked environment and
-application under `/data/krea2`, configures `/data/ComfyUI/models` as the model
-root, and enables the systemd service. Prompt files placed under
+The installer runs the service as `azadmin`, configures
+`/data/ComfyUI/models` as the model root, and enables the systemd service.
+Application code and its locked environment occupy alternating
+`/data/krea2/releases/release-a` and `release-b` slots; the
+`/data/krea2/current` symlink selects the active release. Configuration,
+state, prompts, outputs, caches, and the application-local `uv` binary stay
+outside those replaceable slots. Prompt files placed under
 `/data/krea2/prompts` are consumed recursively and images are written under
 `/data/krea2/output/<hostname>`; submitted jobs default to the separate
 `/data/krea2/job-output` root. The portable `%hostname` subdirectory token is
@@ -1056,6 +1060,28 @@ Profile application is atomic, creates a timestamped TOML backup, preserves
 operational settings, validates the effective configuration, and only then
 starts the service. Existing source, state, output, API, service-mode, and
 logging values are never rewritten by deployment.
+
+The installer serializes deployments with a host lock and builds the inactive
+release completely at its final path before touching the running service.
+`uv sync --frozen` installs exactly the dependency graph in the new
+`uv.lock`, so PyTorch and torchvision switch with the release only when their
+reviewed lock entries change; deployment never follows an unpinned latest
+version. Once the release layout is installed, the old worker drains its
+current render without claiming another item, the `current` symlink changes
+atomically, and the new process must pass its health check before deployment
+is accepted. A startup or health failure atomically restores the previous
+release, service assets, configuration, and queue checkpoints. The one-time
+migration from a legacy in-place installation cannot add drain support to its
+already-running process, so an interrupted active item may be retried once.
+The installer leaves that legacy source and environment untouched rather than
+risk deleting custom state or output paths stored beneath them; the service
+uses only the release selected by `current` after migration.
+The previous web assets are retained in the staged release long enough for an
+already-open Studio tab to load its hashed bundle; the process instance change
+then makes the tab reload.
+The rollback snapshot and transaction phase are flushed before cutover; if the
+installer or host is interrupted, its next invocation restores that snapshot
+before attempting another deployment.
 
 The installer is also the service launcher, so deployment, readiness handling,
 and runtime paths stay in one versioned file. Its privileged preflight retries
@@ -1631,19 +1657,22 @@ It preserves a configured API port and changes an explicit finite
 `reconcile-interval = 0` to 300 seconds so the deployed
 source watcher remains persistent.
 
-Deployment stops the old service and checkpoints both source and submitted-job
-SQLite queues before replacing code. While the new service is undergoing its health
-check, `POST /v1/jobs` returns HTTP 503 so rollback cannot discard a newly
-accepted schema-5 request. A failed health check restores both queues together
-with the previous code and configuration before restarting the old service.
-Installation sets ownership only on installed files and required directories;
-it does not recursively traverse the output library, thumbnail cache, or venv.
+Deployment validates an inactive release before stopping the old service.
+During release-to-release upgrades, the drain phase lets the worker finish and
+commit its active render without claiming new source, theme, or submitted
+work. During drain and new-process startup, every mutating API request returns
+HTTP 503 so rollback cannot discard a newly accepted job, recipe update, or
+other state change. The active-release symlink changes atomically; a failed
+health check selects the previous release and restores both queue checkpoints
+before restarting it. Installation sets ownership only on installed files and
+required directories; it does not recursively traverse the output library,
+thumbnail cache, legacy runtime, or release environments.
 
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /` | Serve the bundled local Krea2 Studio interface |
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
-| `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
+| `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
 | `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
@@ -1681,6 +1710,10 @@ it does not recursively traverse the output library, thumbnail cache, or venv.
 | `GET /v1/labels/batch?size=64` | Random unlabelled images to review; `size` defaults to 64 and accepts 1–256. `include_labelled=true` draws from the whole catalog and returns each image's existing `verdict` |
 | `GET /v1/labels` | Every stored label plus per-verdict counts |
 | `POST /v1/labels` | Store a batch of `{"path":…,"verdict":…}` records and capture stable 1024px WebP training thumbnails; verdicts are `defect`, `clean`, or `skip` |
+
+The status instance ID changes on every service start. Studio watches it through
+the event stream and fallback status polling, then reloads itself after a
+deployment so an older tab cannot keep stale models, recipes, or API behavior.
 
 ```bash
 curl http://127.0.0.1:8787/health
@@ -1930,10 +1963,12 @@ Color-transfer failures and output errors are also fatal rather than producing
 a success-shaped fallback.
 
 Console logging defaults to `INFO` and is available through `journalctl` under
-systemd. Set `log-level = "DEBUG"` for diagnostics or configure
+systemd. The first service stop signal finishes the active render, persists
+its completion, and exits without claiming another item; a second signal
+forces interruption. Set `log-level = "DEBUG"` for diagnostics or configure
 `log-file = "/data/krea2/logs/krea2pipe.log"` for an additional rotating log
-(10 MiB per file, five backups). A clean interruption exits with status 130
-without marking the active prompt complete.
+(10 MiB per file, five backups). A forced or non-service interruption exits
+with status 130 without marking the active prompt complete.
 
 ---
 

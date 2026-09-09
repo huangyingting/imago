@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -41,6 +42,12 @@ from .comparisons import (
     comparison_summary,
     plan_comparison,
     preview_comparison,
+)
+from .deployment import (
+    DEPLOYMENT_JOURNAL_ENV,
+    DEPLOYMENT_MARKER_ENV,
+    deployment_marker_phase as _deployment_marker_phase,
+    deployment_transaction_active,
 )
 from .output_paths import (
     COMPARISON_OUTPUT_DIRECTORY,
@@ -140,7 +147,6 @@ MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 MAX_EVENT_STREAMS = 8
 EVENT_HEARTBEAT_SECONDS = 15.0
 EVENT_RETRY_MS = 3_000
-DEPLOYMENT_MARKER_ENV = "KREA2PIPE_DEPLOY_MARKER"
 
 
 def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
@@ -307,28 +313,14 @@ class _ThumbnailBudget:
                 self._condition.notify_all()
 
 
-def _deployment_active(marker: Path | None) -> bool:
-    if marker is None:
-        return False
-    try:
-        raw_pid = marker.read_text(encoding="ascii").strip()
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    try:
-        pid = int(raw_pid)
-    except ValueError:
-        return True
-    if pid <= 0:
-        return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+def _deployment_active(
+    marker: Path | None,
+    journal: Path | None = None,
+) -> bool:
+    return (
+        _deployment_marker_phase(marker) is not None
+        or deployment_transaction_active(journal)
+    )
 
 
 @dataclass(frozen=True)
@@ -1548,6 +1540,7 @@ class RuntimeStatus:
 
     def __init__(self, mode: str):
         self._lock = threading.Lock()
+        self._instance_id = secrets.token_hex(12)
         self._started_at = time.time()
         self._mode = mode
         self._ready = False
@@ -1658,6 +1651,7 @@ class RuntimeStatus:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
+                "instance_id": self._instance_id,
                 "mode": self._mode,
                 "state": self._state,
                 "ready": self._ready,
@@ -1787,6 +1781,12 @@ class HttpApiServer:
         self.deployment_marker = (
             Path(configured_marker).expanduser()
             if configured_marker
+            else None
+        )
+        configured_journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+        self.deployment_journal = (
+            Path(configured_journal).expanduser()
+            if configured_journal
             else None
         )
         self._server: ThreadingHTTPServer | None = None
@@ -2215,6 +2215,7 @@ class HttpApiServer:
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
         deployment_marker = self.deployment_marker
+        deployment_journal = self.deployment_journal
         image_describer = self.image_describer
         identity_references = self.identity_references
         description_gate = self._description_gate
@@ -3280,6 +3281,16 @@ class HttpApiServer:
                 )
 
             def do_DELETE(self) -> None:
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "updates are paused during deployment",
+                    )
+                    return
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 if (
@@ -3437,6 +3448,16 @@ class HttpApiServer:
                     )
 
             def do_POST(self) -> None:
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "updates are paused during deployment",
+                    )
+                    return
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 if (
@@ -3484,21 +3505,6 @@ class HttpApiServer:
                     or is_comparison_preview
                 ):
                     self._method_not_allowed()
-                    return
-                if (
-                    (
-                        is_jobs
-                        or is_comparisons
-                        or is_description
-                        or is_identity_reference
-                    )
-                    and _deployment_active(deployment_marker)
-                ):
-                    self._error(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "service_unavailable",
-                        "GPU requests are paused during deployment",
-                    )
                     return
                 if target.query:
                     self._error(
@@ -3872,6 +3878,16 @@ class HttpApiServer:
                 )
 
             def do_PUT(self) -> None:
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "updates are paused during deployment",
+                    )
+                    return
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 if (
@@ -4061,7 +4077,10 @@ class HttpApiServer:
                         "this endpoint does not accept query parameters",
                     )
                     return
-                if _deployment_active(deployment_marker):
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
                     self._error(
                         HTTPStatus.SERVICE_UNAVAILABLE,
                         "service_unavailable",

@@ -3003,6 +3003,100 @@ def test_http_api_ignores_stale_deployment_marker(tmp_path):
         assert jobs.counts()["queued"] == 1
 
 
+@pytest.mark.parametrize("phase", ["drain", "starting"])
+def test_http_api_treats_live_phased_deployment_markers_as_active(
+    tmp_path,
+    phase,
+):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"{phase} {os.getpid()}")
+
+    assert http_api._deployment_active(marker)
+
+
+@pytest.mark.parametrize("phase", ["drain", "starting"])
+def test_http_api_ignores_dead_phased_deployment_markers(tmp_path, phase):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"{phase} 999999999")
+
+    assert not http_api._deployment_active(marker)
+
+
+def test_http_api_fails_closed_for_an_out_of_range_deployment_pid(tmp_path):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"starting {2**63}")
+
+    assert http_api._deployment_active(marker)
+
+
+def test_http_api_blocks_any_uncommitted_deployment_transaction(tmp_path):
+    journal = tmp_path / "transaction"
+    journal.write_text(f"transaction-active {os.getpid()}")
+
+    assert http_api._deployment_active(None, journal)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "data"),
+    [
+        ("POST", "/v1/recipes", b"{}"),
+        ("PUT", "/v1/defaults", b"{}"),
+        ("DELETE", "/v1/jobs", None),
+    ],
+)
+def test_http_api_blocks_all_mutations_during_deployment(
+    tmp_path,
+    method,
+    path,
+    data,
+):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    marker = tmp_path / "deploying"
+    marker.write_text(f"starting {os.getpid()}")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+            marker,
+        ) as server,
+    ):
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}",
+            path,
+            method=method,
+            data=data,
+            headers=(
+                {"Content-Type": "application/json"}
+                if data is not None
+                else None
+            ),
+        )
+
+    assert code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert json.loads(body)["error"]["code"] == "service_unavailable"
+
+
+@pytest.mark.parametrize(
+    "contents",
+    ["", "drain", "starting", "unknown 123", "drain nope", "-1"],
+)
+def test_http_api_fails_closed_for_malformed_deployment_markers(
+    tmp_path,
+    contents,
+):
+    marker = tmp_path / "deploying"
+    marker.write_text(contents)
+
+    assert http_api._deployment_active(marker)
+
+
 def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")

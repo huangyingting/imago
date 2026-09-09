@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from io import BytesIO
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -806,6 +807,41 @@ def test_submitted_job_worker_applies_persisted_render_config(
     )
     assert cfg.output_dir == str(tmp_path / "jobs")
     assert cfg.subdir == "client-a"
+
+
+def test_submitted_worker_finishes_active_job_before_shutdown(tmp_path, monkeypatch):
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+    stop_event = threading.Event()
+    rendered: list[str] = []
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        first = queue.submit("first prompt")
+        second = queue.submit("second prompt")
+
+        def render(cfg, _runtime=None):
+            rendered.append(cfg.prompt)
+            stop_event.set()
+            return SimpleNamespace(paths=["completed.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+
+        assert cli._render_next_submitted(
+            base,
+            queue,
+            stop_event=stop_event,
+        )
+        assert queue.get(first.job_id).state == "succeeded"
+        assert queue.get(second.job_id).state == "queued"
+        assert not cli._render_next_submitted(
+            base,
+            queue,
+            stop_event=stop_event,
+        )
+
+    assert rendered == ["first prompt"]
 
 
 def test_submitted_job_wakes_source_waiter(tmp_path):

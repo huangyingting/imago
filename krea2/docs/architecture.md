@@ -391,10 +391,13 @@ The supplied installer targets a Debian/Ubuntu systemd host:
 
 ```text
 /data/krea2/
-  .venv/                 locked runtime environment
   bin/uv                 application-local package manager
-  src/krea2pipe/         deployed source
-    web/                  prebuilt Krea2 Studio static bundle
+  current -> releases/release-a|release-b
+  releases/
+    release-a|release-b/
+      .venv/             locked runtime environment
+      src/krea2pipe/     deployed source
+        web/             prebuilt Krea2 Studio static bundle
   krea2pipe.toml         preserved installation config
   state/                 queue and API state, including comparison plans
   prompts/               default source root
@@ -412,10 +415,17 @@ UVM, and a successful PyTorch CUDA initialization. The service runs as
 `azadmin`, has read-only model access, writable application/cache paths, and a
 single systemd restart policy.
 
-The installer preserves existing config and output, installs from `uv.lock`,
-validates effective config, starts the service, and waits for HTTP health. A
-failed deployment restores the previous source, package environment,
-configuration, submitted-job queue, driver, and unit.
+The installer preserves shared config, state, cache, prompts, and outputs. It
+builds the inactive release at its final path from `uv.lock`, validates the
+effective config, drains the old worker, atomically changes `current`, starts
+the service, and waits for HTTP health. A failed deployment selects the
+previous release and restores its configuration, submitted-job queue, driver,
+and unit. The lock therefore upgrades PyTorch and every other dependency as
+one reviewed release rather than mutating the active environment in place. A
+fsynced transaction journal preserves rollback intent across an interrupted
+installer or host; the next invocation restores the recorded snapshot before
+staging another release. A migrated legacy source/environment remains
+untouched but inactive because custom operational paths may live beneath it.
 
 ## External dependencies
 

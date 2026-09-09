@@ -46,6 +46,8 @@
     zsh_syntax_highlighting_version: c4d95591843d49838b7ad30081e7aba3135a6703
     comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
     comfyui_path: /data/ComfyUI
+    comfyui_restart_marker_path: >-
+      {{ raid_mount_point }}/.comfyui-provisioning-restart-required
 
   pre_tasks:
     - name: Wait for SSH after Azure provisioning
@@ -157,6 +159,19 @@
         - services
 
   handlers:
+    - name: Restart ComfyUI
+      ansible.builtin.systemd_service:
+        name: comfy.service
+        enabled: true
+        daemon_reload: true
+        state: restarted
+      notify: Clear ComfyUI restart request
+
+    - name: Clear ComfyUI restart request
+      ansible.builtin.file:
+        path: "{{ comfyui_restart_marker_path }}"
+        state: absent
+
     - name: Refresh initramfs
       ansible.builtin.command:
         argv:

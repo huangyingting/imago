@@ -574,6 +574,16 @@ def _render_mapping(
     return "\n".join(lines) + "\n"
 
 
+def _backup_config(file: Path) -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = file.with_name(f"{file.name}.bak.{stamp}")
+    shutil.copy2(file, backup)
+    with backup.open("rb") as handle:
+        os.fsync(handle.fileno())
+    fsync_directory(file.parent)
+    return backup
+
+
 def prune_recipe_generation_settings(
     path: str | os.PathLike[str],
     valid: dict[str, str],
@@ -602,11 +612,18 @@ def prune_recipe_generation_settings(
     raw["default-recipe-id"] = default_recipe_id
     rendered = _render_mapping(raw, overrides or None)
     mode = file.stat().st_mode
+    backup: Path | None = None
+
+    def backup_current(_temporary: Path) -> None:
+        nonlocal backup
+        backup = _backup_config(file)
+
     atomic_write_text(
         file,
         rendered,
         mode=mode,
         validate=lambda temporary: load_config(str(temporary), valid),
+        before_replace=backup_current,
     )
     return (
         *removed,
@@ -723,13 +740,8 @@ def apply_pipeline_profile(
     mode = file.stat().st_mode
 
     def backup_current(_temporary: Path) -> None:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         nonlocal backup
-        backup = file.with_name(f"{file.name}.bak.{stamp}")
-        shutil.copy2(file, backup)
-        with backup.open("rb") as handle:
-            os.fsync(handle.fileno())
-        fsync_directory(file.parent)
+        backup = _backup_config(file)
 
     backup: Path | None = None
     atomic_write_text(
