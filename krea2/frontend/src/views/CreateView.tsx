@@ -100,19 +100,13 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "无法加载{surface}配置：{error}",
   "Could not load recipes": "无法加载配方",
   "Recipe saved": "配方已保存",
-  "{name} is ready to reuse.": "{name} 已可复用。",
   "Recipe updated": "配方已更新",
-  "{name} now matches the canvas.": "{name} 现已与当前画布设置一致。",
   "Could not update recipe": "无法更新配方",
   "Recipe deleted": "配方已删除",
-  "{name} was removed.": "已移除 {name}。",
   "Could not delete recipe": "无法删除配方",
   "Default recipe changed": "默认配方已更改",
-  "{name} will be used for new jobs and source renders.":
-    "新任务和来源渲染将使用 {name}。",
   "Could not change default recipe": "无法更改默认配方",
   "Queued for generation": "已加入生成队列",
-  "You will be notified the moment it is ready.": "生成完成后会立即通知你。",
   "Could not queue that prompt": "无法将该提示词加入队列",
   "The local service is unreachable. Prompts cannot be queued right now.":
     "无法连接本地服务，目前不能提交生成任务。",
@@ -1715,9 +1709,6 @@ function CreateViewComponent({
       onNotify({
         tone: "success",
         title: c("Recipe saved"),
-        description: c("{name} is ready to reuse.", {
-          name: response.recipe.name,
-        }),
       });
     } catch (error) {
       setRecipeError(errorMessage(error));
@@ -1792,9 +1783,6 @@ function CreateViewComponent({
       onNotify({
         tone: "success",
         title: c("Recipe updated"),
-        description: c("{name} now matches the canvas.", {
-          name: response.recipe.name,
-        }),
       });
       return true;
     } catch (error) {
@@ -1892,9 +1880,6 @@ function CreateViewComponent({
       onNotify({
         tone: "success",
         title: c("Recipe deleted"),
-        description: c("{name} was removed.", {
-          name: deletedRecipe.name,
-        }),
       });
     } catch (error) {
       onNotify({
@@ -1913,7 +1898,6 @@ function CreateViewComponent({
     }
     setRecipeBusy(true);
     try {
-      const selectedName = recipeDisplayName(selectedRecipe);
       const response = await api.setDefaultRecipe(selectedRecipe.id);
       setDefaults(response);
       setOptions(response.options);
@@ -1925,9 +1909,6 @@ function CreateViewComponent({
       onNotify({
         tone: "success",
         title: c("Default recipe changed"),
-        description: c("{name} will be used for new jobs and source renders.", {
-          name: selectedName,
-        }),
       });
     } catch (error) {
       onNotify({
@@ -1962,7 +1943,6 @@ function CreateViewComponent({
         key: `job:${response.job.id}`,
         tone: "success",
         title: c("Queued for generation"),
-        description: c("You will be notified the moment it is ready."),
       });
       onAccepted(response.job);
     } catch (error) {

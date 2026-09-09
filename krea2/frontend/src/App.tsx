@@ -37,14 +37,6 @@ import {
 
 const FALLBACK_POLL_MS = 5_000;
 
-function jobLabel(job: Job): string {
-  const prompt = job.request.prompt.trim();
-  if (!prompt) {
-    return job.id.slice(0, 8);
-  }
-  return prompt.length > 72 ? `${prompt.slice(0, 71)}…` : prompt;
-}
-
 function comparisonRunId(job: Job): string | null {
   const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
   return /^comparisons\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
@@ -272,7 +264,6 @@ export default function App() {
         return;
       }
       setAcceptedJobs((current) => rememberJob(current, job));
-      const label = jobLabel(job);
       const runId = comparisonRunId(job);
       if (runId) {
         refreshComparisonNotification(runId);
@@ -285,7 +276,6 @@ export default function App() {
           priority: 1,
           tone: "progress",
           title: t("Generating"),
-          description: label,
         });
         return;
       }
@@ -296,7 +286,6 @@ export default function App() {
           priority: 2,
           tone: "success",
           title: t("Image ready"),
-          description: label,
           action: {
             // The render itself is what the reader wants to see, so the
             // notification opens it rather than dropping them in the grid.
@@ -312,7 +301,7 @@ export default function App() {
           priority: 2,
           tone: "error",
           title: t("Generation failed"),
-          description: job.error ?? label,
+          description: job.error ?? undefined,
         });
       }
     },

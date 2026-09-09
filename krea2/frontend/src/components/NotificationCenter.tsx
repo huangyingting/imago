@@ -75,10 +75,19 @@ function NotificationCenterComponent({
               />
             </span>
             <div className="notification__body">
-              <p className="notification__title">{notice.title}</p>
-              {notice.description && (
-                <p className="notification__description">{notice.description}</p>
-              )}
+              <p className="notification__message">
+                <span className="notification__title">{notice.title}</span>
+                {notice.description && (
+                  <>
+                    <span className="notification__separator" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="notification__description">
+                      {notice.description}
+                    </span>
+                  </>
+                )}
+              </p>
               {notice.action && (
                 <button
                   type="button"

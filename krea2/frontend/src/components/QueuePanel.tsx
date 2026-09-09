@@ -113,14 +113,6 @@ const STATE_ICONS = {
   failed: CircleAlert,
 } as const;
 
-function jobSummary(job: Job): string {
-  const prompt = job.request.prompt.trim();
-  if (!prompt) {
-    return job.id.slice(0, 8);
-  }
-  return prompt.length > 72 ? `${prompt.slice(0, 71)}…` : prompt;
-}
-
 function runtime(job: Job, locale: string): string | null {
   if (!job.started_at || !job.finished_at) {
     return null;
@@ -530,7 +522,6 @@ export function QueuePanel({
           key: `job:${job.id}`,
           tone: "info",
           title: t("Job cancelled"),
-          description: jobSummary(job),
         });
       } catch (error) {
         onNotify?.({
@@ -552,8 +543,7 @@ export function QueuePanel({
       if (!submission) {
         onNotify?.({
           tone: "error",
-          title: t("Could not retry the job"),
-          description: t("This job's request can no longer be resubmitted."),
+          title: t("Job can no longer be retried"),
         });
         return;
       }
@@ -564,7 +554,6 @@ export function QueuePanel({
         onNotify?.({
           tone: "success",
           title: t("Job resubmitted"),
-          description: jobSummary(job),
         });
       } catch (error) {
         onNotify?.({
@@ -586,8 +575,7 @@ export function QueuePanel({
       if (!remix) {
         onNotify?.({
           tone: "error",
-          title: t("Could not reuse the prompt"),
-          description: t("This job has no prompt the composer can load."),
+          title: t("No reusable prompt"),
         });
         return;
       }
@@ -612,7 +600,6 @@ export function QueuePanel({
                 { count: response.cleared.toLocaleString(locale) },
               )
             : t("The queue was already empty"),
-        description: t("Work already running was left to finish."),
       });
     } catch (error) {
       onNotify?.({

@@ -78,10 +78,13 @@ describe("shared theme styles", () => {
       styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1],
     ).not.toMatch(/\bright:/);
     expect(styles).toMatch(
-      /\.notification\s*\{[^}]*border-radius:\s*999px;[^}]*animation:\s*notification-expand/s,
+      /\.notification\s*\{[^}]*border-radius:\s*999px;[^}]*animation:\s*notification-pop/s,
     );
     expect(styles).toMatch(
-      /@keyframes notification-expand\s*\{\s*from\s*\{[^}]*clip-path:[^}]*--notification-dot-size/s,
+      /\.notification__message\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/s,
+    );
+    expect(styles).toMatch(
+      /@keyframes notification-pop\s*\{\s*0%\s*\{[^}]*translate3d\(0,\s*16px,\s*0\)[^}]*scale\(0\.78\)[\s\S]*?52%\s*\{[^}]*translate3d\(0,\s*-5px,\s*0\)[^}]*scale\(1\.04\)/,
     );
     expect(styles).toMatch(
       /@keyframes notification-collapse\s*\{[\s\S]*?--notification-dot-size/,

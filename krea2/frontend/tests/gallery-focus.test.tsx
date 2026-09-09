@@ -82,6 +82,23 @@ describe("NotificationCenter", () => {
     harness.unmount();
   });
 
+  it("keeps the title and description in one message line", () => {
+    const harness = render(
+      <NotificationCenter
+        notifications={[notice(null)]}
+        onDismiss={() => {}}
+      />,
+    );
+
+    const message = harness.container.querySelector(".notification__message");
+    expect(message?.querySelectorAll("p")).toHaveLength(0);
+    expect(message?.textContent).toContain("Image ready");
+    expect(message?.textContent).toContain("a quiet harbour at dawn");
+    expect(message?.querySelector(".notification__title")).not.toBeNull();
+    expect(message?.querySelector(".notification__description")).not.toBeNull();
+    harness.unmount();
+  });
+
   it("acts on a click anywhere on an actionable message", async () => {
     const onSelect = vi.fn();
     const onDismiss = vi.fn();

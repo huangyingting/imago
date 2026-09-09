@@ -855,9 +855,7 @@ function GalleryViewComponent({
           title: missing
             ? t("Image no longer available")
             : t("Could not open image"),
-          description: missing
-            ? t("The generated file is no longer in local storage.")
-            : errorMessage(cause, locale),
+          description: missing ? undefined : errorMessage(cause, locale),
         });
         onFocusHandled?.(focus.token);
       });
