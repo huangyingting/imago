@@ -257,14 +257,14 @@ describe("ImageDetailDrawer", () => {
     const host = document.createElement("div");
     host.innerHTML = html;
     const head = host.querySelector(".image-detail__head");
-    const sections = host.querySelectorAll<HTMLDetailsElement>(
+    const sections = host.querySelectorAll<HTMLElement>(
       ".image-detail__section",
     );
     expect(sections).toHaveLength(3);
     expect(sections[0]?.classList).toContain("image-information");
-    expect(sections[0]?.open).toBe(true);
-    expect(sections[1]?.open).toBe(false);
-    expect(sections[2]?.open).toBe(false);
+    expect(sections[0]?.classList).toContain("is-open");
+    expect(sections[1]?.classList).not.toContain("is-open");
+    expect(sections[2]?.classList).not.toContain("is-open");
     expect(head?.querySelector(".image-detail__path")).toBeNull();
     expect(head?.contains(host.querySelector(".image-detail__tools"))).toBe(true);
     expect(

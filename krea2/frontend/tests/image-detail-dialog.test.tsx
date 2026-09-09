@@ -138,16 +138,16 @@ describe("Image detail dialog", () => {
     expect(
       overlay().querySelectorAll('[aria-label="Describe this image"]'),
     ).toHaveLength(1);
-    const promptPanel = overlay().querySelector<HTMLDetailsElement>(
+    const promptPanel = overlay().querySelector<HTMLElement>(
       ".prompt-panel",
     );
-    const informationPanel = overlay().querySelector<HTMLDetailsElement>(
+    const informationPanel = overlay().querySelector<HTMLElement>(
       ".image-information",
     );
     const generationInfo = overlay().querySelector<HTMLElement>(
       ".image-information__group",
     );
-    const rawPanel = overlay().querySelector<HTMLDetailsElement>(
+    const rawPanel = overlay().querySelector<HTMLElement>(
       ".raw-metadata",
     );
     expect(generationInfo).not.toBeNull();
@@ -161,9 +161,9 @@ describe("Image detail dialog", () => {
       overlay().querySelectorAll(".image-detail__section-content"),
     ).toHaveLength(3);
     expect(generationInfo?.closest(".image-information")).toBe(informationPanel);
-    expect(informationPanel?.open).toBe(true);
-    expect(promptPanel?.open).toBe(false);
-    expect(rawPanel?.open).toBe(false);
+    expect(informationPanel?.classList).toContain("is-open");
+    expect(promptPanel?.classList).not.toContain("is-open");
+    expect(rawPanel?.classList).not.toContain("is-open");
     expect(
       promptPanel!.compareDocumentPosition(rawPanel!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -172,43 +172,38 @@ describe("Image detail dialog", () => {
       'button[aria-label="Copy"]',
     );
     expect(copyButton?.textContent?.trim()).toBe("");
-    expect(copyButton?.closest("summary")).toBe(
-      promptPanel?.querySelector("summary"),
-    );
+    expect(copyButton?.closest(".prompt-panel__bar")).not.toBeNull();
     expect(
       promptPanel?.querySelectorAll('button[aria-label="Copy"]'),
     ).toHaveLength(1);
     await harness.act(async () => {
-      if (rawPanel) {
-        rawPanel.open = true;
-        rawPanel.dispatchEvent(new Event("toggle"));
-      }
+      rawPanel
+        ?.querySelector<HTMLButtonElement>(".image-detail__section-head")
+        ?.click();
       await Promise.resolve();
     });
-    expect(rawPanel?.open).toBe(true);
-    expect(informationPanel?.open).toBe(false);
-    expect(promptPanel?.open).toBe(false);
+    expect(rawPanel?.classList).toContain("is-open");
+    expect(informationPanel?.classList).not.toContain("is-open");
+    expect(promptPanel?.classList).not.toContain("is-open");
 
     await harness.act(async () => {
-      if (promptPanel) {
-        promptPanel.open = true;
-        promptPanel.dispatchEvent(new Event("toggle"));
-      }
+      promptPanel
+        ?.querySelector<HTMLButtonElement>(".prompt-panel__head")
+        ?.click();
       await Promise.resolve();
     });
-    expect(promptPanel?.open).toBe(true);
-    expect(rawPanel?.open).toBe(false);
+    expect(promptPanel?.classList).toContain("is-open");
+    expect(rawPanel?.classList).not.toContain("is-open");
     await harness.act(async () => {
       copyButton?.click();
       await Promise.resolve();
     });
-    expect(promptPanel?.open).toBe(true);
+    expect(promptPanel?.classList).toContain("is-open");
 
     await harness.act(async () => {
-      if (promptPanel) {
-        promptPanel.open = false;
-        promptPanel.dispatchEvent(new Event("toggle"));
-      }
+      promptPanel
+        ?.querySelector<HTMLButtonElement>(".prompt-panel__head")
+        ?.click();
     });
 
     await harness.act(async () => {
@@ -221,7 +216,7 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
-    expect(promptPanel?.open).toBe(true);
+    expect(promptPanel?.classList).toContain("is-open");
     expect(
       overlay().querySelector<HTMLTextAreaElement>(
         '[aria-label="Described prompt"]',
@@ -315,7 +310,9 @@ describe("Image detail dialog", () => {
     );
     expect(settings).not.toBeNull();
     expect(settings?.closest(".image-information")).not.toBeNull();
-    expect(settings?.closest("details")?.open).toBe(true);
+    expect(settings?.closest(".image-detail__section")?.classList).toContain(
+      "is-open",
+    );
     expect(
       overlay().querySelector(".image-detail__generation"),
     ).toBeNull();
@@ -327,9 +324,9 @@ describe("Image detail dialog", () => {
       ),
     ).toEqual(expect.arrayContaining(["42", "30"]));
     expect(settings?.querySelector(".raw-metadata")).toBeNull();
-    const raw = overlay().querySelector<HTMLDetailsElement>(".raw-metadata");
+    const raw = overlay().querySelector<HTMLElement>(".raw-metadata");
     expect(raw).not.toBeNull();
-    expect(raw?.open).toBe(false);
+    expect(raw?.classList).not.toContain("is-open");
     expect(raw?.parentElement?.classList).toContain("image-detail__scroll");
     harness.unmount();
   });
