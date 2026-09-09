@@ -32,6 +32,9 @@ interface LayoutCandidate extends ComparisonViewerLayout {
 }
 
 const GRID_GAP = 1;
+const SIDE_PANEL_MIN_WIDTH = 340;
+const SIDE_PANEL_MAX_WIDTH = 400;
+const SIDE_PANEL_VIEWPORT_RATIO = 0.25;
 
 function imageRatio(image: ComparisonViewerImage): number {
   return image.width > 0 && image.height > 0
@@ -69,9 +72,9 @@ function candidateForRightInfo(
   height: number,
   columns: number,
   rows: number,
-  minimumInfoWidth: number,
+  sidePanelWidth: number,
 ): LayoutCandidate | null {
-  const maximumStageWidth = width - minimumInfoWidth - GRID_GAP;
+  const maximumStageWidth = width - sidePanelWidth - GRID_GAP;
   const cellHeight =
     (height - GRID_GAP * Math.max(0, rows - 1)) / rows;
   const maximumCellWidth =
@@ -85,13 +88,12 @@ function candidateForRightInfo(
   const cellWidth = maximumCellWidth >= cellHeight * widestRatio
     ? cellHeight * widestRatio
     : maximumCellWidth;
-  const stageWidth =
-    cellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
+  const stageWidth = maximumStageWidth;
   const imageAreas = images.map((image) =>
     fittedArea(image, cellWidth, cellHeight)
   );
   const emptyCells = columns * rows - images.length;
-  const infoArea = Math.max(0, width - stageWidth - GRID_GAP) * height;
+  const infoArea = sidePanelWidth * height;
   const totalImageArea = imageAreas.reduce((sum, area) => sum + area, 0);
   const smallestImageArea = Math.min(...imageAreas);
 
@@ -173,9 +175,9 @@ export function calculateComparisonViewerLayout(
     : [{ id: "empty", width: 1, height: 1 }];
   const safeWidth = Math.max(1, width);
   const safeHeight = Math.max(1, height);
-  const minimumInfoWidth = Math.min(
-    360,
-    Math.max(240, safeWidth * 0.2),
+  const sidePanelWidth = Math.min(
+    SIDE_PANEL_MAX_WIDTH,
+    Math.max(SIDE_PANEL_MIN_WIDTH, safeWidth * SIDE_PANEL_VIEWPORT_RATIO),
   );
   const minimumInfoHeight = Math.min(
     220,
@@ -192,7 +194,7 @@ export function calculateComparisonViewerLayout(
         safeHeight,
         columns,
         rows,
-        minimumInfoWidth,
+        sidePanelWidth,
       ),
       candidateForBottomInfo(
         safeImages,
