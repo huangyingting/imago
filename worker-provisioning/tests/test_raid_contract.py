@@ -611,6 +611,19 @@ class RaidContractTests(unittest.TestCase):
                 "zixuan-golden-magnolia__v1.0.0.safetensors"
             ),
             "loras/independent-characters/bss-mila__v1.0.0.safetensors",
+            "loras/independent-characters/vivian-shanghai-noir__v1.0.0.safetensors",
+            (
+                "loras/independent-characters/"
+                "xiao-xi-hangzhou-morning__v1.0.0.safetensors"
+            ),
+            "loras/independent-characters/yanxi-chinese-glamour__v1.0.0.safetensors",
+            "loras/independent-characters/linglan-dragon-grace__v1.0.0.safetensors",
+            (
+                "loras/independent-characters/"
+                "ricks-versatile-beauty__v2.0.0.safetensors"
+            ),
+            "loras/independent-characters/nari__v1.0.0.safetensors",
+            "loras/independent-characters/jungnago__v1.0.0.safetensors",
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
@@ -624,8 +637,15 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3207721?fileId=3089269", MODEL_MANIFEST)
         self.assertIn("models/3204122?fileId=3085557", MODEL_MANIFEST)
         self.assertIn("models/3087625?fileId=2967472", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 15)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 15)
+        self.assertIn("models/3197938?fileId=3079007", MODEL_MANIFEST)
+        self.assertIn("models/3277742?fileId=3161824", MODEL_MANIFEST)
+        self.assertIn("models/3249019?fileId=3131921", MODEL_MANIFEST)
+        self.assertIn("models/3269507?fileId=3153289", MODEL_MANIFEST)
+        self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
+        self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
+        self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 22)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 22)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -640,6 +660,13 @@ class RaidContractTests(unittest.TestCase):
             "nana-ming-zhu",
             "zixuan-golden-magnolia",
             "bss-mila",
+            "vivian-shanghai-noir",
+            "xiao-xi-hangzhou-morning",
+            "yanxi-chinese-glamour",
+            "linglan-dragon-grace",
+            "ricks-versatile-beauty",
+            "nari",
+            "jungnago",
         }
 
         self.assertEqual(collection["id"], "independent-characters")
@@ -668,6 +695,21 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Non-commercial use only", mila["guidance"])
         self.assertIn("credit is required", mila["guidance"])
         self.assertIn("derivatives are not allowed", mila["guidance"])
+        nari = next(item for item in metadata["items"] if item["id"] == "nari")
+        self.assertIn("Civitai rental use only", nari["guidance"])
+        self.assertIn("forbids derivatives", nari["guidance"])
+        sensitive = {
+            item["id"]
+            for item in collection["items"]
+            if item.get("sensitive")
+        }
+        self.assertEqual(
+            sensitive,
+            {
+                "xiao-xi-hangzhou-morning",
+                "yanxi-chinese-glamour",
+            },
+        )
         self.assertIn("comfyui_lora_catalog_files is sequence", MODEL_TASKS)
         self.assertIn(
             "Install verified LoRA catalog files",

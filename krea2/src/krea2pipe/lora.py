@@ -1,9 +1,11 @@
 """LoRA and LoKR loading for compute-dtype, FP8, and INT8 inference weights.
 
-Krea 2 LoRAs use diffusers-style keys
-(``diffusion_model.<module>.lora_A/lora_B.weight``). Their on-disk floating
-dtype is retained when the target device supports it. Without an ``alpha``
-tensor, the update is::
+Krea 2 LoRAs use either native keys
+(``diffusion_model.<module>.lora_A/lora_B.weight``) or the official diffusers
+module names (``transformer.<module>.lora_A/lora_B.weight``). Both layouts are
+normalized to the local DiT before application. Their on-disk floating dtype
+is retained when the target device supports it. Without an ``alpha`` tensor,
+the update is::
 
     W += strength * (B @ A)
 
@@ -30,10 +32,38 @@ _MATMUL_DTYPES = {
     torch.float32,
     torch.float64,
 }
+_DIFFUSERS_EXACT_TARGETS = {
+    "transformer.img_in": "first",
+    "transformer.final_layer.linear": "last.linear",
+    "transformer.time_embed.linear_1": "tmlp.0",
+    "transformer.time_embed.linear_2": "tmlp.2",
+    "transformer.time_mod_proj": "tproj.1",
+    "transformer.txt_in.linear_1": "txtmlp.1",
+    "transformer.txt_in.linear_2": "txtmlp.3",
+}
 
 
 def load_lora_file(path: str) -> dict[str, torch.Tensor]:
     return load_file(path, device="cpu")
+
+
+def _normalize_target(base: str, key_prefix: str) -> str:
+    if base.startswith(key_prefix):
+        return base[len(key_prefix):]
+    exact = _DIFFUSERS_EXACT_TARGETS.get(base)
+    if exact is not None:
+        return exact
+    if not base.startswith("transformer."):
+        return base
+    normalized = base.removeprefix("transformer.")
+    normalized = normalized.replace("transformer_blocks.", "blocks.")
+    normalized = normalized.replace("text_fusion.", "txtfusion.")
+    normalized = normalized.replace(".attn.to_gate", ".attn.gate")
+    normalized = normalized.replace(".attn.to_k", ".attn.wk")
+    normalized = normalized.replace(".attn.to_out.0", ".attn.wo")
+    normalized = normalized.replace(".attn.to_q", ".attn.wq")
+    normalized = normalized.replace(".attn.to_v", ".attn.wv")
+    return normalized.replace(".ff.", ".mlp.")
 
 
 def _merge_dtype(
@@ -81,9 +111,10 @@ def apply_lora(
                              (".lokr_w1", "W1"), (".lokr_w2", "W2"),
                              (".alpha", "alpha")):
             if key.endswith(suffix):
-                base = key[: -len(suffix)]
-                if base.startswith(key_prefix):
-                    base = base[len(key_prefix):]
+                base = _normalize_target(
+                    key[: -len(suffix)],
+                    key_prefix,
+                )
                 pairs.setdefault(base, {})[slot] = value
                 break
 

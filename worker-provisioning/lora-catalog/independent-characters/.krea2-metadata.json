@@ -66,6 +66,147 @@
           "guidance": "使用强度 1.0。仅限非商业使用，必须署名，禁止衍生。"
         }
       }
+    },
+    {
+      "id": "vivian-shanghai-noir",
+      "trigger_words": [
+        "Vivi"
+      ],
+      "guidance": "Use strength 1.0. The local ten-scenario probe found strong identity consistency with a pronounced youthful luxury-editorial style.",
+      "source": {
+        "url": "https://civitai.com/models/2833771?modelVersionId=3197938",
+        "sha256": "ee4c94eec58273c08cf34993c75b6f2b2b4efefe5836b7548793bbbf0436b8e6",
+        "original_filename": "Krea_2_Vivian.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Vivian：上海夜色",
+          "description": "Vivian 的中式奢华时尚角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0；十场景测试显示身份一致性较强，并带有明显的年轻奢华时尚风格。"
+        }
+      }
+    },
+    {
+      "id": "xiao-xi-hangzhou-morning",
+      "trigger_words": [
+        "chinese female"
+      ],
+      "guidance": "Use strength 1.0. The local probe found strong identity consistency but frequent revealing or nude clothing overrides; treat this adapter as sensitive.",
+      "source": {
+        "url": "https://civitai.com/models/2898961?modelVersionId=3277742",
+        "sha256": "8c9bb5b1891c8b8730d800051992fb3b01a76525f7d291e5d3592478dff4d642",
+        "original_filename": "Krea_2_Xiao Xi_epoch_10.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "小熙：杭州晨光",
+          "description": "小熙的中式柔美角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0；本地测试显示身份一致性较强，但会频繁覆盖服装并产生暴露或裸体内容，因此按敏感适配器处理。"
+        }
+      }
+    },
+    {
+      "id": "yanxi-chinese-glamour",
+      "trigger_words": [
+        "Yanxi"
+      ],
+      "guidance": "Use strength 1.0. The local probe found a strong identity and an aggressive lingerie or nudity bias; treat this adapter as sensitive.",
+      "source": {
+        "url": "https://civitai.com/models/2875250?modelVersionId=3249019",
+        "sha256": "b319574f6d4660bcebb1692587afe7c0d9ce179c8b08d37a4905ee20532e6bea",
+        "original_filename": "Krea_2_Yanxi.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Yanxi：中国魅力",
+          "description": "Yanxi 的中式高魅力角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0；本地测试显示身份表现较强，同时具有明显的内衣或裸体倾向，因此按敏感适配器处理。"
+        }
+      }
+    },
+    {
+      "id": "linglan-dragon-grace",
+      "trigger_words": [
+        "asian woman"
+      ],
+      "guidance": "Use strength 1.0. The local probe found a stable identity with a clear athletic-glamour and revealing-clothing bias.",
+      "source": {
+        "url": "https://civitai.com/models/2891833?modelVersionId=3269507",
+        "sha256": "361caecc50bed1aafe28fda60459b90be35f8cd23dfbf581aee4a527552b5f15",
+        "original_filename": "Krea_2_LingLan_epoch_14.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "LingLan：龙韵",
+          "description": "LingLan 的中式运动魅力角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0；本地测试显示身份稳定，并带有明显的运动魅力和偏暴露服装倾向。"
+        }
+      }
+    },
+    {
+      "id": "ricks-versatile-beauty",
+      "trigger_words": [],
+      "guidance": "Use strength 1.0 with no trigger. The local probe rendered successfully but produced a repeated doll-like face rather than the advertised face diversity.",
+      "source": {
+        "url": "https://civitai.com/models/2898592?modelVersionId=3287460",
+        "sha256": "8675b20719364fc96180dcfe1ed9cda624b4f4058d6179fbac6365206ac3dd8a",
+        "original_filename": "RICKGIRL2_c1-st8000.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "瑞克的百变美女 v2",
+          "description": "面向多样面孔训练的美女与身材风格适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0，无需触发词；本地测试可正常生成，但面孔较为固定且偏玩偶感，没有复现作者宣称的多面孔效果。"
+        }
+      }
+    },
+    {
+      "id": "nari",
+      "trigger_words": [
+        "nari"
+      ],
+      "guidance": "Use strength 1.0. The local probe found very strong identity locking with a polished doll-like style. Upstream permits Civitai rental use only, forbids derivatives, and asks that the file not be redistributed without consent.",
+      "source": {
+        "url": "https://civitai.com/models/2662271?modelVersionId=3205596",
+        "sha256": "3589bd4d8f41c0247693a542eacf773aa741c66e8939755fb95c938aba3dd5a1",
+        "original_filename": "Nari-k2-v1.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Nari",
+          "description": "韩国女 DJ Nari 的风格化角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0；本地测试显示身份锁定很强，并带有精致玩偶风格。上游仅允许 Civitai 租用，禁止衍生，并要求未经同意不得转载模型文件。"
+        }
+      }
+    },
+    {
+      "id": "jungnago",
+      "trigger_words": [],
+      "guidance": "Use strength 1.0 with no trigger. The local probe found a clean, natural identity with strong clothing and full-body prompt adherence.",
+      "source": {
+        "url": "https://civitai.com/models/2755076?modelVersionId=3099949",
+        "sha256": "045caf0936b9cb66f30e46f0cba685d4ae7862914aec5e88984971cd6188f4d6",
+        "original_filename": "jungnago_v1_krea.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Jungnago v1",
+          "description": "自然清新的年轻成年亚洲女性角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用强度 1.0，无需触发词；本地测试显示身份自然稳定，服装和全身构图遵循度较高。"
+        }
+      }
     }
   ],
   "translations": {

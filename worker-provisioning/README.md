@@ -250,10 +250,10 @@ The playbook also installs:
   4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
   image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
   and FP16 VAE files in `SEEDVR2`. Atmospheric Photography is installed under
-  `loras/styles`; Nana: Ming Zhu, Zixuan: Golden Magnolia, and BSS Mila are
+  `loras/styles`; ten probe-verified independent character adapters are
   installed with their versioned collection sidecars under
-  `loras/independent-characters`. Together they require 92,857,371,804 bytes
-  (about 86.5 GiB), excluding temporary and application files. The SeedVR2
+  `loras/independent-characters`. Together they require 94,577,845,668 bytes
+  (about 88.1 GiB), excluding temporary and application files. The SeedVR2
   files are ready for the current `ComfyUI-SeedVR2_VideoUpscaler` checkout.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
@@ -270,7 +270,7 @@ Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`. Existing final
 files are revalidated and retained until a verified replacement is ready, and
-secrets are suppressed from Ansible output. Five assets require Civitai
+secrets are suppressed from Ansible output. Twelve assets require Civitai
 authentication; the ten other assets are public downloads pinned to
 source revisions.
 
