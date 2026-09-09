@@ -109,7 +109,7 @@ interface MetadataSummary {
   negativeApplied: boolean;
   negativeDetail: string;
   renderedSize: string | null;
-  rows: Array<{ label: string; value: string }>;
+  rows: Array<{ label: string; value: string; wide?: boolean }>;
 }
 
 function numberValue(value: unknown): number | null {
@@ -191,7 +191,11 @@ function summarizeMetadata(
       { label: t("CFG"), value: displayValue(base?.cfg, locale, t) },
       { label: t("Sampler"), value: displayValue(base?.sampler, locale, t) },
       { label: t("Scheduler"), value: displayValue(base?.scheduler, locale, t) },
-      { label: t("Model"), value: displayValue(models?.diffusion, locale, t) },
+      {
+        label: t("Model"),
+        value: displayValue(models?.diffusion, locale, t),
+        wide: true,
+      },
       { label: t("Stage"), value: displayValue(imageData?.stage, locale, t) },
     ],
   };
@@ -262,6 +266,14 @@ export function ImageDetailDrawer({
   const hasDescription =
     describing || description !== null || descriptionError !== null;
   const activePromptTab: PromptTab = hasDescription ? promptTab : "recorded";
+  const promptCopyValue =
+    activePromptTab === "described"
+      ? !describing && !descriptionError && description?.trim()
+        ? description
+        : null
+      : !metadataLoading
+        ? summary.positivePrompt
+        : null;
 
   useEffect(() => {
     setConfirmingDelete(false);
@@ -702,78 +714,112 @@ export function ImageDetailDrawer({
                 />
               </summary>
               <div className="image-detail__section-content image-information__content">
-                <div className="image-detail__headline">
-                  <h2 id="image-detail-title">
+                <div className="image-information__identity">
+                  <div className="image-detail__headline">
+                    <h2 id="image-detail-title">
+                      <Tooltip
+                        label={t("{path} · click to copy", { path: image.path })}
+                        placement="left"
+                      >
+                        <button
+                          type="button"
+                          className="image-detail__path"
+                          onClick={() => copyText(image.path, t("Path"))}
+                        >
+                          {fileName(image.path)}
+                        </button>
+                      </Tooltip>
+                    </h2>
+                  </div>
+                  <div className="image-information__badges">
+                    <span
+                      className={`origin-badge origin-badge--${image.origin}`}
+                    >
+                      {image.origin === "job" ? t("Studio") : t("Source")}
+                    </span>
                     <Tooltip
-                      label={t("{path} · click to copy", { path: image.path })}
+                      label={
+                        fullLoaded
+                          ? t("Showing the original file")
+                          : t("Showing a {width} × {height} WebP preview", {
+                              width: preview.width,
+                              height: preview.height,
+                            })
+                      }
                       placement="left"
                     >
-                      <button
-                        type="button"
-                        className="image-detail__path"
-                        onClick={() => copyText(image.path, t("Path"))}
+                      <span
+                        className={`image-detail__layer ${
+                          fullLoaded ? "is-full" : ""
+                        }`.trim()}
                       >
-                        {fileName(image.path)}
-                      </button>
+                        {fullLoaded ? t("Full") : t("Preview")}
+                      </span>
                     </Tooltip>
-                  </h2>
+                  </div>
                 </div>
 
-                <div className="image-detail__summary">
-                  <span className={`origin-badge origin-badge--${image.origin}`}>
-                    {image.origin === "job" ? t("Studio") : t("Source")}
-                  </span>
-                  <div className="image-detail__facts">
-                    <span>{image.width} × {image.height}</span>
-                    <span>{image.format.toUpperCase()}</span>
-                    <span>{formatBytes(image.size)}</span>
-                    <span>{formatDate(image.modified_at, {}, locale)}</span>
-                    {summary.renderedSize && (
-                      <span>{t("Rendered at")} {summary.renderedSize}</span>
-                    )}
-                    <span
-                      className={`image-detail__generation-inline ${
-                        metadataError ? "is-error" : ""
-                      }`.trim()}
-                      aria-label={t("Generation settings")}
-                    >
-                      {metadataLoading ? (
-                        <span className="skeleton skeleton--line image-detail__facts-loading" />
-                      ) : metadataMissing ? (
-                        <span>{t("No embedded generation data")}</span>
-                      ) : metadataError ? (
-                        <span>{metadataError}</span>
-                      ) : (
-                        summary.rows
-                          .filter((row) => row.value !== "—")
-                          .map((row) => (
-                            <span key={row.label}>
-                              <strong>{row.label}</strong> {row.value}
-                            </span>
-                          ))
-                      )}
-                    </span>
+                <dl
+                  className="image-information__facts"
+                  aria-label={t("Image information")}
+                >
+                  <div className="image-information__fact">
+                    <dt>{t("Dimensions")}</dt>
+                    <dd>{image.width} × {image.height}</dd>
                   </div>
-                  <Tooltip
-                    label={
-                      fullLoaded
-                        ? t("Showing the original file")
-                        : t("Showing a {width} × {height} WebP preview", {
-                            width: preview.width,
-                            height: preview.height,
-                          })
-                    }
-                    placement="left"
-                  >
-                    <span
-                      className={`image-detail__layer ${
-                        fullLoaded ? "is-full" : ""
-                      }`.trim()}
-                    >
-                      {fullLoaded ? t("Full") : t("Preview")}
-                    </span>
-                  </Tooltip>
-                </div>
+                  <div className="image-information__fact">
+                    <dt>{t("Format")}</dt>
+                    <dd>{image.format.toUpperCase()}</dd>
+                  </div>
+                  <div className="image-information__fact">
+                    <dt>{t("File size")}</dt>
+                    <dd>{formatBytes(image.size)}</dd>
+                  </div>
+                  <div className="image-information__fact">
+                    <dt>{t("Modified")}</dt>
+                    <dd>{formatDate(image.modified_at, {}, locale)}</dd>
+                  </div>
+                  {summary.renderedSize && (
+                    <div className="image-information__fact image-information__fact--wide">
+                      <dt>{t("Rendered at")}</dt>
+                      <dd>{summary.renderedSize}</dd>
+                    </div>
+                  )}
+                </dl>
+
+                <section
+                  className={`image-information__group ${
+                    metadataError ? "is-error" : ""
+                  }`.trim()}
+                  aria-label={t("Generation settings")}
+                >
+                  <h3>{t("Generation settings")}</h3>
+                  {metadataLoading ? (
+                    <span className="skeleton skeleton--line image-information__loading" />
+                  ) : metadataMissing ? (
+                    <p className="image-information__status">
+                      {t("No embedded generation data")}
+                    </p>
+                  ) : metadataError ? (
+                    <p className="image-information__status">{metadataError}</p>
+                  ) : (
+                    <dl className="image-information__facts image-information__facts--generation">
+                      {summary.rows
+                        .filter((row) => row.value !== "—")
+                        .map((row) => (
+                          <div
+                            key={row.label}
+                            className={`image-information__fact ${
+                              row.wide ? "image-information__fact--wide" : ""
+                            }`.trim()}
+                          >
+                            <dt>{row.label}</dt>
+                            <dd>{row.value}</dd>
+                          </div>
+                        ))}
+                    </dl>
+                  )}
+                </section>
               </div>
             </details>
 
@@ -789,11 +835,29 @@ export function ImageDetailDrawer({
               <summary className="prompt-panel__head">
                 <MessageSquareText size={15} aria-hidden="true" />
                 <span>{t("Prompt")}</span>
-                <ChevronRight
-                  size={15}
-                  className="prompt-panel__chevron"
-                  aria-hidden="true"
-                />
+                <span className="prompt-panel__head-actions">
+                  {promptCopyValue && (
+                    <Tooltip label={t("Copy")} placement="left">
+                      <button
+                        type="button"
+                        className="icon-button prompt-panel__copy"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          copyText(promptCopyValue, t("Prompt"));
+                        }}
+                        aria-label={t("Copy")}
+                      >
+                        <Copy size={15} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                  )}
+                  <ChevronRight
+                    size={15}
+                    className="prompt-panel__chevron"
+                    aria-hidden="true"
+                  />
+                </span>
               </summary>
               <div className="image-detail__section-content prompt-panel__content">
                 {hasDescription && (
@@ -870,19 +934,6 @@ export function ImageDetailDrawer({
                             {t("Use as prompt")}
                           </button>
                         )}
-                        <Tooltip label={t("Copy")} placement="top">
-                          <button
-                            type="button"
-                            className="icon-button prompt-panel__copy"
-                            onClick={() =>
-                              copyText(description ?? "", t("Prompt"))
-                            }
-                            disabled={!description?.trim()}
-                            aria-label={t("Copy")}
-                          >
-                            <Copy size={16} aria-hidden="true" />
-                          </button>
-                        </Tooltip>
                         <button
                           type="button"
                           className="button button--secondary button--small"
@@ -929,21 +980,6 @@ export function ImageDetailDrawer({
                         </p>
                       </div>
                     )}
-                    <div className="prompt-panel__actions prompt-panel__actions--compact">
-                      <Tooltip label={t("Copy")} placement="top">
-                        <button
-                          type="button"
-                          className="icon-button prompt-panel__copy"
-                          onClick={() =>
-                            copyText(summary.positivePrompt ?? "", t("Prompt"))
-                          }
-                          disabled={!summary.positivePrompt}
-                          aria-label={t("Copy")}
-                        >
-                          <Copy size={16} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
-                    </div>
                   </>
                 )}
               </div>
