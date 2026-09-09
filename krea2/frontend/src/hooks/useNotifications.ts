@@ -30,6 +30,7 @@ export interface NotificationRecord {
   action: NotificationAction | null;
   priority: number;
   createdAt: number;
+  closing: boolean;
 }
 
 export interface NotificationApi {
@@ -43,6 +44,12 @@ const DEFAULT_DURATION: Record<NotificationTone, number> = {
   error: 9_000,
   progress: 8_000,
 };
+export const NOTIFICATION_COLLAPSE_MS = 650;
+
+interface NotificationTimers {
+  collapse: number;
+  dismiss: number;
+}
 
 /**
  * A single timed notification slot. New messages replace the visible message;
@@ -52,7 +59,7 @@ export function useNotifications() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const records = useRef<NotificationRecord[]>([]);
   const nextId = useRef(1);
-  const timers = useRef(new Map<number, number>());
+  const timers = useRef(new Map<number, NotificationTimers>());
   const keyedPhases = useRef(new Map<string, { id: number; priority: number }>());
 
   const commit = useCallback((next: NotificationRecord[]) => {
@@ -62,8 +69,9 @@ export function useNotifications() {
 
   const clearTimer = useCallback((id: number) => {
     const timer = timers.current.get(id);
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
+    if (timer) {
+      window.clearTimeout(timer.collapse);
+      window.clearTimeout(timer.dismiss);
       timers.current.delete(id);
     }
   }, []);
@@ -89,12 +97,22 @@ export function useNotifications() {
       if (duration <= 0) {
         return;
       }
+      const collapseDelay = Math.max(0, duration - NOTIFICATION_COLLAPSE_MS);
       timers.current.set(
         id,
-        window.setTimeout(() => dismiss(id), duration),
+        {
+          collapse: window.setTimeout(() => {
+            commit(
+              records.current.map((item) =>
+                item.id === id ? { ...item, closing: true } : item
+              ),
+            );
+          }, collapseDelay),
+          dismiss: window.setTimeout(() => dismiss(id), duration),
+        },
       );
     },
-    [clearTimer, dismiss],
+    [clearTimer, commit, dismiss],
   );
 
   const notify = useCallback(
@@ -125,6 +143,7 @@ export function useNotifications() {
         action: input.action ?? null,
         priority,
         createdAt: Date.now(),
+        closing: false,
       };
       if (key) {
         keyedPhases.current.set(key, { id, priority });
@@ -139,7 +158,10 @@ export function useNotifications() {
 
   useEffect(
     () => () => {
-      timers.current.forEach((timer) => window.clearTimeout(timer));
+      timers.current.forEach((timer) => {
+        window.clearTimeout(timer.collapse);
+        window.clearTimeout(timer.dismiss);
+      });
       timers.current.clear();
       keyedPhases.current.clear();
     },

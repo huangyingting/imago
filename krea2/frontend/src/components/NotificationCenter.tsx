@@ -5,7 +5,7 @@ import {
   LoaderCircle,
   X,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 
 import type {
   NotificationRecord,
@@ -17,6 +17,10 @@ interface NotificationCenterProps {
   notifications: NotificationRecord[];
   onDismiss: (id: number) => void;
 }
+
+type NotificationStyle = CSSProperties & {
+  "--notification-duration": string;
+};
 
 const ICONS: Record<NotificationTone, typeof Info> = {
   success: CheckCircle2,
@@ -49,13 +53,17 @@ function NotificationCenterComponent({
               onDismiss(notice.id);
             }
           : null;
+        const style: NotificationStyle = {
+          "--notification-duration": `${notice.duration}ms`,
+        };
         return (
           <article
             className={`notification notification--${notice.tone} ${
               act ? "is-actionable" : ""
-            }`}
+            } ${notice.closing ? "is-collapsing" : ""}`}
             key={notice.id}
             role={notice.tone === "error" ? "alert" : "status"}
+            style={style}
             // The whole card is a click target so the message itself acts on
             // the thing it announces; the button below keeps the keyboard path.
             onClick={act ?? undefined}
