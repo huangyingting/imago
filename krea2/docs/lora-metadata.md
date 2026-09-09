@@ -202,15 +202,21 @@ by full SHA-256. Every character has one required name trigger in
 uses 1.0 in showcase images, and warns that values above 2.0 can visibly
 distort faces.
 
-Three independent character adapters from Civitai are also enabled after a
-matched ten-scenario identity probe with Atmospheric photography at 0.5:
-Nana: Ming Zhu (0.85), Zixuan: Golden Magnolia (1.0), and BSS Mila (1.0).
-The probe varies seed, angle, expression, framing, clothing, setting, and light
-while preserving a shared no-character base for each scenario. Metadata records
-each exact source version, full SHA-256, trigger requirements, and probe-tested
-strength. Their `independent-characters` collection and weights are installed
-automatically by worker provisioning. BSS Mila is restricted to non-commercial
-use, requires credit, and does not permit derivatives.
+Ten independent character adapters from Civitai are enabled after matched
+ten-scenario identity probes: Nana: Ming Zhu (0.85), Zixuan: Golden Magnolia
+(1.0), BSS Mila (1.0), Vivian: Shanghai Noir (1.0), Xiao Xi: Hangzhou Morning
+(1.0), Yanxi: Chinese Glamour (1.0), LingLan: Dragon Grace (1.0), Rick's
+Versatile Beauty v2 (1.0), Nari (1.0), and Jungnago v1 (1.0). The probes vary
+seed, angle, expression, framing, clothing, setting, and light while preserving
+a shared no-character base for each scenario. Xiao Xi and Yanxi are marked
+sensitive because the probe found frequent revealing or nude clothing
+overrides. Metadata records each exact source version, full SHA-256, trigger
+requirements, probe guidance, and licensing caveats. Their
+`independent-characters` collection and weights are installed automatically by
+worker provisioning. BSS Mila is restricted to non-commercial use, requires
+credit, and does not permit derivatives. Nari permits only the upstream
+Civitai rental use, forbids derivatives, and requests no redistribution without
+consent.
 
 ### Human controls
 
@@ -256,8 +262,8 @@ existing jobs, recipes, and browser drafts continue to load after the move.
 | Candid beta | `0..9`, default `3` | None published | Behaves partly like Anti-babe and produces a relatively weak candid effect. |
 Each style entry in `styles/.krea2-metadata.json` includes its exact Civitai
 release URL, upstream filename, and verified SHA-256. The complete public
-inventory is 69 characters, 34 controls, and 9 styles: 112 public adapters.
-All 112 public adapters plus the private Identity Edit adapter have complete
+inventory is 76 characters, 34 controls, and 9 styles: 119 public adapters.
+All 119 public adapters plus the private Identity Edit adapter have complete
 targets with matching tensor shapes against
 `moodyKrea2Mix_v50BF16.safetensors`.
 

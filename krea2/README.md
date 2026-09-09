@@ -278,7 +278,9 @@ published. The installed layout uses
 declared by collection and item categories in the sibling manifest rather
 than additional folders. Publisher identity stays in the filename (`girlslike-*`,
 `loraholic-*`) rather than creating another directory layer. Moving a file into
-a public directory does not make its tensor layout compatible.
+a public directory does not make its tensor layout compatible. The runtime
+accepts both native `diffusion_model.*` Krea 2 LoRA keys and the equivalent
+official diffusers/MuseAI `transformer.*` module names.
 
 A collection manifest uses schema 1 to identify the collection as
 `style`, `character`, or `control`, fixes its selection behavior, and gives
