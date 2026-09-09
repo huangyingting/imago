@@ -6209,6 +6209,7 @@ textarea {
 
 .comparison-history__list {
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 3px;
   min-height: 0;

@@ -116,6 +116,12 @@ describe("shared theme styles", () => {
     );
   });
 
+  it("keeps comparison history rows readable inside a scrolling list", () => {
+    expect(styles).toMatch(
+      /\.comparison-history__list\s*\{[^}]*display:\s*grid;[^}]*grid-auto-rows:\s*max-content;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*scrollbar-gutter:\s*stable/s,
+    );
+  });
+
   it("gives each Gallery detail section its own scroll area", () => {
     expect(styles).toMatch(
       /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow:\s*hidden/s,
