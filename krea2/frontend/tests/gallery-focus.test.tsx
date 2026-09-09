@@ -68,6 +68,7 @@ function notice(action: NotificationRecord["action"]): NotificationRecord {
     action,
     priority: 0,
     createdAt: 0,
+    closing: false,
   };
 }
 
@@ -138,6 +139,20 @@ describe("NotificationCenter", () => {
     });
 
     expect(onDismiss).not.toHaveBeenCalled();
+    harness.unmount();
+  });
+
+  it("marks the capsule for its closing animation", () => {
+    const harness = render(
+      <NotificationCenter
+        notifications={[{ ...notice(null), closing: true }]}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(
+      harness.container.querySelector(".notification")?.className,
+    ).toContain("is-collapsing");
     harness.unmount();
   });
 });
