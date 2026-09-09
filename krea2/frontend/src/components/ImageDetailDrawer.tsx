@@ -681,18 +681,16 @@ export function ImageDetailDrawer({
                 </button>
               </Tooltip>
             </div>
-            <Tooltip label={t("Close image detail")} placement="left">
-              <button
-                type="button"
-                className="icon-button icon-button--quiet image-detail__close"
-                onClick={onClose}
-                aria-label={t("Close image detail")}
-                ref={closeRef}
-                disabled={deleting}
-              >
-                <X size={17} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <button
+              type="button"
+              className="icon-button icon-button--quiet image-detail__close"
+              onClick={onClose}
+              aria-label={t("Close image detail")}
+              ref={closeRef}
+              disabled={deleting}
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
           </header>
 
           <div className="image-detail__scroll">

@@ -461,16 +461,14 @@ function LabelPreview({
                 <ExternalLink size={17} aria-hidden="true" />
               </a>
             </Tooltip>
-            <Tooltip label={t("Close image preview")} placement="left">
-              <button
-                type="button"
-                className="icon-button"
-                onClick={onClose}
-                aria-label={t("Close image preview")}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onClose}
+              aria-label={t("Close image preview")}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
           </div>
         </header>
         <div className="labelling-preview__stage">

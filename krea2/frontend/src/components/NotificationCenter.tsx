@@ -12,7 +12,6 @@ import type {
   NotificationTone,
 } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
-import { Tooltip } from "./Tooltip";
 
 interface NotificationCenterProps {
   notifications: NotificationRecord[];
@@ -85,19 +84,17 @@ function NotificationCenterComponent({
                 </button>
               )}
             </div>
-            <Tooltip label={t("Dismiss notification")} placement="left">
-              <button
-                type="button"
-                className="icon-button icon-button--quiet notification__close"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDismiss(notice.id);
-                }}
-                aria-label={t("Dismiss notification")}
-              >
-                <X size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <button
+              type="button"
+              className="icon-button icon-button--quiet notification__close"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDismiss(notice.id);
+              }}
+              aria-label={t("Dismiss notification")}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
             <span className="notification__timer" aria-hidden="true" />
           </article>
         );

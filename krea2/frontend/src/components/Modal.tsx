@@ -6,9 +6,7 @@ import {
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
-
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
-import { Tooltip } from "./Tooltip";
 
 interface ModalProps {
   title: string;
@@ -58,17 +56,15 @@ export function Modal({
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h2 id={titleId}>{title}</h2>
           </div>
-          <Tooltip label={closeLabel} placement="left">
-            <button
-              type="button"
-              className="icon-button"
-              onClick={onClose}
-              disabled={closeDisabled}
-              aria-label={closeLabel}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            disabled={closeDisabled}
+            aria-label={closeLabel}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
         </header>
         <div className="modal__content">{children}</div>
       </section>

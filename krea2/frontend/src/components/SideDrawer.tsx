@@ -3,7 +3,6 @@ import { type ReactNode, useRef } from "react";
 
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { useI18n } from "../i18n";
-import { Tooltip } from "./Tooltip";
 
 interface SideDrawerProps {
   open: boolean;
@@ -54,16 +53,14 @@ export function SideDrawer({
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h2>{title}</h2>
           </div>
-          <Tooltip label={t("Close panel")} placement="left">
-            <button
-              type="button"
-              className="icon-button"
-              onClick={onClose}
-              aria-label={t("Close panel")}
-            >
-              <X size={17} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            aria-label={t("Close panel")}
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
         </header>
         <div className="drawer__body">{children}</div>
       </div>
