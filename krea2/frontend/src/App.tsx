@@ -391,12 +391,6 @@ export default function App() {
           onToggleQueue={() => setQueueOpen((open) => !open)}
         />
       }
-      notification={
-        <NotificationCenter
-          notifications={notifications}
-          onDismiss={dismiss}
-        />
-      }
       overlay={
         <SideDrawer
           open={queueOpen}
@@ -450,6 +444,10 @@ export default function App() {
           onFocusHandled={handleComparisonFocusHandled}
         />
       )}
+      <NotificationCenter
+        notifications={notifications}
+        onDismiss={dismiss}
+      />
     </AppShell>
   );
 }
