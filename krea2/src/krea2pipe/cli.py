@@ -498,6 +498,31 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="normal, multiply, screen, overlay, soft_light, or difference")
 
     g = p.add_argument_group("output")
+    g.add_argument(
+        "--tonal-balance",
+        dest="run_tonal_balance",
+        action="store_true",
+        default=d.run_tonal_balance,
+        help="expand tonal range and correct a conservative global color cast",
+    )
+    g.add_argument(
+        "--tonal-balance-black-percentile",
+        type=float,
+        default=d.tonal_balance_black_percentile,
+        help="per-image perceptual percentile mapped to black (0 to 5)",
+    )
+    g.add_argument(
+        "--tonal-balance-white-percentile",
+        type=float,
+        default=d.tonal_balance_white_percentile,
+        help="per-image perceptual percentile mapped to white (95 to 100)",
+    )
+    g.add_argument(
+        "--tonal-balance-neutral-strength",
+        type=float,
+        default=d.tonal_balance_neutral_strength,
+        help="neutral color-cast correction strength from 0 to 1",
+    )
     g.add_argument("--state-dir", default=d.state_dir,
                    help="persistent queue, progress, and process-lock directory")
     g.add_argument("--output-dir", "-o", default=d.output_dir,
@@ -773,6 +798,10 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         seedvr2=seedvr2,
         blend_factor=blend_factor,
         blend_mode=blend_mode,
+        run_tonal_balance=args.run_tonal_balance,
+        tonal_balance_black_percentile=args.tonal_balance_black_percentile,
+        tonal_balance_white_percentile=args.tonal_balance_white_percentile,
+        tonal_balance_neutral_strength=args.tonal_balance_neutral_strength,
         state_dir=args.state_dir,
         output_dir=args.output_dir,
         job_output_dir=args.job_output_dir,

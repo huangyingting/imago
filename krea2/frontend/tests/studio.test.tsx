@@ -49,6 +49,7 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "er_sde",
     scheduler: "simple",
     anatomy_review: false,
+    tonal_balance: false,
     loras: [],
   },
   output: {

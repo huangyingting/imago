@@ -148,6 +148,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "No negative prompt": "无负向提示词",
   "Review on": "审查已开启",
   "Review off": "审查已关闭",
+  "Tonal balance on": "中性色阶已开启",
+  "Tonal balance off": "中性色阶已关闭",
   "Base only": "仅基础生成",
   Off: "关闭",
   On: "开启",
@@ -267,6 +269,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
     "使用视觉模型检查基础渲染；发现明显人体结构错误时会更换种子重试或中止。",
   "Storage format": "存储格式",
+  "Neutral tonal range": "中性色阶",
+  "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.":
+    "保留图像色彩，同时保守校正整体偏色，并将感知端点映射到深黑与真白。",
   "Pipeline preset": "流程预设",
   "Selects a complete built-in enhancement flow.": "选择一套完整的内置增强流程。",
   "Final image: {width} × {height}": "最终图像：{width} × {height}",
@@ -448,6 +453,7 @@ function formFromDefaults(
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
     anatomyReview: params.anatomy_review,
+    tonalBalance: params.tonal_balance ?? false,
     outputSubdir: defaults.output.subdir,
     outputFormat: defaults.output.format,
     loras: params.loras,
@@ -476,6 +482,7 @@ function formFromRecipe(
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
     anatomyReview: params.anatomy_review,
+    tonalBalance: params.tonal_balance ?? false,
     outputSubdir: recipe.output.subdir,
     outputFormat: recipe.output.format ?? current.outputFormat,
     loras: params.loras,
@@ -515,7 +522,7 @@ const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
     "negativeGuidanceSteps",
   ],
   sampling: ["steps", "sampler", "scheduler", "cfg"],
-  delivery: ["anatomyReview", "outputSubdir", "outputFormat"],
+  delivery: ["anatomyReview", "tonalBalance", "outputSubdir", "outputFormat"],
   upscale: [
     "dimensions",
     "width",
@@ -3250,7 +3257,7 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-delivery"
                 title={c("Delivery & safety")}
-                summary={`${c(values.anatomyReview ? "Review on" : "Review off")} · ${outputFormatLabel}`}
+                summary={`${c(values.anatomyReview ? "Review on" : "Review off")} · ${c(values.tonalBalance ? "Tonal balance on" : "Tonal balance off")} · ${outputFormatLabel}`}
                 open={openSettings.has("delivery")}
                 onToggle={() => toggleSettings("delivery")}
               >
@@ -3282,6 +3289,36 @@ function CreateViewComponent({
                         )}
                       />
                       <span>{c(values.anatomyReview ? "On" : "Off")}</span>
+                    </label>
+                  </Field>
+
+                  <Field
+                    id="tonal-balance"
+                    label={c("Neutral tonal range")}
+                    inline
+                    optional
+                    hint={c(
+                      "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.",
+                    )}
+                    className="field--wide"
+                  >
+                    <label className="field__switch" htmlFor="tonal-balance">
+                      <input
+                        id="tonal-balance"
+                        type="checkbox"
+                        checked={values.tonalBalance}
+                        onChange={(event) =>
+                          setField("tonalBalance", event.target.checked)
+                        }
+                        aria-describedby={controlDescription(
+                          "tonal-balance",
+                          undefined,
+                          c(
+                            "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.",
+                          ),
+                        )}
+                      />
+                      <span>{c(values.tonalBalance ? "On" : "Off")}</span>
                     </label>
                   </Field>
 

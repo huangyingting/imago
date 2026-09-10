@@ -46,6 +46,7 @@ function job(overrides: Partial<Job> = {}): Job {
         sampler: "euler",
         scheduler: "simple",
         anatomy_review: false,
+        tonal_balance: false,
         loras: [],
       },
       output: {

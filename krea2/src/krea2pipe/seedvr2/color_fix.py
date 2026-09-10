@@ -17,6 +17,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from ..color_space import lab_to_rgb, rgb_to_lab
+
 __all__ = [
     "adain_color_fix",
     "wavelet_reconstruction",
@@ -71,58 +73,6 @@ def wavelet_reconstruction(content_feat: Tensor, style_feat: Tensor) -> Tensor:
     for i in range(5):
         style_low = wavelet_blur(style_low, 2 ** i)
     return content_high + style_low
-
-
-# --- CIELAB ----------------------------------------------------------------
-
-_RGB_TO_XYZ = (
-    (0.4124564, 0.3575761, 0.1804375),
-    (0.2126729, 0.7151522, 0.0721750),
-    (0.0193339, 0.1191920, 0.9503041),
-)
-_XYZ_TO_RGB = (
-    (3.2404542, -1.5371385, -0.4985314),
-    (-0.9692660, 1.8760108, 0.0415560),
-    (0.0556434, -0.2040259, 1.0572252),
-)
-_D65 = (0.95047, 1.0, 1.08883)
-_EPS = 6.0 / 29.0
-
-
-def _matmul_channels(x: Tensor, matrix) -> Tensor:
-    m = torch.tensor(matrix, dtype=x.dtype, device=x.device)
-    b, c, h, w = x.shape
-    out = torch.matmul(x.permute(0, 2, 3, 1).reshape(-1, 3), m.T)
-    return out.reshape(b, h, w, 3).permute(0, 3, 1, 2)
-
-
-def rgb_to_lab(rgb: Tensor) -> Tensor:
-    """sRGB in ``[0, 1]`` -> CIELAB (D65)."""
-    linear = torch.where(rgb > 0.04045, ((rgb + 0.055) / 1.055) ** 2.4, rgb / 12.92)
-    xyz = _matmul_channels(linear, _RGB_TO_XYZ)
-    white = torch.tensor(_D65, dtype=xyz.dtype, device=xyz.device)[None, :, None, None]
-    xyz = xyz / white
-    f = torch.where(xyz > _EPS ** 3, xyz.clamp_min(1e-12) ** (1.0 / 3.0),
-                    xyz / (3 * _EPS ** 2) + 4.0 / 29.0)
-    lightness = 116.0 * f[:, 1:2] - 16.0
-    a = 500.0 * (f[:, 0:1] - f[:, 1:2])
-    b = 200.0 * (f[:, 1:2] - f[:, 2:3])
-    return torch.cat([lightness, a, b], dim=1)
-
-
-def lab_to_rgb(lab: Tensor) -> Tensor:
-    """CIELAB (D65) -> sRGB in ``[0, 1]``."""
-    fy = (lab[:, 0:1] + 16.0) / 116.0
-    fx = fy + lab[:, 1:2] / 500.0
-    fz = fy - lab[:, 2:3] / 200.0
-    f = torch.cat([fx, fy, fz], dim=1)
-    xyz = torch.where(f > _EPS, f ** 3, 3 * _EPS ** 2 * (f - 4.0 / 29.0))
-    white = torch.tensor(_D65, dtype=xyz.dtype, device=xyz.device)[None, :, None, None]
-    linear = _matmul_channels(xyz * white, _XYZ_TO_RGB)
-    linear = linear.clamp(0.0, 1.0)
-    return torch.where(linear > 0.0031308,
-                       1.055 * linear.clamp_min(1e-12) ** (1 / 2.4) - 0.055,
-                       12.92 * linear).clamp(0.0, 1.0)
 
 
 def match_histogram(source: Tensor, reference: Tensor) -> Tensor:

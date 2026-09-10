@@ -738,6 +738,24 @@ def test_toml_configures_conditioning_enhancers(tmp_path):
     assert cfg.prompt_adherence_text_scale == 1.25
 
 
+def test_toml_configures_neutral_tonal_balancing(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "tonal-balance = true\n"
+        "tonal-balance-black-percentile = 0.25\n"
+        "tonal-balance-white-percentile = 99.75\n"
+        "tonal-balance-neutral-strength = 0.8\n",
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.run_tonal_balance is True
+    assert cfg.tonal_balance_black_percentile == 0.25
+    assert cfg.tonal_balance_white_percentile == 99.75
+    assert cfg.tonal_balance_neutral_strength == 0.8
+
+
 def test_toml_configures_loopback_http_service(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
@@ -1837,6 +1855,10 @@ def test_canonical_config_exposes_every_optional_stage():
     assert not cfg.run_color_match
     assert cfg.run_seedvr2
     assert cfg.run_blend
+    assert not cfg.run_tonal_balance
+    assert cfg.tonal_balance_black_percentile == 0.5
+    assert cfg.tonal_balance_white_percentile == 99.5
+    assert cfg.tonal_balance_neutral_strength == 1.0
     assert cfg.model_root == "/data/ComfyUI/models"
     assert cfg.seedvr2.model_dir == "/data/ComfyUI/models/SEEDVR2"
     assert cfg.seedvr2.fp8_backend == "auto"

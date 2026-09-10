@@ -349,7 +349,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 4
+        assert restored["schema_version"] == 5
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "balanced",
@@ -380,6 +380,13 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         assert restored["stages"]["tiled_redraw"]["seed"] == 202
         assert restored["stages"]["color_match"]["method"] == "mkl"
         assert restored["stages"]["blend"]["factor"] == 0.3
+        assert restored["stages"]["tonal_balance"] == {
+            "enabled": False,
+            "black_percentile": 0.5,
+            "white_percentile": 99.5,
+            "neutral_strength": 1.0,
+            "color_space": "cielab-d65",
+        }
         assert restored["image"] == {
             "stage": "seedvr2",
             "batch_index": index,

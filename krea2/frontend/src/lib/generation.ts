@@ -74,6 +74,7 @@ export interface GenerationFormValues {
   negativeGuidanceStrength: string;
   negativeGuidanceSteps: string;
   anatomyReview: boolean;
+  tonalBalance: boolean;
   outputSubdir: string;
   outputFormat: OutputFormat;
   loras: LoraSelection[];
@@ -221,6 +222,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   negativeGuidanceStrength: "",
   negativeGuidanceSteps: "",
   anatomyReview: false,
+  tonalBalance: false,
   outputSubdir: "",
   outputFormat: "jpg",
   loras: [],
@@ -407,6 +409,7 @@ export function generationRemixFromMetadata(
     // Experimental anatomy screening must never be re-enabled implicitly by
     // historical metadata.
     anatomyReview: false,
+    tonalBalance: false,
   };
   if (
     typeof prompt?.negative === "string" &&
@@ -460,6 +463,12 @@ export function generationRemixFromMetadata(
   }
 
   const stages = isRecord(data.stages) ? data.stages : null;
+  const tonalBalance = isRecord(stages?.tonal_balance)
+    ? stages.tonal_balance
+    : null;
+  if (typeof tonalBalance?.enabled === "boolean") {
+    values.tonalBalance = tonalBalance.enabled;
+  }
   const profile = isRecord(data.profile) ? data.profile : null;
   const tiled = isRecord(stages?.tiled_redraw)
     ? stages.tiled_redraw
@@ -641,7 +650,13 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     prompt,
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
+    tonalBalance: false,
   };
+  const tonalBalance =
+    requested?.tonal_balance ?? effective?.tonal_balance;
+  if (typeof tonalBalance === "boolean") {
+    values.tonalBalance = tonalBalance;
+  }
   const enhancement = job.request.enhancement ?? job.effective?.enhancement;
   if (enhancement) {
     Object.assign(values, generationFormFromEnhancement(enhancement));
@@ -1373,6 +1388,7 @@ export function validateGenerationForm(
   }
 
   params.anatomy_review = values.anatomyReview;
+  params.tonal_balance = values.tonalBalance;
   if (!values.sampler) errors.sampler = "Select a sampler.";
   else params.sampler = values.sampler;
   if (!values.scheduler) errors.scheduler = "Select a scheduler.";
@@ -1527,6 +1543,7 @@ export function validateGenerationSettings(
         sampler: values.sampler as Sampler,
         scheduler: values.scheduler as Scheduler,
         anatomy_review: values.anatomyReview,
+        tonal_balance: values.tonalBalance,
         loras: params.loras ?? [],
       },
       enhancement: validation.payload.enhancement!,

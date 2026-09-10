@@ -73,6 +73,7 @@ _RECIPE_PARAMETER_KEYS = {
     "sampler": "sampler",
     "scheduler": "scheduler",
     "anatomy_review": "anatomy-review",
+    "tonal_balance": "tonal-balance",
     "loras": "loras",
 }
 _RECIPE_OWNED_CONFIG_KEYS = frozenset(
@@ -174,6 +175,10 @@ _HELP_OVERRIDES = {
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
     "subdir": "Subdirectory below output-dir; supports %hostname; an empty string writes directly to the output root",
     "quality": "JPEG/WebP quality from 1 to 100; PNG ignores this value",
+    "run_tonal_balance": "After every enhancement stage, expand CIELAB lightness and correct a conservative global color cast without removing color",
+    "tonal_balance_black_percentile": "Per-image CIELAB lightness percentile mapped to black, from 0 to 5",
+    "tonal_balance_white_percentile": "Per-image CIELAB lightness percentile mapped to white, from 95 to 100",
+    "tonal_balance_neutral_strength": "Global cast-correction strength from 0 to 1; zero keeps chroma unchanged",
     "save": "Write generated images to disk; source and theme modes require this for resumable completion state",
     "service_mode": "Run the loopback service API alongside persistent source or theme processing; CLI --prompt and --reset-status do not start it",
     "api_host": "Numeric loopback IP address for the HTTP API, normally 127.0.0.1; hostnames and non-loopback bindings are rejected",

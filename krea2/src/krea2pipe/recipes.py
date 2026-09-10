@@ -6,7 +6,7 @@ import json
 import os
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -165,6 +165,9 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
+    if parsed.tonal_balance is None:
+        parsed = replace(parsed, tonal_balance=False)
+        normalized["tonal_balance"] = False
     if preserved_random:
         normalized["seed"] = "random"
         runtime = JobParameters.from_json({**normalized, "seed": "random"})

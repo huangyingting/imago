@@ -186,6 +186,7 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: false,
+    tonal_balance: false,
     loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
   enhancement: ENHANCEMENT,
@@ -1599,6 +1600,7 @@ describe("Composer rail density", () => {
       "Scheduler",
       "CFG",
       "Anatomy review",
+      "Neutral tonal range",
       "Storage format",
       "Pipeline preset",
     ]));
