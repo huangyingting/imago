@@ -19,7 +19,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import tomllib
 
@@ -27,6 +27,25 @@ import tomllib
 FIZGIG_REPOSITORY = "https://github.com/shootthesound/Fizgig.git"
 FIZGIG_REVISION = "f320f2b301904114b4b7ebac8ff3ac068c079f01"
 IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".webp"}
+FIZGIG_IMAGE_EXTENSIONS = IMAGE_EXTENSIONS | {".avif", ".jxl"}
+FIZGIG_EXACT_IMAGE_EXTENSIONS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".bmp",
+    ".PNG",
+    ".JPG",
+    ".JPEG",
+    ".WEBP",
+    ".BMP",
+    ".avif",
+    ".AVIF",
+}
+MANAGED_IMAGE_PATTERN = re.compile(
+    r"^prep-(?:portrait|half-body|full-body)-[0-9a-f]{16}-"
+    r"[0-9a-f]{12}(?:-crop)?\.jpg$"
+)
 MODEL_SPECS = {
     "raw_dit": {
         "filename": "krea2_raw_bf16.safetensors",
@@ -155,6 +174,8 @@ class Config:
     tool_revision: str
     models_directory: Path
     models: dict[str, Path]
+    source_images: Path
+    preparation: dict[str, Any]
     images: Path
     cache: Path
     resolution: tuple[int, int]
@@ -194,6 +215,114 @@ class Config:
         return self.output / f"{self.name}.safetensors"
 
 
+def validate_preparation_settings(
+    preparation: dict[str, Any],
+    *,
+    workspace: Path,
+    minimum_images: int,
+    maximum_images: int,
+) -> str | Path:
+    enabled = boolean(preparation, "enabled", True)
+    preparation["enabled"] = enabled
+    source_directory = preparation.get("source_directory", workspace / "raw")
+    if not isinstance(source_directory, (str, Path)):
+        raise PipelineError("[preparation].source_directory must be a path")
+    if not enabled:
+        return source_directory
+
+    preparation["recursive"] = boolean(preparation, "recursive", True)
+    target_images = integer(preparation, "target_images", 30)
+    if not minimum_images <= target_images <= maximum_images:
+        raise PipelineError(
+            "[preparation].target_images must be within the dataset minimum and maximum"
+        )
+    maximum_source_images = integer(preparation, "maximum_source_images", 500)
+    if maximum_source_images < target_images:
+        raise PipelineError(
+            "[preparation].maximum_source_images cannot be smaller than target_images"
+        )
+    if integer(preparation, "maximum_source_pixels", 64_000_000) < 1_000_000:
+        raise PipelineError(
+            "[preparation].maximum_source_pixels must be at least 1000000"
+        )
+    minimum_edge = integer(preparation, "minimum_edge", 512)
+    maximum_edge = integer(preparation, "maximum_edge", 2048)
+    if minimum_edge < 256 or maximum_edge < minimum_edge:
+        raise PipelineError("[preparation] image edge limits are invalid")
+    if not 1 <= integer(preparation, "jpeg_quality", 95) <= 100:
+        raise PipelineError("[preparation].jpeg_quality must be 1..100")
+    if integer(preparation, "maximum_faces", 1) != 1:
+        raise PipelineError(
+            "[preparation].maximum_faces must be 1 for identity training"
+        )
+    if integer(preparation, "minimum_face_edge", 40) < 16:
+        raise PipelineError("[preparation].minimum_face_edge must be at least 16")
+    if number(preparation, "minimum_blur", 60.0) < 0:
+        raise PipelineError("[preparation].minimum_blur cannot be negative")
+    minimum_luminance = number(preparation, "minimum_luminance", 25.0)
+    maximum_luminance = number(preparation, "maximum_luminance", 235.0)
+    if not 0 <= minimum_luminance < maximum_luminance <= 255:
+        raise PipelineError("[preparation] luminance limits are invalid")
+    maximum_perceptual_distance = integer(
+        preparation,
+        "maximum_perceptual_distance",
+        4,
+    )
+    if not 0 <= maximum_perceptual_distance <= 256:
+        raise PipelineError(
+            "[preparation].maximum_perceptual_distance must be 0..256"
+        )
+    if integer(preparation, "maximum_derived_portraits", 4) < 0:
+        raise PipelineError(
+            "[preparation].maximum_derived_portraits cannot be negative"
+        )
+    if integer(preparation, "minimum_derived_edge", 512) < 256:
+        raise PipelineError("[preparation].minimum_derived_edge must be at least 256")
+    defaults = {
+        "maximum_clipped_fraction": 0.35,
+        "minimum_detection_score": 0.45,
+        "secondary_face_area_ratio": 0.20,
+        "minimum_identity_similarity": 0.30,
+        "portrait_face_fraction": 0.28,
+        "half_body_face_fraction": 0.10,
+        "portrait_share": 0.25,
+        "half_body_share": 0.40,
+        "full_body_share": 0.35,
+        "derived_portrait_face_fraction": 0.32,
+    }
+    for key, default in defaults.items():
+        value = number(preparation, key, default)
+        if not 0 <= value <= 1:
+            raise PipelineError(f"[preparation].{key} must be between 0 and 1")
+    portrait_fraction = number(preparation, "portrait_face_fraction", 0.28)
+    half_body_fraction = number(preparation, "half_body_face_fraction", 0.10)
+    if portrait_fraction <= half_body_fraction:
+        raise PipelineError(
+            "portrait_face_fraction must be greater than half_body_face_fraction"
+        )
+    derived_fraction = number(
+        preparation,
+        "derived_portrait_face_fraction",
+        0.32,
+    )
+    if derived_fraction <= 0 or derived_fraction < portrait_fraction:
+        raise PipelineError(
+            "derived_portrait_face_fraction must be positive and at least "
+            "portrait_face_fraction"
+        )
+    shares = sum(
+        number(preparation, key, default)
+        for key, default in (
+            ("portrait_share", 0.25),
+            ("half_body_share", 0.40),
+            ("full_body_share", 0.35),
+        )
+    )
+    if not math.isclose(shares, 1.0, abs_tol=1e-6):
+        raise PipelineError("[preparation] framing shares must sum to 1")
+    return source_directory
+
+
 def load_config(path: Path) -> Config:
     path = path.expanduser().resolve()
     try:
@@ -208,6 +337,13 @@ def load_config(path: Path) -> Config:
     project = require_table(raw, "project")
     tool = require_table(raw, "tool")
     models_raw = require_table(raw, "models")
+    preparation_value = raw.get("preparation")
+    if preparation_value is None:
+        preparation_raw: dict[str, Any] = {"enabled": False}
+    elif not isinstance(preparation_value, dict):
+        raise PipelineError("[preparation] must be a table")
+    else:
+        preparation_raw = preparation_value
     dataset = require_table(raw, "dataset")
     caption = require_table(raw, "caption")
     training = require_table(raw, "training")
@@ -300,6 +436,13 @@ def load_config(path: Path) -> Config:
         raise PipelineError("[training].target_image_steps must be at least 1")
     if number(training, "learning_rate", 5e-5) <= 0:
         raise PipelineError("[training].learning_rate must be positive")
+    preparation = dict(preparation_raw)
+    source_directory = validate_preparation_settings(
+        preparation,
+        workspace=workspace,
+        minimum_images=minimum_images,
+        maximum_images=maximum_images,
+    )
     boolean(training, "adaptive_learning_rate", True)
     boolean(training, "auto_recaption", False)
     boolean(preview, "enabled", True)
@@ -318,6 +461,11 @@ def load_config(path: Path) -> Config:
         tool_revision=tool_revision,
         models_directory=models_directory,
         models=models,
+        source_images=resolve_path(
+            str(source_directory),
+            relative_to=base,
+        ),
+        preparation=preparation,
         images=resolve_path(
             require_string(dataset, "image_directory", "dataset"),
             relative_to=base,
@@ -372,6 +520,35 @@ models_directory = {toml_string(models)}
 
 [models]
 {model_lines}
+
+[preparation]
+enabled = true
+source_directory = {toml_string(workspace / "raw")}
+recursive = true
+target_images = 30
+maximum_source_images = 500
+maximum_source_pixels = 64000000
+minimum_edge = 512
+maximum_edge = 2048
+jpeg_quality = 95
+minimum_blur = 60.0
+minimum_luminance = 25.0
+maximum_luminance = 235.0
+maximum_clipped_fraction = 0.35
+minimum_detection_score = 0.45
+secondary_face_area_ratio = 0.20
+maximum_faces = 1
+minimum_face_edge = 40
+minimum_identity_similarity = 0.30
+maximum_perceptual_distance = 4
+portrait_face_fraction = 0.28
+half_body_face_fraction = 0.10
+portrait_share = 0.25
+half_body_share = 0.40
+full_body_share = 0.35
+maximum_derived_portraits = 4
+minimum_derived_edge = 512
+derived_portrait_face_fraction = 0.32
 
 [dataset]
 image_directory = {toml_string(workspace / "images")}
@@ -442,6 +619,7 @@ def initialize(name: str, trigger: str, workspace: Path, force: bool) -> Path:
             + ", ".join(str(path) for path in existing)
         )
     for directory in (
+        workspace / "raw",
         workspace / "images",
         workspace / "cache",
         workspace / "output",
@@ -470,16 +648,404 @@ def initialize(name: str, trigger: str, workspace: Path, force: bool) -> Path:
     return config_path
 
 
-def images(config: Config) -> list[Path]:
+def physical_images(config: Config) -> list[Path]:
     if not config.images.is_dir():
         return []
     return sorted(
         (
             path
             for path in config.images.iterdir()
-            if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+            if path.is_file() and path.suffix.lower() in FIZGIG_IMAGE_EXTENSIONS
         ),
         key=lambda path: path.name.lower(),
+    )
+
+
+def load_preparation_report(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def pending_preparation_report(config: Config) -> Path:
+    report = config.generated / "preparation-report.json"
+    return report.with_name(f"{report.stem}.pending{report.suffix}")
+
+
+def managed_image_path(config: Config, value: Any) -> Path | None:
+    if not isinstance(value, (str, Path)):
+        return None
+    path = Path(value).expanduser().resolve()
+    if path.parent != config.images or not MANAGED_IMAGE_PATTERN.fullmatch(path.name):
+        return None
+    return path
+
+
+def report_owned_images(config: Config, report: dict[str, Any] | None) -> set[Path]:
+    if report is None:
+        return set()
+    values: list[Any] = []
+    selected = report.get("selected", [])
+    if isinstance(selected, list):
+        for item in selected:
+            if isinstance(item, dict):
+                values.append(item.get("output"))
+    for key in ("superseded_outputs", "planned_outputs"):
+        extra = report.get(key, [])
+        if isinstance(extra, list):
+            values.extend(extra)
+    return {
+        path
+        for value in values
+        if (path := managed_image_path(config, value)) is not None
+    }
+
+
+def active_prepared_images(config: Config) -> list[Path] | None:
+    if not boolean(config.preparation, "enabled", True):
+        return None
+    report = load_preparation_report(config.generated / "preparation-report.json")
+    if report is None or report.get("status") != "complete":
+        return None
+    selected = report.get("selected")
+    if not isinstance(selected, list):
+        return None
+    paths = [
+        path
+        for item in selected
+        if isinstance(item, dict)
+        and (path := managed_image_path(config, item.get("output"))) is not None
+        and path.is_file()
+    ]
+    return sorted(set(paths), key=lambda path: path.name.lower())
+
+
+def images(config: Config) -> list[Path]:
+    prepared = active_prepared_images(config)
+    if boolean(config.preparation, "enabled", True):
+        return [] if prepared is None else prepared
+    return [
+        path
+        for path in physical_images(config)
+        if path.suffix in FIZGIG_EXACT_IMAGE_EXTENSIONS
+    ]
+
+
+def incompatible_manual_images(config: Config) -> list[Path]:
+    if boolean(config.preparation, "enabled", True):
+        return []
+    return [
+        path
+        for path in physical_images(config)
+        if path.suffix not in FIZGIG_EXACT_IMAGE_EXTENSIONS
+    ]
+
+
+def raw_images(config: Config, source: Path | None = None) -> list[Path]:
+    source = (source or config.source_images).expanduser().resolve()
+    if not source.is_dir():
+        return []
+    recursive = boolean(config.preparation, "recursive", True)
+    iterator = source.rglob("*") if recursive else source.iterdir()
+    maximum = integer(config.preparation, "maximum_source_images", 500)
+    found: list[Path] = []
+    for path in iterator:
+        if (
+            path.is_file()
+            and not path.is_symlink()
+            and path.suffix.lower() in IMAGE_EXTENSIONS
+        ):
+            found.append(path)
+            if len(found) > maximum:
+                raise PipelineError(
+                    f"source contains more than the configured {maximum} images"
+                )
+    return sorted(
+        found,
+        key=lambda path: str(path.relative_to(source)).casefold(),
+    )
+
+
+def preparation_snapshot(
+    config: Config,
+    source: Path,
+) -> tuple[str, list[Path], dict[str, Any]]:
+    found = raw_images(config, source)
+    maximum = integer(config.preparation, "maximum_source_images", 500)
+    if len(found) > maximum:
+        raise PipelineError(
+            f"source contains {len(found)} images; configured maximum is {maximum}"
+        )
+    entries = [
+        {
+            "path": str(path.relative_to(source)),
+            "size": path.stat().st_size,
+            "sha256": sha256(path),
+        }
+        for path in found
+    ]
+    payload = {
+        "schema": 1,
+        "source": str(source),
+        "settings": config.preparation,
+        "dataset_limits": {
+            "minimum": config.minimum_images,
+            "maximum": config.maximum_images,
+        },
+        "files": entries,
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    fingerprint = hashlib.sha256(encoded).hexdigest()
+    manifest = {
+        "schema": 1,
+        "fingerprint": fingerprint,
+        "source": str(source),
+        "files": entries,
+    }
+    return fingerprint, found, manifest
+
+
+def preparation_fingerprint(
+    config: Config,
+    source: Path,
+) -> tuple[str, list[Path]]:
+    fingerprint, found, _ = preparation_snapshot(config, source)
+    return fingerprint, found
+
+
+def preparation_is_current(config: Config, fingerprint: str) -> bool:
+    report_path = config.generated / "preparation-report.json"
+    if pending_preparation_report(config).exists():
+        return False
+    report = load_preparation_report(report_path)
+    if (
+        report is None
+        or report.get("status") != "complete"
+        or report.get("request_fingerprint") != fingerprint
+    ):
+        return False
+    selected = report.get("selected")
+    if not isinstance(selected, list) or len(selected) < config.minimum_images:
+        return False
+    selected_paths = {
+        path
+        for item in selected
+        if isinstance(item, dict)
+        and (path := managed_image_path(config, item.get("output"))) is not None
+    }
+    if len(selected_paths) != len(selected):
+        return False
+    if set(physical_images(config)) != selected_paths:
+        return False
+    contact_sheet = Path(str(report.get("contact_sheet", "")))
+    if (
+        contact_sheet.parent != config.generated
+        or not contact_sheet.is_file()
+        or sha256(contact_sheet) != report.get("contact_sheet_sha256")
+    ):
+        return False
+    contact_alias = Path(str(report.get("contact_sheet_alias", "")))
+    if (
+        contact_alias.parent != config.generated
+        or not contact_alias.is_file()
+        or sha256(contact_alias) != report.get("contact_sheet_sha256")
+    ):
+        return False
+    for item in selected:
+        if not isinstance(item, dict):
+            return False
+        output = managed_image_path(config, item.get("output"))
+        if (
+            output is None
+            or not output.is_file()
+            or sha256(output) != item.get("output_sha256")
+        ):
+            return False
+    return True
+
+
+def preparation_command(
+    config: Config,
+    source: Path,
+    fingerprint: str,
+) -> list[str]:
+    settings = config.preparation
+    helper = Path(__file__).with_name("prepare_dataset.py")
+    command = [
+        str(config.tool_python),
+        str(helper),
+        "--source",
+        str(source),
+        "--output",
+        str(config.images),
+        "--report",
+        str(config.generated / "preparation-report.json"),
+        "--contact-sheet",
+        str(config.generated / "preparation-contact-sheet.jpg"),
+        "--request-fingerprint",
+        fingerprint,
+        "--source-manifest",
+        str(config.generated / "preparation-source-manifest.json"),
+        "--project-name",
+        config.name,
+        "--target-images",
+        str(integer(settings, "target_images", 30)),
+        "--minimum-images",
+        str(config.minimum_images),
+        "--maximum-source-images",
+        str(integer(settings, "maximum_source_images", 500)),
+        "--maximum-source-pixels",
+        str(integer(settings, "maximum_source_pixels", 64_000_000)),
+        "--minimum-edge",
+        str(integer(settings, "minimum_edge", 512)),
+        "--maximum-edge",
+        str(integer(settings, "maximum_edge", 2048)),
+        "--jpeg-quality",
+        str(integer(settings, "jpeg_quality", 95)),
+        "--minimum-blur",
+        str(number(settings, "minimum_blur", 60.0)),
+        "--minimum-luminance",
+        str(number(settings, "minimum_luminance", 25.0)),
+        "--maximum-luminance",
+        str(number(settings, "maximum_luminance", 235.0)),
+        "--maximum-clipped-fraction",
+        str(number(settings, "maximum_clipped_fraction", 0.35)),
+        "--minimum-detection-score",
+        str(number(settings, "minimum_detection_score", 0.45)),
+        "--secondary-face-area-ratio",
+        str(number(settings, "secondary_face_area_ratio", 0.20)),
+        "--maximum-faces",
+        str(integer(settings, "maximum_faces", 1)),
+        "--minimum-face-edge",
+        str(integer(settings, "minimum_face_edge", 40)),
+        "--minimum-identity-similarity",
+        str(number(settings, "minimum_identity_similarity", 0.30)),
+        "--maximum-perceptual-distance",
+        str(integer(settings, "maximum_perceptual_distance", 4)),
+        "--portrait-face-fraction",
+        str(number(settings, "portrait_face_fraction", 0.28)),
+        "--half-body-face-fraction",
+        str(number(settings, "half_body_face_fraction", 0.10)),
+        "--portrait-share",
+        str(number(settings, "portrait_share", 0.25)),
+        "--half-body-share",
+        str(number(settings, "half_body_share", 0.40)),
+        "--full-body-share",
+        str(number(settings, "full_body_share", 0.35)),
+        "--maximum-derived-portraits",
+        str(integer(settings, "maximum_derived_portraits", 4)),
+        "--minimum-derived-edge",
+        str(integer(settings, "minimum_derived_edge", 512)),
+        "--derived-portrait-face-fraction",
+        str(number(settings, "derived_portrait_face_fraction", 0.32)),
+    ]
+    if boolean(settings, "recursive", True):
+        command.append("--recursive")
+    return command
+
+
+def prepare_dataset(
+    config: Config,
+    *,
+    source: Path | None,
+    force: bool,
+    dry_run: bool,
+) -> dict[str, Any] | None:
+    if (
+        source is not None
+        and source.expanduser().resolve() != config.source_images
+    ):
+        raise PipelineError(
+            "--source must match [preparation].source_directory; update the "
+            "configuration for a persistent source change"
+        )
+    source = config.source_images
+    if not boolean(config.preparation, "enabled", True):
+        raise PipelineError("automated preparation is disabled in [preparation]")
+    current_report = load_preparation_report(
+        config.generated / "preparation-report.json"
+    )
+    interrupted_report = load_preparation_report(
+        pending_preparation_report(config)
+    )
+    owned = report_owned_images(config, current_report) | report_owned_images(
+        config,
+        interrupted_report,
+    )
+    unmanaged = [
+        image
+        for image in physical_images(config)
+        if image not in owned
+    ]
+    if unmanaged:
+        sample = ", ".join(path.name for path in unmanaged[:3])
+        raise PipelineError(
+            "automated and manually curated datasets cannot be mixed; "
+            f"move unmanaged files out of {config.images} first ({sample})"
+        )
+    fingerprint, found, source_manifest = preparation_snapshot(config, source)
+    if not found:
+        raise PipelineError(f"no supported raw images found in {source}")
+    if preparation_is_current(config, fingerprint) and not force and not dry_run:
+        print("Prepared dataset is current; CPU analysis is unchanged.")
+        return json.loads(
+            (config.generated / "preparation-report.json").read_text(encoding="utf-8")
+        )
+    if not dry_run:
+        if not config.tool_python.is_file():
+            raise PipelineError("Fizgig environment is missing; run setup first")
+        if git_output(config.tool_root, "rev-parse", "HEAD") != config.tool_revision:
+            raise PipelineError(
+                f"Fizgig checkout is not pinned to {config.tool_revision}"
+            )
+        atomic_json(
+            config.generated / "preparation-source-manifest.json",
+            source_manifest,
+        )
+    command = preparation_command(config, source, fingerprint)
+    run_command(
+        command,
+        cwd=Path(__file__).parent,
+        log_path=None if dry_run else config.workspace / "logs" / "prepare.log",
+        dry_run=dry_run,
+    )
+    if dry_run:
+        return None
+    final_fingerprint, _, _ = preparation_snapshot(config, source)
+    if final_fingerprint != fingerprint:
+        raise PipelineError(
+            "raw sources changed during preparation; rerun before captioning or training"
+        )
+    report_path = config.generated / "preparation-report.json"
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError) as exc:
+        raise PipelineError("dataset preparer did not write a valid report") from exc
+    if report.get("status") != "complete":
+        raise PipelineError(
+            f"dataset preparation failed: {report.get('error', 'unknown error')}"
+        )
+    if not preparation_is_current(config, fingerprint):
+        raise PipelineError(
+            "prepared outputs do not match the completed preparation manifest"
+        )
+    return report
+
+
+def automatic_preparation_required(config: Config) -> bool:
+    if not boolean(config.preparation, "enabled", True):
+        return False
+    if raw_images(config):
+        return True
+    raise PipelineError(
+        f"automated preparation is enabled but {config.source_images} has no raw images"
     )
 
 
@@ -499,6 +1065,12 @@ def dataset_report(config: Config, *, require_captions: bool) -> dict[str, Any]:
     found = images(config)
     errors: list[str] = []
     warnings: list[str] = []
+    incompatible = incompatible_manual_images(config)
+    if incompatible:
+        errors.append(
+            f"{len(incompatible)} manual images use suffixes the pinned Fizgig "
+            f"loader will ignore; first: {incompatible[0].name}"
+        )
     missing: list[str] = []
     trigger_missing: list[str] = []
     trigger_only = 0
@@ -808,6 +1380,31 @@ def verify_lokr(
 
 
 def write_dataset_config(config: Config) -> None:
+    prepared = active_prepared_images(config)
+    if boolean(config.preparation, "enabled", True) and prepared is None:
+        raise PipelineError(
+            "automated preparation is enabled but no complete manifest is active"
+        )
+    if prepared is not None and set(physical_images(config)) != set(prepared):
+        raise PipelineError(
+            "physical image directory does not exactly match the active "
+            "preparation manifest"
+        )
+    if prepared is not None:
+        fingerprint, found = preparation_fingerprint(
+            config,
+            config.source_images,
+        )
+        if not found or not preparation_is_current(config, fingerprint):
+            raise PipelineError(
+                "active preparation manifest does not match the current raw sources"
+            )
+    incompatible = incompatible_manual_images(config)
+    if incompatible:
+        raise PipelineError(
+            f"manual image suffix is not supported exactly by pinned Fizgig: "
+            f"{incompatible[0].name}"
+        )
     text = f"""[general]
 resolution = [{config.resolution[0]}, {config.resolution[1]}]
 caption_extension = ".txt"
@@ -914,6 +1511,7 @@ def run_command(
     cwd: Path,
     log_path: Path | None = None,
     dry_run: bool = False,
+    line_callback: Callable[[str], None] | None = None,
 ) -> bool:
     print("+ " + " ".join(json.dumps(part) if " " in part else part for part in command))
     if dry_run:
@@ -938,8 +1536,22 @@ def run_command(
             for line in process.stdout:
                 print(line, end="")
                 log.write(line)
+                if line_callback is not None:
+                    line_callback(line.rstrip("\r\n"))
                 if "[pause] state saved" in line and "exiting" in line:
                     paused = True
+        except KeyboardInterrupt:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                except ProcessLookupError:
+                    pass
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise
         finally:
             process.stdout.close()
         return_code = process.wait()
@@ -1286,7 +1898,8 @@ def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
     if not config.caption_instruction.is_file():
         raise PipelineError(f"caption instruction is missing: {config.caption_instruction}")
     list_path = config.generated / "caption-images.txt"
-    atomic_write(list_path, "\n".join(str(path) for path in selected) + "\n")
+    if not dry_run:
+        atomic_write(list_path, "\n".join(str(path) for path in selected) + "\n")
     command = [
         str(config.tool_python),
         "src/fizgig/scripts/batch_caption.py",
@@ -1305,13 +1918,52 @@ def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
         "--device",
         "cuda",
     ]
-    run_command(
-        command,
-        cwd=config.tool_root,
-        log_path=config.workspace / "logs" / "caption.log",
-        dry_run=dry_run,
-    )
+    confirmed: set[str] = set()
+    previous_captions = {
+        caption_path(image): (
+            caption_path(image).read_text(encoding="utf-8")
+            if caption_path(image).is_file()
+            else None
+        )
+        for image in selected
+    }
+
+    def caption_progress(line: str) -> None:
+        if line.startswith("OK: "):
+            confirmed.add(line.removeprefix("OK: ").strip())
+
+    def restore_unconfirmed() -> None:
+        for image in selected:
+            if image.name in confirmed:
+                continue
+            sidecar = caption_path(image)
+            previous = previous_captions[sidecar]
+            if previous is None:
+                sidecar.unlink(missing_ok=True)
+            else:
+                atomic_write(sidecar, previous)
+
+    try:
+        run_command(
+            command,
+            cwd=config.tool_root,
+            log_path=config.workspace / "logs" / "caption.log",
+            dry_run=dry_run,
+            line_callback=caption_progress,
+        )
+    except (KeyboardInterrupt, OSError, PipelineError, subprocess.SubprocessError):
+        if not dry_run:
+            restore_unconfirmed()
+        raise
     if not dry_run:
+        expected = {image.name for image in selected}
+        missing_receipts = sorted(expected - confirmed)
+        if missing_receipts:
+            restore_unconfirmed()
+            raise PipelineError(
+                f"caption backend confirmed {len(confirmed)}/{len(expected)} images; "
+                f"first unconfirmed: {missing_receipts[0]}"
+            )
         report = dataset_report(config, require_captions=True)
         assert_valid(
             {
@@ -1602,6 +2254,107 @@ def request_pause(config: Config) -> Path:
     return pause
 
 
+def record_preparation_caption_state(config: Config) -> None:
+    report_path = config.generated / "preparation-report.json"
+    if not report_path.is_file():
+        return
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    selected = report.get("selected", [])
+    selected_images = [
+        Path(str(item["output"]))
+        for item in selected
+        if isinstance(item, dict) and "output" in item
+    ]
+    report["captions"] = {
+        "complete": all(caption_path(image).is_file() for image in selected_images),
+        "present": sum(caption_path(image).is_file() for image in selected_images),
+        "required": len(selected_images),
+    }
+    atomic_json(report_path, report)
+
+
+def run_preparation(
+    config: Config,
+    *,
+    source: Path | None,
+    cpu_only: bool,
+    overwrite_captions: bool,
+    force: bool,
+    allow_busy_gpu: bool,
+    dry_run: bool,
+) -> None:
+    if dry_run:
+        prepare_dataset(
+            config,
+            source=source,
+            force=force,
+            dry_run=True,
+        )
+        if not cpu_only:
+            print("# Generate missing captions after CPU preparation")
+        return
+    with training_lock(config) as lock:
+        write_lock_state(lock, "preparing")
+        report = prepare_dataset(
+            config,
+            source=source,
+            force=force,
+            dry_run=dry_run,
+        )
+        if cpu_only:
+            if report is not None:
+                print(json.dumps(report["summary"], ensure_ascii=False, indent=2))
+            return
+        write_lock_state(lock, "captioning")
+        preflight = validate(
+            config,
+            require_tool=True,
+            require_models=True,
+            require_captions=False,
+            require_free_gpu=not allow_busy_gpu,
+            model_keys=("text_encoder",),
+        )
+        assert_valid(preflight)
+        caption_images(config, overwrite=overwrite_captions, dry_run=False)
+        record_preparation_caption_state(config)
+        assert_valid(
+            validate(
+                config,
+                require_tool=True,
+                require_models=True,
+                require_captions=True,
+                require_free_gpu=not allow_busy_gpu,
+                model_keys=("text_encoder",),
+            )
+        )
+
+
+def run_standalone_caption(
+    config: Config,
+    *,
+    overwrite: bool,
+    dry_run: bool,
+) -> None:
+    def execute() -> None:
+        report = validate(
+            config,
+            require_tool=True,
+            require_models=True,
+            require_captions=False,
+            require_free_gpu=True,
+            model_keys=("text_encoder",),
+        )
+        assert_valid(report)
+        caption_images(config, overwrite=overwrite, dry_run=dry_run)
+
+    if dry_run:
+        execute()
+        return
+    with training_lock(config) as lock:
+        write_lock_state(lock, "captioning")
+        execute()
+
+
 def run_training(
     config: Config,
     *,
@@ -1610,6 +2363,25 @@ def run_training(
     dry_run: bool,
 ) -> None:
     if dry_run:
+        if automatic_preparation_required(config):
+            prepare_dataset(
+                config,
+                source=None,
+                force=False,
+                dry_run=True,
+            )
+            print(
+                json.dumps(
+                    {
+                        "project": config.name,
+                        "status": "training plan deferred until preparation "
+                        "publishes a complete manifest",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return
         write_dataset_config(config)
         print(json.dumps(plan(config), ensure_ascii=False, indent=2))
         return
@@ -1618,6 +2390,14 @@ def run_training(
         if pause_flag.exists():
             pause_flag.unlink()
             print(f"Removed stale pause request: {pause_flag}")
+        if automatic_preparation_required(config):
+            write_lock_state(lock, "preparing")
+            prepare_dataset(
+                config,
+                source=None,
+                force=False,
+                dry_run=False,
+            )
         write_lock_state(lock, "active")
         atomic_write(
             config.generated / "training-config.toml",
@@ -1633,6 +2413,7 @@ def run_training(
         assert_valid(preflight)
         write_dataset_config(config)
         caption_images(config, overwrite=False, dry_run=False)
+        record_preparation_caption_state(config)
         captions = validate(
             config,
             require_tool=True,
@@ -1747,6 +2528,16 @@ def print_status(config: Config) -> None:
     }
     if config.journal.is_file():
         status["pipeline"] = json.loads(config.journal.read_text(encoding="utf-8"))
+    preparation_report = config.generated / "preparation-report.json"
+    if preparation_report.is_file():
+        status["preparation"] = json.loads(
+            preparation_report.read_text(encoding="utf-8")
+        )
+    pending_report = pending_preparation_report(config)
+    if pending_report.is_file():
+        status["preparation_pending"] = json.loads(
+            pending_report.read_text(encoding="utf-8")
+        )
     print(json.dumps(status, ensure_ascii=False, indent=2))
 
 
@@ -1766,6 +2557,7 @@ def parser() -> argparse.ArgumentParser:
         ("setup", "Install the pinned Fizgig backend"),
         ("fetch-models", "Download the Krea 2 training model bundle"),
         ("doctor", "Validate tools, models, dataset, captions, and GPU"),
+        ("prepare", "Prepare raw images and optionally caption the selection"),
         ("caption", "Generate missing Qwen3-VL caption sidecars"),
         ("plan", "Write and print the exact training plan"),
         ("run", "Caption, cache, train, preview, checkpoint, and verify"),
@@ -1776,12 +2568,18 @@ def parser() -> argparse.ArgumentParser:
     ):
         item = sub.add_parser(command, help=help_text)
         item.add_argument("--config", type=Path, required=True)
-        if command in {"setup", "fetch-models", "caption", "run", "all"}:
+        if command in {"setup", "fetch-models", "prepare", "caption", "run", "all"}:
             item.add_argument("--dry-run", action="store_true")
         if command in {"setup", "all"}:
             item.add_argument("--download-models", action="store_true")
         if command == "caption":
             item.add_argument("--overwrite", action="store_true")
+        if command == "prepare":
+            item.add_argument("--source", type=Path)
+            item.add_argument("--cpu-only", action="store_true")
+            item.add_argument("--overwrite-captions", action="store_true")
+            item.add_argument("--force", action="store_true")
+            item.add_argument("--allow-busy-gpu", action="store_true")
         if command in {"run", "all"}:
             item.add_argument("--resume-latest", action="store_true")
             item.add_argument("--allow-busy-gpu", action="store_true")
@@ -1812,17 +2610,22 @@ def main(argv: Iterable[str] | None = None) -> int:
             )
             print(json.dumps(report, ensure_ascii=False, indent=2))
             assert_valid(report)
-        elif args.command == "caption":
-            report = validate(
+        elif args.command == "prepare":
+            run_preparation(
                 config,
-                require_tool=True,
-                require_models=True,
-                require_captions=False,
-                require_free_gpu=True,
-                model_keys=("text_encoder",),
+                source=args.source,
+                cpu_only=args.cpu_only,
+                overwrite_captions=args.overwrite_captions,
+                force=args.force,
+                allow_busy_gpu=args.allow_busy_gpu,
+                dry_run=args.dry_run,
             )
-            assert_valid(report)
-            caption_images(config, overwrite=args.overwrite, dry_run=args.dry_run)
+        elif args.command == "caption":
+            run_standalone_caption(
+                config,
+                overwrite=args.overwrite,
+                dry_run=args.dry_run,
+            )
         elif args.command == "plan":
             print(json.dumps(plan(config), ensure_ascii=False, indent=2))
         elif args.command == "run":
@@ -1864,6 +2667,9 @@ def main(argv: Iterable[str] | None = None) -> int:
     except subprocess.CalledProcessError as exc:
         print(f"error: command exited with {exc.returncode}", file=sys.stderr)
         return exc.returncode or 1
+    except KeyboardInterrupt:
+        print("error: interrupted", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":
