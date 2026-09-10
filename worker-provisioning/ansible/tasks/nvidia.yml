@@ -41,7 +41,9 @@
 
 - name: Install the CUDA driver and toolkit
   ansible.builtin.apt:
-    name: cuda
+    name:
+      - cuda
+      - nvidia-open
     state: present
     update_cache: true
   register: nvidia_cuda_install

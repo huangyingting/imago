@@ -197,8 +197,8 @@ The shared NSG rule set is applied at subnet and NIC scopes:
 | 22/TCP | Not allowed | First-boot bootstrap moves SSH |
 
 The public IP is intentional. Operators should restrict SSH to a trusted `/32`
-or narrow CIDR. The VM01 profile's `0.0.0.0/0` value is a documented exception,
-not a recommended generic setting.
+or narrow CIDR. The VM01, VM03, and VM02 profiles' `0.0.0.0/0` value is a
+documented exception, not a recommended generic setting.
 
 ## Identity boundaries
 

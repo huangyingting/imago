@@ -101,6 +101,18 @@ Before use, review every fixed value, especially:
 Narrow SSH to a trusted CIDR whenever practical. Treat the profile as a named
 exception, not a template for new workers.
 
+## VM02 deployment profile
+
+`infra/deploy-vm02.ps1` supplies fixed VM02 values for a regional, non-zonal
+`Standard_NC40ads_H100_v5` Spot worker in Malaysia West and delegates to the
+generic wrapper. It prompts securely for a Civitai token unless guest or model
+setup is skipped.
+
+Before use, review current H100 Spot quota and capacity, ownership of
+`C:\path\to\worker-key.pub` and `.pem`, and the Internet-wide SSH exception
+(`0.0.0.0/0`). No availability zone or set is selected. ARM validation does not
+reserve capacity, so a validated deployment may still fail at allocation time.
+
 ## Post-deployment verification
 
 A successful script exit is necessary but perform independent checks.
