@@ -1309,10 +1309,15 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
+    expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
     expect(harness.container.querySelector("#tiled-redraw-enabled")).toBeNull();
-    expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#color-match-enabled",
+      )?.checked,
+    ).toBe(true);
     expect(harness.container.querySelector("#seedvr2-enabled")).toBeNull();
     expect(harness.container.querySelector("#settings-blend")).toBeNull();
 
@@ -1344,6 +1349,40 @@ describe("Configuration sections", () => {
     expect(
       harness.container.querySelector("#pipeline-blend-summary")?.textContent,
     ).toBe("Final blend40% conventional detail");
+    harness.unmount();
+  });
+
+  it("shows ColorMatch only for tiled-redraw flows and saves overrides as custom", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+
+    expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Tiled redraw");
+
+    const colorMatch = harness.container.querySelector<HTMLInputElement>(
+      "#color-match-enabled",
+    );
+    expect(colorMatch?.checked).toBe(true);
+    await harness.act(async () => colorMatch?.click());
+    expect(
+      harness.container.querySelector("#pipeline-preset")?.textContent,
+    ).toContain("Custom");
+
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      preset: "custom",
+      tiled_redraw: { enabled: true },
+      color_match: { enabled: false },
+    });
+    expect(submit.mock.calls[0]?.[0]?.enhancement).not.toHaveProperty(
+      "revision",
+    );
+
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "SeedVR2 + Blend");
+    expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
     harness.unmount();
   });
 

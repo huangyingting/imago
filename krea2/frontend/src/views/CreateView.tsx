@@ -274,6 +274,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "保留图像色彩，同时保守校正整体偏色，并将感知端点映射到深黑与真白。",
   "Pipeline preset": "流程预设",
   "Selects a complete built-in enhancement flow.": "选择一套完整的内置增强流程。",
+  "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.":
+    "将分块重绘后的色彩匹配回基础图；未启用分块重绘时此选项不可用。",
   "Final image: {width} × {height}": "最终图像：{width} × {height}",
   "{percent}% conventional detail": "{percent}% 常规细节",
   "Copies a versioned fixed-order enhancement configuration. Editing any stage changes the selection to Custom.":
@@ -1243,6 +1245,17 @@ function CreateViewComponent({
     );
     overridesRef.current = { ...overridesRef.current, ...next };
     setValues(next);
+    setSubmitError(null);
+  };
+
+  const setColorMatchEnabled = (enabled: boolean) => {
+    const updates = {
+      colorMatchEnabled: enabled,
+      enhancementPreset: "custom",
+      enhancementRevision: "",
+    } satisfies Partial<GenerationFormValues>;
+    overridesRef.current = { ...overridesRef.current, ...updates };
+    setValues((current) => ({ ...current, ...updates }));
     setSubmitError(null);
   };
 
@@ -2733,6 +2746,42 @@ function CreateViewComponent({
                       ]}
                     />
                   </Field>
+                  {values.tiledRedrawEnabled && (
+                    <Field
+                      id="color-match-enabled"
+                      label="ColorMatch"
+                      inline
+                      optional
+                      hint={c(
+                        "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.",
+                      )}
+                      className="field--wide"
+                    >
+                      <label
+                        className="field__switch"
+                        htmlFor="color-match-enabled"
+                      >
+                        <input
+                          id="color-match-enabled"
+                          type="checkbox"
+                          checked={values.colorMatchEnabled}
+                          onChange={(event) =>
+                            setColorMatchEnabled(event.target.checked)
+                          }
+                          aria-describedby={controlDescription(
+                            "color-match-enabled",
+                            undefined,
+                            c(
+                              "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.",
+                            ),
+                          )}
+                        />
+                        <span>
+                          {c(values.colorMatchEnabled ? "On" : "Off")}
+                        </span>
+                      </label>
+                    </Field>
+                  )}
                   {finalSize && (
                     <p className="pipeline-summary field--wide">
                       {c("Final image: {width} × {height}", finalSize)}
