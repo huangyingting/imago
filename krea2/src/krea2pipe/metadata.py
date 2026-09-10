@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 4
-READABLE_SCHEMA_VERSIONS = frozenset({2, 3, SCHEMA_VERSION})
+SCHEMA_VERSION = 5
+READABLE_SCHEMA_VERSIONS = frozenset({2, 3, 4, SCHEMA_VERSION})
 PNG_KEY = "krea2pipe"
 
 
@@ -271,6 +271,13 @@ def build_generation_manifest(
                 ),
                 "factor": cfg.blend_factor,
                 "mode": cfg.blend_mode,
+            },
+            "tonal_balance": {
+                "enabled": cfg.run_tonal_balance,
+                "black_percentile": cfg.tonal_balance_black_percentile,
+                "white_percentile": cfg.tonal_balance_white_percentile,
+                "neutral_strength": cfg.tonal_balance_neutral_strength,
+                "color_space": "cielab-d65",
             },
         },
         "output": {

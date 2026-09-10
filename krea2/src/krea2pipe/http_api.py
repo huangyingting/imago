@@ -1960,6 +1960,7 @@ class HttpApiServer:
             "sampler_name",
             "scheduler",
             "anatomy_review",
+            "run_tonal_balance",
             "loras",
             "lora_trigger_buckets",
             "enhancement_preset",

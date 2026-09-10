@@ -510,6 +510,38 @@ expansion took 3.07 s converted versus 3.94 s packed. The packed path still
 reduces load time from 2.61 s to 0.77 s, so it remains useful under VRAM
 pressure even though `auto` selects conversion on an otherwise free A100.
 
+### Neutral tonal range
+
+Enable `tonal-balance = true` or select **Neutral tonal range** under Studio's
+**Delivery & safety** settings to preserve the image's colors while correcting
+a conservative global cast and extending its luminance to deep black and true
+white. The final stage runs after ColorMatch, SeedVR2, and blend. It transforms
+the image to D65 CIELAB, estimates a bounded cast only from near-neutral
+midtones, retains the relative chroma of colored areas, and stretches the 0.5th
+and 99.5th lightness percentiles independently for each image. Chroma tapers
+only at the new endpoints so mapped black and white pixels remain neutral. The
+settings can be tuned for CLI/source processing:
+
+```toml
+tonal-balance = true
+tonal-balance-black-percentile = 0.5
+tonal-balance-white-percentile = 99.5
+tonal-balance-neutral-strength = 1.0
+```
+
+This is intentionally a finishing stage rather than a CoSXL sampler. Standard
+SDXL's restricted brightness range is associated with its non-zero terminal
+SNR training schedule; the corresponding published remedy combines
+zero-terminal-SNR training, v-prediction, final-timestep sampling, and guidance
+rescaling ([Lin et al., WACV 2024](https://arxiv.org/abs/2305.08891)).
+CoSXL is an SDXL-derived checkpoint trained for a cosine-continuous EDM
+v-prediction schedule, and its weights are gated by Stability AI's
+[non-commercial research license](https://huggingface.co/stabilityai/cosxl).
+Krea 2 instead uses its own flow-matching model and resolution-shifted
+integration ([official inference code](https://github.com/krea-ai/krea-2));
+substituting CoSXL's schedule would violate the checkpoint's training contract
+and cannot reproduce CoSXL's dynamic-range behavior.
+
 ### SeedVR2
 
 `src/krea2pipe/seedvr2/` embeds the official
@@ -1626,6 +1658,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `sampler` | `er_sde`, `euler`, `euler_ancestral`, or `heunpp2` |
 | `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
 | `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
+| `tonal_balance` | Boolean enabling color-preserving cast correction and conservative perceptual black/white-point mapping after all enhancement stages |
 
 Setting only `negative_prompt` does not implicitly enable negative guidance.
 When the inherited strength is zero, submit

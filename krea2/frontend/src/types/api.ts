@@ -158,6 +158,7 @@ export interface JobSubmitParams {
   sampler?: Sampler;
   scheduler?: Scheduler;
   anatomy_review?: boolean;
+  tonal_balance?: boolean;
   loras?: LoraSelection[];
 }
 
@@ -208,6 +209,7 @@ export interface EffectiveJob {
     sampler: Sampler;
     scheduler: Scheduler;
     anatomy_review: boolean;
+    tonal_balance: boolean;
     loras: LoraSelection[];
   };
   enhancement?: EnhancementSettings;
@@ -315,6 +317,7 @@ export interface GenerationDefaults {
     sampler: Sampler;
     scheduler: Scheduler;
     anatomy_review: boolean;
+    tonal_balance: boolean;
     loras: LoraSelection[];
   };
   enhancement?: EnhancementSettings;
@@ -340,6 +343,7 @@ export interface RecipeSettings {
     sampler: Sampler;
     scheduler: Scheduler;
     anatomy_review: boolean;
+    tonal_balance: boolean;
     loras: LoraSelection[];
   };
   enhancement: EnhancementSettings;

@@ -187,6 +187,15 @@ subdir = "%hostname"
 extension = "jpg"
 # JPEG/WebP quality from 1 to 100; PNG ignores this value
 quality = 100
+# After every enhancement stage, expand CIELAB lightness and correct a conservative
+# global color cast without removing color
+tonal-balance = false
+# Per-image CIELAB lightness percentile mapped to black, from 0 to 5
+tonal-balance-black-percentile = 0.5
+# Per-image CIELAB lightness percentile mapped to white, from 95 to 100
+tonal-balance-white-percentile = 99.5
+# Global cast-correction strength from 0 to 1; zero keeps chroma unchanged
+tonal-balance-neutral-strength = 1.0
 # Also write the base / tiled redraw / ColorMatch / SeedVR2 stages
 save-intermediates = false
 # Write generated images to disk; source and theme modes require this for resumable

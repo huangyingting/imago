@@ -44,6 +44,29 @@ def test_preflight_accepts_a_complete_minimal_configuration(tmp_path):
     validation.preflight(_minimal_model_root(tmp_path))
 
 
+@pytest.mark.parametrize(
+    ("black", "white", "message"),
+    [
+        (-0.1, 99.5, "black"),
+        (5.1, 99.5, "black"),
+        (0.5, 94.9, "white"),
+        (0.5, 100.1, "white"),
+    ],
+)
+def test_validation_rejects_destructive_tonal_balance_percentiles(
+    tmp_path,
+    black,
+    white,
+    message,
+):
+    cfg = _minimal_model_root(tmp_path)
+    cfg.tonal_balance_black_percentile = black
+    cfg.tonal_balance_white_percentile = white
+
+    with pytest.raises(ValueError, match=message):
+        validation.validate_settings(cfg)
+
+
 def test_preflight_reports_the_missing_model_and_resolved_path(tmp_path):
     cfg = _minimal_model_root(tmp_path)
     (tmp_path / "vae" / "vae.safetensors").unlink()
