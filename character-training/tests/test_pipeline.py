@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -51,7 +52,12 @@ class PipelineTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def add_images(self, count=12):
+    def add_images(self, count=12, *, manual=True):
+        if manual:
+            self.config = replace(
+                self.config,
+                preparation={"enabled": False},
+            )
         for index in range(count):
             image = self.config.images / f"{index:03d}.png"
             image.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes([index]) * 32)
@@ -61,6 +67,7 @@ class PipelineTests(unittest.TestCase):
             )
 
     def test_init_creates_an_isolated_project(self):
+        self.assertTrue(self.config.source_images.is_dir())
         self.assertTrue(self.config.images.is_dir())
         self.assertTrue(self.config.cache.is_dir())
         self.assertEqual(self.config.name, "alice")
@@ -70,6 +77,252 @@ class PipelineTests(unittest.TestCase):
             "photorealistic full-body",
             self.config.prompts_file.read_text(encoding="utf-8"),
         )
+
+    def test_preparation_command_uses_cpu_helper_and_configured_thresholds(self):
+        raw = self.config.source_images / "one.jpg"
+        raw.write_bytes(b"source")
+        fingerprint, found = pipeline.preparation_fingerprint(
+            self.config,
+            self.config.source_images,
+        )
+        command = pipeline.preparation_command(
+            self.config,
+            self.config.source_images,
+            fingerprint,
+        )
+        self.assertEqual(found, [raw])
+        self.assertEqual(command[0], str(self.config.tool_python))
+        self.assertEqual(Path(command[1]).name, "prepare_dataset.py")
+        self.assertEqual(
+            command[command.index("--minimum-identity-similarity") + 1],
+            "0.3",
+        )
+        self.assertIn("--source-manifest", command)
+        self.assertIn("--recursive", command)
+
+    def test_prepare_rejects_a_nonpersistent_source_override(self):
+        alternate = self.root / "alternate-raw"
+        alternate.mkdir()
+        with self.assertRaisesRegex(pipeline.PipelineError, "must match"):
+            pipeline.prepare_dataset(
+                self.config,
+                source=alternate,
+                force=False,
+                dry_run=True,
+            )
+
+    def test_current_preparation_is_a_noop(self):
+        self.config = replace(self.config, minimum_images=1)
+        raw = self.config.source_images / "one.jpg"
+        raw.write_bytes(b"source")
+        output = (
+            self.config.images
+            / "prep-half-body-0000000000000000-000000000000.jpg"
+        )
+        output.write_bytes(b"prepared")
+        contact_sheet = self.config.generated / "preparation-contact-sheet.jpg"
+        contact_sheet.write_bytes(b"contact")
+        fingerprint, _ = pipeline.preparation_fingerprint(
+            self.config,
+            self.config.source_images,
+        )
+        pipeline.atomic_json(
+            self.config.generated / "preparation-report.json",
+            {
+                "status": "complete",
+                "request_fingerprint": fingerprint,
+                "contact_sheet": str(contact_sheet),
+                "contact_sheet_alias": str(contact_sheet),
+                "contact_sheet_sha256": pipeline.sha256(contact_sheet),
+                "selected": [
+                    {
+                        "output": str(output),
+                        "output_sha256": pipeline.sha256(output),
+                    }
+                ],
+            },
+        )
+        with mock.patch.object(pipeline, "run_command") as run:
+            report = pipeline.prepare_dataset(
+                self.config,
+                source=None,
+                force=False,
+                dry_run=False,
+            )
+        run.assert_not_called()
+        self.assertEqual(report["status"], "complete")
+        raw.write_bytes(b"changed source")
+        with self.assertRaisesRegex(pipeline.PipelineError, "current raw sources"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_cpu_only_preparation_does_not_run_gpu_preflight(self):
+        summary = {"selected": 12}
+        with (
+            mock.patch.object(
+                pipeline,
+                "prepare_dataset",
+                return_value={"summary": summary},
+            ) as prepare,
+            mock.patch.object(pipeline, "validate") as validate,
+        ):
+            pipeline.run_preparation(
+                self.config,
+                source=None,
+                cpu_only=True,
+                overwrite_captions=False,
+                force=False,
+                allow_busy_gpu=False,
+                dry_run=False,
+            )
+        prepare.assert_called_once()
+        validate.assert_not_called()
+
+    def test_automated_preparation_rejects_unowned_output_images(self):
+        (self.config.source_images / "one.jpg").write_bytes(b"source")
+        foreign = (
+            self.config.images
+            / "prep-half-body-1111111111111111-222222222222.jpg"
+        )
+        foreign.write_bytes(b"not produced by this pipeline")
+        with self.assertRaisesRegex(pipeline.PipelineError, "cannot be mixed"):
+            pipeline.prepare_dataset(
+                self.config,
+                source=None,
+                force=False,
+                dry_run=True,
+            )
+
+    def test_enabled_preparation_never_falls_back_when_raw_is_empty(self):
+        (self.config.images / "stale.jpg").write_bytes(b"stale")
+        with self.assertRaisesRegex(pipeline.PipelineError, "has no raw images"):
+            pipeline.automatic_preparation_required(self.config)
+
+    def test_dataset_config_rejects_files_outside_active_manifest(self):
+        selected = (
+            self.config.images
+            / "prep-half-body-1111111111111111-222222222222.jpg"
+        )
+        superseded = self.config.images / "foreign.avif"
+        selected.write_bytes(b"selected")
+        superseded.write_bytes(b"superseded")
+        pipeline.atomic_json(
+            self.config.generated / "preparation-report.json",
+            {
+                "status": "complete",
+                "selected": [{"output": str(selected)}],
+            },
+        )
+        with self.assertRaisesRegex(pipeline.PipelineError, "does not exactly match"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_enabled_preparation_without_manifest_never_uses_physical_images(self):
+        self.add_images(manual=False)
+        self.assertEqual(pipeline.images(self.config), [])
+        with self.assertRaisesRegex(pipeline.PipelineError, "no complete manifest"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_caption_overwrite_requires_success_receipts(self):
+        self.config = replace(
+            self.config,
+            preparation={"enabled": False},
+        )
+        self.add_images(1)
+        sidecar = self.config.images / "000.txt"
+        reviewed = sidecar.read_text(encoding="utf-8")
+
+        def failed_caption(*_args, **kwargs):
+            sidecar.write_text("partial replacement", encoding="utf-8")
+            kwargs["line_callback"]("FAIL: 000.png (out of memory)")
+            return False
+
+        with mock.patch.object(
+            pipeline,
+            "run_command",
+            side_effect=failed_caption,
+        ):
+            with self.assertRaisesRegex(pipeline.PipelineError, "confirmed 0/1"):
+                pipeline.caption_images(
+                    self.config,
+                    overwrite=True,
+                    dry_run=False,
+                )
+        self.assertEqual(sidecar.read_text(encoding="utf-8"), reviewed)
+
+        def interrupted_caption(*_args, **_kwargs):
+            sidecar.write_text("interrupted replacement", encoding="utf-8")
+            raise KeyboardInterrupt
+
+        with mock.patch.object(
+            pipeline,
+            "run_command",
+            side_effect=interrupted_caption,
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                pipeline.caption_images(
+                    self.config,
+                    overwrite=True,
+                    dry_run=False,
+                )
+        self.assertEqual(sidecar.read_text(encoding="utf-8"), reviewed)
+
+    def test_manual_dataset_rejects_mixed_case_and_unavailable_jxl_suffixes(self):
+        self.config = replace(
+            self.config,
+            preparation={"enabled": False},
+        )
+        for name in ("portrait.Jpg", "portrait.jxl"):
+            (self.config.images / name).write_bytes(b"image")
+            (self.config.images / Path(name).with_suffix(".txt")).write_text(
+                f"{self.config.trigger}, portrait",
+                encoding="utf-8",
+            )
+        report = pipeline.dataset_report(self.config, require_captions=True)
+        self.assertTrue(
+            any("pinned Fizgig loader will ignore" in error for error in report["errors"])
+        )
+        with self.assertRaisesRegex(pipeline.PipelineError, "not supported exactly"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_disabled_preparation_does_not_constrain_manual_dataset_limits(self):
+        text = self.config_path.read_text(encoding="utf-8")
+        text = text.replace(
+            "[preparation]\nenabled = true",
+            "[preparation]\nenabled = false",
+        ).replace("maximum_images = 80", "maximum_images = 20")
+        self.config_path.write_text(text, encoding="utf-8")
+        config = pipeline.load_config(self.config_path)
+        self.assertFalse(config.preparation["enabled"])
+        self.assertEqual(config.maximum_images, 20)
+
+    def test_legacy_config_without_preparation_remains_manual(self):
+        text = self.config_path.read_text(encoding="utf-8")
+        start = text.index("[preparation]\n")
+        end = text.index("[dataset]\n", start)
+        text = text[:start] + text[end:]
+        text = text.replace("maximum_images = 80", "maximum_images = 20")
+        self.config_path.write_text(text, encoding="utf-8")
+        config = pipeline.load_config(self.config_path)
+        self.assertFalse(config.preparation["enabled"])
+        self.assertFalse(pipeline.automatic_preparation_required(config))
+
+    def test_dry_run_auto_prepares_raw_sources_without_mutating_images(self):
+        raw = self.config.source_images / "one.jpg"
+        raw.write_bytes(b"source")
+        before = list(self.config.images.iterdir())
+        with mock.patch.object(pipeline, "prepare_dataset") as prepare:
+            pipeline.run_training(
+                self.config,
+                resume_latest=False,
+                allow_busy_gpu=False,
+                dry_run=True,
+            )
+        prepare.assert_called_once_with(
+            self.config,
+            source=None,
+            force=False,
+            dry_run=True,
+        )
+        self.assertEqual(list(self.config.images.iterdir()), before)
 
     def test_dataset_report_requires_unique_captioned_images(self):
         self.add_images()

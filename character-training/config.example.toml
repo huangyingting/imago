@@ -20,6 +20,35 @@ turbo_lora = "/data/krea2-training/models/krea2_turbo_lora_rank_64_bf16.safetens
 vae = "/data/krea2-training/models/qwen_image_vae.safetensors"
 text_encoder = "/data/krea2-training/models/qwen3vl_4b_fp8_scaled.safetensors"
 
+[preparation]
+enabled = true
+source_directory = "/data/krea2-training/my-character/raw"
+recursive = true
+target_images = 30
+maximum_source_images = 500
+maximum_source_pixels = 64000000
+minimum_edge = 512
+maximum_edge = 2048
+jpeg_quality = 95
+minimum_blur = 60.0
+minimum_luminance = 25.0
+maximum_luminance = 235.0
+maximum_clipped_fraction = 0.35
+minimum_detection_score = 0.45
+secondary_face_area_ratio = 0.20
+maximum_faces = 1
+minimum_face_edge = 40
+minimum_identity_similarity = 0.30
+maximum_perceptual_distance = 4
+portrait_face_fraction = 0.28
+half_body_face_fraction = 0.10
+portrait_share = 0.25
+half_body_share = 0.40
+full_body_share = 0.35
+maximum_derived_portraits = 4
+minimum_derived_edge = 512
+derived_portrait_face_fraction = 0.32
+
 [dataset]
 image_directory = "/data/krea2-training/my-character/images"
 cache_directory = "/data/krea2-training/my-character/cache"
