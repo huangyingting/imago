@@ -64,6 +64,7 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: false,
+    tonal_balance: false,
     loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
   output: {

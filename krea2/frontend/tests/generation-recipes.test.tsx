@@ -27,6 +27,7 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "er_sde",
     scheduler: "simple",
     anatomy_review: false,
+    tonal_balance: false,
     loras: [],
   },
   output: {
@@ -93,6 +94,7 @@ const RECIPE: Recipe = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: true,
+    tonal_balance: false,
     loras: [{ name: "grain.safetensors", strength: -0.4, triggers: [] }],
   },
   output: { subdir: "campaign/portraits" },

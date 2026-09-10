@@ -75,6 +75,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "sampler",
         "scheduler",
         "anatomy_review",
+        "tonal_balance",
         "loras",
     }
 )
@@ -910,6 +911,7 @@ class JobParameters:
     sampler: str | None = None
     scheduler: str | None = None
     anatomy_review: bool | None = None
+    tonal_balance: bool | None = None
     loras: tuple[JobLora, ...] | None = None
 
     @classmethod
@@ -1016,6 +1018,11 @@ class JobParameters:
             if not isinstance(flag, bool):
                 raise InvalidJobRequest("params.anatomy_review must be a boolean")
             normalized["anatomy_review"] = flag
+        if "tonal_balance" in value:
+            normalized["tonal_balance"] = _boolean(
+                value["tonal_balance"],
+                "params.tonal_balance",
+            )
         if "loras" in value:
             normalized["loras"] = _loras(value["loras"])
         return cls(**normalized)
@@ -1081,6 +1088,8 @@ class JobParameters:
             value = getattr(self, name)
             if value is not None:
                 updates[name] = value
+        if self.tonal_balance is not None:
+            updates["run_tonal_balance"] = self.tonal_balance
         if self.model is not None:
             updates["dit_model_name"] = self.model
         if self.sampler is not None:
@@ -1131,6 +1140,7 @@ class JobParameters:
             "sampler": cfg.sampler_name,
             "scheduler": cfg.scheduler,
             "anatomy_review": cfg.anatomy_review,
+            "tonal_balance": cfg.run_tonal_balance,
             "loras": [
                 {
                     "name": name,
@@ -1410,7 +1420,16 @@ class SubmittedJob:
                     device=base.device,
                 ),
             )
-        return self.parameters.apply(base, self.prompt, self.output_subdir)
+        legacy_base = (
+            replace(base, run_tonal_balance=False)
+            if self.request_schema_version != JOB_REQUEST_SCHEMA_VERSION
+            else base
+        )
+        return self.parameters.apply(
+            legacy_base,
+            self.prompt,
+            self.output_subdir,
+        )
 
 
 @dataclass(frozen=True)

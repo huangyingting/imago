@@ -235,20 +235,24 @@ describe("validateGenerationForm", () => {
     });
   });
 
-  it("always sends the anatomy review switch so it can turn a default off", () => {
+  it("always sends pixel-affecting switches so defaults can be turned off", () => {
     const off = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
       anatomyReview: false,
+      tonalBalance: false,
     });
     const on = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
       anatomyReview: true,
+      tonalBalance: true,
     });
 
     expect(off.payload?.params?.anatomy_review).toBe(false);
+    expect(off.payload?.params?.tonal_balance).toBe(false);
     expect(on.payload?.params?.anatomy_review).toBe(true);
+    expect(on.payload?.params?.tonal_balance).toBe(true);
   });
 
   it("builds the complete supported job payload", () => {
@@ -287,6 +291,7 @@ describe("validateGenerationForm", () => {
         negative_guidance_strength: 0.35,
         negative_guidance_steps: 5,
         anatomy_review: true,
+        tonal_balance: false,
         loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
       },
       enhancement: EXPECTED_ENHANCEMENT,
@@ -533,6 +538,9 @@ describe("generationRemixFromMetadata", () => {
           },
           anatomy_review: { enabled: true },
         },
+        stages: {
+          tonal_balance: { enabled: true },
+        },
       },
       "editorial/result.jpg",
     );
@@ -555,6 +563,7 @@ describe("generationRemixFromMetadata", () => {
         negativeGuidanceStrength: "0.35",
         negativeGuidanceSteps: "5",
         anatomyReview: false,
+        tonalBalance: true,
       },
     });
     expect(
@@ -587,6 +596,7 @@ describe("generationRemixFromMetadata", () => {
     expect(remix?.values).toEqual({
       prompt: "safe prompt",
       anatomyReview: false,
+      tonalBalance: false,
     });
   });
 
@@ -653,6 +663,7 @@ describe("generationRemixFromJob", () => {
         model: "base.safetensors", negative_prompt: "Effective negative text",
         negative_guidance_strength: 0.2, negative_guidance_steps: 5,
         cfg: 1, sampler: "euler", scheduler: "simple", anatomy_review: false,
+        tonal_balance: false,
         loras: [],
       },
       enhancement: EXPECTED_ENHANCEMENT,
@@ -708,6 +719,7 @@ describe("validateGenerationSettings", () => {
         sampler: "er_sde",
         scheduler: "simple",
         anatomy_review: false,
+        tonal_balance: false,
         loras: [],
       },
       enhancement: EXPECTED_ENHANCEMENT,

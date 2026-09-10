@@ -185,6 +185,24 @@ def test_submitted_job_queue_upgrades_v1_payload_schema(tmp_path):
 
     assert restored.prompt == "legacy request"
     assert restored.config_snapshot is None
+    assert (
+        restored.render_config(
+            WorkflowConfig(run_tonal_balance=True)
+        ).run_tonal_balance
+        is False
+    )
+
+
+def test_current_snapshotless_job_inherits_tonal_balance_default(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit("current request")
+
+    assert (
+        submitted.render_config(
+            WorkflowConfig(run_tonal_balance=True)
+        ).run_tonal_balance
+        is True
+    )
 
 
 def test_submitted_job_queue_migrates_legacy_database_name(tmp_path):
@@ -509,6 +527,27 @@ def test_enhancement_preset_is_normalized_and_snapshotted(tmp_path):
     assert render.run_color_match is False
     assert render.run_seedvr2 is False
     assert render.run_blend is False
+
+
+def test_job_can_enable_neutral_tonal_balancing():
+    parameters = JobParameters.from_json({"tonal_balance": True})
+
+    rendered = parameters.apply_recipe(
+        WorkflowConfig(run_tonal_balance=False),
+        "balanced portrait",
+    )
+
+    assert rendered.run_tonal_balance is True
+    assert JobParameters.effective_json(rendered)["tonal_balance"] is True
+    assert parameters.as_json()["tonal_balance"] is True
+
+
+def test_job_rejects_non_boolean_tonal_balance_setting():
+    with pytest.raises(
+        InvalidJobRequest,
+        match="params.tonal_balance must be a boolean",
+    ):
+        JobParameters.from_json({"tonal_balance": 1})
 
 
 def test_schema3_enhancement_preset_remains_loadable_for_queued_jobs():
