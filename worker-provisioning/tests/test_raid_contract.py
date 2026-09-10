@@ -691,8 +691,12 @@ class RaidContractTests(unittest.TestCase):
         )
 
     def test_independent_character_catalog_is_installed_after_weights(self):
-        collection = json.loads(INDEPENDENT_CHARACTER_COLLECTION_PATH.read_text())
-        metadata = json.loads(INDEPENDENT_CHARACTER_METADATA_PATH.read_text())
+        collection = json.loads(
+            INDEPENDENT_CHARACTER_COLLECTION_PATH.read_text(encoding="utf-8")
+        )
+        metadata = json.loads(
+            INDEPENDENT_CHARACTER_METADATA_PATH.read_text(encoding="utf-8")
+        )
         expected_ids = {
             "nana-ming-zhu",
             "zixuan-golden-magnolia",
@@ -779,7 +783,7 @@ class RaidContractTests(unittest.TestCase):
         }
 
         for path in LORA_EVALUATION_PATHS:
-            payload = json.loads(path.read_text())
+            payload = json.loads(path.read_text(encoding="utf-8"))
             directory = path.parent.name
             collection, count = expected[directory]
             self.assertEqual(payload["schema"], 1)
