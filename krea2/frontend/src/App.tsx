@@ -8,11 +8,11 @@ import { StatusBar } from "./components/StatusBar";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
-import {
-  queueRequestedByHash,
-  useViewNavigation,
-} from "./hooks/useViewNavigation";
+import { useStudioDraft } from "./hooks/useStudioDraft";
+import { useViewNavigation } from "./hooks/useViewNavigation";
+import { useI18n } from "./i18n";
 import { api } from "./lib/api";
+import { reconcileRecentJobs, rememberJob } from "./lib/jobs";
 import type {
   GenerationRemix,
   PendingGenerationRemix,
@@ -26,30 +26,55 @@ import type {
 } from "./types/api";
 import { CreateView } from "./views/CreateView";
 import {
+  CompareView,
+  type ComparisonFocus,
+} from "./views/CompareView";
+import {
   GalleryView,
   type GalleryFocus,
   type GalleryUpdate,
 } from "./views/GalleryView";
-import { LabelView } from "./views/LabelView";
 
 const FALLBACK_POLL_MS = 5_000;
 
-function jobLabel(job: Job): string {
-  const prompt = job.request.prompt.trim();
-  if (!prompt) {
-    return job.id.slice(0, 8);
+export function serviceInstanceChanged(
+  previous: ServiceStatus | null,
+  next: ServiceStatus,
+): boolean {
+  if (!previous) {
+    return false;
   }
-  return prompt.length > 72 ? `${prompt.slice(0, 71)}…` : prompt;
+  if (previous.instance_id || next.instance_id) {
+    return previous.instance_id !== next.instance_id;
+  }
+  return next.uptime_seconds + 30 < previous.uptime_seconds;
+}
+
+function comparisonRunId(job: Job): string | null {
+  const subdir = job.request.output?.subdir ?? job.effective?.output.subdir;
+  return /^comparisons\/([0-9a-f]{32})(?:\/|$)/.exec(subdir ?? "")?.[1]
+    ?? null;
 }
 
 export default function App() {
-  const { view, setView } = useViewNavigation();
-  const { notifications, notify, dismiss, pause, resume } = useNotifications();
+  const { t } = useI18n();
+  const { view, setView: navigate } = useViewNavigation();
+  const { notifications, notify, dismiss } = useNotifications();
+  const {
+    draft: studioDraft,
+    saveDraft: saveStudioDraft,
+    flushDraft: flushStudioDraft,
+  } = useStudioDraft(notify);
+  const setView = useCallback((next: Parameters<typeof navigate>[0]) => {
+    flushStudioDraft();
+    navigate(next);
+  }, [flushStudioDraft, navigate]);
   const [acceptedJobs, setAcceptedJobs] = useState<Job[]>([]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
+  const statusRef = useRef<ServiceStatus | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
-  const [queueOpen, setQueueOpen] = useState(queueRequestedByHash);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
     token: 0,
     pending: false,
@@ -58,6 +83,11 @@ export default function App() {
   });
   const [galleryFocus, setGalleryFocus] = useState<GalleryFocus | null>(null);
   const galleryFocusSequence = useRef(0);
+  const [comparisonFocus, setComparisonFocus] =
+    useState<ComparisonFocus | null>(null);
+  const comparisonFocusSequence = useRef(0);
+  const comparisonRefreshInFlight = useRef(new Set<string>());
+  const comparisonRefreshPending = useRef(new Set<string>());
   const [studioRemix, setStudioRemix] =
     useState<PendingGenerationRemix | null>(null);
   const studioRemixSequence = useRef(0);
@@ -79,9 +109,35 @@ export default function App() {
     [setView],
   );
 
-  const handleStatus = useCallback((next: ServiceStatus) => {
-    setStatus(next);
+  const handleOpenComparison = useCallback((runId: string) => {
+    comparisonFocusSequence.current += 1;
+    setComparisonFocus({
+      runId,
+      token: comparisonFocusSequence.current,
+    });
+    setQueueOpen(false);
+    setView("compare");
+  }, [setView]);
+
+  const handleComparisonFocusHandled = useCallback((token: number) => {
+    setComparisonFocus((current) =>
+      current?.token === token ? null : current,
+    );
   }, []);
+
+  const acceptStatus = useCallback((next: ServiceStatus): boolean => {
+    if (serviceInstanceChanged(statusRef.current, next)) {
+      window.location.reload();
+      return false;
+    }
+    statusRef.current = next;
+    setStatus(next);
+    return true;
+  }, []);
+
+  const handleStatus = useCallback((next: ServiceStatus) => {
+    acceptStatus(next);
+  }, [acceptStatus]);
 
   const handleHello = useCallback(
     (
@@ -90,11 +146,14 @@ export default function App() {
       replayComplete: boolean,
       nextCounts?: JobCounts,
     ) => {
-      setStatus(next);
+      if (!acceptStatus(next)) {
+        return;
+      }
       if (nextCounts) {
         setCounts(nextCounts);
       }
       if (resumed && !replayComplete) {
+        setAcceptedJobs([]);
         setJobsVersion((version) => version + 1);
         setGalleryUpdate((current) => ({
           ...current,
@@ -104,7 +163,7 @@ export default function App() {
         }));
       }
     },
-    [],
+    [acceptStatus],
   );
 
   const handleGalleryFocusHandled = useCallback((token: number) => {
@@ -130,7 +189,8 @@ export default function App() {
     (remix: GenerationRemix) => {
       studioRemixSequence.current += 1;
       setStudioRemix({
-        ...remix,
+        source: remix.source,
+        values: remix.values,
         token: studioRemixSequence.current,
       });
       setView("studio");
@@ -152,37 +212,110 @@ export default function App() {
     [handleRemix],
   );
 
+  const refreshComparisonNotification = useCallback((runId: string) => {
+    if (comparisonRefreshInFlight.current.has(runId)) {
+      comparisonRefreshPending.current.add(runId);
+      return;
+    }
+    comparisonRefreshInFlight.current.add(runId);
+    const refresh = async () => {
+      try {
+        const { run } = await api.comparison(runId);
+        const { progress } = run;
+        const terminal = progress.state === "succeeded"
+          || progress.state === "failed";
+        const statePriority = terminal
+          ? 2
+          : progress.state === "running"
+            ? 1
+            : 0;
+        notify({
+          key: `comparison:${runId}`,
+          priority: progress.completed * 4 + statePriority,
+          tone: progress.state === "succeeded"
+            ? "success"
+            : progress.state === "failed"
+              ? "error"
+              : "progress",
+          title: progress.state === "succeeded"
+            ? t("Comparison ready")
+            : progress.state === "failed"
+              ? t("Comparison incomplete")
+              : t("Generating comparison"),
+          description: t("{completed} of {total} prompts rendered", {
+            completed: progress.completed,
+            total: progress.total,
+          }),
+          action: {
+            label: t("Compare"),
+            onSelect: () => handleOpenComparison(runId),
+          },
+        });
+      } catch (error) {
+        console.warn(`Could not refresh comparison ${runId}`, error);
+      } finally {
+        if (comparisonRefreshPending.current.delete(runId)) {
+          void refresh();
+        } else {
+          comparisonRefreshInFlight.current.delete(runId);
+        }
+      }
+    };
+    void refresh();
+  }, [handleOpenComparison, notify, t]);
+
   const handleJobEvent = useCallback(
     (event: JobEvent) => {
-      setJobsVersion((version) => version + 1);
       if (event.counts) {
         setCounts(event.counts);
       }
       const job = event.job;
-      if (!job) {
+      if (event.event === "cleared") {
+        setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
+        setJobsVersion((version) => version + 1);
+        for (const runId of event.comparison_ids ?? []) {
+          refreshComparisonNotification(runId);
+        }
         return;
       }
-      const label = jobLabel(job);
+      if (!job || event.event === "cancelled") {
+        if (job) {
+          setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
+          const runId = comparisonRunId(job);
+          if (runId) {
+            refreshComparisonNotification(runId);
+          }
+        }
+        setJobsVersion((version) => version + 1);
+        return;
+      }
+      setAcceptedJobs((current) => rememberJob(current, job));
+      const runId = comparisonRunId(job);
+      if (runId) {
+        refreshComparisonNotification(runId);
+        return;
+      }
+      const notificationKey = `job:${job.id}`;
       if (event.event === "running") {
         notify({
-          key: `job:${job.id}`,
+          key: notificationKey,
+          priority: 1,
           tone: "progress",
-          title: "Generating",
-          description: label,
+          title: t("Generating"),
         });
         return;
       }
       if (event.event === "succeeded") {
         const output = job.result?.paths?.[0] ?? null;
         notify({
-          key: `job:${job.id}`,
+          key: notificationKey,
+          priority: 2,
           tone: "success",
-          title: "Image ready",
-          description: label,
+          title: t("Image ready"),
           action: {
             // The render itself is what the reader wants to see, so the
             // notification opens it rather than dropping them in the grid.
-            label: output ? "View image" : "Open gallery",
+            label: output ? t("View image") : t("Open gallery"),
             onSelect: () => handleOpenGallery(output ?? undefined),
           },
         });
@@ -190,14 +323,15 @@ export default function App() {
       }
       if (event.event === "failed") {
         notify({
-          key: `job:${job.id}`,
+          key: notificationKey,
+          priority: 2,
           tone: "error",
-          title: "Generation failed",
-          description: job.error ?? label,
+          title: t("Generation failed"),
+          description: job.error ?? undefined,
         });
       }
     },
-    [handleOpenGallery, notify],
+    [handleOpenGallery, notify, refreshComparisonNotification, t],
   );
 
   const handleImages = useCallback((event: ImagesEvent) => {
@@ -231,9 +365,9 @@ export default function App() {
 
   useEffect(() => {
     if (fallback.data) {
-      setStatus(fallback.data);
+      acceptStatus(fallback.data);
     }
-  }, [fallback.data]);
+  }, [acceptStatus, fallback.data]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -248,11 +382,11 @@ export default function App() {
   // Submitting already raises a notification, so the drawer stays under the
   // reader's control instead of covering the composer they just used.
   const handleAccepted = useCallback((job: Job) => {
-    setAcceptedJobs((current) => [
-      job,
-      ...current.filter((item) => item.id !== job.id),
-    ]);
-    setJobsVersion((version) => version + 1);
+    setAcceptedJobs((current) => rememberJob(current, job));
+  }, []);
+
+  const handleJobsLoaded = useCallback((jobs: Job[]) => {
+    setAcceptedJobs((current) => reconcileRecentJobs(current, jobs));
   }, []);
 
   const statusError = streamLive ? null : fallback.error;
@@ -273,8 +407,8 @@ export default function App() {
       overlay={
         <SideDrawer
           open={queueOpen}
-          eyebrow="Live"
-          title="Queue"
+          eyebrow={t("Live")}
+          title={t("Queue")}
           onClose={() => setQueueOpen(false)}
         >
           <QueuePanel
@@ -282,6 +416,8 @@ export default function App() {
             revision={jobsVersion}
             live={streamLive}
             status={status}
+            liveCounts={counts}
+            onJobsLoaded={handleJobsLoaded}
             onOpenGallery={handleOpenGallery}
             onRemix={handleQueueRemix}
             onNotify={notify}
@@ -292,6 +428,10 @@ export default function App() {
     >
       {view === "studio" && (
         <CreateView
+          key={studioRemixSequence.current}
+          draft={studioDraft}
+          onDraftChange={saveStudioDraft}
+          onDraftFlush={flushStudioDraft}
           status={status}
           statusError={statusError}
           remix={studioRemix}
@@ -310,12 +450,16 @@ export default function App() {
           onNotify={notify}
         />
       )}
-      {view === "label" && <LabelView onNotify={notify} />}
+      {view === "compare" && (
+        <CompareView
+          onNotify={notify}
+          focus={comparisonFocus}
+          onFocusHandled={handleComparisonFocusHandled}
+        />
+      )}
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}
-        onPause={pause}
-        onResume={resume}
       />
     </AppShell>
   );

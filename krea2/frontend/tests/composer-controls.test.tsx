@@ -1,9 +1,49 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AppShell } from "../src/components/AppShell";
+import type { Locale } from "../src/i18n";
 import { api } from "../src/lib/api";
-import type { ComposerOptions, GenerationDefaults } from "../src/types/api";
+import { MAX_LORA_STRENGTH } from "../src/lib/generation";
+import type {
+  ComposerOptions,
+  EnhancementSettings,
+  GenerationDefaults,
+  Recipe,
+} from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
 import { render, type RenderHarness } from "./harness";
+
+const ENHANCEMENT: EnhancementSettings = {
+  preset: "seedvr2-blend",
+  revision: 1,
+  tiled_redraw: {
+    enabled: false,
+    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
+    upscale_by: 2,
+    steps: 2,
+    sampler: "euler",
+    scheduler: "simple",
+    denoise: 0.1,
+    traversal: "checkerboard",
+    seed: "82616517812345",
+  },
+  color_match: { enabled: false, method: "hm-mkl-hm", strength: 0.22 },
+  seedvr2: {
+    enabled: true,
+    model: "seedvr2_ema_7b_fp16.safetensors",
+    resolution: 4096,
+    max_resolution: 4096,
+    color_correction: "lab",
+    seed: 1234567892,
+  },
+  blend: {
+    enabled: true,
+    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
+    refiner_model: "1xSkinContrast-SuperUltraCompact.pth",
+    factor: 0.4,
+    mode: "normal",
+  },
+};
 
 const OPTIONS: ComposerOptions = {
   sizes: [
@@ -16,10 +56,123 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
-  loras: ["grain.safetensors", "skin.safetensors"],
+  lora_collections: [{
+    schema: 1,
+    id: "styles",
+    label: "Styles",
+    kind: "style",
+    selection: "multiple",
+    description: "Visual styles",
+    items: ["grain", "skin"].map((id) => ({
+      id,
+      label: id,
+      path: `${id}.safetensors`,
+      version: "",
+      description: `${id} style`,
+      default_strength: 0.5,
+      min_strength: -MAX_LORA_STRENGTH,
+      max_strength: MAX_LORA_STRENGTH,
+      recommended_min_strength: -MAX_LORA_STRENGTH,
+      recommended_max_strength: MAX_LORA_STRENGTH,
+      step: 0.05,
+      default_visible: true,
+      sensitive: false,
+      compatibility: {},
+    })),
+  }],
+  identity_edit: {
+    available: true,
+    sizes: [{
+      ratio: "1:1",
+      label: "Square",
+      width: 1408,
+      height: 1408,
+      orientation: "square",
+    }],
+    max_upload_bytes: 20 * 1024 * 1024,
+  },
+  enhancement: {
+    presets: [
+      {
+        id: "seedvr2-blend",
+        revision: 1,
+        label: "SeedVR2 + Blend",
+        description: "Balanced enhancement",
+        settings: ENHANCEMENT,
+      },
+      {
+        id: "tiled-redraw",
+        revision: 2,
+        label: "Tiled redraw",
+        description: "Original flow through tiled redraw and ColorMatch",
+        sizes: [{
+          ratio: "1:1",
+          label: "Square",
+          width: 1248,
+          height: 1248,
+          orientation: "square",
+        }, {
+          ratio: "9:16",
+          label: "Portrait Widescreen",
+          width: 928,
+          height: 1664,
+          orientation: "portrait",
+        }],
+        settings: {
+          ...ENHANCEMENT,
+          preset: "tiled-redraw",
+          revision: 2,
+          tiled_redraw: { ...ENHANCEMENT.tiled_redraw, enabled: true },
+          color_match: { ...ENHANCEMENT.color_match, enabled: true },
+          seedvr2: { ...ENHANCEMENT.seedvr2, enabled: false },
+          blend: { ...ENHANCEMENT.blend, enabled: false },
+        },
+      },
+      {
+        id: "tiled-redraw-seedvr2-blend",
+        revision: 2,
+        label: "Maximum detail",
+        description: "Original complete enhancement flow",
+        sizes: [{
+          ratio: "1:1",
+          label: "Square",
+          width: 1248,
+          height: 1248,
+          orientation: "square",
+        }, {
+          ratio: "9:16",
+          label: "Portrait Widescreen",
+          width: 928,
+          height: 1664,
+          orientation: "portrait",
+        }],
+        settings: {
+          ...ENHANCEMENT,
+          preset: "tiled-redraw-seedvr2-blend",
+          revision: 2,
+          tiled_redraw: { ...ENHANCEMENT.tiled_redraw, enabled: true },
+          color_match: { ...ENHANCEMENT.color_match, enabled: true },
+          blend: { ...ENHANCEMENT.blend, refiner_model: null },
+        },
+      },
+    ],
+    upscale_models: [
+      "4xNomosWebPhoto_RealPLKSR.pth",
+      "1xSkinContrast-SuperUltraCompact.pth",
+    ],
+    seedvr2_models: ["seedvr2_ema_7b_fp16.safetensors"],
+    samplers: ["er_sde", "euler"],
+    schedulers: ["simple"],
+    color_match_methods: ["hm-mkl-hm"],
+    color_corrections: ["lab"],
+    blend_modes: ["normal"],
+  },
 };
 
 const DEFAULTS: GenerationDefaults = {
+  default_recipe_id: "default",
+  original_recipe_id: "default",
+  prompt: "",
   params: {
     seed: 12_345,
     width: 2048,
@@ -33,30 +186,75 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: false,
-    loras: [{ name: "grain.safetensors", strength: 0.5 }],
+    loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
-  output: { subdir: "" },
+  enhancement: ENHANCEMENT,
+  output: {
+    subdir: "",
+    format: "jpg",
+    root: "/data/krea2/jobs",
+  },
   options: OPTIONS,
 };
 
-async function mount(defaults: GenerationDefaults = DEFAULTS) {
+function mockDefaultRecipeCatalog() {
+  const recipe: Recipe = {
+    id: DEFAULTS.original_recipe_id,
+    name: "Default",
+    description: "",
+    params: DEFAULTS.params,
+    enhancement: DEFAULTS.enhancement,
+    output: {
+      subdir: DEFAULTS.output.subdir,
+      format: DEFAULTS.output.format,
+    },
+    created_at: "2026-09-01T00:00:00Z",
+    updated_at: "2026-09-01T00:00:00Z",
+  };
+  vi.spyOn(api, "recipes").mockResolvedValue({
+    recipes: [recipe],
+    total: 1,
+    default_recipe_id: recipe.id,
+    original_recipe_id: recipe.id,
+  });
+}
+
+async function mount(
+  defaults: GenerationDefaults = DEFAULTS,
+  expand = true,
+  locale: Locale | null = "en-US",
+  withShell = false,
+) {
   vi.spyOn(api, "defaults").mockResolvedValue(defaults);
-  const harness = render(
+  if (!vi.isMockFunction(api.identityReferences)) {
+    vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
+  }
+  const view = (
     <CreateView
       status={null}
       statusError={null}
       onAccepted={() => {}}
       onNotify={() => {}}
-    />,
+    />
+  );
+  const harness = render(
+    withShell ? (
+      <AppShell view="studio" onNavigate={() => {}}>
+        {view}
+      </AppShell>
+    ) : view,
+    { locale, persist: false },
   );
   await harness.act(async () => {
     await Promise.resolve();
   });
-  await harness.act(async () => {
-    harness.container
-      .querySelector<HTMLButtonElement>(".advanced__toggle")
-      ?.click();
-  });
+  if (expand) {
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".advanced__toggle")
+        ?.click();
+    });
+  }
   return harness;
 }
 
@@ -124,27 +322,880 @@ describe("Composer model selection", () => {
     await openMenu(harness, "model");
 
     expect(menuOptions()).toEqual([
-      "Inherit active checkpoint",
       "krea2-flux.safetensors",
       "turbo.safetensors",
+    ]);
+    expect(harness.container.textContent).not.toContain("Inherit");
+    harness.unmount();
+  });
+
+});
+
+describe("Composer feature exposure", () => {
+  it("places Sampling after Model and Image after Style", async () => {
+    const harness = await mount();
+    const sections = [
+      ...harness.container.querySelectorAll(
+        "#advanced-controls > .settings-section",
+      ),
+    ]
+      .sort(
+        (left, right) =>
+          Number(getComputedStyle(left).order) -
+          Number(getComputedStyle(right).order),
+      )
+      .map((section) => section.getAttribute("aria-labelledby"));
+
+    expect(sections.slice(0, 4)).toEqual([
+      "settings-upscale-heading",
+      "settings-model-heading",
+      "settings-sampling-heading",
+      "settings-style-heading",
     ]);
     harness.unmount();
   });
 
-  it("keeps a checkpoint the library no longer lists selectable", async () => {
-    const harness = await mount({
-      ...DEFAULTS,
-      params: { ...DEFAULTS.params, model: "retired.safetensors" },
-    });
+  it("keeps Identity Edit hidden while normal controls remain available", async () => {
+    const references = vi.spyOn(api, "identityReferences");
+    const harness = await mount();
 
-    await openMenu(harness, "model");
-
-    expect(menuOptions().join("|")).toContain("retired.safetensors");
+    expect(harness.container.querySelector("#settings-identity-heading")).toBeNull();
+    expect(harness.container.querySelector("#identity-edit")).toBeNull();
+    expect(harness.container.textContent).not.toContain("Identity Edit");
+    expect(harness.container.querySelector("#style-add")).not.toBeNull();
+    expect(harness.container.querySelector("#sampler")).not.toBeNull();
+    expect(references).not.toHaveBeenCalled();
     harness.unmount();
   });
+
 });
 
 describe("Composer LoRA stack", () => {
+  it("defaults to Chinese, localizes LoRA metadata, and switches to English fallbacks in-page", async () => {
+    window.localStorage.clear();
+    const path = "controls/loraholic-hair-length__v1.0.0.safetensors";
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, loras: [] },
+      options: {
+        ...DEFAULTS.options,
+        lora_collections: [{
+          schema: 1,
+          id: "human-controls",
+          label: "Human controls",
+          category: "Human controls",
+          kind: "control",
+          selection: "sliders",
+          description: "Human controls collection",
+          translations: {
+            "zh-CN": {
+              label: "人物控制",
+              category: "人物控制",
+              description: "人物控制集合",
+              guidance: "人物控制集合指南。",
+            },
+          },
+          items: [{
+            id: "hair-length",
+            label: "Hair length",
+            path,
+            version: "1.0.0",
+            description: "Adjust the character's hair length.",
+            category: "Face & hair",
+            default_strength: 0,
+            min_strength: -2.5,
+            max_strength: 2.5,
+            recommended_min_strength: -1.5,
+            recommended_max_strength: 1.5,
+            step: 0.1,
+            default_visible: true,
+            low_label: "Shorter",
+            high_label: "Longer",
+            guidance:
+              "Negative values: Shorter; positive values: Longer; 0: off.",
+            translations: {
+              "zh-CN": {
+                label: "头发长度",
+                category: "面部与发型",
+                description: "调整角色的头发长度。",
+                guidance: "负值：更短；正值：更长；0：关闭。",
+                low_label: "更短",
+                high_label: "更长",
+              },
+            },
+            sensitive: false,
+            compatibility: { base_models: ["krea2"] },
+          }],
+        }],
+      },
+    }, true, null, true);
+
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(harness.container.querySelector(".button--generate")?.textContent)
+      .toContain("生成");
+    const chineseControl = harness.container.querySelector(
+      "#human-control-hair-length",
+    )?.closest(".semantic-control");
+    expect(chineseControl?.textContent).toContain("头发长度");
+    expect(chineseControl?.textContent).toContain("-1.5");
+    expect(chineseControl?.textContent).toContain("+1.5");
+    expect(harness.container.textContent).toContain("面部与发型");
+    expect(
+      harness.container.querySelector("#settings-human-heading")?.textContent,
+    ).toContain("人物控制");
+    const chineseInfo = chineseControl?.querySelector<HTMLElement>(
+      '[aria-label="关于头发长度"]',
+    );
+    await harness.act(() => {
+      chineseInfo?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toBe(
+      "负值：更短；正值：更长；0：关闭。",
+    );
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('.language-switch [lang="en"]')
+        ?.click();
+    });
+
+    expect(document.documentElement.lang).toBe("en-US");
+    const englishControl = harness.container.querySelector(
+      "#human-control-hair-length",
+    )?.closest(".semantic-control");
+    expect(englishControl?.textContent).toContain("Hair length");
+    expect(englishControl?.textContent).toContain("-1.5");
+    expect(englishControl?.textContent).toContain("+1.5");
+    expect(harness.container.textContent).toContain("Face & hair");
+    const englishInfo = englishControl?.querySelector<HTMLElement>(
+      '[aria-label="About Hair length"]',
+    );
+    await harness.act(() => {
+      englishInfo?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toBe(
+      "Negative values: Shorter; positive values: Longer; 0: off.",
+    );
+    harness.unmount();
+  });
+
+  it("orders Character, Human, Image, and Style adapters", async () => {
+    const character = "characters/girlslike-iu__v1.0.0.safetensors";
+    const control = "controls/loraholic-hair-length__v1.0.0.safetensors";
+    const imageControl =
+      "image-controls/loraholic-brightness__v1.0.0.safetensors";
+    const style =
+      "styles/krea2-atmospheric-photography__v1.0.0.safetensors";
+    const item = (
+      id: string,
+      label: string,
+      path: string,
+      defaultStrength: number,
+    ) => ({
+      id,
+      label,
+      path,
+      version: "1.0.0",
+      description: `${label} adapter`,
+      default_strength: defaultStrength,
+      min_strength: -1,
+      max_strength: 1,
+      recommended_min_strength: -1,
+      recommended_max_strength: 1,
+      step: 0.1,
+      default_visible: true,
+      sensitive: false,
+      compatibility: { base_models: ["krea2"] },
+    });
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, loras: [] },
+      options: {
+        ...DEFAULTS.options,
+        lora_collections: [
+          {
+            schema: 1,
+            id: "girlslike",
+            label: "Characters",
+            kind: "character",
+            selection: "single",
+            description: "Named characters",
+            items: [
+              {
+                ...item("iu", "IU", character, 1),
+                native_label: "아이유",
+                trigger_policy: "required_one",
+                trigger_words: ["Leejieun"],
+                guidance: "Include the character name in the prompt.",
+              },
+            ],
+          },
+          {
+            schema: 1,
+            id: "controls",
+            label: "Character controls",
+            category: "Human controls",
+            kind: "control",
+            selection: "sliders",
+            description: "Character controls",
+            items: [
+              {
+                ...item("hair-length", "Hair length", control, 0),
+                min_strength: -2.5,
+                max_strength: 2.5,
+                low_label: "Shorter",
+                high_label: "Longer",
+                guidance:
+                  "Negative values: Shorter; positive values: Longer; 0: off.",
+              },
+            ],
+          },
+          {
+            schema: 1,
+            id: "image-controls",
+            label: "Image controls",
+            category: "Image controls",
+            kind: "control",
+            selection: "sliders",
+            description: "Image-level controls",
+            items: [
+              {
+                ...item("brightness", "Brightness", imageControl, 0),
+                min_strength: -5,
+                max_strength: 5,
+                low_label: "Brighter",
+                high_label: "Darker",
+                category: "Lighting & color",
+              },
+            ],
+          },
+          {
+            schema: 1,
+            id: "styles",
+            label: "Styles",
+            kind: "style",
+            selection: "multiple",
+            description: "Visual styles",
+            items: [
+              item("atmospheric", "Atmospheric photography", style, 0.5),
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(
+      [...harness.container.querySelectorAll(".settings-section")]
+        .sort(
+          (left, right) =>
+            Number(getComputedStyle(left).order) -
+            Number(getComputedStyle(right).order),
+        )
+        .map((section) => section.getAttribute("aria-labelledby"))
+        .slice(0, 7),
+    ).toEqual([
+      "settings-upscale-heading",
+      "settings-model-heading",
+      "settings-sampling-heading",
+      "settings-style-heading",
+      "settings-image-heading",
+      "settings-character-heading",
+      "settings-human-heading",
+    ]);
+    await openMenu(harness, "character");
+    expect(menuOptions()).toContain("IULeejieun");
+    await chooseOption(harness, "IU");
+    const imageSlider = harness.container.querySelector<HTMLInputElement>(
+      "#image-control-brightness",
+    );
+    expect(
+      harness.container.querySelector("#settings-image-heading")?.textContent,
+    ).toContain("Image");
+    await harness.act(() => {
+      if (imageSlider) setNativeValue(imageSlider, "1");
+    });
+    const slider = harness.container.querySelector<HTMLInputElement>(
+      "#human-control-hair-length",
+    );
+    const controlRow = slider?.closest(".semantic-control");
+    expect(slider?.min).toBe("-1");
+    expect(slider?.max).toBe("1");
+    expect(slider?.step).toBe("0.1");
+    expect(controlRow?.textContent).toContain("-1");
+    expect(controlRow?.textContent).toContain("+1");
+    expect(
+      controlRow?.querySelector(".semantic-control__label")?.parentElement,
+    ).toBe(controlRow);
+    expect(slider?.parentElement).toBe(controlRow);
+    expect(
+      controlRow?.querySelector<HTMLOptionElement>(
+        'datalist option[value="0"]',
+      )?.label,
+    ).toBe("Neutral 0");
+    const controlInfo = controlRow?.querySelector<HTMLElement>(
+      '[aria-label="About Hair length"]',
+    );
+    expect(controlInfo).not.toBeNull();
+    await harness.act(() => {
+      controlInfo?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toBe(
+      "Negative values: Shorter; positive values: Longer; 0: off.",
+    );
+    await harness.act(() => {
+      if (slider) setNativeValue(slider, "0.6");
+    });
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Atmospheric photography");
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
+      { name: character, strength: 1, triggers: ["Leejieun"] },
+      { name: control, strength: 0.6, triggers: [] },
+      { name: imageControl, strength: 1, triggers: [] },
+      { name: style, strength: 0.5, triggers: [] },
+    ]);
+    expect(submit.mock.calls[0]?.[0]?.prompt).toBe("a quiet street");
+    expect(harness.container.textContent).not.toContain(
+      "girlslike-iu__v1.0.0",
+    );
+    await harness.act(() => {
+      if (slider) setNativeValue(slider, "0");
+    });
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[1]?.[0]?.params?.loras).toEqual([
+      { name: character, strength: 1, triggers: ["Leejieun"] },
+      { name: imageControl, strength: 1, triggers: [] },
+      { name: style, strength: 0.5, triggers: [] },
+    ]);
+    harness.unmount();
+  });
+
+  it("shows common controls, reveals the rest per category, and unlocks extreme ranges", async () => {
+    const control = (
+      id: string,
+      label: string,
+      category: string,
+      sensitive: boolean,
+      defaultVisible = false,
+    ) => ({
+      id,
+      label,
+      path: `human-controls/loraholic-${id}__v1.0.0.safetensors`,
+      version: "1.0.0",
+      description: `${label} control`,
+      category,
+      default_strength: 0,
+      min_strength: -2,
+      max_strength: 2,
+      recommended_min_strength: -1,
+      recommended_max_strength: 1,
+      step: 0.1,
+      default_visible: defaultVisible,
+      low_label: "Less",
+      high_label: "More",
+      guidance:
+        "Negative values: Less; positive values: More; 0: off.",
+      sensitive,
+      compatibility: { base_models: ["krea2"] },
+    });
+    const style = (
+      id: string,
+      label: string,
+      sensitive: boolean,
+    ) => ({
+      id,
+      label,
+      path: `styles/loraholic-${id}__v1.0.0.safetensors`,
+      version: "1.0.0",
+      description: `${label} style`,
+      category: sensitive ? "Adult concepts" : "Photography",
+      default_strength: 1,
+      min_strength: 0,
+      max_strength: 2,
+      step: 0.05,
+      guidance: "Use strength 1.0.",
+      sensitive,
+      compatibility: { base_models: ["krea2"] },
+    });
+    const harness = await mount({
+      ...DEFAULTS,
+      params: {
+        ...DEFAULTS.params,
+        loras: [{
+          name:
+            "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
+          strength: 1,
+          triggers: [],
+        }, {
+          name:
+            "image-controls/loraholic-brightness__v1.0.0.safetensors",
+          strength: 0.5,
+          triggers: [],
+        }],
+      },
+      options: {
+        ...DEFAULTS.options,
+        lora_collections: [
+          {
+            schema: 1,
+            id: "human-controls",
+            label: "Human controls",
+            category: "Human controls",
+            kind: "control",
+            selection: "sliders",
+            description: "Human controls",
+            items: [
+              control("head-size", "Head size", "Global", false, true),
+              control("anatomy", "Anatomy", "Women", true),
+              control("penis-size", "Penis size", "Men", true),
+            ],
+          },
+          {
+            schema: 1,
+            id: "image-controls",
+            label: "Image controls",
+            category: "Image controls",
+            kind: "control",
+            selection: "sliders",
+            description: "Image controls",
+            items: [
+              {
+                ...control("detail", "Detail", "Detail", false, true),
+                path:
+                  "image-controls/loraholic-detail__v1.0.0.safetensors",
+              },
+              {
+                ...control("adult-detail", "Adult detail", "Global", true, true),
+                path:
+                  "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
+              },
+              {
+                ...control(
+                  "brightness",
+                  "Brightness",
+                  "Lighting & color",
+                  false,
+                ),
+                path:
+                  "image-controls/loraholic-brightness__v1.0.0.safetensors",
+              },
+              {
+                ...control("light", "Light", "Lighting & color", false),
+                path:
+                  "image-controls/loraholic-light__v1.0.0.safetensors",
+              },
+            ],
+          },
+          {
+            schema: 1,
+            id: "styles",
+            label: "Styles",
+            kind: "style",
+            selection: "multiple",
+            description: "Visual styles",
+            items: [
+              style("photoreal-detail", "Photoreal detail", false),
+              style("adult-helper", "Adult helper", true),
+            ],
+          },
+        ],
+      },
+    });
+
+    const categories = [
+      ...harness.container.querySelectorAll(".semantic-controls__category"),
+    ].map((node) => node.textContent?.trim());
+    expect(categories).toEqual([
+      "Global",
+      "Women",
+      "Men",
+      "Global",
+      "Lighting & color",
+      "Detail",
+    ]);
+    expect(harness.container.textContent).not.toContain("Sensitive controls");
+    expect(harness.container.textContent).not.toContain(
+      "Sensitive image controls",
+    );
+    expect(
+      harness.container.querySelector("#human-control-head-size"),
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelector("#human-control-anatomy"),
+    ).toBeNull();
+    expect(
+      harness.container.querySelector("#human-control-penis-size"),
+    ).toBeNull();
+    expect(
+      harness.container.querySelector("#image-control-detail"),
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#image-control-adult-detail",
+      )?.value,
+    ).toBe("1");
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#image-control-brightness",
+      )?.value,
+    ).toBe("0.5");
+    expect(harness.container.querySelector("#image-control-light")).toBeNull();
+
+    const globalSlider = harness.container.querySelector<HTMLInputElement>(
+      "#human-control-head-size",
+    );
+    expect(globalSlider?.min).toBe("-1");
+    expect(globalSlider?.max).toBe("1");
+    expect(globalSlider?.step).toBe("0.1");
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          '[role="switch"][aria-label="Show all: Women"]',
+        )
+        ?.click();
+    });
+    const anatomySlider = harness.container.querySelector<HTMLInputElement>(
+      "#human-control-anatomy",
+    );
+    expect(anatomySlider).not.toBeNull();
+    await harness.act(() => {
+      if (anatomySlider) setNativeValue(anatomySlider, "0.5");
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          '[role="switch"][aria-label="Show all: Women"]',
+        )
+        ?.click();
+    });
+    expect(
+      harness.container.querySelector("#human-control-anatomy"),
+    ).not.toBeNull();
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          '[role="switch"][aria-label="Show all: Men"]',
+        )
+        ?.click();
+    });
+    expect(
+      harness.container.querySelector("#human-control-penis-size"),
+    ).not.toBeNull();
+
+    const extremeSwitch = harness.container.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Extreme range: Global"]',
+    );
+    expect(extremeSwitch?.getAttribute("aria-checked")).toBe("false");
+    await harness.act(() => {
+      extremeSwitch?.click();
+    });
+    expect(extremeSwitch?.getAttribute("aria-checked")).toBe("true");
+    expect(globalSlider?.min).toBe("-2");
+    expect(globalSlider?.max).toBe("2");
+    expect(globalSlider?.classList).toContain(
+      "semantic-control__slider--extreme",
+    );
+    expect(globalSlider?.style.getPropertyValue("--recommended-start")).toBe(
+      "25%",
+    );
+    expect(globalSlider?.style.getPropertyValue("--recommended-end")).toBe(
+      "75%",
+    );
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          '[role="switch"][aria-label="Show all: Lighting & color"]',
+        )
+        ?.click();
+    });
+    expect(
+      harness.container.querySelector("#image-control-light"),
+    ).not.toBeNull();
+
+    await openMenu(harness, "style-add");
+    expect(menuOptions()).toEqual([
+      "Photoreal detailPhotography",
+      "Adult helperAdult concepts",
+    ]);
+    await chooseOption(harness, "Photoreal detail");
+    const styleInfo = harness.container.querySelector<HTMLElement>(
+      '[aria-label="About Photoreal detail"]',
+    );
+    await harness.act(() => {
+      styleInfo?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(document.querySelector(".tooltip")?.textContent).toBe(
+      "Use strength 1.0.",
+    );
+    expect(harness.container.querySelector("#sensitive-style-add")).toBeNull();
+    expect(harness.container.textContent).not.toContain("Sensitive styles");
+    await openMenu(harness, "style-add");
+    expect(menuOptions()).toEqual(["Adult helperAdult concepts"]);
+    harness.unmount();
+  });
+
+  it("keeps the selected required concept in its LoRA trigger bucket", async () => {
+    const path = "styles/krea2-voyespy__v1.0.0.safetensors";
+    const downblouse =
+      "downblouse, long hair, cleavage, breasts, ultra high angle, distracted";
+    const windowspy =
+      "windowspy, spy shot, a woman undressing, window frame, at night/day";
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, loras: [] },
+      options: {
+        ...DEFAULTS.options,
+        lora_collections: [
+          {
+            schema: 1,
+            id: "styles",
+            label: "Styles",
+            category: "Styles",
+            kind: "style",
+            selection: "multiple",
+            description: "Visual styles",
+            items: [
+              {
+                id: "voyespy",
+                label: "Voyespy",
+                path,
+                version: "1.0.0",
+                description: "Concept adapter",
+                category: "Adult concepts",
+                translations: {
+                  "zh-CN": {
+                    label: "窥视风格",
+                    category: "成人概念",
+                    description: "概念适配器",
+                  },
+                },
+                default_strength: 1,
+                min_strength: 0,
+                max_strength: 1.5,
+                step: 0.05,
+                sensitive: true,
+                compatibility: { base_models: ["krea2"] },
+                trigger_policy: "required_one",
+                trigger_words: [downblouse, windowspy],
+              },
+            ],
+          },
+        ],
+      },
+    }, true, "zh-CN");
+
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "窥视风格");
+    const triggerTags = harness.container.querySelector(
+      ".prompt-trigger-buckets",
+    );
+    expect(triggerTags?.querySelector(".prompt-trigger-buckets__intro"))
+      .toBeNull();
+    expect(triggerTags?.querySelector(".prompt-trigger-bucket__label"))
+      .toBeNull();
+    expect(triggerTags?.parentElement?.classList.contains("field__label-row"))
+      .toBe(true);
+    expect(
+      triggerTags?.parentElement?.querySelector('label[for="prompt"]')
+        ?.textContent,
+    ).toBe("提示词");
+    expect(triggerTags?.textContent).toContain("downblouse");
+    expect(triggerTags?.textContent).not.toContain("窥视风格");
+    await openMenu(harness, "prompt-trigger-voyespy");
+    await chooseOption(harness, "windowspy");
+    expect(triggerTags?.textContent).toContain("windowspy");
+    expect(triggerTags?.textContent).not.toContain("downblouse");
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.prompt).toBe("a quiet street");
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe("a quiet street");
+    expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
+      { name: path, strength: 1, triggers: [windowspy] },
+    ]);
+    harness.unmount();
+  });
+
+  it("never inspects or mutates user-authored text while using trigger buckets", async () => {
+    const path = "characters/girlslike-iu__v1.0.0.safetensors";
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: {
+        ...DEFAULTS.params,
+        loras: [{ name: path, strength: 1, triggers: ["Leejieun"] }],
+      },
+      options: {
+        ...DEFAULTS.options,
+        lora_collections: [
+          {
+            schema: 1,
+            id: "girlslike",
+            label: "Characters",
+            kind: "character",
+            selection: "single",
+            description: "Named characters",
+            items: [
+              {
+                id: "iu",
+                label: "IU",
+                path,
+                version: "1.0.0",
+                description: "IU adapter",
+                default_strength: 1,
+                min_strength: 0,
+                max_strength: 1.5,
+                step: 0.05,
+                sensitive: false,
+                compatibility: { base_models: ["krea2"] },
+                trigger_policy: "required_one",
+                trigger_words: ["Leejieun"],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "textarea#prompt",
+    );
+    await harness.act(async () => {
+      if (prompt) {
+        setNativeValue(prompt, "fooLeejieunbar, leejieun, a quiet street");
+      }
+      harness.container
+        .querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect(submit.mock.calls[0]?.[0]?.prompt).toBe(
+      "fooLeejieunbar, leejieun, a quiet street",
+    );
+    expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
+      { name: path, strength: 1, triggers: ["Leejieun"] },
+    ]);
+    expect(
+      harness.container.querySelector(".prompt-trigger-tag")?.textContent,
+    ).toBe("Leejieun");
+    harness.unmount();
+  });
+
+  it("toggles optional triggers inside the owning LoRA bucket", async () => {
+    const path = "styles/grain-concept.safetensors";
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, loras: [] },
+      options: {
+        ...DEFAULTS.options,
+        lora_collections: [{
+          schema: 1,
+          id: "styles",
+          label: "Styles",
+          kind: "style",
+          selection: "multiple",
+          description: "Visual styles",
+          items: [{
+            id: "grain",
+            label: "Grain texture",
+            path,
+            version: "1.0.0",
+            description: "Optional grain concept",
+            default_strength: 1,
+            min_strength: 0,
+            max_strength: 1.5,
+            step: 0.05,
+            sensitive: false,
+            compatibility: { base_models: ["krea2"] },
+            trigger_policy: "optional",
+            trigger_words: ["filmgrain"],
+          }],
+        }],
+      },
+    });
+
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Grain texture");
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-label="Enable filmgrain"]',
+    );
+    expect(trigger?.getAttribute("aria-pressed")).toBe("false");
+    await harness.act(() => trigger?.click());
+    expect(trigger?.getAttribute("aria-pressed")).toBe("true");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      prompt: "a quiet street",
+      params: {
+        loras: [{ name: path, strength: 1, triggers: ["filmgrain"] }],
+      },
+    });
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[aria-label="Remove Grain texture"]')
+        ?.click();
+    });
+    expect(harness.container.querySelector(".prompt-trigger-buckets")).toBeNull();
+    harness.unmount();
+  });
+
+  it.each([-MAX_LORA_STRENGTH, -0.75, 0, MAX_LORA_STRENGTH])(
+    "displays and submits a restored strength of %s without slider clamping",
+    async (strength) => {
+      const submit = vi.spyOn(api, "submitJob")
+        .mockResolvedValue({ job: {} } as never);
+      const loras = [{ name: "grain.safetensors", strength, triggers: [] }];
+      const harness = await mount({
+        ...DEFAULTS,
+        params: { ...DEFAULTS.params, loras },
+      });
+      const slider = rows(harness)[0]?.querySelector<HTMLInputElement>(
+        'input[type="range"]',
+      );
+
+      expect(slider?.min).toBe(String(-MAX_LORA_STRENGTH));
+      expect(slider?.max).toBe(String(MAX_LORA_STRENGTH));
+      expect(slider?.value).toBe(String(strength));
+      expect(rows(harness)[0]?.querySelector(".lora-row__strength")?.textContent)
+        .toBe(strength.toFixed(2));
+      await promptAndSubmit(harness);
+      expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual(loras);
+      harness.unmount();
+    },
+  );
+
+  it("moves a positive adapter strength through zero into negative values", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    const slider = rows(harness)[0]?.querySelector<HTMLInputElement>(
+      'input[type="range"]',
+    );
+    expect(slider).not.toBeNull();
+    for (const strength of [0, -0.65]) {
+      await harness.act(() => {
+        if (slider) setNativeValue(slider, String(strength));
+      });
+      expect(rows(harness)[0]?.querySelector(".lora-row__strength")?.textContent)
+        .toBe(strength.toFixed(2));
+    }
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
+      { name: "grain.safetensors", strength: -0.65, triggers: [] },
+    ]);
+    harness.unmount();
+  });
+
   it("opens on the stack the service is configured with", async () => {
     const harness = await mount();
 
@@ -157,7 +1208,7 @@ describe("Composer LoRA stack", () => {
   it("blends several adapters with independent strengths", async () => {
     const harness = await mount();
 
-    await openMenu(harness, "lora-add");
+    await openMenu(harness, "style-add");
     await chooseOption(harness, "skin");
 
     expect(rows(harness)).toHaveLength(2);
@@ -175,6 +1226,40 @@ describe("Composer LoRA stack", () => {
     harness.unmount();
   });
 
+  it("uses guidance as the picker placeholder, not an empty adapter", async () => {
+    const harness = await mount();
+    const picker =
+      harness.container.querySelector<HTMLButtonElement>("#style-add");
+
+    expect(picker?.textContent).toContain("Add a style");
+    await openMenu(harness, "style-add");
+
+    expect(menuOptions()).not.toContain("Add a style…");
+    expect(menuOptions()).toEqual(["skin"]);
+    expect(rows(harness)).toHaveLength(1);
+    harness.unmount();
+  });
+
+  it("adds the first real adapter with the keyboard, never an empty row", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    await openMenu(harness, "style-add");
+    await harness.act(() => {
+      harness.container.querySelector("#style-add")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(rows(harness)).toHaveLength(2);
+    expect(harness.container.querySelector("#style-add")).toBeNull();
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
+      { name: "grain.safetensors", strength: 0.5, triggers: [] },
+      { name: "skin.safetensors", strength: 0.5, triggers: [] },
+    ]);
+    harness.unmount();
+  });
+
   it("submits the stack it is showing", async () => {
     const submit = vi
       .spyOn(api, "submitJob")
@@ -186,10 +1271,10 @@ describe("Composer LoRA stack", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     const payload = submit.mock.calls[0]?.[0];
     expect(payload?.params?.loras).toEqual([
-      { name: "grain.safetensors", strength: 0.5 },
+      { name: "grain.safetensors", strength: 0.5, triggers: [] },
     ]);
-    // The seed is never offered, so every job explicitly draws a fresh one.
-    expect(payload?.params?.seed).toBe("random");
+    // The compact composer preserves the active recipe's fixed seed.
+    expect(payload?.params?.seed).toBe(12_345n);
     expect(payload?.params?.steps).toBe(8);
     harness.unmount();
   });
@@ -203,7 +1288,7 @@ describe("Composer LoRA stack", () => {
     await harness.act(async () => {
       harness.container
         .querySelector<HTMLButtonElement>(
-          '[aria-label="Remove grain.safetensors"]',
+          '[aria-label="Remove grain"]',
         )
         ?.click();
     });
@@ -212,19 +1297,264 @@ describe("Composer LoRA stack", () => {
 
     await promptAndSubmit(harness);
 
-    // An explicit empty stack turns every adapter off rather than inheriting.
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([]);
     harness.unmount();
   });
+});
 
-  it("inherits the stack when the service does not report one", async () => {
-    const harness = await mount({
-      ...DEFAULTS,
-      params: { ...DEFAULTS.params, loras: undefined },
+describe("Configuration sections", () => {
+  it("applies and submits a versioned enhancement preset", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Maximum detail");
+    expect(harness.container.querySelector("#tiled-redraw-enabled")).toBeNull();
+    expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
+    expect(harness.container.querySelector("#seedvr2-enabled")).toBeNull();
+    expect(harness.container.querySelector("#settings-blend")).toBeNull();
+
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      preset: "tiled-redraw-seedvr2-blend",
+      revision: 2,
+      tiled_redraw: { enabled: true, upscale_by: 2 },
+      color_match: { enabled: true },
+      seedvr2: {
+        enabled: true,
+        resolution: 4096,
+        max_resolution: 4096,
+      },
+      blend: {
+        enabled: true,
+        refiner_model: null,
+        factor: 0.4,
+      },
+    });
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      width: 1248,
+      height: 1248,
+    });
+    expect(
+      harness.container.querySelector(".pipeline-summary")?.textContent,
+    ).toBe("Final image: 4096 × 4096");
+    expect(
+      harness.container.querySelector("#pipeline-blend-summary")?.textContent,
+    ).toBe("Final blend40% conventional detail");
+    harness.unmount();
+  });
+
+  it("uses the same 1.5 MP tiled-redraw front half without SeedVR2", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Tiled redraw");
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      width: 1248,
+      height: 1248,
+    });
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      preset: "tiled-redraw",
+      revision: 2,
+      tiled_redraw: { enabled: true, upscale_by: 2 },
+      color_match: { enabled: true },
+      seedvr2: { enabled: false },
+      blend: { enabled: false },
+    });
+    expect(
+      harness.container.querySelector(".pipeline-summary")?.textContent,
+    ).toBe("Final image: 2496 × 2496");
+    expect(
+      harness.container.querySelector("#pipeline-blend-summary"),
+    ).toBeNull();
+    harness.unmount();
+  });
+
+  it("shows the cropped 4096-class final size for a portrait framing", async () => {
+    const harness = await mount();
+
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Maximum detail");
+    await openMenu(harness, "size-preset");
+    await chooseOption(harness, "9:16");
+
+    expect(
+      harness.container.querySelector(".pipeline-summary")?.textContent,
+    ).toBe("Final image: 2272 × 4096");
+    harness.unmount();
+  });
+
+  it("starts with framing and keeps secondary settings collapsed", async () => {
+    const harness = await mount(DEFAULTS, false);
+    expect(harness.container.querySelector("#size-preset")).not.toBeNull();
+    expect(harness.container.querySelector("#model")).toBeNull();
+    expect(harness.container.querySelector("#negative-prompt")).toBeNull();
+    expect(harness.container.querySelector("#settings-sampling-content")?.hasAttribute("hidden")).toBe(true);
+    expect(harness.container.querySelector("#settings-negative-content")?.hasAttribute("hidden")).toBe(true);
+    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+      .toContain("8 steps");
+    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+      .toContain("CFG 1");
+    expect(harness.container.querySelector("#settings-steps")).toBeNull();
+    expect(
+      harness.container.querySelector("#settings-model-content")
+        ?.hasAttribute("hidden"),
+    ).toBe(true);
+    expect(harness.container.querySelector("#settings-upscale-heading")?.textContent)
+      .toContain("1:1 · SeedVR2 + Blend · 4096 × 4096");
+    harness.unmount();
+  });
+
+  it("retains edits and submits them while every configuration section is collapsed", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    await harness.act(() => {
+      const cfg = harness.container.querySelector<HTMLInputElement>("#cfg");
+      if (cfg) setNativeValue(cfg, "2");
+    });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    expect(harness.container.querySelector("#cfg")).toBeNull();
+    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+      .toContain("CFG 2");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.cfg).toBe(2);
+    expect(submit.mock.calls[0]?.[0]?.output?.subdir).toBe("");
+    expect(harness.container.querySelectorAll('.settings-section__toggle[aria-expanded="true"]'))
+      .toHaveLength(0);
+    harness.unmount();
+  });
+
+  it("keeps prompt-only edits outside the selected recipe", async () => {
+    mockDefaultRecipeCatalog();
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "#prompt",
+    );
+
+    await harness.act(() => {
+      if (prompt) setNativeValue(prompt, "A changed prompt");
     });
 
-    expect(rows(harness)).toHaveLength(0);
-    expect(harness.container.textContent).toContain("Inheriting the adapters");
+    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
+      .toBeNull();
+    expect(harness.container.textContent).not.toContain("Save changes");
+    expect(harness.container.textContent).not.toContain("Discard changes");
+    expect(harness.container.textContent).not.toContain("Reset settings");
+    harness.unmount();
+  });
+
+  it("hides save paths and submits the selected format", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    expect(harness.container.querySelector("#output-path")).toBeNull();
+    expect(harness.container.querySelector("#output-subdir")).toBeNull();
+    await openMenu(harness, "output-format");
+    await chooseOption(harness, "WEBP");
+
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.output).toEqual({
+      subdir: "",
+      format: "webp",
+    });
+    harness.unmount();
+  });
+
+  it("reopens only the invalid section and focuses its field when submitting", async () => {
+    const submit = vi.spyOn(api, "submitJob");
+    const harness = await mount();
+    await harness.act(() => {
+      const cfg = harness.container.querySelector<HTMLInputElement>("#cfg");
+      if (cfg) setNativeValue(cfg, "0");
+    });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    await promptAndSubmit(harness);
+    await harness.act(() => new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve()),
+    ));
+    expect(submit).not.toHaveBeenCalled();
+    expect(harness.container.querySelector("#settings-sampling-content")?.hasAttribute("hidden"))
+      .toBe(false);
+    expect(harness.container.querySelectorAll('.settings-section__toggle[aria-expanded="true"]'))
+      .toHaveLength(1);
+    expect(document.activeElement?.id).toBe("cfg");
+    harness.unmount();
+  });
+
+  it("discards recipe edits even when the affected controls are collapsed", async () => {
+    mockDefaultRecipeCatalog();
+    const harness = await mount();
+    await harness.act(() => {
+      const cfg = harness.container.querySelector<HTMLInputElement>("#cfg");
+      if (cfg) setNativeValue(cfg, "2");
+    });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    await harness.act(() => {
+      [...harness.container.querySelectorAll<HTMLButtonElement>(
+        ".recipe-bar__actions button",
+      )]
+        .find((candidate) =>
+          candidate.textContent?.includes("Discard changes"),
+        )
+        ?.click();
+    });
+    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+      .toContain("CFG 1");
+    expect(harness.container.querySelector("#cfg")).toBeNull();
+    harness.unmount();
+  });
+});
+
+describe("Composer layout", () => {
+  it("keeps recipes and Generate in the editor while settings own the rail", async () => {
+    mockDefaultRecipeCatalog();
+    const harness = await mount(DEFAULTS, false);
+    const composer = harness.container.querySelector(".composer");
+    const canvas = harness.container.querySelector(".composer__canvas");
+    const recipe = harness.container.querySelector(".recipe-bar");
+    const recipePicker = harness.container.querySelector(".recipe-bar__picker");
+    const recipeSelect = harness.container.querySelector("#generation-recipe");
+    const recipeMenu = harness.container.querySelector(".recipe-actions-menu");
+    const prompt = harness.container.querySelector("#prompt");
+    const action = harness.container.querySelector(".composer__footer");
+    const primaryActions = harness.container.querySelector(
+      ".composer__primary-actions",
+    );
+    const describe = harness.container.querySelector(".button--describe");
+    const generate = harness.container.querySelector(".button--generate");
+
+    expect([...(composer?.children ?? [])].map((node) => node.className)).toEqual([
+      "composer__canvas",
+      "composer__rail",
+    ]);
+    expect(recipe?.parentElement).toBe(canvas);
+    expect(canvas?.firstElementChild).toBe(recipe);
+    expect(recipePicker?.contains(recipeSelect)).toBe(true);
+    expect(recipeMenu?.parentElement).toBe(recipePicker);
+    expect(action?.parentElement).toBe(canvas);
+    expect(action?.previousElementSibling).toBe(prompt?.closest(".field"));
+    expect(primaryActions?.parentElement).toBe(
+      harness.container.querySelector(".composer__submit"),
+    );
+    expect(primaryActions?.contains(describe)).toBe(true);
+    expect(describe?.getAttribute("type")).toBe("button");
+    expect(action?.contains(generate)).toBe(true);
+    expect(generate?.getAttribute("type")).toBe("submit");
+    expect(harness.container.querySelector(".run-summary")).toBeNull();
+    expect(harness.container.querySelector(".composer__defaults-note")).toBeNull();
     harness.unmount();
   });
 });
@@ -262,19 +1592,41 @@ describe("Composer rail density", () => {
       (node) => node.querySelector("label")?.textContent,
     );
 
-    // Stacking a label above every control cost twice the rail and left the
-    // controls on ragged edges whenever a label wrapped.
-    expect(inline).toEqual([
+    expect(inline).toEqual(expect.arrayContaining([
       "Framing",
       "Model",
-      "CFG",
-      "Strength",
-      "Lead steps",
       "Sampler",
       "Scheduler",
+      "CFG",
       "Anatomy review",
-      "Output folder",
+      "Storage format",
+      "Pipeline preset",
+    ]));
+    const sections = [
+      ...harness.container.querySelectorAll(".settings-section"),
+    ]
+      .sort(
+        (left, right) =>
+          Number(getComputedStyle(left).order) -
+          Number(getComputedStyle(right).order),
+      )
+      .map(
+        (section) =>
+          section.querySelector(".settings-section__title > span")?.textContent,
+      );
+    expect(sections).toEqual([
+      "Framing & upscale",
+      "Model",
+      "Sampling",
+      "Style",
+      "Negative prompt",
+      "Delivery & safety",
     ]);
+    expect(
+      harness.container
+        .querySelector("#size-preset")
+        ?.closest("#settings-upscale-content"),
+    ).not.toBeNull();
     // The slider and the free-text areas keep the full rail width.
     for (const id of ["steps", "negative-prompt"]) {
       expect(
@@ -288,36 +1640,135 @@ describe("Composer rail density", () => {
     harness.unmount();
   });
 
+
   it("names the guidance fields without repeating their legend", async () => {
     const harness = await mount();
 
-    const group = harness.container.querySelector("fieldset.control-group");
-    const labels = [...(group?.querySelectorAll("label") ?? [])].map(
+    const negative = harness.container.querySelector(
+      "#settings-negative-content",
+    );
+    const labels = [...(negative?.querySelectorAll("label") ?? [])].map(
       (node) => node.textContent,
     );
 
-    expect(labels).toEqual(["Prompt", "CFG", "Strength", "Lead steps"]);
+    expect(labels).toEqual(["Prompt", "Strength", "Lead steps"]);
+    expect(
+      harness.container.querySelector("#settings-sampling-content #cfg"),
+    ).not.toBeNull();
     harness.unmount();
   });
 });
 
 describe("Composer negative prompt group", () => {
-  it("keeps the negative prompt and its guidance in one group", async () => {
+  it("shows the complete suggestion without submitting it before editing", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, negative_prompt: "" },
+    });
+    const input = harness.container.querySelector<HTMLInputElement>("#negative-prompt")!;
+    expect(input.placeholder).toBe("Artifacts, text, blur");
+    expect(input.value).toBe("");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt).toBe("");
+    harness.unmount();
+  });
+
+  it("prefills the suggestion on first focus and submits the editable value", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, negative_prompt: "" },
+    });
+    const input = harness.container.querySelector<HTMLInputElement>("#negative-prompt")!;
+    await harness.act(() => input.focus());
+    expect(input.value).toBe("Artifacts, text, blur");
+    await harness.act(() => setNativeValue(input, `${input.value}, watermark`));
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt)
+      .toBe("Artifacts, text, blur, watermark");
+    harness.unmount();
+  });
+
+  it("does not refill a suggestion that the user deliberately clears", async () => {
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, negative_prompt: "" },
+    });
+    const input = harness.container.querySelector<HTMLInputElement>("#negative-prompt")!;
+    await harness.act(() => input.focus());
+    expect(input.value).toBe("Artifacts, text, blur");
+    await harness.act(() => setNativeValue(input, ""));
+    await harness.act(() => input.blur());
+    await harness.act(() => input.focus());
+    expect(input.value).toBe("");
+    harness.unmount();
+  });
+
+  it("uses a single-line textbox without losing multiline negative concepts", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const negativePrompt = "text\n(watermark:1.2)\r\nblur";
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, negative_prompt: negativePrompt },
+    });
+    const input = harness.container.querySelector<HTMLInputElement>("#negative-prompt");
+    await harness.act(() => input?.focus());
+    expect(input?.tagName).toBe("INPUT");
+    expect(input?.type).toBe("text");
+    expect(input?.value).toBe("text, (watermark:1.2), blur");
+    expect(harness.container.querySelector("textarea#negative-prompt")).toBeNull();
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt).toBe(negativePrompt);
+    harness.unmount();
+  });
+
+  it("pastes multiline concepts with separators and keeps surrounding text", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      params: { ...DEFAULTS.params, negative_prompt: "text, blur" },
+    });
+    const input = harness.container.querySelector<HTMLInputElement>("#negative-prompt")!;
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", {
+      value: { getData: () => "watermark\n(extra limbs:1.2)" },
+    });
+    await harness.act(() => {
+      input.setSelectionRange(0, 4);
+      input.dispatchEvent(paste);
+    });
+    expect(paste.defaultPrevented).toBe(true);
+    expect(input.value).toBe("watermark, (extra limbs:1.2), blur");
+    expect(input.selectionStart).toBe("watermark, (extra limbs:1.2)".length);
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.negative_prompt)
+      .toBe("watermark, (extra limbs:1.2), blur");
+    harness.unmount();
+  });
+
+  it("keeps the negative prompt and guidance in their own section", async () => {
     const harness = await mount();
 
-    const group = harness.container.querySelector("fieldset.control-group");
-
-    expect(group?.querySelector("legend")?.textContent).toBe(
-      "Negative prompt",
+    const group = harness.container.querySelector(
+      "#settings-negative-content",
     );
+
     for (const id of [
       "negative-prompt",
-      "cfg",
       "negative-guidance-strength",
       "negative-guidance-steps",
     ]) {
       expect(group?.querySelector(`#${id}`), id).not.toBeNull();
     }
+    expect(group?.querySelector("#cfg")).toBeNull();
+    expect(
+      harness.container.querySelector("#settings-sampling-content #cfg"),
+    ).not.toBeNull();
     harness.unmount();
   });
 });

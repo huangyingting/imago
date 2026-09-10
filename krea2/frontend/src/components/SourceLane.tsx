@@ -1,6 +1,7 @@
 import { Activity, FileText, Palette, Pause } from "lucide-react";
 
 import { fileName } from "../lib/format";
+import { useI18n } from "../i18n";
 import type { ServiceStatus } from "../types/api";
 import { Tooltip } from "./Tooltip";
 
@@ -47,6 +48,7 @@ function describeItem(
  * temporarily pre-empt.
  */
 export function SourceLane({ status }: SourceLaneProps) {
+  const { locale, t } = useI18n();
   const queue = status?.queue ?? null;
   if (!status || !queue) {
     return null;
@@ -72,7 +74,7 @@ export function SourceLane({ status }: SourceLaneProps) {
   return (
     <section
       className={`lane ${running ? "is-live" : ""}`}
-      aria-label={theme ? "Theme queue" : "Source queue"}
+      aria-label={theme ? t("Theme queue") : t("Source queue")}
     >
       <div className="lane__head">
         <span className="lane__title">
@@ -81,13 +83,13 @@ export function SourceLane({ status }: SourceLaneProps) {
           ) : (
             <FileText size={13} aria-hidden="true" />
           )}
-          {theme ? "Theme queue" : "Source queue"}
+          {theme ? t("Theme queue") : t("Source queue")}
         </span>
 
         {preempted ? (
           <span className="lane__item lane__item--paused">
             <Pause size={12} aria-hidden="true" />
-            Paused for a submitted job
+            {t("Paused for a submitted job")}
           </span>
         ) : item ? (
           <Tooltip label={item.title}>
@@ -97,15 +99,19 @@ export function SourceLane({ status }: SourceLaneProps) {
 
         <span className="lane__stats">
           <span>
-            <strong>{completed.toLocaleString()}</strong> done
+            {locale === "zh-CN" && <>{t("done")} </>}
+            <strong>{completed.toLocaleString(locale)}</strong>
+            {locale === "en-US" && <> {t("done")}</>}
           </span>
           {pending !== null && (
             <span>
-              <strong>{pending.toLocaleString()}</strong> pending
+              {locale === "zh-CN" && <>{t("pending")} </>}
+              <strong>{pending.toLocaleString(locale)}</strong>
+              {locale === "en-US" && <> {t("pending")}</>}
             </span>
           )}
           <span className="lane__percent">
-            {percent === null ? "Unbounded" : `${percent}%`}
+            {percent === null ? t("Unbounded") : `${percent}%`}
           </span>
         </span>
       </div>
@@ -117,7 +123,10 @@ export function SourceLane({ status }: SourceLaneProps) {
           className="lane__meter"
           value={completed}
           max={total}
-          aria-label={`${completed.toLocaleString()} of ${total.toLocaleString()} prompts rendered`}
+          aria-label={t("{completed} of {total} prompts rendered", {
+            completed: completed.toLocaleString(locale),
+            total: total.toLocaleString(locale),
+          })}
         />
       )}
 

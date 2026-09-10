@@ -1,20 +1,30 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from io import BytesIO
+import json
+import threading
 from types import SimpleNamespace
 
 import pytest
+import torch
+from PIL import Image
+from safetensors.torch import save_file
 
 from krea2pipe import batch, cli, jobs as jobs_module
+from krea2pipe.comparisons import ComparisonNotFoundError, ComparisonStore
+from krea2pipe.identity_references import IdentityReferenceStore
 from krea2pipe.jobs import (
     InvalidJobRequest,
     JobNotCancellableError,
     JobNotFoundError,
+    JobEnhancement,
+    JobLora,
     JobParameters,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
 from krea2pipe.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
-from krea2pipe.workflow import WorkflowConfig
+from krea2pipe.workflow import LoraTriggerBucket, WorkflowConfig
 
 
 def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):
@@ -46,6 +56,51 @@ def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):
         assert failed.state == "failed"
         assert failed.error == "render failed"
         assert queue.claim_next() is None
+
+
+def test_submitted_job_queue_validates_batches_before_enqueuing(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="must not be empty"):
+            queue.submit_many(
+                [
+                    {"prompt": "valid prompt"},
+                    {"prompt": "  "},
+                ]
+            )
+
+        assert queue.counts() == {
+            "queued": 0,
+            "running": 0,
+            "succeeded": 0,
+            "failed": 0,
+        }
+
+
+def test_submitted_job_queue_rolls_back_when_batch_plan_fails(tmp_path):
+    state = tmp_path / "state"
+    with SubmittedJobQueue(state) as queue:
+        store = ComparisonStore(state, database_path=queue.path)
+        plan = {
+            "schema": 1,
+            "id": "a" * 32,
+            "created_at": "2026-01-01T00:00:00Z",
+            "cases": [],
+        }
+
+        def reject(_jobs, connection):
+            store.create(plan, connection=connection)
+            raise OSError("comparison store is unavailable")
+
+        with pytest.raises(OSError, match="comparison store"):
+            queue.submit_many(
+                [{"prompt": "first"}, {"prompt": "second"}],
+                before_commit=reject,
+            )
+
+        assert queue.list_recent()[0] == []
+        assert queue.has_queued() is False
+        with pytest.raises(ComparisonNotFoundError):
+            store.get(plan["id"])
 
 
 def test_submitted_job_queue_lists_recent_jobs_with_stable_cursor(tmp_path):
@@ -230,6 +285,10 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
     with SubmittedJobQueue(state) as queue:
         submitted = queue.submit(request, base)
         payload = submitted.as_json()
+        enhancement = payload["request"].pop("enhancement")
+        assert enhancement["preset"] == "seedvr2-blend"
+        assert enhancement["seedvr2"]["enabled"] is True
+        assert enhancement["blend"]["enabled"] is True
         assert payload["request"] == {
             "prompt": "portrait",
             "params": {
@@ -249,6 +308,8 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
         }
         assert payload["effective"]["params"]["seed"] == 4242
         assert payload["effective"]["params"]["width"] == 1536
+        assert payload["effective"]["output"]["width"] == 4096
+        assert payload["effective"]["output"]["height"] == 2720
 
     changed = replace(
         base,
@@ -275,6 +336,247 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
     assert cfg.extension == "png"
 
 
+def test_submitted_job_preserves_an_explicit_output_format(tmp_path):
+    state = tmp_path / "state"
+    base = WorkflowConfig(
+        job_output_dir=str(tmp_path / "jobs"),
+        extension="jpg",
+    )
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "portrait",
+                "output": {"subdir": "", "format": "webp"},
+            },
+            base,
+        )
+        payload = submitted.as_json()
+
+    assert payload["request"]["output"] == {
+        "subdir": "",
+        "format": "webp",
+    }
+    assert payload["effective"]["output"]["format"] == "webp"
+    assert submitted.render_config(
+        replace(base, extension="png")
+    ).extension == "webp"
+
+
+def test_submitted_job_snapshots_durable_identity_references(tmp_path):
+    state = tmp_path / "state"
+    model_root = tmp_path / "models"
+    reference_store = IdentityReferenceStore(state)
+    subject_data = BytesIO()
+    scene_data = BytesIO()
+    Image.new("RGB", (800, 1_000), "navy").save(subject_data, format="PNG")
+    Image.new("RGB", (1_200, 800), "gold").save(scene_data, format="PNG")
+    subject = reference_store.put(subject_data.getvalue(), "image/png")
+    scene = reference_store.put(scene_data.getvalue(), "image/png")
+    config = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        width=1_408,
+        height=1_408,
+        run_tiled_redraw=False,
+        loras=[("style.safetensors", 0.5)],
+        edit_lora_name="custom-identity.safetensors",
+        edit_lora_strength=0.8,
+        edit_subject_boost=4.0,
+        edit_scene_boost=2.0,
+        edit_grounding_px=640,
+        edit_prompt_prefix="Keep this person recognizable",
+    )
+    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora.parent.mkdir(parents=True)
+    identity_lora.touch()
+    text_encoder = (
+        model_root / "text_encoders" / config.text_encoder_model_name
+    )
+    text_encoder.parent.mkdir(parents=True)
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
+        text_encoder,
+    )
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "restage this person at a night market",
+                "identity": {
+                    "subject": subject.reference_id,
+                    "scene": scene.reference_id,
+                },
+            },
+            config,
+            reference_store.resolve,
+        )
+        assert submitted.as_json()["request"]["identity"] == {
+            "subject": subject.reference_id,
+            "scene": scene.reference_id,
+        }
+        assert submitted.as_json()["request"]["identity"]["subject"] == (
+            subject.reference_id
+        )
+        assert queue.active_identity_reference_ids() == {
+            subject.reference_id,
+            scene.reference_id,
+        }
+
+    with SubmittedJobQueue(state) as queue:
+        restored = queue.get(submitted.job_id)
+        render = restored.render_config(config)
+
+    assert render.edit_subject_image == str(subject.path)
+    assert render.edit_scene_image == str(scene.path)
+    assert render.sampler_name == "euler"
+    assert render.scheduler == "simple"
+    assert render.loras == []
+    assert render.edit_lora_name == "custom-identity.safetensors"
+    assert render.edit_lora_strength == 0.8
+    assert render.edit_subject_boost == 4.0
+    assert render.edit_scene_boost == 2.0
+    assert render.edit_grounding_px == 640
+    assert render.edit_prompt_prefix == "Keep this person recognizable"
+    assert render.run_tiled_redraw is False
+
+
+def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
+    state = tmp_path / "state"
+    model_root = tmp_path / "models"
+    reference_store = IdentityReferenceStore(state)
+    data = BytesIO()
+    Image.new("RGB", (800, 1_000), "navy").save(data, format="PNG")
+    subject = reference_store.put(data.getvalue(), "image/png")
+    config = WorkflowConfig(
+        model_root=str(model_root),
+        width=1_024,
+        height=1_024,
+        run_tiled_redraw=True,
+    )
+    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora.parent.mkdir(parents=True)
+    identity_lora.touch()
+    text_encoder = (
+        model_root / "text_encoders" / config.text_encoder_model_name
+    )
+    text_encoder.parent.mkdir(parents=True)
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
+        text_encoder,
+    )
+
+    with SubmittedJobQueue(state) as queue:
+        with pytest.raises(
+            InvalidJobRequest,
+            match="tiled redraw is not supported",
+        ):
+            queue.submit(
+                {
+                    "prompt": "identity",
+                    "identity": {"subject": subject.reference_id},
+                },
+                config,
+                reference_store.resolve,
+            )
+
+
+def test_enhancement_preset_is_normalized_and_snapshotted(tmp_path):
+    base = WorkflowConfig(
+        job_output_dir=str(tmp_path / "jobs"),
+        run_tiled_redraw=True,
+        run_color_match=True,
+    )
+    request = {
+        "prompt": "base only",
+        "enhancement": {"preset": "base-only", "revision": 1},
+    }
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit(request, base)
+        stored = submitted.as_json()["request"]["enhancement"]
+        assert stored["preset"] == "base-only"
+        assert stored["tiled_redraw"]["enabled"] is False
+        assert stored["seedvr2"]["enabled"] is False
+        assert stored["blend"]["enabled"] is False
+
+    changed = replace(base, run_seedvr2=True, run_blend=True)
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        render = queue.get(submitted.job_id).render_config(changed)
+
+    assert render.enhancement_preset == "base-only"
+    assert render.run_tiled_redraw is False
+    assert render.run_color_match is False
+    assert render.run_seedvr2 is False
+    assert render.run_blend is False
+
+
+def test_schema3_enhancement_preset_remains_loadable_for_queued_jobs():
+    enhancement = JobEnhancement.from_json(
+        {
+            "preset": "compat-tiled-redraw-seedvr2-blend",
+            "revision": 1,
+        },
+        WorkflowConfig(),
+    )
+
+    assert enhancement.tiled_redraw.enabled is True
+    assert enhancement.color_match.enabled is False
+    assert enhancement.seedvr2.enabled is True
+    assert enhancement.blend.enabled is True
+
+
+def test_custom_enhancement_rejects_invalid_stage_dependencies():
+    base = WorkflowConfig()
+    payload = JobEnhancement.from_config(base).as_json()
+    payload["seedvr2"]["enabled"] = False
+
+    enhancement = JobEnhancement.from_json(payload, base)
+
+    assert enhancement.preset == "custom"
+    with pytest.raises(InvalidJobRequest, match="blend requires SeedVR2"):
+        enhancement.apply(base, validate_resources=False)
+
+
+def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
+    state = tmp_path / "state"
+    model_root = tmp_path / "models"
+    config = WorkflowConfig(
+        model_root=str(model_root),
+        width=2_048,
+        height=2_048,
+    )
+    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora.parent.mkdir(parents=True)
+    identity_lora.touch()
+    resolver = IdentityReferenceStore(state).resolve
+
+    with SubmittedJobQueue(state) as queue:
+        with pytest.raises(InvalidJobRequest, match="was not found"):
+            queue.submit(
+                {
+                    "prompt": "identity",
+                    "identity": {"subject": "0" * 32},
+                },
+                config,
+                resolver,
+            )
+
+        reference_store = IdentityReferenceStore(state)
+        data = BytesIO()
+        Image.new("RGB", (32, 32), "navy").save(data, format="PNG")
+        reference = reference_store.put(data.getvalue(), "image/png")
+        with pytest.raises(InvalidJobRequest, match="2,000,000 pixels"):
+            queue.submit(
+                {
+                    "prompt": "identity",
+                    "identity": {"subject": reference.reference_id},
+                },
+                config,
+                resolver,
+            )
+
+
 def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
     base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
     with SubmittedJobQueue(tmp_path / "state") as queue:
@@ -288,6 +590,71 @@ def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
 
     assert migrated.config_schema == base.config_schema
     assert migrated.prompt == "queued before upgrade"
+
+
+def test_submitted_job_normalizes_legacy_skipped_enhancements(tmp_path):
+    state = tmp_path / "state"
+    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit("queued before dependencies", base)
+        row = queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()
+        request = json.loads(row["request_json"])
+        request["schema_version"] = 3
+        request.pop("enhancement")
+        request["config"]["run_tiled_redraw"] = False
+        request["config"]["run_color_match"] = True
+        request["config"]["run_seedvr2"] = False
+        request["config"]["run_blend"] = True
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                (json.dumps(request), submitted.job_id),
+            )
+
+        restored = queue.get(submitted.job_id)
+        render = restored.render_config(base)
+
+    assert render.run_color_match is False
+    assert render.run_blend is False
+
+
+@pytest.mark.parametrize("schema_version", [2, 3, 4])
+def test_submitted_job_restores_legacy_loras_without_triggers(
+    tmp_path,
+    schema_version,
+):
+    state = tmp_path / "state"
+    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit("queued before trigger buckets", base)
+        row = queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()
+        request = json.loads(row["request_json"])
+        request["schema_version"] = schema_version
+        request["params"]["loras"] = [
+            {"name": "legacy.safetensors", "strength": 0.75}
+        ]
+        request["config"].pop("lora_trigger_buckets")
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                (json.dumps(request), submitted.job_id),
+            )
+
+        restored = queue.claim_next()
+
+    assert restored is not None
+    assert restored.state == "running"
+    assert restored.attempts == 1
+    assert restored.parameters.loras == (
+        JobLora("legacy.safetensors", 0.75, ()),
+    )
+    assert restored.render_config(base).lora_trigger_buckets == ()
 
 
 @pytest.mark.parametrize(
@@ -329,8 +696,16 @@ def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
             "hidden path components",
         ),
         (
+            {"prompt": "ok", "output": {"subdir": "comparisons/manual"}},
+            "reserved for evaluations",
+        ),
+        (
             {"prompt": "ok", "output": {"path": "elsewhere"}},
             "unknown output field",
+        ),
+        (
+            {"prompt": "ok", "output": {"format": "gif"}},
+            "output.format must be png, jpg, jpeg, or webp",
         ),
     ],
 )
@@ -432,6 +807,41 @@ def test_submitted_job_worker_applies_persisted_render_config(
     )
     assert cfg.output_dir == str(tmp_path / "jobs")
     assert cfg.subdir == "client-a"
+
+
+def test_submitted_worker_finishes_active_job_before_shutdown(tmp_path, monkeypatch):
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+    stop_event = threading.Event()
+    rendered: list[str] = []
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        first = queue.submit("first prompt")
+        second = queue.submit("second prompt")
+
+        def render(cfg, _runtime=None):
+            rendered.append(cfg.prompt)
+            stop_event.set()
+            return SimpleNamespace(paths=["completed.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+
+        assert cli._render_next_submitted(
+            base,
+            queue,
+            stop_event=stop_event,
+        )
+        assert queue.get(first.job_id).state == "succeeded"
+        assert queue.get(second.job_id).state == "queued"
+        assert not cli._render_next_submitted(
+            base,
+            queue,
+            stop_event=stop_event,
+        )
+
+    assert rendered == ["first prompt"]
 
 
 def test_submitted_job_wakes_source_waiter(tmp_path):
@@ -605,6 +1015,125 @@ def test_submitted_theme_job_uses_service_seeds_not_resumed_theme_seeds(
     assert observed == [("urgent prompt", 999), ("theme 101", 101)]
 
 
+def test_theme_switches_to_a_new_live_recipe_seed_sequence(
+    tmp_path,
+    monkeypatch,
+):
+    state = str(tmp_path / "state")
+    cfg = WorkflowConfig(
+        state_dir=state,
+        seed=100,
+        tiled_redraw_seed=200,
+    )
+    cfg.seedvr2 = replace(cfg.seedvr2, seed=300)
+    cfg._generation_recipe_revision = "recipe-a\0revision-1"
+    observed = []
+
+    monkeypatch.setattr(
+        cli,
+        "expand_theme",
+        lambda _cfg, _theme, seed: f"theme {seed}",
+    )
+
+    with SubmittedJobQueue(state) as submitted:
+        submitted.submit("urgent prompt", cfg)
+
+        def render(render_cfg, _runtime=None):
+            observed.append(
+                (
+                    render_cfg.prompt,
+                    render_cfg.seed,
+                    render_cfg.tiled_redraw_seed,
+                    render_cfg.seedvr2.seed,
+                )
+            )
+            if render_cfg.prompt == "urgent prompt":
+                cfg.seed = 500
+                cfg.tiled_redraw_seed = 600
+                cfg.seedvr2 = replace(cfg.seedvr2, seed=700)
+                cfg._generation_recipe_revision = "recipe-b\0revision-1"
+            return SimpleNamespace(paths=["image.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+
+        assert cli._render_theme(
+            cfg,
+            "portraits",
+            1,
+            submitted_jobs=submitted,
+        ) == 1
+
+    assert observed == [
+        ("urgent prompt", 100, 200, 300),
+        ("theme 500", 500, 600, 700),
+    ]
+
+
+def test_theme_does_not_render_past_a_switched_recipes_finite_target(
+    tmp_path,
+    monkeypatch,
+):
+    state = str(tmp_path / "state")
+    cfg = WorkflowConfig(state_dir=state, seed=100)
+    cfg._generation_recipe_revision = "recipe-a\0revision-1"
+    completed = batch.ThemeProgress(
+        state,
+        "portraits",
+        {"base": 500, "tiled_redraw": 600, "seedvr2": 700},
+        generation_revision="recipe-b\0revision-1",
+    )
+    completed.mark_completed(0)
+    observed = []
+
+    with SubmittedJobQueue(state) as submitted:
+        submitted.submit("urgent prompt", cfg)
+
+        def render(render_cfg, _runtime=None):
+            observed.append(render_cfg.prompt)
+            cfg.seed = 500
+            cfg.tiled_redraw_seed = 600
+            cfg.seedvr2 = replace(cfg.seedvr2, seed=700)
+            cfg._generation_recipe_revision = "recipe-b\0revision-1"
+            return SimpleNamespace(paths=["image.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+
+        assert cli._render_theme(
+            cfg,
+            "portraits",
+            1,
+            submitted_jobs=submitted,
+        ) == 0
+
+    assert observed == ["urgent prompt"]
+
+
+def test_theme_observes_a_recipe_change_after_the_previous_final_item(
+    tmp_path,
+    monkeypatch,
+):
+    cfg = WorkflowConfig(state_dir=str(tmp_path / "state"), seed=100)
+    cfg._generation_recipe_revision = "recipe-a\0revision-1"
+    observed = []
+    monkeypatch.setattr(
+        cli,
+        "expand_theme",
+        lambda _cfg, _theme, seed: f"theme {seed}",
+    )
+
+    def render(render_cfg, _runtime=None):
+        observed.append(render_cfg.seed)
+        if render_cfg.seed == 100:
+            cfg.seed = 500
+            cfg._generation_recipe_revision = "recipe-b\0revision-1"
+        return SimpleNamespace(paths=["image.png"])
+
+    monkeypatch.setattr(cli, "_render", render)
+
+    assert cli._render_theme(cfg, "portraits", 1) == 2
+    assert observed == [100, 500]
+
+
 def test_job_parameters_carry_the_anatomy_review_switch():
     params = JobParameters.from_json({"anatomy_review": True})
 
@@ -747,42 +1276,145 @@ def test_job_parameters_carry_a_lora_stack():
     params = JobParameters.from_json(
         {
             "loras": [
-                {"name": "film grain.safetensors", "strength": 0.6},
-                {"name": "skin detail.safetensors", "strength": -0.25},
+                {
+                    "name": "girlslike/film grain.safetensors",
+                    "strength": 1.0,
+                    "triggers": ["film grain", "editorial"],
+                },
+                {
+                    "name": "skin detail.safetensors",
+                    "strength": -0.25,
+                    "triggers": [],
+                },
             ]
         }
     )
 
     assert params.loras == (
-        ("film grain.safetensors", 0.6),
-        ("skin detail.safetensors", -0.25),
+        JobLora(
+            "girlslike/film grain.safetensors",
+            1.0,
+            ("film grain", "editorial"),
+        ),
+        JobLora("skin detail.safetensors", -0.25, ()),
     )
     assert params.as_json() == {
         "loras": [
-            {"name": "film grain.safetensors", "strength": 0.6},
-            {"name": "skin detail.safetensors", "strength": -0.25},
+            {
+                "name": "girlslike/film grain.safetensors",
+                "strength": 1.0,
+                "triggers": ["film grain", "editorial"],
+            },
+            {
+                "name": "skin detail.safetensors",
+                "strength": -0.25,
+                "triggers": [],
+            },
         ]
     }
 
 
+def _write_trigger_collection(model_root, policy="required_one"):
+    collection = model_root / "loras" / "characters"
+    collection.mkdir(parents=True)
+    filename = "portrait-character__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / ".krea2-collection.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "portraits",
+                "label": "Portraits",
+                "kind": "character",
+                "selection": "single",
+                "description": "Portrait adapters.",
+                "items": [
+                    {
+                        "id": "portrait",
+                        "label": "Portrait",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "A portrait adapter.",
+                        "default_strength": 1,
+                        "min_strength": 0,
+                        "max_strength": 1.5,
+                        "step": 0.05,
+                    }
+                ],
+            }
+        )
+    )
+    (collection / ".krea2-metadata.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "portraits",
+                "items": [
+                    {
+                        "id": "portrait",
+                        "trigger_policy": policy,
+                        "trigger_words": ["alice", "alicia"],
+                    }
+                ],
+            }
+        )
+    )
+    return "characters/portrait-character__v1.0.0.safetensors"
+
+
 def test_job_parameters_round_trip_a_lora_stack():
     original = JobParameters.from_json(
-        {"loras": [{"name": "a.safetensors", "strength": 1.0}]}
+        {
+            "loras": [
+                {"name": "a.safetensors", "strength": 1.0, "triggers": []}
+            ]
+        }
     )
 
     assert JobParameters.from_json(original.as_json()) == original
+
+
+@pytest.mark.parametrize(
+    ("triggers", "message"),
+    [
+        ("alice", "triggers must be an array"),
+        (["  "], "must not be empty"),
+        (["alice", " alice "], "contains duplicate trigger"),
+        (["x" * 32_769], "must be at most 32768 characters"),
+    ],
+)
+def test_job_parameters_reject_invalid_trigger_buckets(triggers, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobParameters.from_json(
+            {
+                "loras": [
+                    {
+                        "name": "portrait.safetensors",
+                        "strength": 1,
+                        "triggers": triggers,
+                    }
+                ]
+            }
+        )
 
 
 def test_job_parameters_apply_a_lora_stack_in_listed_order():
     base = WorkflowConfig(job_output_dir="/tmp/jobs")
 
     cfg = JobParameters(
-        loras=(("a.safetensors", 0.4), ("b.safetensors", 0.9))
+        loras=(
+            JobLora("a.safetensors", 0.4, ("first",)),
+            JobLora("b.safetensors", 0.9, ("second",)),
+        )
     ).apply(base, "p", "")
 
     assert cfg.resolve_loras() == [
         ("a.safetensors", 0.4),
         ("b.safetensors", 0.9),
+    ]
+    assert cfg.resolve_lora_entries() == [
+        ("a.safetensors", 0.4, ("first",)),
+        ("b.safetensors", 0.9, ("second",)),
     ]
 
 
@@ -803,42 +1435,274 @@ def test_an_absent_lora_stack_inherits_the_service_adapters():
     assert cfg.resolve_loras() == base.resolve_loras()
 
 
+def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root)
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="requires exactly one"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {"name": name, "strength": 1, "triggers": []}
+                        ]
+                    },
+                },
+                base,
+            )
+        with pytest.raises(InvalidJobRequest, match="is not published"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {
+                                "name": name,
+                                "strength": 1,
+                                "triggers": ["unknown"],
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
+        with pytest.raises(
+            InvalidJobRequest,
+            match="has no published trigger metadata",
+        ):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {
+                                "name": "plain.safetensors",
+                                "strength": 1,
+                                "triggers": ["plain"],
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
+        accepted = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {"name": name, "strength": 1, "triggers": ["alicia"]}
+                    ]
+                },
+            },
+            base,
+        )
+
+    assert accepted.parameters.loras == (
+        JobLora(name, 1.0, ("alicia",)),
+    )
+
+
+def test_job_acceptance_allows_ordered_optional_trigger_choices(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root, policy="optional")
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        empty = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {"name": name, "strength": 1, "triggers": []}
+                    ]
+                },
+            },
+            base,
+        )
+        multiple = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {
+                            "name": name,
+                            "strength": 1,
+                            "triggers": ["alicia", "alice"],
+                        }
+                    ]
+                },
+            },
+            base,
+        )
+
+    assert empty.render_config(base).resolve_lora_entries() == [
+        (name, 1.0, ()),
+    ]
+    assert multiple.render_config(base).resolve_lora_entries() == [
+        (name, 1.0, ("alicia", "alice")),
+    ]
+
+
+def test_job_rejects_an_oversized_assembled_effective_prompt(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root)
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+    prompt = "x" * (jobs_module.MAX_PROMPT_CHARS - len("alice, ") + 1)
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(
+            InvalidJobRequest,
+            match="effective prompt must be at most 32768 characters",
+        ):
+            queue.submit(
+                {
+                    "prompt": prompt,
+                    "params": {
+                        "loras": [
+                            {
+                                "name": name,
+                                "strength": 1,
+                                "triggers": ["alice"],
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
+
+
+def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
+    model_root = tmp_path / "models"
+    name = _write_trigger_collection(model_root)
+    state = tmp_path / "state"
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+    request = {
+        "prompt": "portrait",
+        "params": {
+            "loras": [
+                {"name": name, "strength": 0.8, "triggers": ["alice"]}
+            ]
+        },
+    }
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(request, base)
+        stored = json.loads(
+            queue._db.execute(
+                "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+                (submitted.job_id,),
+            ).fetchone()["request_json"]
+        )
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 5
+        assert stored["params"]["loras"] == request["params"]["loras"]
+        first = queue.claim_next()
+        assert first is not None
+        first_config = first.render_config(base)
+        assert queue.recover_running() == 1
+
+    (model_root / "loras" / "characters" / ".krea2-metadata.json").unlink()
+    with SubmittedJobQueue(state) as queue:
+        reopened = queue.get(submitted.job_id)
+        retried = queue.claim_next()
+
+    assert reopened.as_json()["request"]["params"]["loras"] == (
+        request["params"]["loras"]
+    )
+    assert retried is not None
+    assert retried.attempts == 2
+    assert retried.render_config(base).resolve_lora_entries() == (
+        first_config.resolve_lora_entries()
+    )
+
+
 @pytest.mark.parametrize(
     ("stack", "message"),
     [
         ("film.safetensors", "must be an array"),
-        ([{"name": "a.safetensors"}], "requires a name and a strength"),
+        (
+            [{"name": "a.safetensors", "strength": 1}],
+            "requires a name, strength, and triggers",
+        ),
         (["a.safetensors"], r"loras\[0\] must be a JSON object"),
         (
-            [{"name": "a.safetensors", "strength": 1, "clip": 1}],
+            [
+                {
+                    "name": "a.safetensors",
+                    "strength": 1,
+                    "triggers": [],
+                    "clip": 1,
+                }
+            ],
             "unknown params.loras",
         ),
         (
-            [{"name": "../escape.safetensors", "strength": 1}],
+            [{"name": "../escape.safetensors", "strength": 1, "triggers": []}],
             "must be a model ID, not a path",
         ),
         (
-            [{"name": "sub/dir.safetensors", "strength": 1}],
+            [
+                {
+                    "name": "girlslike/../escape.safetensors",
+                    "strength": 1,
+                    "triggers": [],
+                }
+            ],
             "must be a model ID, not a path",
         ),
         (
-            [{"name": "a.safetensors", "strength": "strong"}],
+            [
+                {
+                    "name": "characters/girlslike/person.safetensors",
+                    "strength": 1,
+                    "triggers": [],
+                }
+            ],
+            "must be a model ID, not a path",
+        ),
+        (
+            [{"name": "a.safetensors", "strength": "strong", "triggers": []}],
             "must be a finite number",
         ),
         (
-            [{"name": "a.safetensors", "strength": 9}],
+            [{"name": "a.safetensors", "strength": 10.01, "triggers": []}],
             "strength must be between",
         ),
         (
             [
-                {"name": "a.safetensors", "strength": 1},
-                {"name": "a.safetensors", "strength": 0.5},
+                {"name": "a.safetensors", "strength": 1, "triggers": []},
+                {"name": "a.safetensors", "strength": 0.5, "triggers": []},
             ],
             "listed more than once",
         ),
         (
-            [{"name": f"{index}.safetensors", "strength": 1} for index in range(9)],
-            "at most 8 adapters",
+            [
+                {
+                    "name": f"{index}.safetensors",
+                    "strength": 1,
+                    "triggers": [],
+                }
+                for index in range(17)
+            ],
+            "at most 16 adapters",
         ),
     ],
 )
@@ -847,11 +1711,20 @@ def test_job_parameters_reject_an_invalid_lora_stack(stack, message):
         JobParameters.from_json({"loras": stack})
 
 
+def test_job_parameters_accept_the_maximum_lora_stack():
+    stack = [
+        {"name": f"{index}.safetensors", "strength": 1, "triggers": []}
+        for index in range(16)
+    ]
+
+    assert len(JobParameters.from_json({"loras": stack}).loras or ()) == 16
+
+
 def test_effective_job_parameters_report_the_resolved_lora_stack():
     cfg = WorkflowConfig(
         loras=[("kept.safetensors", 0.7), ("muted.safetensors", 0.0)]
     )
 
     assert JobParameters.effective_json(cfg)["loras"] == [
-        {"name": "kept.safetensors", "strength": 0.7}
+        {"name": "kept.safetensors", "strength": 0.7, "triggers": []}
     ]

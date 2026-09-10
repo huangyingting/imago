@@ -1,13 +1,17 @@
 import type {
+  EnhancementSettings,
   GenerationData,
   Job,
   JobSubmission,
   JobSubmitParams,
-  GenerationTemplateSettings,
+  RecipeSettings,
+  IdentityReference,
   LoraSelection,
+  OutputFormat,
   Sampler,
   Scheduler,
 } from "../types/api";
+import type { Locale } from "../i18n";
 
 export const MAX_PROMPT_LENGTH = 32_768;
 export const MAX_DIMENSION = 4_096;
@@ -24,8 +28,8 @@ export const MIN_COMPOSER_STEPS = 6;
 export const MAX_COMPOSER_STEPS = 12;
 export const DEFAULT_COMPOSER_STEPS = 8;
 
-export const MAX_LORAS = 8;
-export const MAX_LORA_STRENGTH = 4;
+export const MAX_LORAS = 16;
+export const MAX_LORA_STRENGTH = 10;
 
 export function clampSteps(value: number): number {
   if (!Number.isFinite(value)) {
@@ -41,6 +45,7 @@ export const SAMPLERS: readonly Sampler[] = [
   "er_sde",
   "euler",
   "euler_ancestral",
+  "heunpp2",
 ];
 
 export const SCHEDULERS: readonly Scheduler[] = [
@@ -48,6 +53,11 @@ export const SCHEDULERS: readonly Scheduler[] = [
   "normal",
   "sgm_uniform",
   "simple",
+];
+export const OUTPUT_FORMATS: readonly OutputFormat[] = [
+  "png",
+  "jpg",
+  "webp",
 ];
 
 export interface GenerationFormValues {
@@ -65,11 +75,113 @@ export interface GenerationFormValues {
   negativeGuidanceSteps: string;
   anatomyReview: boolean;
   outputSubdir: string;
-  /** ``null`` inherits the service stack; an array replaces it outright. */
-  loras: LoraSelection[] | null;
+  outputFormat: OutputFormat;
+  loras: LoraSelection[];
+  enhancementPreset: string;
+  enhancementRevision: string;
+  tiledRedrawEnabled: boolean;
+  tiledRedrawUpscaleModel: string;
+  tiledRedrawUpscaleBy: string;
+  tiledRedrawSteps: string;
+  tiledRedrawSampler: string;
+  tiledRedrawScheduler: string;
+  tiledRedrawDenoise: string;
+  tiledRedrawTraversal: string;
+  tiledRedrawSeed: string;
+  colorMatchEnabled: boolean;
+  colorMatchMethod: string;
+  colorMatchStrength: string;
+  seedvr2Enabled: boolean;
+  seedvr2Model: string;
+  seedvr2Resolution: string;
+  seedvr2MaxResolution: string;
+  seedvr2ColorCorrection: string;
+  seedvr2Seed: string;
+  blendEnabled: boolean;
+  blendUpscaleModel: string;
+  blendRefinerModel: string;
+  blendFactor: string;
+  blendMode: string;
+}
+
+interface OutputSizeValues {
+  width: string | number;
+  height: string | number;
+  tiledRedrawEnabled: boolean;
+  tiledRedrawUpscaleBy: string | number;
+  seedvr2Enabled: boolean;
+  seedvr2Resolution: string | number;
+  seedvr2MaxResolution: string | number;
+}
+
+function roundTiesToEven(value: number): number {
+  const lower = Math.floor(value);
+  const fraction = value - lower;
+  if (fraction === 0.5) {
+    return lower % 2 === 0 ? lower : lower + 1;
+  }
+  return Math.round(value);
+}
+
+export function expectedOutputSize(
+  values: OutputSizeValues,
+): { width: number; height: number } | null {
+  let width = Number(values.width);
+  let height = Number(values.height);
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  if (values.tiledRedrawEnabled) {
+    const factor = Number(values.tiledRedrawUpscaleBy);
+    if (!Number.isFinite(factor) || factor <= 0) return null;
+    width = roundTiesToEven((width * factor) / 8) * 8;
+    height = roundTiesToEven((height * factor) / 8) * 8;
+  }
+  if (values.seedvr2Enabled) {
+    const target = Number(values.seedvr2Resolution);
+    const maximum = Number(values.seedvr2MaxResolution);
+    if (
+      !Number.isFinite(target) ||
+      !Number.isFinite(maximum) ||
+      target <= 0 ||
+      maximum <= 0
+    ) {
+      return null;
+    }
+    let scale = target / Math.min(width, height);
+    if (Math.max(width, height) * scale > maximum) {
+      scale = maximum / Math.max(width, height);
+      width = roundTiesToEven(width * scale);
+      height = roundTiesToEven(height * scale);
+    } else if (width <= height) {
+      height = Math.floor((target * height) / width);
+      width = target;
+    } else {
+      width = Math.floor((target * width) / height);
+      height = target;
+    }
+    width -= width % 16;
+    height -= height % 16;
+  }
+  return { width, height };
 }
 
 export type GenerationField = keyof GenerationFormValues | "dimensions";
+export interface GenerationDraft {
+  values: Partial<GenerationFormValues>;
+  recipeId: string;
+  identityEnabled?: boolean;
+  identity?: {
+    subject: IdentityReference | null;
+    scene: IdentityReference | null;
+  };
+}
+
 export type GenerationErrors = Partial<Record<GenerationField, string>>;
 
 export interface GenerationValidation {
@@ -79,12 +191,16 @@ export interface GenerationValidation {
 
 export interface GenerationSettingsValidation {
   errors: GenerationErrors;
-  settings: GenerationTemplateSettings | null;
+  settings: RecipeSettings | null;
 }
 
 export interface GenerationRemix {
   source: string;
   values: Partial<GenerationFormValues>;
+  identity?: {
+    subject: IdentityReference;
+    scene: IdentityReference | null;
+  };
 }
 
 export interface PendingGenerationRemix extends GenerationRemix {
@@ -106,8 +222,95 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   negativeGuidanceSteps: "",
   anatomyReview: false,
   outputSubdir: "",
-  loras: null,
+  outputFormat: "jpg",
+  loras: [],
+  enhancementPreset: "seedvr2-blend",
+  enhancementRevision: "1",
+  tiledRedrawEnabled: false,
+  tiledRedrawUpscaleModel: "4xNomosWebPhoto_RealPLKSR.pth",
+  tiledRedrawUpscaleBy: "2",
+  tiledRedrawSteps: "2",
+  tiledRedrawSampler: "euler",
+  tiledRedrawScheduler: "simple",
+  tiledRedrawDenoise: "0.1",
+  tiledRedrawTraversal: "checkerboard",
+  tiledRedrawSeed: "82616517812345",
+  colorMatchEnabled: false,
+  colorMatchMethod: "hm-mkl-hm",
+  colorMatchStrength: "0.22",
+  seedvr2Enabled: true,
+  seedvr2Model: "seedvr2_ema_7b_fp16.safetensors",
+  seedvr2Resolution: "4096",
+  seedvr2MaxResolution: "4096",
+  seedvr2ColorCorrection: "lab",
+  seedvr2Seed: "1234567892",
+  blendEnabled: true,
+  blendUpscaleModel: "4xNomosWebPhoto_RealPLKSR.pth",
+  blendRefinerModel: "1xSkinContrast-SuperUltraCompact.pth",
+  blendFactor: "0.4",
+  blendMode: "normal",
 };
+
+export function generationFormFromEnhancement(
+  enhancement: EnhancementSettings,
+): Pick<
+  GenerationFormValues,
+  | "enhancementPreset"
+  | "enhancementRevision"
+  | "tiledRedrawEnabled"
+  | "tiledRedrawUpscaleModel"
+  | "tiledRedrawUpscaleBy"
+  | "tiledRedrawSteps"
+  | "tiledRedrawSampler"
+  | "tiledRedrawScheduler"
+  | "tiledRedrawDenoise"
+  | "tiledRedrawTraversal"
+  | "tiledRedrawSeed"
+  | "colorMatchEnabled"
+  | "colorMatchMethod"
+  | "colorMatchStrength"
+  | "seedvr2Enabled"
+  | "seedvr2Model"
+  | "seedvr2Resolution"
+  | "seedvr2MaxResolution"
+  | "seedvr2ColorCorrection"
+  | "seedvr2Seed"
+  | "blendEnabled"
+  | "blendUpscaleModel"
+  | "blendRefinerModel"
+  | "blendFactor"
+  | "blendMode"
+> {
+  return {
+    enhancementPreset: enhancement.preset,
+    enhancementRevision: enhancement.revision === undefined
+      ? ""
+      : String(enhancement.revision),
+    tiledRedrawEnabled: enhancement.tiled_redraw.enabled,
+    tiledRedrawUpscaleModel: enhancement.tiled_redraw.upscale_model,
+    tiledRedrawUpscaleBy: String(enhancement.tiled_redraw.upscale_by),
+    tiledRedrawSteps: String(enhancement.tiled_redraw.steps),
+    tiledRedrawSampler: enhancement.tiled_redraw.sampler,
+    tiledRedrawScheduler: enhancement.tiled_redraw.scheduler,
+    tiledRedrawDenoise: String(enhancement.tiled_redraw.denoise),
+    tiledRedrawTraversal: enhancement.tiled_redraw.traversal,
+    tiledRedrawSeed: String(enhancement.tiled_redraw.seed),
+    colorMatchEnabled: enhancement.color_match.enabled,
+    colorMatchMethod: enhancement.color_match.method,
+    colorMatchStrength: String(enhancement.color_match.strength),
+    seedvr2Enabled: enhancement.seedvr2.enabled,
+    seedvr2Model: enhancement.seedvr2.model,
+    seedvr2Resolution: String(enhancement.seedvr2.resolution),
+    seedvr2MaxResolution: String(enhancement.seedvr2.max_resolution),
+    seedvr2ColorCorrection: enhancement.seedvr2.color_correction,
+    seedvr2Seed: String(enhancement.seedvr2.seed),
+    blendEnabled: enhancement.blend.enabled,
+    blendUpscaleModel: enhancement.blend.upscale_model,
+    blendRefinerModel: enhancement.blend.refiner_model ?? "",
+    blendFactor: String(enhancement.blend.factor),
+    blendMode: enhancement.blend.mode,
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -159,11 +362,28 @@ function compatibleModel(value: unknown): string | null {
     : null;
 }
 
+function compatibleLoras(value: unknown): LoraSelection[] | null {
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (entry: unknown): entry is LoraSelection =>
+        isRecord(entry) &&
+        typeof entry.name === "string" &&
+        typeof entry.strength === "number" &&
+        Array.isArray(entry.triggers) &&
+        entry.triggers.every((trigger) => typeof trigger === "string"),
+    )
+  ) {
+    return null;
+  }
+  return validateLoras(value, {});
+}
+
 /**
  * Converts portable image metadata into safe composer overrides.
  *
- * Unknown or unsupported settings are deliberately omitted so an older image
- * can never leave the current composer in an invalid state.
+ * Unknown or unsupported settings are deliberately omitted so portable image
+ * metadata can never leave the current composer in an invalid state.
  */
 export function generationRemixFromMetadata(
   data: GenerationData,
@@ -173,7 +393,11 @@ export function generationRemixFromMetadata(
   const base = isRecord(data.base) ? data.base : null;
   const models = isRecord(data.models) ? data.models : null;
   const positive =
-    typeof prompt?.positive === "string" ? prompt.positive.trim() : "";
+    typeof prompt?.user === "string"
+      ? prompt.user.trim()
+      : typeof prompt?.positive === "string"
+        ? prompt.positive.trim()
+        : "";
   if (!positive || positive.length > MAX_PROMPT_LENGTH) {
     return null;
   }
@@ -230,6 +454,111 @@ export function generationRemixFromMetadata(
   if (model !== null) {
     values.model = model;
   }
+  const loras = compatibleLoras(models?.loras);
+  if (loras !== null) {
+    values.loras = loras;
+  }
+
+  const stages = isRecord(data.stages) ? data.stages : null;
+  const profile = isRecord(data.profile) ? data.profile : null;
+  const tiled = isRecord(stages?.tiled_redraw)
+    ? stages.tiled_redraw
+    : null;
+  const color = isRecord(stages?.color_match)
+    ? stages.color_match
+    : null;
+  const seedvr2 = isRecord(stages?.seedvr2) ? stages.seedvr2 : null;
+  const blended = isRecord(stages?.blend) ? stages.blend : null;
+  const tiledModel = compatibleModel(models?.tiled_redraw_upscaler);
+  const seedvr2Model = compatibleModel(models?.seedvr2_dit);
+  const blendModel = compatibleModel(models?.blend_upscaler);
+  const refinerRaw = models?.blend_refiner;
+  const refiner = refinerRaw === null ? null : compatibleModel(refinerRaw);
+  const enhancementNumbers = [
+    tiled?.upscale_by,
+    tiled?.steps,
+    tiled?.denoise,
+    color?.strength,
+    seedvr2?.resolution,
+    seedvr2?.max_resolution,
+    seedvr2?.seed,
+    blended?.factor,
+  ];
+  if (
+    tiled &&
+    color &&
+    seedvr2 &&
+    blended &&
+    tiledModel &&
+    seedvr2Model &&
+    blendModel &&
+    (refinerRaw === null || refiner !== null) &&
+    [tiled.enabled, color.enabled, seedvr2.enabled, blended.enabled].every(
+      (entry) => typeof entry === "boolean",
+    ) &&
+    enhancementNumbers.every(
+      (entry) => typeof entry === "number" && Number.isFinite(entry),
+    ) &&
+    [
+      tiled.sampler,
+      tiled.scheduler,
+      tiled.traversal,
+      color.method,
+      seedvr2.color_correction,
+      blended.mode,
+    ].every((entry) => typeof entry === "string" && entry.length > 0) &&
+    (
+      typeof tiled.seed === "number" ||
+      (typeof tiled.seed === "string" && /^\d+$/.test(tiled.seed))
+    )
+  ) {
+    const preset = typeof profile?.enhancement_preset === "string"
+      ? profile.enhancement_preset
+      : "custom";
+    const revision = compatibleInteger(
+      profile?.enhancement_revision,
+      1,
+      Number.MAX_SAFE_INTEGER,
+    );
+    Object.assign(
+      values,
+      generationFormFromEnhancement({
+        preset,
+        ...(revision === null ? {} : { revision }),
+        tiled_redraw: {
+          enabled: tiled.enabled as boolean,
+          upscale_model: tiledModel,
+          upscale_by: tiled.upscale_by as number,
+          steps: tiled.steps as number,
+          sampler: tiled.sampler as string,
+          scheduler: tiled.scheduler as string,
+          denoise: tiled.denoise as number,
+          traversal: tiled.traversal as string,
+          seed: tiled.seed as number | string,
+        },
+        color_match: {
+          enabled: color.enabled as boolean,
+          method: color.method as string,
+          strength: color.strength as number,
+        },
+        seedvr2: {
+          enabled: seedvr2.enabled as boolean,
+          model: seedvr2Model,
+          resolution: seedvr2.resolution as number,
+          max_resolution: seedvr2.max_resolution as number,
+          color_correction: seedvr2.color_correction as string,
+          seed: seedvr2.seed as number,
+        },
+        blend: {
+          enabled: blended.enabled as boolean,
+          upscale_model: blendModel,
+          refiner_model: refiner,
+          factor: blended.factor as number,
+          mode: blended.mode as string,
+        },
+      }),
+    );
+  }
 
   const guidance = isRecord(base?.negative_guidance)
     ? base.negative_guidance
@@ -260,6 +589,12 @@ export function jobResubmission(job: Job): JobSubmission | null {
     return null;
   }
   const submission: JobSubmission = { prompt };
+  if (job.request.enhancement) {
+    submission.enhancement = structuredClone(job.request.enhancement);
+  }
+  if (job.request.identity) {
+    submission.identity = { ...job.request.identity };
+  }
   const requested = job.request.params;
   if (requested) {
     const { seed, ...rest } = requested;
@@ -278,9 +613,12 @@ export function jobResubmission(job: Job): JobSubmission | null {
       submission.params = params;
     }
   }
-  const subdir = job.request.output?.subdir;
-  if (subdir) {
-    submission.output = { subdir };
+  const output = job.request.output;
+  if (output?.subdir || output?.format) {
+    submission.output = {
+      subdir: output.subdir,
+      ...(output.format ? { format: output.format } : {}),
+    };
   }
   return submission;
 }
@@ -298,13 +636,49 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     return null;
   }
   const requested = job.request.params;
+  const effective = job.effective?.params;
   const values: Partial<GenerationFormValues> = {
     prompt,
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
   };
-  const width = compatibleInteger(requested?.width, 1, MAX_DIMENSION);
-  const height = compatibleInteger(requested?.height, 1, MAX_DIMENSION);
+  const enhancement = job.request.enhancement ?? job.effective?.enhancement;
+  if (enhancement) {
+    Object.assign(values, generationFormFromEnhancement(enhancement));
+  }
+  const negativePrompt = requested?.negative_prompt ??
+    job.effective?.params.negative_prompt;
+  if (typeof negativePrompt === "string" && negativePrompt.length <= MAX_PROMPT_LENGTH) {
+    values.negativePrompt = negativePrompt;
+  }
+  const guidanceStrength = requested?.negative_guidance_strength ??
+    job.effective?.params.negative_guidance_strength;
+  if (
+    typeof guidanceStrength === "number" &&
+    Number.isFinite(guidanceStrength) &&
+    guidanceStrength >= 0 &&
+    guidanceStrength <= 1
+  ) {
+    values.negativeGuidanceStrength = String(guidanceStrength);
+  }
+  const guidanceSteps = compatibleInteger(
+    requested?.negative_guidance_steps ?? job.effective?.params.negative_guidance_steps,
+    1,
+    MAX_STEPS,
+  );
+  if (guidanceSteps !== null) {
+    values.negativeGuidanceSteps = String(guidanceSteps);
+  }
+  const width = compatibleInteger(
+    requested?.width ?? effective?.width,
+    1,
+    MAX_DIMENSION,
+  );
+  const height = compatibleInteger(
+    requested?.height ?? effective?.height,
+    1,
+    MAX_DIMENSION,
+  );
   if (
     width !== null &&
     height !== null &&
@@ -315,36 +689,66 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.width = String(width);
     values.height = String(height);
   }
-  const steps = compatibleInteger(requested?.steps, 1, MAX_STEPS);
+  const steps = compatibleInteger(
+    requested?.steps ?? effective?.steps,
+    1,
+    MAX_STEPS,
+  );
   if (steps !== null) {
     values.steps = String(clampSteps(steps));
   }
-  const seed = compatibleSeed(requested?.seed);
+  const seed = compatibleSeed(requested?.seed ?? effective?.seed);
   if (seed !== null) {
     values.seed = seed;
   }
-  if (
-    typeof requested?.cfg === "number" &&
-    Number.isFinite(requested.cfg) &&
-    requested.cfg > 0
-  ) {
-    values.cfg = String(requested.cfg);
+  const cfg = requested?.cfg ?? job.effective?.params.cfg;
+  if (typeof cfg === "number" && Number.isFinite(cfg) && cfg > 0) {
+    values.cfg = String(cfg);
   }
-  if ((SAMPLERS as readonly unknown[]).includes(requested?.sampler)) {
-    values.sampler = requested?.sampler as Sampler;
+  const sampler = requested?.sampler ?? effective?.sampler;
+  if ((SAMPLERS as readonly unknown[]).includes(sampler)) {
+    values.sampler = sampler as Sampler;
   }
-  if ((SCHEDULERS as readonly unknown[]).includes(requested?.scheduler)) {
-    values.scheduler = requested?.scheduler as Scheduler;
+  const scheduler = requested?.scheduler ?? effective?.scheduler;
+  if ((SCHEDULERS as readonly unknown[]).includes(scheduler)) {
+    values.scheduler = scheduler as Scheduler;
   }
-  const model = compatibleModel(requested?.model);
+  const model = compatibleModel(requested?.model ?? effective?.model);
   if (model !== null) {
     values.model = model;
+  }
+  const loras = compatibleLoras(requested?.loras ?? effective?.loras);
+  if (loras !== null) {
+    values.loras = loras;
   }
   const subdir = job.request.output?.subdir;
   if (typeof subdir === "string" && subdir) {
     values.outputSubdir = subdir;
   }
-  return { source: `job ${job.id.slice(0, 8)}`, values };
+  const outputFormat =
+    job.request.output?.format ?? job.effective?.output.format;
+  if ((OUTPUT_FORMATS as readonly unknown[]).includes(outputFormat)) {
+    values.outputFormat = outputFormat as OutputFormat;
+  }
+  const identity = job.request.identity;
+  return {
+    source: `job ${job.id.slice(0, 8)}`,
+    values,
+    identity: identity
+      ? {
+          subject: {
+            id: identity.subject,
+            url: `/v1/identity-references/${identity.subject}`,
+          },
+          scene: identity.scene
+            ? {
+                id: identity.scene,
+                url: `/v1/identity-references/${identity.scene}`,
+              }
+            : null,
+        }
+      : undefined,
+  };
 }
 
 function parseInteger(
@@ -404,24 +808,18 @@ function validateOutputSubdir(
     } else if (parts.some((part) => part.startsWith("."))) {
       errors.outputSubdir =
         "Output subdirectory cannot contain hidden path components.";
+    } else if (parts[0] === "comparisons") {
+      errors.outputSubdir =
+        "The comparisons directory is reserved for evaluations.";
     }
   }
   return errors.outputSubdir ? null : value;
 }
 
-/**
- * Validates an explicit adapter stack.
- *
- * ``null`` means the composer never learned what the service loads, so the
- * key is omitted and the service keeps its own stack.
- */
 function validateLoras(
-  stack: LoraSelection[] | null,
+  stack: LoraSelection[],
   errors: GenerationErrors,
 ): LoraSelection[] | null {
-  if (stack === null) {
-    return null;
-  }
   if (stack.length > MAX_LORAS) {
     errors.loras = `Use at most ${MAX_LORAS} LoRAs.`;
     return null;
@@ -432,12 +830,12 @@ function validateLoras(
     if (
       !name ||
       name.length > 255 ||
-      name === "." ||
-      name === ".." ||
-      name.includes("/") ||
-      name.includes("\\")
+      name.includes("\\") ||
+      name.startsWith("/") ||
+      name.split("/").length > 2 ||
+      name.split("/").some((part) => !part || part === "." || part === "..")
     ) {
-      errors.loras = "Use a LoRA filename, not a path.";
+      errors.loras = "Use a safe LoRA library identifier.";
       return null;
     }
     if (seen.has(name)) {
@@ -454,15 +852,398 @@ function validateLoras(
         `${MAX_LORA_STRENGTH}.`;
       return null;
     }
+    const triggers = new Set<string>();
+    for (const trigger of entry.triggers) {
+      const normalized = trigger.trim();
+      if (!normalized || trigger.length > MAX_PROMPT_LENGTH) {
+        errors.loras = "Use valid LoRA prompt triggers.";
+        return null;
+      }
+      if (triggers.has(normalized)) {
+        errors.loras = `${name} contains a duplicate prompt trigger.`;
+        return null;
+      }
+      triggers.add(normalized);
+    }
   }
   return stack.map((entry) => ({
     name: entry.name.trim(),
     strength: entry.strength,
+    triggers: entry.triggers.map((trigger) => trigger.trim()),
   }));
+}
+
+function validateEnhancement(
+  values: GenerationFormValues,
+  errors: GenerationErrors,
+): EnhancementSettings | null {
+  const requiredText = (
+    field: keyof GenerationFormValues,
+    label: string,
+  ): string | null => {
+    const value = String(values[field]).trim();
+    if (!value) {
+      errors[field] = `${label} is required.`;
+      return null;
+    }
+    return value;
+  };
+  const model = (
+    field: keyof GenerationFormValues,
+    label: string,
+    optional = false,
+  ): string | null => {
+    const value = String(values[field]).trim();
+    if (optional && !value) return null;
+    const compatible = compatibleModel(value);
+    if (compatible === null) {
+      errors[field] = `${label} must be a model ID, not a path.`;
+    }
+    return compatible;
+  };
+  const number = (
+    field: keyof GenerationFormValues,
+    label: string,
+    minimum: number,
+    maximum?: number,
+    integer = false,
+  ): number | null => {
+    const raw = String(values[field]);
+    const parsed = integer
+      ? parseInteger(raw, field, label, errors)
+      : parseFiniteNumber(raw, field, label, errors);
+    if (parsed === null) return null;
+    if (parsed < minimum || (maximum !== undefined && parsed > maximum)) {
+      errors[field] = maximum === undefined
+        ? `${label} must be at least ${minimum}.`
+        : `${label} must be between ${minimum} and ${maximum}.`;
+      return null;
+    }
+    return parsed;
+  };
+  const seed = (
+    field: keyof GenerationFormValues,
+    label: string,
+    maximum: bigint,
+  ): string | null => {
+    const raw = String(values[field]).trim();
+    if (!/^\d+$/.test(raw)) {
+      errors[field] = `${label} must be an unsigned integer.`;
+      return null;
+    }
+    if (BigInt(raw) > maximum) {
+      errors[field] = `${label} is too large.`;
+      return null;
+    }
+    return raw;
+  };
+
+  const tiledModel = model(
+    "tiledRedrawUpscaleModel",
+    "Tiled redraw upscaler",
+  );
+  const tiledUpscale = number(
+    "tiledRedrawUpscaleBy",
+    "Tiled redraw scale",
+    0.01,
+  );
+  const tiledSteps = number(
+    "tiledRedrawSteps",
+    "Tiled redraw steps",
+    1,
+    MAX_STEPS,
+    true,
+  );
+  const tiledSampler = requiredText(
+    "tiledRedrawSampler",
+    "Tiled redraw sampler",
+  );
+  const tiledScheduler = requiredText(
+    "tiledRedrawScheduler",
+    "Tiled redraw scheduler",
+  );
+  const tiledDenoise = number(
+    "tiledRedrawDenoise",
+    "Tiled redraw denoise",
+    0,
+    1,
+  );
+  const tiledTraversal = requiredText(
+    "tiledRedrawTraversal",
+    "Tiled redraw traversal",
+  );
+  const tiledSeed = seed(
+    "tiledRedrawSeed",
+    "Tiled redraw seed",
+    MAX_UINT64,
+  );
+  const colorMethod = requiredText(
+    "colorMatchMethod",
+    "ColorMatch method",
+  );
+  const colorStrength = number(
+    "colorMatchStrength",
+    "ColorMatch strength",
+    0,
+    1,
+  );
+  const seedvr2Model = model("seedvr2Model", "SeedVR2 model");
+  const seedvr2Resolution = number(
+    "seedvr2Resolution",
+    "SeedVR2 target",
+    1,
+    undefined,
+    true,
+  );
+  const seedvr2MaxResolution = number(
+    "seedvr2MaxResolution",
+    "SeedVR2 maximum",
+    1,
+    undefined,
+    true,
+  );
+  const seedvr2Correction = requiredText(
+    "seedvr2ColorCorrection",
+    "SeedVR2 color correction",
+  );
+  const seedvr2Seed = seed(
+    "seedvr2Seed",
+    "SeedVR2 seed",
+    4_294_967_295n,
+  );
+  const blendModel = model("blendUpscaleModel", "Blend upscaler");
+  const blendRefiner = model(
+    "blendRefinerModel",
+    "Blend refiner",
+    true,
+  );
+  const blendFactor = number("blendFactor", "Blend strength", 0, 1);
+  const blendMode = requiredText("blendMode", "Blend mode");
+  if (values.colorMatchEnabled && !values.tiledRedrawEnabled) {
+    errors.colorMatchEnabled = "ColorMatch requires tiled redraw.";
+  }
+  if (values.blendEnabled && !values.seedvr2Enabled) {
+    errors.blendEnabled = "Blend requires SeedVR2.";
+  }
+
+  const revision = values.enhancementPreset !== "custom"
+    ? number(
+        "enhancementRevision",
+        "Pipeline preset revision",
+        1,
+        undefined,
+        true,
+      )
+    : null;
+  if (
+    Object.keys(errors).length > 0 ||
+    tiledModel === null ||
+    tiledUpscale === null ||
+    tiledSteps === null ||
+    tiledSampler === null ||
+    tiledScheduler === null ||
+    tiledDenoise === null ||
+    tiledTraversal === null ||
+    tiledSeed === null ||
+    colorMethod === null ||
+    colorStrength === null ||
+    seedvr2Model === null ||
+    seedvr2Resolution === null ||
+    seedvr2MaxResolution === null ||
+    seedvr2Correction === null ||
+    seedvr2Seed === null ||
+    blendModel === null ||
+    blendFactor === null ||
+    blendMode === null
+  ) {
+    return null;
+  }
+  return {
+    preset: values.enhancementPreset || "custom",
+    ...(revision === null ? {} : { revision }),
+    tiled_redraw: {
+      enabled: values.tiledRedrawEnabled,
+      upscale_model: tiledModel,
+      upscale_by: tiledUpscale,
+      steps: tiledSteps,
+      sampler: tiledSampler,
+      scheduler: tiledScheduler,
+      denoise: tiledDenoise,
+      traversal: tiledTraversal,
+      seed: tiledSeed,
+    },
+    color_match: {
+      enabled: values.colorMatchEnabled,
+      method: colorMethod,
+      strength: colorStrength,
+    },
+    seedvr2: {
+      enabled: values.seedvr2Enabled,
+      model: seedvr2Model,
+      resolution: seedvr2Resolution,
+      max_resolution: seedvr2MaxResolution,
+      color_correction: seedvr2Correction,
+      seed: Number(seedvr2Seed),
+    },
+    blend: {
+      enabled: values.blendEnabled,
+      upscale_model: blendModel,
+      refiner_model: blendRefiner,
+      factor: blendFactor,
+      mode: blendMode,
+    },
+  };
+}
+
+const ZH_GENERATION_ERRORS: Record<string, string> = {
+  "Output subdirectory must be at most 1,024 characters.":
+    "输出子目录最多可包含 1,024 个字符。",
+  "Use a relative path with forward slashes.": "请使用以正斜杠分隔的相对路径。",
+  "Output subdirectory cannot contain “..”.":
+    "输出子目录不能包含“..”。",
+  "Output subdirectory cannot contain hidden path components.":
+    "输出子目录不能包含隐藏路径组件。",
+  "The comparisons directory is reserved for evaluations.":
+    "comparisons 目录由评测系统专用。",
+  [`Use at most ${MAX_LORAS} LoRAs.`]: `最多可使用 ${MAX_LORAS} 个 LoRA。`,
+  "Use a safe LoRA library identifier.": "请输入安全的 LoRA 库标识符。",
+  [`LoRA strength must be between -${MAX_LORA_STRENGTH} and ${MAX_LORA_STRENGTH}.`]:
+    `LoRA 强度必须介于 -${MAX_LORA_STRENGTH} 和 ${MAX_LORA_STRENGTH} 之间。`,
+  "Use a valid LoRA prompt trigger.": "请输入有效的 LoRA 提示词触发短语。",
+  "ColorMatch requires tiled redraw.": "ColorMatch 需要启用分块重绘。",
+  "Blend requires SeedVR2.": "混合需要启用 SeedVR2。",
+  "Enter a prompt to generate an image.": "请输入用于生成图像的提示词。",
+  [`Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`]:
+    `提示词最多可包含 ${MAX_PROMPT_LENGTH.toLocaleString()} 个字符。`,
+  "Choose a framing.": "请选择画幅。",
+  "Dimensions must be greater than zero.": "图像尺寸必须大于零。",
+  "Dimensions must be multiples of 8.": "图像尺寸必须是 8 的倍数。",
+  [`Dimensions cannot exceed ${MAX_DIMENSION.toLocaleString()} px.`]:
+    `图像尺寸不能超过 ${MAX_DIMENSION.toLocaleString()} 像素。`,
+  "Base image cannot exceed 16,777,216 pixels.":
+    "基础图像不能超过 16,777,216 像素。",
+  "Set the number of steps.": "请设置步数。",
+  [`Steps must be between ${MIN_COMPOSER_STEPS} and ${MAX_COMPOSER_STEPS}.`]:
+    `步数必须介于 ${MIN_COMPOSER_STEPS} 和 ${MAX_COMPOSER_STEPS} 之间。`,
+  "Choose a random or fixed seed.": "请选择随机或固定种子。",
+  "Seed must be “random” or an unsigned 64-bit integer.":
+    "种子必须为“random”或无符号 64 位整数。",
+  "Seed must not exceed 18,446,744,073,709,551,615.":
+    "种子不能超过 18,446,744,073,709,551,615。",
+  "Select a model.": "请选择模型。",
+  "Use a checkpoint ID or filename, not a path.":
+    "请使用检查点 ID 或文件名，而不是路径。",
+  "Negative prompt must be at most 32,768 characters.":
+    "负向提示词最多可包含 32,768 个字符。",
+  "Set CFG.": "请设置 CFG。",
+  "CFG must be greater than zero.": "CFG 必须大于零。",
+  "Select a sampler.": "请选择采样器。",
+  "Select a scheduler.": "请选择调度器。",
+  "Set negative guidance strength.": "请设置负向引导强度。",
+  "Negative guidance strength must be between 0 and 1.":
+    "负向引导强度必须介于 0 和 1 之间。",
+  "Set negative guidance steps.": "请设置负向引导步数。",
+  "Negative guidance steps must be between 1 and 100.":
+    "负向引导步数必须介于 1 和 100 之间。",
+  "CFG must be 1 when negative guidance is enabled.":
+    "启用负向引导时，CFG 必须为 1。",
+  "Add a negative prompt when negative guidance is enabled.":
+    "启用负向引导时，请添加负向提示词。",
+  "Choose PNG, JPEG, or WebP.": "请选择 PNG、JPEG 或 WebP。",
+  "Choose a framing before saving reusable settings.":
+    "保存可复用设置前，请选择画幅。",
+  "Select a model before saving reusable settings.":
+    "保存可复用设置前，请选择模型。",
+  "Select a sampler before saving reusable settings.":
+    "保存可复用设置前，请选择采样器。",
+  "Select a scheduler before saving reusable settings.":
+    "保存可复用设置前，请选择调度器。",
+  "Set CFG before saving reusable settings.":
+    "保存可复用设置前，请设置 CFG。",
+  "Set guidance strength before saving reusable settings.":
+    "保存可复用设置前，请设置引导强度。",
+  "Set guidance steps before saving reusable settings.":
+    "保存可复用设置前，请设置引导步数。",
+};
+
+const ZH_GENERATION_LABELS: Record<string, string> = {
+  Width: "宽度",
+  Height: "高度",
+  Steps: "步数",
+  "Tiled redraw upscaler": "分块重绘放大模型",
+  "Tiled redraw scale": "分块重绘倍率",
+  "Tiled redraw steps": "分块重绘步数",
+  "Tiled redraw sampler": "分块重绘采样器",
+  "Tiled redraw scheduler": "分块重绘调度器",
+  "Tiled redraw denoise": "分块重绘降噪强度",
+  "Tiled redraw traversal": "分块重绘遍历方式",
+  "Tiled redraw seed": "分块重绘种子",
+  "ColorMatch method": "ColorMatch 方法",
+  "ColorMatch strength": "ColorMatch 强度",
+  "SeedVR2 model": "SeedVR2 模型",
+  "SeedVR2 target": "SeedVR2 目标尺寸",
+  "SeedVR2 maximum": "SeedVR2 最大尺寸",
+  "SeedVR2 color correction": "SeedVR2 色彩校正",
+  "SeedVR2 seed": "SeedVR2 种子",
+  "Blend upscaler": "混合放大模型",
+  "Blend refiner": "混合精修模型",
+  "Blend strength": "混合强度",
+  "Blend mode": "混合模式",
+  "Pipeline preset revision": "流程预设版本",
+  CFG: "CFG",
+  "Negative guidance strength": "负向引导强度",
+  "Negative guidance steps": "负向引导步数",
+};
+
+function localizeGenerationError(message: string, locale: Locale): string {
+  if (locale !== "zh-CN") return message;
+  const exact = ZH_GENERATION_ERRORS[message];
+  if (exact) return exact;
+  const duplicate = /^(.*) is listed twice\.$/.exec(message);
+  if (duplicate) return `${duplicate[1]} 被重复添加。`;
+  const patterns: Array<[RegExp, (label: string, value?: string, max?: string) => string]> = [
+    [/^(.+) must be a whole number\.$/, (label) => `${label}必须是整数。`],
+    [/^(.+) is too large\.$/, (label) => `${label}过大。`],
+    [/^(.+) must be a finite number\.$/, (label) => `${label}必须是有限数值。`],
+    [/^(.+) is required\.$/, (label) => `${label}为必填项。`],
+    [/^(.+) must be a model ID, not a path\.$/, (label) =>
+      `${label}必须是模型 ID，不能是路径。`],
+    [/^(.+) must be at least (.+)\.$/, (label, value) =>
+      `${label}必须至少为 ${value}。`],
+    [/^(.+) must be between (.+) and (.+)\.$/, (label, value, max) =>
+      `${label}必须介于 ${value} 和 ${max} 之间。`],
+    [/^(.+) must be an unsigned integer\.$/, (label) =>
+      `${label}必须是无符号整数。`],
+  ];
+  for (const [pattern, format] of patterns) {
+    const match = pattern.exec(message);
+    if (match) {
+      return format(
+        ZH_GENERATION_LABELS[match[1]] ?? match[1],
+        match[2],
+        match[3],
+      );
+    }
+  }
+  return message;
+}
+
+export function localizeGenerationErrors(
+  errors: GenerationErrors,
+  locale: Locale,
+): GenerationErrors {
+  if (locale !== "zh-CN") return errors;
+  return Object.fromEntries(
+    Object.entries(errors).map(([field, message]) => [
+      field,
+      localizeGenerationError(message, locale),
+    ]),
+  ) as GenerationErrors;
 }
 
 export function validateGenerationForm(
   values: GenerationFormValues,
+  locale: Locale = "en-US",
 ): GenerationValidation {
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
@@ -476,9 +1257,9 @@ export function validateGenerationForm(
 
   const widthRaw = values.width.trim();
   const heightRaw = values.height.trim();
-  if (Boolean(widthRaw) !== Boolean(heightRaw)) {
-    errors.dimensions = "Width and height must be supplied together.";
-  } else if (widthRaw && heightRaw) {
+  if (!widthRaw || !heightRaw) {
+    errors.dimensions = "Choose a framing.";
+  } else {
     const width = parseInteger(
       widthRaw,
       "width",
@@ -508,7 +1289,9 @@ export function validateGenerationForm(
   }
 
   const stepsRaw = values.steps.trim();
-  if (stepsRaw) {
+  if (!stepsRaw) {
+    errors.steps = "Set the number of steps.";
+  } else {
     const steps = parseInteger(
       stepsRaw,
       "steps",
@@ -527,7 +1310,9 @@ export function validateGenerationForm(
   }
 
   const seedRaw = values.seed.trim();
-  if (seedRaw) {
+  if (!seedRaw) {
+    errors.seed = "Choose a random or fixed seed.";
+  } else {
     if (seedRaw.toLowerCase() === "random") {
       params.seed = "random";
     } else if (!/^\d+$/.test(seedRaw)) {
@@ -548,7 +1333,9 @@ export function validateGenerationForm(
   }
 
   const model = values.model.trim();
-  if (model) {
+  if (!model) {
+    errors.model = "Select a model.";
+  } else {
     if (
       model.length > 255 ||
       model === "." ||
@@ -563,18 +1350,18 @@ export function validateGenerationForm(
   }
 
   const negativePrompt = values.negativePrompt.trim();
-  if (negativePrompt) {
-    if (negativePrompt.length > MAX_PROMPT_LENGTH) {
-      errors.negativePrompt =
-        "Negative prompt must be at most 32,768 characters.";
-    } else {
-      params.negative_prompt = negativePrompt;
-    }
+  if (negativePrompt.length > MAX_PROMPT_LENGTH) {
+    errors.negativePrompt =
+      "Negative prompt must be at most 32,768 characters.";
+  } else {
+    params.negative_prompt = negativePrompt;
   }
 
   const cfgRaw = values.cfg.trim();
   let cfg: number | null = null;
-  if (cfgRaw) {
+  if (!cfgRaw) {
+    errors.cfg = "Set CFG.";
+  } else {
     cfg = parseFiniteNumber(cfgRaw, "cfg", "CFG", errors);
     if (cfg !== null) {
       if (cfg <= 0) {
@@ -585,19 +1372,17 @@ export function validateGenerationForm(
     }
   }
 
-  // Sent unconditionally: a checkbox has no "unset" state, so omitting it
-  // would make turning the switch off unable to override a service default.
   params.anatomy_review = values.anatomyReview;
-  if (values.sampler) {
-    params.sampler = values.sampler;
-  }
-  if (values.scheduler) {
-    params.scheduler = values.scheduler;
-  }
+  if (!values.sampler) errors.sampler = "Select a sampler.";
+  else params.sampler = values.sampler;
+  if (!values.scheduler) errors.scheduler = "Select a scheduler.";
+  else params.scheduler = values.scheduler;
 
   const guidanceStrengthRaw = values.negativeGuidanceStrength.trim();
   let guidanceStrength: number | null = null;
-  if (guidanceStrengthRaw) {
+  if (!guidanceStrengthRaw) {
+    errors.negativeGuidanceStrength = "Set negative guidance strength.";
+  } else {
     guidanceStrength = parseFiniteNumber(
       guidanceStrengthRaw,
       "negativeGuidanceStrength",
@@ -615,7 +1400,9 @@ export function validateGenerationForm(
   }
 
   const guidanceStepsRaw = values.negativeGuidanceSteps.trim();
-  if (guidanceStepsRaw) {
+  if (!guidanceStepsRaw) {
+    errors.negativeGuidanceSteps = "Set negative guidance steps.";
+  } else {
     const guidanceSteps = parseInteger(
       guidanceStepsRaw,
       "negativeGuidanceSteps",
@@ -636,6 +1423,10 @@ export function validateGenerationForm(
     if (cfg !== null && cfg !== 1) {
       errors.cfg = "CFG must be 1 when negative guidance is enabled.";
     }
+    if (!negativePrompt) {
+      errors.negativePrompt =
+        "Add a negative prompt when negative guidance is enabled.";
+    }
   }
 
   const loras = validateLoras(values.loras, errors);
@@ -644,23 +1435,32 @@ export function validateGenerationForm(
   }
 
   const subdir = validateOutputSubdir(values.outputSubdir, errors);
+  if (!OUTPUT_FORMATS.includes(values.outputFormat)) {
+    errors.outputFormat = "Choose PNG, JPEG, or WebP.";
+  }
+  const enhancement = validateEnhancement(values, errors);
   const hasErrors = Object.keys(errors).length > 0;
   if (hasErrors) {
-    return { errors, payload: null };
+    return { errors: localizeGenerationErrors(errors, locale), payload: null };
   }
 
-  const payload: JobSubmission = { prompt };
-  if (Object.keys(params).length > 0) {
-    payload.params = params;
-  }
-  if (subdir) {
-    payload.output = { subdir };
-  }
-  return { errors, payload };
+  return {
+    errors,
+    payload: {
+      prompt,
+      params,
+      enhancement: enhancement!,
+      output: {
+        subdir: subdir ?? "",
+        format: values.outputFormat,
+      },
+    },
+  };
 }
 
 export function validateGenerationSettings(
   values: GenerationFormValues,
+  locale: Locale = "en-US",
 ): GenerationSettingsValidation {
   const validation = validateGenerationForm({
     ...values,
@@ -700,12 +1500,11 @@ export function validateGenerationSettings(
     errors.negativePrompt =
       "Add a negative prompt when negative guidance is enabled.";
   }
-  if (values.loras === null) {
-    errors.loras =
-      "Load the current LoRA stack before saving reusable settings.";
-  }
   if (Object.keys(errors).length > 0 || !validation.payload) {
-    return { errors, settings: null };
+    return {
+      errors: localizeGenerationErrors(errors, locale),
+      settings: null,
+    };
   }
   const params = validation.payload.params ?? {};
   return {
@@ -728,10 +1527,12 @@ export function validateGenerationSettings(
         sampler: values.sampler as Sampler,
         scheduler: values.scheduler as Scheduler,
         anatomy_review: values.anatomyReview,
-        loras: (values.loras ?? []).map((entry) => ({ ...entry })),
+        loras: params.loras ?? [],
       },
+      enhancement: validation.payload.enhancement!,
       output: {
         subdir: validation.payload.output?.subdir ?? "",
+        format: validation.payload.output?.format,
       },
     },
   };

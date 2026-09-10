@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { ApiError, api } from "../src/lib/api";
@@ -78,7 +79,10 @@ describe("Describing a catalog image", () => {
       await Promise.resolve();
     });
 
-    expect(describeCall).toHaveBeenCalledWith("abc123");
+    expect(describeCall).toHaveBeenCalledWith(
+      "abc123",
+      expect.any(AbortSignal),
+    );
     expect(overlay().textContent).toContain("Qwen is reading");
     expect(describeButton(harness)?.disabled).toBe(true);
 
@@ -148,6 +152,60 @@ describe("Describing a catalog image", () => {
         '[aria-label="Described prompt"]',
       )?.value,
     ).toBe("Second time lucky.");
+    harness.unmount();
+  });
+
+  it("discards a description that resolves after navigation", async () => {
+    let resolve:
+      | ((value: { description: string }) => void)
+      | null = null;
+    const describeCall = vi.spyOn(api, "describeCatalogImage")
+      .mockReturnValue(
+        new Promise((done) => {
+          resolve = done as typeof resolve;
+        }) as ReturnType<typeof api.describeCatalogImage>,
+      );
+    let showNext: (() => void) | null = null;
+    function SwitchingDrawer() {
+      const [current, setCurrent] = useState(record);
+      showNext = () => setCurrent({
+        ...record,
+        id: "next-image",
+        revision: "rev-2",
+        path: "job/next-image.jpg",
+      });
+      return (
+        <ImageDetailDrawer
+          image={current}
+          onClose={() => {}}
+          onDeleted={() => {}}
+          onNotify={() => {}}
+        />
+      );
+    }
+    const harness = render(<SwitchingDrawer />);
+    await harness.act(async () => {
+      await Promise.resolve();
+      describeButton(harness)?.click();
+      await Promise.resolve();
+    });
+    const signal = describeCall.mock.calls[0]?.[1];
+
+    await harness.act(async () => {
+      showNext?.();
+      await Promise.resolve();
+    });
+    expect(signal?.aborted).toBe(true);
+
+    await harness.act(async () => {
+      resolve?.({ description: "Description for the previous image." });
+      await Promise.resolve();
+    });
+
+    expect(overlay().textContent).not.toContain(
+      "Description for the previous image.",
+    );
+    expect(describeButton(harness)?.disabled).toBe(false);
     harness.unmount();
   });
 });

@@ -151,11 +151,13 @@ cp \
   "$PROJECT_ROOT/blob_state_store.py" \
   "$PROJECT_ROOT/command_store.py" \
   "$PROJECT_ROOT/control_store.py" \
+  "$PROJECT_ROOT/durability.py" \
   "$PROJECT_ROOT/function_app.py" \
   "$PROJECT_ROOT/guest_actions.py" \
   "$PROJECT_ROOT/host.json" \
   "$PROJECT_ROOT/monitor.py" \
   "$PROJECT_ROOT/requirements.txt" \
+  "$PROJECT_ROOT/service_config.py" \
   "$PROJECT_ROOT/state_store.py" \
   "$PACKAGE_DIR/"
 cp "$PROJECT_ROOT/hooks/__init__.py" "$PACKAGE_DIR/hooks/"

@@ -30,6 +30,7 @@
   ansible.builtin.get_url:
     url: "{{ nvidia_cuda_keyring_url }}"
     dest: /tmp/cuda-keyring_1.1-1_all.deb
+    checksum: "sha256:{{ nvidia_cuda_keyring_sha256 }}"
     mode: '0644'
   when: nvidia_driver_before.rc != 0
 
@@ -37,6 +38,12 @@
   ansible.builtin.apt:
     deb: /tmp/cuda-keyring_1.1-1_all.deb
     state: present
+  when: nvidia_driver_before.rc != 0
+
+- name: Remove the downloaded NVIDIA keyring package
+  ansible.builtin.file:
+    path: /tmp/cuda-keyring_1.1-1_all.deb
+    state: absent
   when: nvidia_driver_before.rc != 0
 
 - name: Install the CUDA driver and toolkit

@@ -4,6 +4,7 @@ from __future__ import annotations
 import shlex
 from typing import Any, Dict
 
+from service_config import configured_service_names
 
 BUILTIN_GUEST_ACTIONS = frozenset(
     {
@@ -19,18 +20,6 @@ SERVICE_GUEST_ACTIONS = frozenset({"service-status", "service-restart"})
 
 def commands_enabled(config: Dict[str, Any]) -> bool:
     return any(vm.get("allowed_guest_actions") for vm in config.get("vms", []))
-
-
-def configured_service_names(
-    vm_cfg: Dict[str, Any],
-    global_cfg: Dict[str, Any],
-) -> list[str]:
-    services = vm_cfg.get("services")
-    if services is not None:
-        return [service["name"] for service in services]
-    return [
-        vm_cfg.get("service_name", global_cfg.get("service_name", "krea2"))
-    ]
 
 
 def command_service_name(

@@ -5,7 +5,7 @@ A config file keeps operational settings at the top level and may contain one
 versioned profile, e.g.::
 
     config-schema = 3
-    pipeline-profile = "seedvr2-blend"
+    pipeline-profile = "balanced"
     profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
     state-dir = "/data/state"
@@ -29,7 +29,6 @@ import json
 import os
 import re
 import shutil
-import tempfile
 import tomllib
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -43,26 +42,25 @@ from .profiles import (
     DEFAULT_PROFILE_REVISION,
     PROFILE_MANAGED_KEYS,
     get_profile,
+    identity_edit_values,
     latest_revision,
-    profile_uses_identity_edit,
-    profile_with_identity_edit,
     resolve_profile,
+    validate_identity_edit_profile,
 )
+from .state import atomic_write_text, fsync_directory
 
 __all__ = [
     "AppliedProfile",
-    "AppliedGenerationDefaults",
-    "apply_generation_defaults",
     "apply_pipeline_profile",
     "config_options",
     "load_config",
-    "migrate_service_config",
+    "prune_recipe_generation_settings",
     "render_config_template",
     "render_effective_config",
     "write_config_template",
 ]
 
-_GENERATION_DEFAULT_KEYS = {
+_RECIPE_PARAMETER_KEYS = {
     "seed": "seed",
     "width": "width",
     "height": "height",
@@ -77,6 +75,37 @@ _GENERATION_DEFAULT_KEYS = {
     "anatomy_review": "anatomy-review",
     "loras": "loras",
 }
+_RECIPE_OWNED_CONFIG_KEYS = frozenset(
+    {
+        *_RECIPE_PARAMETER_KEYS.values(),
+        "aspect-ratio",
+        "megapixels",
+        "multiple-of",
+        "run-tiled-redraw",
+        "upscale-model",
+        "tiled-redraw-upscale-by",
+        "tiled-redraw-seed",
+        "tiled-redraw-steps",
+        "tiled-redraw-sampler",
+        "tiled-redraw-scheduler",
+        "tiled-redraw-denoise",
+        "tiled-redraw-traversal",
+        "run-color-match",
+        "color-match-method",
+        "color-match-strength",
+        "run-seedvr2",
+        "seedvr2-model",
+        "seedvr2-resolution",
+        "seedvr2-max-resolution",
+        "seedvr2-color-correction",
+        "seedvr2-seed",
+        "run-blend",
+        "blend-upscale-model",
+        "blend-refiner-model",
+        "blend-factor",
+        "blend-mode",
+    }
+)
 
 _TEMPLATE_SKIP = {
     "help",
@@ -92,7 +121,12 @@ _TEMPLATE_SKIP = {
     "disable_identity_edit",
     "keep_pipeline_overrides",
 }
-_TEMPLATE_HIDE: set[str] = set()
+_TEMPLATE_HIDE: set[str] = {
+    "seed",
+    "tiled_redraw_seed",
+    "seedvr2_seed",
+    "anatomy_review",
+}
 _TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
@@ -115,6 +149,7 @@ _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "config_schema": CONFIG_SCHEMA,
     "pipeline_profile": DEFAULT_PROFILE,
     "profile_revision": DEFAULT_PROFILE_REVISION,
+    "default_recipe_id": "default",
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
@@ -370,69 +405,6 @@ def write_config_template(path: str, parser: argparse.ArgumentParser) -> Path:
     return file
 
 
-def migrate_service_config(path: str | os.PathLike[str]) -> tuple[str, ...]:
-    """Atomically add settings required by newer service deployments."""
-    file = Path(path).expanduser()
-    text = file.read_text(encoding="utf-8")
-    config = tomllib.loads(text)
-    changes: list[str] = []
-
-    if config.get("config-schema") == 2:
-        pattern = r"(?m)^(\s*config-schema\s*=\s*)2(\s*(?:#.*)?)$"
-        text, count = re.subn(pattern, r"\g<1>3\g<2>", text, count=1)
-        if count != 1:
-            raise ValueError(f"cannot upgrade config-schema header in {file}")
-        changes.append("upgraded config schema to 3")
-
-    if "job-output-dir" not in config:
-        output = re.search(r"(?m)^\s*output-dir\s*=\s*[^\n]+$", text)
-        if output is not None:
-            position = output.end()
-            text = (
-                text[:position]
-                + '\njob-output-dir = "job-output"'
-                + text[position:]
-            )
-        else:
-            table = re.search(
-                r"(?m)^\s*\[pipeline-overrides\]\s*(?:#.*)?$",
-                text,
-            )
-            position = table.start() if table else len(text)
-            prefix = text[:position]
-            separator = "" if not prefix or prefix.endswith("\n") else "\n"
-            text = (
-                prefix
-                + separator
-                + 'job-output-dir = "job-output"\n'
-                + text[position:]
-            )
-        changes.append("added job-output-dir")
-
-    if not changes:
-        return ()
-
-    tomllib.loads(text)
-    mode = file.stat().st_mode
-    fd, temporary_name = tempfile.mkstemp(
-        prefix=f".{file.stem}.",
-        suffix=".config-migration.toml",
-        dir=file.parent,
-    )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, mode)
-        temporary.replace(file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
-    return tuple(changes)
-
-
 def _read(path: Path) -> dict[str, Any]:
     if path.suffix.lower() != ".toml":
         raise SystemExit(f"{path}: configuration must be a .toml file")
@@ -523,15 +495,17 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
     if not isinstance(configured_identity, bool):
         raise SystemExit(f"{file}: identity-edit must be true or false")
     try:
-        profile_identity = profile_uses_identity_edit(profile_name, revision)
-        if configured_identity is not profile_identity:
-            raise SystemExit(
-                f"{file}: identity-edit must be "
-                f"{str(profile_identity).lower()} for pipeline-profile "
-                f"{profile_name!r}"
-            )
-        identity_edit = profile_identity
+        identity_edit = configured_identity
         profile_values = resolve_profile(profile_name, revision)
+        profile_values.update(
+            {
+                key: value
+                for key, value in identity_edit_values().items()
+                if key not in {"sampler", "scheduler", "loras"}
+            }
+        )
+        if identity_edit:
+            validate_identity_edit_profile(profile_name, revision)
     except ValueError as exc:
         raise SystemExit(f"{file}: {exc}") from exc
 
@@ -584,14 +558,6 @@ class AppliedProfile:
     removed_pipeline_keys: tuple[str, ...]
 
 
-@dataclass(frozen=True)
-class AppliedGenerationDefaults:
-    """Result of atomically replacing the UI-managed generation defaults."""
-
-    path: Path
-    backup: Path
-
-
 def _render_mapping(
     values: dict[str, Any],
     overrides: dict[str, Any] | None = None,
@@ -608,62 +574,61 @@ def _render_mapping(
     return "\n".join(lines) + "\n"
 
 
-def apply_generation_defaults(
+def _backup_config(file: Path) -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = file.with_name(f"{file.name}.bak.{stamp}")
+    shutil.copy2(file, backup)
+    with backup.open("rb") as handle:
+        os.fsync(handle.fileno())
+    fsync_directory(file.parent)
+    return backup
+
+
+def prune_recipe_generation_settings(
     path: str | os.PathLike[str],
     valid: dict[str, str],
-    params: dict[str, Any],
-) -> AppliedGenerationDefaults:
-    """Atomically replace the UI-managed generation defaults in one TOML.
+    default_recipe_id: str = "default",
+) -> tuple[str, ...]:
+    """Remove recipe-owned generation values from an operational TOML."""
 
-    Named recipes are intentionally not stored here: unlike the service
-    configuration they may contain prompts, and ``prompt`` is CLI-only by
-    design. Only the recipe's validated generation parameters become durable
-    defaults.
-    """
-    unknown = set(params) - _GENERATION_DEFAULT_KEYS.keys()
-    if unknown:
-        raise ValueError(
-            f"unknown generation default: {sorted(unknown)[0]}"
-        )
     file = Path(path).expanduser()
     raw = _read(file)
     overrides = raw.pop("pipeline-overrides", {})
     if not isinstance(overrides, dict):
         raise ValueError("pipeline-overrides must be a table")
-
-    managed_keys = set(_GENERATION_DEFAULT_KEYS.values())
-    for key in managed_keys:
+    removed = tuple(
+        sorted(
+            key
+            for key in _RECIPE_OWNED_CONFIG_KEYS
+            if key in raw or key in overrides
+        )
+    )
+    added_reference = "default-recipe-id" not in raw
+    if not removed and not added_reference:
+        return ()
+    for key in removed:
         raw.pop(key, None)
         overrides.pop(key, None)
-    for api_key, value in params.items():
-        key = _GENERATION_DEFAULT_KEYS[api_key]
-        target = overrides if key in PROFILE_MANAGED_KEYS else raw
-        target[key] = value
-
-    rendered = _render_mapping(raw, overrides)
-    file.parent.mkdir(parents=True, exist_ok=True)
+    raw["default-recipe-id"] = default_recipe_id
+    rendered = _render_mapping(raw, overrides or None)
     mode = file.stat().st_mode
-    fd, temporary_name = tempfile.mkstemp(
-        prefix=f".{file.stem}.",
-        suffix=".defaults.tmp.toml",
-        dir=file.parent,
+    backup: Path | None = None
+
+    def backup_current(_temporary: Path) -> None:
+        nonlocal backup
+        backup = _backup_config(file)
+
+    atomic_write_text(
+        file,
+        rendered,
+        mode=mode,
+        validate=lambda temporary: load_config(str(temporary), valid),
+        before_replace=backup_current,
     )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(rendered)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, mode)
-        load_config(str(temporary), valid)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = file.with_name(f"{file.name}.bak.{stamp}")
-        shutil.copy2(file, backup)
-        os.replace(temporary, file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
-    return AppliedGenerationDefaults(path=file, backup=backup)
+    return (
+        *removed,
+        *((f"default-recipe-id={default_recipe_id}",) if added_reference else ()),
+    )
 
 
 def apply_pipeline_profile(
@@ -679,7 +644,6 @@ def apply_pipeline_profile(
 ) -> AppliedProfile:
     """Atomically apply profile intent while preserving operational values."""
     file = Path(path).expanduser()
-    configured = load_config(str(file), valid)
     raw = _read(file)
     if enable_identity_edit and disable_identity_edit:
         raise SystemExit("cannot enable and disable Identity Edit together")
@@ -688,28 +652,46 @@ def apply_pipeline_profile(
             "identity-reference cannot be combined with disable-identity-edit"
         )
 
-    existing_profile = configured["pipeline_profile"]
+    profile_requested = profile_name is not None
     if profile_name is None:
-        profile_name = existing_profile
+        configured = load_config(str(file), valid)
+        profile_name = configured["pipeline_profile"]
+        existing_identity = configured["identity_edit"]
+    else:
+        required_metadata = {
+            "config-schema",
+            "pipeline-profile",
+            "profile-revision",
+            "identity-edit",
+        }
+        if not required_metadata.issubset(raw):
+            load_config(str(file), valid)
+        existing_identity = False
 
     enable_requested = identity_reference is not None or enable_identity_edit
-    profile_before_identity = profile_name
     try:
         if enable_requested:
-            profile_name = profile_with_identity_edit(profile_name, True)
-        elif disable_identity_edit:
-            profile_name = profile_with_identity_edit(profile_name, False)
+            validate_identity_edit_profile(profile_name, revision)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 
-    if profile_name != profile_before_identity:
-        revision = None
     if revision is None:
         revision = latest_revision(profile_name)
-    try:
-        identity_edit = profile_uses_identity_edit(profile_name, revision)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
+    if enable_requested:
+        identity_edit = True
+    elif disable_identity_edit:
+        identity_edit = False
+    elif profile_requested:
+        identity_edit = False
+    else:
+        identity_edit = existing_identity
+    if identity_edit and resolve_profile(
+        profile_name,
+        revision,
+    )["run-tiled-redraw"]:
+        raise SystemExit(
+            f"pipeline profile {profile_name!r} does not support Identity Edit"
+        )
 
     if identity_reference is not None:
         reference = Path(identity_reference).expanduser()
@@ -756,26 +738,20 @@ def apply_pipeline_profile(
 
     file.parent.mkdir(parents=True, exist_ok=True)
     mode = file.stat().st_mode
-    fd, temporary_name = tempfile.mkstemp(
-        prefix=f".{file.stem}.",
-        suffix=".tmp.toml",
-        dir=file.parent,
+
+    def backup_current(_temporary: Path) -> None:
+        nonlocal backup
+        backup = _backup_config(file)
+
+    backup: Path | None = None
+    atomic_write_text(
+        file,
+        rendered,
+        mode=mode,
+        validate=lambda temporary: load_config(str(temporary), valid),
+        before_replace=backup_current,
     )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(rendered)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(temporary, mode)
-        load_config(str(temporary), valid)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = file.with_name(f"{file.name}.bak.{stamp}")
-        shutil.copy2(file, backup)
-        temporary.replace(file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+    assert backup is not None
     return AppliedProfile(
         path=file,
         backup=backup,

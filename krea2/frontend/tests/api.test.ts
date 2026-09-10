@@ -68,6 +68,30 @@ describe("parseApiJson", () => {
     });
   });
 
+  describe("recipe API", () => {
+    it("loads the prompt-independent recipe contract", async () => {
+      const payload = {
+        recipes: [],
+        total: 0,
+        default_recipe_id: "default",
+        original_recipe_id: "default",
+      };
+      const request = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      vi.stubGlobal("fetch", request);
+
+      await expect(api.recipes()).resolves.toEqual(payload);
+      expect(request).toHaveBeenCalledWith(
+        "/v1/recipes",
+        expect.objectContaining({ credentials: "same-origin" }),
+      );
+    });
+  });
+
   describe("image API", () => {
     it("encodes search, origin, and pagination filters", async () => {
       const request = vi.fn().mockResolvedValue(
@@ -121,6 +145,30 @@ describe("parseApiJson", () => {
       expect(init.body).toBe(image);
       expect(new Headers(init.headers).get("Content-Type")).toBe(
         "image/webp",
+      );
+    });
+
+    it("loads reusable Identity Edit references", async () => {
+      const payload = {
+        references: [{
+          id: "0123456789abcdef0123456789abcdef",
+          url: "/v1/identity-references/0123456789abcdef0123456789abcdef",
+          width: 800,
+          height: 1_000,
+        }],
+      };
+      const request = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      vi.stubGlobal("fetch", request);
+
+      await expect(api.identityReferences()).resolves.toEqual(payload);
+      expect(request).toHaveBeenCalledWith(
+        "/v1/identity-references",
+        expect.objectContaining({ credentials: "same-origin" }),
       );
     });
 
@@ -202,6 +250,82 @@ describe("parseApiJson", () => {
       await expect(api.archiveImages(["a"])).rejects.toMatchObject({
         code: "archive_too_large",
       });
+    });
+  });
+
+  describe("comparison API", () => {
+    it("loads and creates persistent paired evaluations", async () => {
+      const payload = {
+        options: { models: [], loras: [], scenarios: [] },
+        runs: [],
+      };
+      const request = vi.fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify(payload), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ preview: { id: "preview" } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ run: { id: "run-1" } }), {
+            status: 202,
+            headers: { "Content-Type": "application/json" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ run: { id: "run-1", name: "Reference" } }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      vi.stubGlobal("fetch", request);
+
+      await api.comparisons();
+      await api.previewComparison({
+        kind: "model",
+        base_model: "base.safetensors",
+        target_model: "target.safetensors",
+        protocol: "quick",
+      });
+      await api.createComparison({
+        kind: "model",
+        base_model: "base.safetensors",
+        target_model: "target.safetensors",
+        protocol: "quick",
+      });
+      await api.renameComparison("run/1", "Reference");
+      await api.deleteComparison("run/1");
+
+      expect(request.mock.calls[0]?.[0]).toBe(
+        "/v1/comparisons?limit=100",
+      );
+      expect(request.mock.calls[1]?.[0]).toBe("/v1/comparisons/preview");
+      const [path, init] = request.mock.calls[2] as [string, RequestInit];
+      expect(path).toBe("/v1/comparisons");
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(String(init.body))).toEqual({
+        kind: "model",
+        base_model: "base.safetensors",
+        target_model: "target.safetensors",
+        protocol: "quick",
+      });
+      expect(request.mock.calls[3]?.[0]).toBe("/v1/comparisons/run%2F1");
+      expect(request.mock.calls[3]?.[1]).toMatchObject({
+        method: "PUT",
+        body: JSON.stringify({ name: "Reference" }),
+      });
+      expect(request.mock.calls[4]?.[0]).toBe("/v1/comparisons/run%2F1");
+      expect(request.mock.calls[4]?.[1]).toMatchObject({ method: "DELETE" });
     });
   });
 });

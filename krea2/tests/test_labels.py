@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import random
 
 import pytest
@@ -196,6 +197,50 @@ def test_store_survives_a_damaged_file(tmp_path):
     assert store.summary()["total"] == 0
     store.record([Label(path="AIID/a.jpg", verdict="clean")])
     assert store.summary()["total"] == 1
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        {"labels": None},
+        {"labels": {}},
+    ],
+)
+def test_store_recovers_from_invalid_document_shapes(tmp_path, payload):
+    (tmp_path / "anatomy-labels.json").write_text(
+        json.dumps(payload),
+        encoding="utf-8",
+    )
+    store = LabelStore(tmp_path)
+    assert store.summary()["total"] == 0
+    store.record([Label(path="AIID/a.jpg", verdict="clean")])
+    assert LabelStore(tmp_path).summary()["total"] == 1
+
+
+def test_store_retries_after_a_transient_read_error(tmp_path, monkeypatch):
+    path = tmp_path / "anatomy-labels.json"
+    path.write_text(
+        json.dumps(
+            {"labels": [{"path": "AIID/a.jpg", "verdict": "clean"}]}
+        ),
+        encoding="utf-8",
+    )
+    store = LabelStore(tmp_path)
+    read_text = Path.read_text
+
+    def fail_once(file, *args, **kwargs):
+        if file == path:
+            raise OSError("temporary filesystem failure")
+        return read_text(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_once)
+    with pytest.raises(OSError, match="temporary filesystem failure"):
+        store.summary()
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+    assert store.summary()["clean"] == 1
 
 
 def test_store_skips_unreadable_entries(tmp_path):

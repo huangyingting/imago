@@ -1,6 +1,11 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import {
+  I18nProvider,
+  type Locale,
+} from "../src/i18n";
+
 declare global {
   // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -30,7 +35,11 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
 
   act(() => {
     root = createRoot(container);
-    root.render(<Probe />);
+    root.render(
+      <I18nProvider initialLocale="en-US" persist={false}>
+        <Probe />
+      </I18nProvider>,
+    );
   });
 
   return {
@@ -39,7 +48,11 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
     },
     rerender() {
       act(() => {
-        root?.render(<Probe />);
+        root?.render(
+          <I18nProvider initialLocale="en-US" persist={false}>
+            <Probe />
+          </I18nProvider>,
+        );
       });
     },
     unmount() {
@@ -57,11 +70,20 @@ export interface RenderHarness {
   unmount: () => void;
 }
 
+interface RenderOptions {
+  /** Null exercises the production stored/default locale selection. */
+  locale?: Locale | null;
+  persist?: boolean;
+}
+
 /**
  * Renders a real element into the document so pointer and keyboard events can
  * be dispatched against it.
  */
-export function render(element: ReactNode): RenderHarness {
+export function render(
+  element: ReactNode,
+  { locale = "en-US", persist = false }: RenderOptions = {},
+): RenderHarness {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   document.body.append(container);
@@ -69,7 +91,14 @@ export function render(element: ReactNode): RenderHarness {
 
   act(() => {
     root = createRoot(container);
-    root.render(element);
+    root.render(
+      <I18nProvider
+        initialLocale={locale ?? undefined}
+        persist={persist}
+      >
+        {element}
+      </I18nProvider>,
+    );
   });
 
   return {

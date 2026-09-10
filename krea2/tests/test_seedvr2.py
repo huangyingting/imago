@@ -328,7 +328,7 @@ def test_dit_assign_loading_finishes_on_the_configured_device_and_dtype(monkeypa
         }
 
     monkeypatch.setattr(infer, "load_checkpoint_state", load_state)
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device: False)
+    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
     runner = infer.VideoDiffusionInfer(config, device="cpu")
     runner.configure_dit_model(checkpoint="dit.safetensors")
 
@@ -368,7 +368,7 @@ def test_seedvr2_auto_conversion_expands_preserved_fp8_state(monkeypatch):
         "load_checkpoint_state",
         lambda *_args, **_kwargs: state,
     )
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device: False)
+    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
     monkeypatch.setattr(
         marlin,
         "device_supports_marlin",
@@ -433,7 +433,7 @@ def test_float8_backend_auto_prefers_native_then_fastest_backend_that_fits(monke
     import krea2pipe.seedvr2.infer as infer
     import krea2pipe.marlin as marlin
 
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device: True)
+    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: True)
     monkeypatch.setattr(
         marlin,
         "device_supports_marlin",
@@ -447,7 +447,7 @@ def test_float8_backend_auto_prefers_native_then_fastest_backend_that_fits(monke
         available_bytes=40 * 1024**3,
     ) == "native"
 
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device: False)
+    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
     assert infer.resolve_float8_backend(
         "auto",
         "cuda",
@@ -475,7 +475,7 @@ def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
     import krea2pipe.seedvr2.infer as infer
     import krea2pipe.marlin as marlin
 
-    monkeypatch.setattr(infer, "device_supports_float8", lambda _device: False)
+    monkeypatch.setattr(infer, "device_supports_float8", lambda _device, _dtype=None: False)
     monkeypatch.setattr(
         marlin,
         "device_supports_marlin",

@@ -11,7 +11,8 @@ It stays separate from the application and monitor so each has one owner:
   installer runs as the final provisioning step.
 - `custom-nodes.yml` records custom-node repository URLs and destination names.
 - `models.yml` records model URLs, destinations, exact sizes, and SHA-256
-  checksums. Model binaries do not belong in Git.
+  checksums. Versioned LoRA sidecars live under `lora-catalog/`; model binaries
+  do not belong in Git.
 
 Bicep creates only Azure resources and the minimum first-boot SSH bootstrap.
 All normal guest packages and applications belong in Ansible. The template
@@ -105,6 +106,10 @@ intentional. The older `-SkipRaidConfiguration` name remains as an alias. The
 deployment reads port 22222 from the Bicep outputs and passes it to Ansible
 automatically. Standard security type and cloud-init custom data are supplied
 only when creating a VM because Azure treats both properties as create-only.
+`DataDiskSizeGB` is also creation-time policy for this wrapper. A later size
+change is rejected because Azure disk growth alone would leave the guest RAID
+and filesystem at their previous size; use a separately reviewed grow
+procedure instead.
 The Civitai token is accepted as a PowerShell `SecureString`, written only to a
 mode-0600 temporary WSL file, referenced by path from the ephemeral Ansible
 inventory, and removed with the staged SSH credentials. It is never stored in
@@ -125,17 +130,16 @@ when an asset-free guest setup is intentional.
 - Administrator `azadmin`
 - RFC4716 public key `C:\Tools\aiml.pub` and matching private key
   `C:\Tools\aiml.pem`
-- SSH TCP 22222 allowed from all IPv4 addresses (`0.0.0.0/0`)
+- SSH TCP 22222 allowed only from the operator-supplied IPv4 CIDR
 - VM tags `CostControl=Ignore` and `SecurityControl=Ignore`
 - Standard security with no zone, availability set, or VM extension
 
-The all-address SSH rule is intentionally permissive; narrow it to a trusted
-public CIDR in `deploy-aiid.ps1` when practical. The profile securely prompts
-for the Civitai token unless `-SkipModelDownloads` or
-`-SkipGuestConfiguration` is selected:
+The profile requires a trusted public CIDR and securely prompts for the Civitai
+token unless `-SkipModelDownloads` or `-SkipGuestConfiguration` is selected:
 
 ```powershell
-.\worker-provisioning\infra\deploy-aiid.ps1
+.\worker-provisioning\infra\deploy-aiid.ps1 `
+  -SshSourceAddressPrefix '203.0.113.10/32'
 ```
 
 Before running it, authenticate Azure CLI to a tenant in which the configured
@@ -156,19 +160,19 @@ capacity for `Standard_NC40ads_H100_v5`.
 - Administrator `azadmin`
 - RFC4716 public key `C:\Tools\aiml.pub` and matching private key
   `C:\Tools\aiml.pem`
-- SSH TCP 22222 allowed from all IPv4 addresses (`0.0.0.0/0`)
+- SSH TCP 22222 allowed only from the operator-supplied IPv4 CIDR
 - VM tags `Region=SoutheastAsia` and `Workload=Krea2`
 
 Run the profile after authenticating to tenant
 `952b8271-3fdc-4bb4-8ee9-37ffdd25d73e`:
 
 ```powershell
-.\worker-provisioning\infra\deploy-aisea2.ps1
+.\worker-provisioning\infra\deploy-aisea2.ps1 `
+  -SshSourceAddressPrefix '203.0.113.10/32'
 ```
 
-The all-address SSH rule is intentionally permissive and relies on public-key
-authentication. Narrow it to a trusted public CIDR in `deploy-aisea2.ps1` when
-practical. The profile securely prompts for the Civitai token unless
+The profile requires an explicit trusted IPv4 CIDR and uses public-key
+authentication. It securely prompts for the Civitai token unless
 `-SkipModelDownloads` or `-SkipGuestConfiguration` is selected.
 
 ### AIMY deployment profile
@@ -271,15 +275,16 @@ The playbook also installs:
   repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-- Twelve pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
+- Fifteen pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
   Krea 2 Turbo BF16 in `diffusion_models`, the Qwen image VAE in `vae`, Qwen3-VL
   4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
   image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
-  and FP16 VAE files in `SEEDVR2`. The Atmospheric Photography Krea 2 LoRA is
-  stored as `/data/ComfyUI/models/loras/atmospheric photography.safetensors`.
-  Together they require 92,171,605,084 bytes (about 85.8 GiB), excluding
-  temporary and application files. The SeedVR2 files are ready for the current
-  `ComfyUI-SeedVR2_VideoUpscaler` checkout.
+  and FP16 VAE files in `SEEDVR2`. Atmospheric Photography is installed under
+  `loras/styles`; ten probe-verified independent character adapters are
+  installed with their versioned collection sidecars under
+  `loras/independent-characters`. Together they require 94,577,845,668 bytes
+  (about 88.1 GiB), excluding temporary and application files. The SeedVR2
+  files are ready for the current `ComfyUI-SeedVR2_VideoUpscaler` checkout.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
 Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
@@ -294,9 +299,9 @@ automatically, while extra models and repository-specific setup outside
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`. Existing final
-files are revalidated, corrupt files are removed, and secrets are suppressed
-from Ansible output. The two Civitai assets use the official Bearer
-authorization header; the ten other assets are public downloads pinned to
+files are revalidated and retained until a verified replacement is ready, and
+secrets are suppressed from Ansible output. Twelve assets require Civitai
+authentication; the ten other assets are public downloads pinned to
 source revisions.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before

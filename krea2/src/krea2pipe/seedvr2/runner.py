@@ -23,7 +23,7 @@ from torchvision.transforms import Compose, Lambda, Normalize
 from .color_fix import apply_color_correction
 from .config import load_config
 from .infer import FP8_BACKENDS, VideoDiffusionInfer
-from .parallel import get_device
+from .parallel import ensure_model_device, get_device
 from .seed import set_seed
 from .transforms.divisible_crop import DivisibleCrop
 from .transforms.na_resize import NaResize
@@ -88,7 +88,9 @@ def _resolve(name: str, model_dir: str) -> str:
     return path
 
 
-def resolve_embeddings(cfg: SeedVR2Config) -> tuple[Path, Path]:
+def resolve_embeddings(
+    cfg: SeedVR2Config, *, require_negative: bool = True
+) -> tuple[Path, Path]:
     candidates = []
     if cfg.embeds_dir:
         embeds_dir = Path(cfg.embeds_dir).expanduser()
@@ -99,11 +101,12 @@ def resolve_embeddings(cfg: SeedVR2Config) -> tuple[Path, Path]:
     if cfg.model_dir:
         candidates.append(Path(cfg.model_dir))
     candidates.append(Path(default_model_dir()))
+    required = EMBED_FILES if require_negative else EMBED_FILES[:1]
     for base in candidates:
-        if all((base / name).is_file() for name in EMBED_FILES):
+        if all((base / name).is_file() for name in required):
             return base / EMBED_FILES[0], base / EMBED_FILES[1]
     raise FileNotFoundError(
-        "pos_emb.pt / neg_emb.pt not found (searched: "
+        " / ".join(required) + " not found (searched: "
         + ", ".join(str(c) for c in candidates)
         + "). They ship with the SeedVR repository and the SeedVR2 weights."
     )
@@ -119,11 +122,35 @@ class SeedVR2Upscaler:
         self.dtype = getattr(torch, self.cfg.dtype)
         self.runner: VideoDiffusionInfer | None = None
         self._request_lock = threading.RLock()
+        self._runtime_settings: tuple | None = None
+        self._embedding_cache: dict[str, tuple[tuple, Tensor]] = {}
+
+    def _configure_runtime(self, runner: VideoDiffusionInfer) -> None:
+        cfg = self.cfg
+        settings = (
+            cfg.cfg_scale, cfg.cfg_rescale, cfg.sample_steps,
+            cfg.vae_tile, cfg.vae_tile_overlap,
+        )
+        if settings == self._runtime_settings:
+            return
+        previous = self._runtime_settings
+        self._runtime_settings = None
+        runner.config.diffusion.cfg.scale = cfg.cfg_scale
+        runner.config.diffusion.cfg.rescale = cfg.cfg_rescale
+        runner.config.diffusion.timesteps.sampling.steps = cfg.sample_steps
+        if previous is None or cfg.sample_steps != previous[2]:
+            runner.configure_diffusion()
+        runner.vae_tiling = (
+            ((cfg.vae_tile, cfg.vae_tile), (cfg.vae_tile_overlap, cfg.vae_tile_overlap))
+            if cfg.vae_tile else None
+        )
+        self._runtime_settings = settings
 
     # --- setup -------------------------------------------------------------
     def load(self) -> VideoDiffusionInfer:
         """``configure_runner`` of the official inference script."""
         if self.runner is not None:
+            self._configure_runtime(self.runner)
             return self.runner
         cfg = self.cfg
         config = load_config(str(cfg.config_path()))
@@ -143,30 +170,52 @@ class SeedVR2Upscaler:
         runner.configure_vae_model()
         if hasattr(runner.vae, "set_memory_limit"):
             runner.vae.set_memory_limit(**runner.config.vae.memory_limit)
-        runner.configure_diffusion()
-        if cfg.vae_tile:
-            runner.vae_tiling = ((cfg.vae_tile, cfg.vae_tile),
-                                 (cfg.vae_tile_overlap, cfg.vae_tile_overlap))
+        self._configure_runtime(runner)
         self.runner = runner
         return runner
 
     def unload(self) -> None:
         with self._request_lock:
+            from .dit.rope import RotaryEmbeddingBase
+
+            RotaryEmbeddingBase.get_axial_freqs.cache_clear()
             self.runner = None
+            self._runtime_settings = None
+            self._embedding_cache.clear()
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
     # --- inference ---------------------------------------------------------
+    def _load_text_embed(self, path: Path, role: str) -> Tensor:
+        path = path.resolve()
+        stat = path.stat()
+        device = self.device
+        if device.type == "cuda" and device.index is None:
+            device = torch.device("cuda", torch.cuda.current_device())
+        key = (
+            path, stat.st_dev, stat.st_ino, stat.st_size,
+            stat.st_mtime_ns, stat.st_ctime_ns, device, self.dtype,
+        )
+        cached = self._embedding_cache.get(role)
+        if cached is None or cached[0] != key:
+            embed = torch.load(path, weights_only=True, map_location="cpu").to(
+                device, self.dtype
+            )
+            self._embedding_cache[role] = key, embed
+            return embed
+        return cached[1]
+
     def _text_embeds(self) -> dict[str, list[Tensor]]:
-        pos_path, neg_path = resolve_embeddings(self.cfg)
-        pos = torch.load(pos_path, weights_only=True, map_location="cpu").to(
-            self.device, self.dtype
+        require_negative = self.cfg.cfg_scale != 1.0
+        pos_path, neg_path = resolve_embeddings(
+            self.cfg, require_negative=require_negative
         )
-        neg = torch.load(neg_path, weights_only=True, map_location="cpu").to(
-            self.device, self.dtype
-        )
-        return {"texts_pos": [pos], "texts_neg": [neg]}
+        return {
+            "texts_pos": [self._load_text_embed(pos_path, "positive")],
+            "texts_neg": [self._load_text_embed(neg_path, "negative")]
+            if require_negative else [],
+        }
 
     @staticmethod
     def _cut_videos(video: Tensor) -> Tensor:
@@ -220,7 +269,8 @@ class SeedVR2Upscaler:
                 output_latents = []
                 for i, (noise, condition) in enumerate(zip(noises, conditions)):
                     one_text = {
-                        key: [value[i]] for key, value in text_embeds.items()
+                        key: [value[i]] if value else []
+                        for key, value in text_embeds.items()
                     }
                     output_latents.extend(runner.inference_latents(
                         noises=[noise],
@@ -228,7 +278,7 @@ class SeedVR2Upscaler:
                         dit_offload=not self.cfg.keep_dit_resident,
                         **one_text,
                     ))
-                runner.vae.to(device)
+                ensure_model_device(runner.vae, device)
                 video_tensors = runner.vae_decode(output_latents)
             else:
                 video_tensors = runner.inference(
@@ -284,11 +334,11 @@ class SeedVR2Upscaler:
                         tuple(cond.shape[-2:]))
 
         if not cfg.keep_dit_resident:
-            runner.dit.to("cpu")
-        runner.vae.to(device)
+            ensure_model_device(runner.dit, "cpu")
+        ensure_model_device(runner.vae, device)
         cond_latents = runner.vae_encode(cond_latents)
         if not cfg.keep_dit_resident:
-            runner.vae.to("cpu")
+            ensure_model_device(runner.vae, "cpu")
 
         samples = self._generation_step(
             cond_latents, self._text_embeds(), independent=independent
@@ -324,7 +374,7 @@ class SeedVR2Upscaler:
             [image[i:i + 1] for i in range(image.shape[0])],
             independent=True,
         )
-        return torch.cat(outputs, dim=0)
+        return outputs[0] if len(outputs) == 1 else torch.cat(outputs, dim=0)
 
 
 #: The 7B DiT takes ~7 s to load, so keep one upscaler for the whole process.
@@ -350,8 +400,7 @@ def seedvr2_upscale(image: Tensor, cfg: SeedVR2Config | None = None, **overrides
     if overrides:
         cfg = SeedVR2Config(**{**cfg.__dict__, **overrides})
     key = (cfg.dit_model, cfg.vae_model, cfg.variant, cfg.model_dir, cfg.device,
-           cfg.dtype, cfg.fp8_backend, cfg.cfg_scale, cfg.cfg_rescale, cfg.sample_steps,
-           cfg.vae_tile, cfg.vae_tile_overlap)
+           cfg.dtype, cfg.fp8_backend)
     with _CACHE_LOCK:
         upscaler = _CACHED.get(key)
         if upscaler is None:

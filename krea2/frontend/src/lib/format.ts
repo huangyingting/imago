@@ -1,6 +1,14 @@
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+const RELATIVE_RANGES: Array<[number, Intl.RelativeTimeFormatUnit]> = [
+  [60, "second"], [60, "minute"], [24, "hour"], [7, "day"],
+  [4.345, "week"], [12, "month"], [Number.POSITIVE_INFINITY, "year"],
+];
+
 export function formatDate(
   value: string | null | undefined,
   options: Intl.DateTimeFormatOptions = {},
+  locale?: string,
 ): string {
   if (!value) {
     return "—";
@@ -9,34 +17,41 @@ export function formatDate(
   if (Number.isNaN(date.getTime())) {
     return "—";
   }
-  return new Intl.DateTimeFormat(undefined, {
+  const settings: Intl.DateTimeFormatOptions = {
     dateStyle: "medium",
     timeStyle: "short",
     ...options,
-  }).format(date);
+  };
+  const key = `${locale ?? ""}:${JSON.stringify(
+    Object.entries(settings).sort(([a], [b]) => a.localeCompare(b)),
+  )}`;
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, settings);
+    if (dateFormatters.size >= 32) dateFormatters.delete(dateFormatters.keys().next().value!);
+    dateFormatters.set(key, formatter);
+  }
+  return formatter.format(date);
 }
 
-export function formatRelativeTime(value: string): string {
+export function formatRelativeTime(value: string, locale?: string): string {
   const date = new Date(value);
   const deltaSeconds = Math.round((date.getTime() - Date.now()) / 1_000);
   if (!Number.isFinite(deltaSeconds)) {
-    return "Unknown time";
+    return translate(
+      locale?.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US",
+      "Unknown time",
+    );
   }
 
-  const formatter = new Intl.RelativeTimeFormat(undefined, {
-    numeric: "auto",
-  });
-  const ranges: Array<[number, Intl.RelativeTimeFormatUnit]> = [
-    [60, "second"],
-    [60, "minute"],
-    [24, "hour"],
-    [7, "day"],
-    [4.345, "week"],
-    [12, "month"],
-    [Number.POSITIVE_INFINITY, "year"],
-  ];
+  const key = locale ?? "";
+  let formatter = relativeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    relativeFormatters.set(key, formatter);
+  }
   let amount = deltaSeconds;
-  for (const [divisor, unit] of ranges) {
+  for (const [divisor, unit] of RELATIVE_RANGES) {
     if (Math.abs(amount) < divisor) {
       return formatter.format(Math.round(amount), unit);
     }
@@ -45,19 +60,25 @@ export function formatRelativeTime(value: string): string {
   return formatter.format(Math.round(amount), "year");
 }
 
-export function formatDuration(seconds: number): string {
+export function formatDuration(seconds: number, locale?: string): string {
   if (!Number.isFinite(seconds) || seconds < 0) {
     return "—";
   }
   if (seconds < 60) {
-    return `${Math.floor(seconds)}s`;
+    return locale?.toLowerCase().startsWith("zh")
+      ? `${Math.floor(seconds)}秒`
+      : `${Math.floor(seconds)}s`;
   }
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) {
-    return `${minutes}m ${Math.floor(seconds % 60)}s`;
+    return locale?.toLowerCase().startsWith("zh")
+      ? `${minutes}分 ${Math.floor(seconds % 60)}秒`
+      : `${minutes}m ${Math.floor(seconds % 60)}s`;
   }
   const hours = Math.floor(minutes / 60);
-  return `${hours}h ${minutes % 60}m`;
+  return locale?.toLowerCase().startsWith("zh")
+    ? `${hours}时 ${minutes % 60}分`
+    : `${hours}h ${minutes % 60}m`;
 }
 
 export function formatBytes(bytes: number): string {
@@ -90,3 +111,4 @@ export function sentenceCase(value: string): string {
     .replaceAll("_", " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
+import { translate } from "../i18n";

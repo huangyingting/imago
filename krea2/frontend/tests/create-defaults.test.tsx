@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
+import { STUDIO_DRAFT_KEY, useStudioDraft } from "../src/hooks/useStudioDraft";
 import type { PendingGenerationRemix } from "../src/lib/generation";
 import type { ComposerOptions, GenerationDefaults } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
@@ -31,10 +33,24 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
-  loras: ["grain.safetensors", "skin.safetensors"],
+  lora_collections: [],
+  identity_edit: {
+    available: true,
+    sizes: [{
+      ratio: "1:1",
+      label: "Square",
+      width: 1408,
+      height: 1408,
+      orientation: "square",
+    }],
+    max_upload_bytes: 20 * 1024 * 1024,
+  },
 };
 
 const DEFAULTS: GenerationDefaults = {
+  default_recipe_id: "default",
+  original_recipe_id: "default",
+  prompt: "",
   params: {
     seed: 12_345,
     width: 2048,
@@ -48,9 +64,13 @@ const DEFAULTS: GenerationDefaults = {
     sampler: "euler",
     scheduler: "simple",
     anatomy_review: false,
-    loras: [{ name: "grain.safetensors", strength: 0.5 }],
+    loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
-  output: { subdir: "" },
+  output: {
+    subdir: "",
+    format: "jpg",
+    root: "/data/krea2/jobs",
+  },
   options: OPTIONS,
 };
 
@@ -91,9 +111,127 @@ async function mount(
   return harness;
 }
 
+async function openSection(
+  harness: ReturnType<typeof render>,
+  id: string,
+) {
+  const toggle = harness.container.querySelector<HTMLButtonElement>(
+    `#${id}-heading button`,
+  );
+  if (toggle?.getAttribute("aria-expanded") === "false") {
+    await harness.act(() => toggle.click());
+  }
+}
+
 describe("CreateView defaults", () => {
+  it("keeps rapid edits local and flushes the pending draft/recipe before navigation", async () => {
+    vi.useFakeTimers();
+    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
+      recipeId: "saved-recipe", values: { negativePrompt: "", cfg: "" },
+    }));
+    let resolveDefaults!: (value: GenerationDefaults) => void;
+    const defaults = vi.spyOn(api, "defaults")
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveDefaults = resolve; }))
+      .mockResolvedValue(DEFAULTS);
+    const recipes =     vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+    const notify = vi.fn();
+    const accepted = vi.fn();
+    const rendered = vi.fn();
+    const write = vi.spyOn(Storage.prototype, "setItem");
+    let navigate!: (show: boolean) => void;
+    function Studio() {
+      rendered();
+      const [show, setShow] = useState(true);
+      const { draft, saveDraft, flushDraft } = useStudioDraft(notify);
+      navigate = (next) => { flushDraft(); setShow(next); };
+      return show ? <CreateView draft={draft} onDraftChange={saveDraft} onDraftFlush={flushDraft}
+        status={null} statusError={null} onAccepted={accepted} onNotify={notify} /> : null;
+    }
+    const harness = render(<Studio />);
+    await harness.act(async () => { await Promise.resolve(); });
+    rendered.mockClear();
+    for (let index = 0; index < 20; index++) {
+      await harness.act(async () => {
+        const prompt = field<HTMLTextAreaElement>(harness.container, "prompt");
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(prompt, `edit ${index}`);
+        prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe(`edit ${index}`);
+    }
+    expect(rendered).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    await harness.act(async () => resolveDefaults(DEFAULTS));
+    expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe("edit 19");
+    await harness.act(async () => navigate(false));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(window.sessionStorage.getItem(STUDIO_DRAFT_KEY)!)).toEqual({
+      recipeId: "saved-recipe",
+      values: { negativePrompt: "", cfg: "", prompt: "edit 19" },
+      identityEnabled: false,
+      identity: { subject: null, scene: null },
+    });
+    await harness.act(async () => navigate(true));
+    expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe("edit 19");
+    harness.unmount();
+    window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+    defaults.mockRestore();
+    recipes.mockRestore();
+    write.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it.each(["", "blurry"])(
+    "waits for defaults before prefilling an already focused field (%j)",
+    async (negativePrompt) => {
+      let resolveDefaults: ((defaults: GenerationDefaults) => void) | undefined;
+      const harness = await mount(() => new Promise((resolve) => {
+        resolveDefaults = resolve;
+      }));
+      await harness.act(() => {
+        harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+      });
+      const input = field<HTMLInputElement>(harness.container, "negative-prompt");
+      await harness.act(() => input.focus());
+      expect(input.value).toBe("");
+      await harness.act(() => {
+        resolveDefaults?.({
+          ...DEFAULTS,
+          params: { ...DEFAULTS.params, negative_prompt: negativePrompt },
+        });
+      });
+      expect(input.value).toBe(negativePrompt || "Artifacts, text, blur");
+      harness.unmount();
+    },
+  );
+
+  it("still loads negative-prompt defaults when the user starts typing first", async () => {
+    let resolveDefaults: ((defaults: GenerationDefaults) => void) | undefined;
+    const harness = await mount(() => new Promise((resolve) => {
+      resolveDefaults = resolve;
+    }));
+    await harness.act(() => {
+      const prompt = field<HTMLTextAreaElement>(harness.container, "prompt");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(prompt, "Already typing");
+      prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      resolveDefaults?.(DEFAULTS);
+    });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe("Already typing");
+    expect(field<HTMLInputElement>(harness.container, "negative-prompt").value).toBe("blurry");
+    harness.unmount();
+  });
+
   it("fills the form with the values the service would have used", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-upscale");
 
     // 28 steps cannot be shown on a 6-12 slider, so the form clamps it.
     expect(field<HTMLInputElement>(harness.container, "steps").value).toBe(
@@ -143,8 +281,9 @@ describe("CreateView defaults", () => {
     harness.unmount();
   });
 
-  it("offers every framing the service publishes at one long side", async () => {
+  it("offers every framing as a ratio without exposing base pixels", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-upscale");
 
     await harness.act(async () => {
       field<HTMLButtonElement>(harness.container, "size-preset").click();
@@ -153,13 +292,7 @@ describe("CreateView defaults", () => {
       ...document.querySelectorAll(".select__option"),
     ].map((node) => node.textContent);
 
-    // The glyph carries the framing's shape, so the descriptive name is
-    // dropped entirely: an option is a ratio and its exact pixel size.
-    expect(framings).toEqual([
-      "1:12048 × 2048",
-      "2:31376 × 2048",
-      "16:92048 × 1152",
-    ]);
+    expect(framings).toEqual(["1:1", "2:3", "16:9"]);
     expect(
       [...document.querySelectorAll(".select__menu .ratio-glyph")].map((node) =>
         node.getAttribute("data-ratio"),
@@ -173,6 +306,7 @@ describe("CreateView defaults", () => {
 
   it("picks a framing without ever touching a pixel field", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-upscale");
 
     await harness.act(async () => {
       field<HTMLButtonElement>(harness.container, "size-preset").click();
@@ -186,12 +320,16 @@ describe("CreateView defaults", () => {
     expect(field(harness.container, "size-preset").textContent).toContain(
       "16:9",
     );
-    expect(harness.container.textContent).toContain("2048 × 1152");
+    expect(harness.container.textContent).not.toContain("2048 × 1152");
+    expect(harness.container.textContent).toContain(
+      "Final image: 4096 × 2304",
+    );
     harness.unmount();
   });
 
   it("moves steps with a slider bounded to the tuned band", async () => {
     const harness = await mount(async () => DEFAULTS);
+    await openSection(harness, "settings-sampling");
 
     const steps = field<HTMLInputElement>(harness.container, "steps");
 
@@ -205,6 +343,8 @@ describe("CreateView defaults", () => {
     const harness = await mount(async () => {
       throw new Error("404 not found");
     });
+    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-upscale");
 
     expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("8");
     expect(harness.container.querySelector("#size-preset")).toBeNull();
@@ -277,6 +417,7 @@ describe("CreateView defaults", () => {
           seed: "18446744073709551615",
           negativePrompt: "",
           sampler: "er_sde",
+          loras: [{ name: "skin.safetensors", strength: -0.75, triggers: [] }],
         },
       },
       handled,
@@ -290,15 +431,29 @@ describe("CreateView defaults", () => {
     expect(field(harness.container, "size-preset").textContent).toContain(
       "Custom",
     );
-    expect(harness.container.textContent).toContain("1344 × 768");
+    expect(harness.container.textContent).not.toContain("1344 × 768");
+    expect(harness.container.textContent).toContain(
+      "Final image: 4096 × 2336",
+    );
     // The seed survives for reproducibility even though it has no input.
     expect(harness.container.textContent).toContain(
       "Seed 18446744073709551615 restored",
     );
     expect(
-      field<HTMLTextAreaElement>(harness.container, "negative-prompt").value,
+      field<HTMLInputElement>(harness.container, "negative-prompt").value,
+    ).toBe("");
+    await harness.act(() => {
+      field<HTMLInputElement>(harness.container, "negative-prompt").focus();
+    });
+    expect(
+      field<HTMLInputElement>(harness.container, "negative-prompt").value,
     ).toBe("");
     expect(harness.container.textContent).toContain("Remixing remix-me.jpg");
+    expect(
+      harness.container.querySelector<HTMLInputElement>(".lora-row .slider")?.value,
+    ).toBe("-0.75");
+    expect(harness.container.querySelector(".lora-row__name")?.textContent)
+      .toBe("skin");
     expect(harness.container.querySelector("#advanced-controls")).not.toBeNull();
     expect(handled).toHaveBeenCalledWith(7);
     expect(submit).not.toHaveBeenCalled();

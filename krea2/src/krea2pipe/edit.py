@@ -15,7 +15,7 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from .models.dit import SingleStreamDiT, timestep_embedding
+from .models.dit import ReferenceAttentionBias, SingleStreamDiT, timestep_embedding
 
 @dataclass(frozen=True)
 class ReferenceGeometry:
@@ -224,7 +224,7 @@ def _reference_attention_bias(
     source_grids: Sequence[tuple[int, int]],
     device: torch.device | str,
     dtype: torch.dtype,
-) -> Tensor:
+) -> ReferenceAttentionBias:
     offsets = [text_length]
     for source_length in source_lengths:
         offsets.append(offsets[-1] + source_length)
@@ -233,7 +233,7 @@ def _reference_attention_bias(
     bias = torch.zeros(
         1,
         1,
-        sequence_length,
+        1,
         sequence_length,
         device=device,
         dtype=dtype,
@@ -265,8 +265,8 @@ def _reference_attention_bias(
                 start + source_length,
                 device=device,
             )
-        bias[:, :, target_start:, columns] = math.log(max(boost, 1e-4))
-    return bias
+        bias[..., columns] = math.log(max(boost, 1e-4))
+    return ReferenceAttentionBias(target_start, bias)
 
 
 @dataclass(frozen=True)
@@ -278,7 +278,7 @@ class PreparedEdit:
     target_tokens: int
     target_grid: tuple[int, int]
     frequencies: Tensor
-    attention_bias: Tensor | None
+    attention_bias: ReferenceAttentionBias | None
 
 
 @torch.no_grad()
@@ -445,10 +445,9 @@ def edit_forward(
             prepared.attention_bias,
         )
 
-    final = model.last(combined, time)
     text_length = context.shape[1]
     start = text_length + prepared.source_length
-    output = final[:, start : start + prepared.target_tokens]
+    output = model.last(combined[:, start : start + prepared.target_tokens], time)
     output = rearrange(
         output,
         "b (h w) (c ph pw) -> b c (h ph) (w pw)",

@@ -29,16 +29,19 @@ export function useTheme() {
   const [theme, setTheme] = useState<ThemePreference>(
     () => storedPreference() ?? systemPreference(),
   );
+  const [followsSystem, setFollowsSystem] = useState(
+    () => storedPreference() === null,
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "light" ? "#efece4" : "#131418");
+      ?.setAttribute("content", theme === "light" ? "#f6f5f1" : "#151c19");
   }, [theme]);
 
   useEffect(() => {
-    if (storedPreference() || !window.matchMedia) {
+    if (!followsSystem || !window.matchMedia) {
       return;
     }
     const query = window.matchMedia("(prefers-color-scheme: light)");
@@ -47,9 +50,10 @@ export function useTheme() {
     };
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
-  }, []);
+  }, [followsSystem]);
 
   const toggleTheme = useCallback(() => {
+    setFollowsSystem(false);
     setTheme((current) => {
       const next = current === "light" ? "dark" : "light";
       try {

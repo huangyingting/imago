@@ -57,6 +57,24 @@ afterEach(() => {
 });
 
 describe("Gallery search", () => {
+  it("keeps density in a compact picker beside search without a decorative heading", async () => {
+    vi.spyOn(api, "images").mockResolvedValue({ images: [image("density", "job")], next_cursor: null });
+    const harness = render(view());
+    await harness.act(() => Promise.resolve());
+    expect(harness.container.querySelector(".gallery-header h1")).toBeNull();
+    expect(harness.container.querySelector(".eyebrow")).toBeNull();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>("#gallery-density")?.click();
+    });
+    await harness.act(() => {
+      [...document.querySelectorAll<HTMLElement>(".select__option")]
+        .find((option) => option.textContent === "Dense")?.click();
+    });
+    expect(harness.container.querySelector(".gallery-grid")?.getAttribute("data-density"))
+      .toBe("compact");
+    harness.unmount();
+  });
+
   it("searches the whole server catalog and combines an origin filter", async () => {
     const unfiltered = image("newest", "source");
     const matched = image("matched", "job");

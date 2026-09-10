@@ -56,6 +56,34 @@ afterEach(() => {
 });
 
 describe("image description", () => {
+  it("closes the dialog on Escape and restores focus without intercepting paste elsewhere", async () => {
+    const describeImage = vi.spyOn(api, "describeImage");
+    const harness = render(view());
+    await harness.act(async () => { await Promise.resolve(); });
+    const trigger = harness.container.querySelector<HTMLButtonElement>(".button--describe");
+    await harness.act(() => { trigger?.click(); });
+    expect(document.querySelector("#image-description")).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement?.getAttribute("type")).toBe("file");
+    const outsidePaste = clipboardEvent(new File(["pixels"], "outside.png", { type: "image/png" }));
+    await harness.act(() => { document.dispatchEvent(outsidePaste); });
+    expect(outsidePaste.defaultPrevented).toBe(false);
+    expect(describeImage).not.toHaveBeenCalled();
+    expect(document.body.classList.contains("modal-open")).toBe(true);
+    await harness.act(() => {
+      document.querySelector("#image-description")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    await harness.act(() => new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve()),
+    ));
+    expect(document.querySelector("#image-description")).toBeNull();
+    expect(document.body.classList.contains("modal-open")).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    harness.unmount();
+  });
+
   it("uploads a chosen image and uses the editable Qwen result as the prompt", async () => {
     const describeImage = vi.spyOn(api, "describeImage").mockResolvedValue({
       description:
@@ -70,12 +98,14 @@ describe("image description", () => {
 
     await harness.act(async () => {
       harness.container
-        .querySelector<HTMLButtonElement>(".field__label-action")
+        .querySelector<HTMLButtonElement>(".button--describe")
         ?.click();
     });
     expect(
-      document.querySelector('[role="dialog"]')?.textContent,
+      document.querySelector("#image-description")?.textContent,
     ).toContain("Paste an image here");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.body.classList.contains("modal-open")).toBe(true);
 
     const file = new File(["pixels"], "reference.png", {
       type: "image/png",
@@ -117,7 +147,7 @@ describe("image description", () => {
     expect(
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toContain("cobalt ceramic vessel");
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector("#image-description")).toBeNull();
     harness.unmount();
   });
 
@@ -163,6 +193,15 @@ describe("image description", () => {
     expect(document.body.textContent).toContain(
       "Describing with Qwen",
     );
+    expect(
+      document.querySelector("#image-description")?.getAttribute("data-state"),
+    ).toBe("loading");
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      ".button--describe",
+    );
+    expect(trigger?.textContent).toContain("Describe image");
+    expect(trigger?.textContent).not.toContain("Describing");
+    expect(trigger?.getAttribute("aria-busy")).toBe("true");
 
     await harness.act(async () => {
       resolveDescription?.({
@@ -176,6 +215,9 @@ describe("image description", () => {
     expect(prompt.value).toBe(
       "Keep this prompt until I approve a replacement.",
     );
+    expect(
+      document.querySelector("#image-description")?.getAttribute("data-state"),
+    ).toBe("result");
     expect(document.body.textContent).toContain("Replace prompt");
     harness.unmount();
   });
@@ -195,7 +237,7 @@ describe("image description", () => {
 
     await harness.act(async () => {
       harness.container
-        .querySelector<HTMLButtonElement>(".field__label-action")
+        .querySelector<HTMLButtonElement>(".button--describe")
         ?.click();
     });
     const picker = document.querySelector<HTMLInputElement>(

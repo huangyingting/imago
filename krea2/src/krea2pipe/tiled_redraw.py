@@ -242,15 +242,13 @@ class TiledRedraw:
                     initial_tile_size, Image.Resampling.LANCZOS
                 )
 
-            image_tile_only = Image.new("RGBA", image.size)
-            image_tile_only.paste(tile_sampled, crop_region[:2])
-            temp = image_tile_only.copy()
-            temp.putalpha(blurred_mask)
-            image_tile_only.paste(temp, image_tile_only)
-
-            result = image.convert("RGBA")
-            result.alpha_composite(image_tile_only)
-            return result.convert("RGB")
+            tile = tile_sampled.convert("RGBA")
+            tile.putalpha(blurred_mask.crop(crop_region))
+            region = image.crop(crop_region).convert("RGBA")
+            region.alpha_composite(tile)
+            result = image.copy()
+            result.paste(region.convert("RGB"), crop_region[:2])
+            return result
 
         return _parallel_map(composite, list(enumerate(images)))
 

@@ -255,6 +255,57 @@ class StateStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(StateStoreError, "invalid VM state entry"):
             StateStore(state_path)
 
+    def test_rejects_string_boolean_state(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as state_file:
+            json.dump(
+                {"vm-one": {"permanently_disabled": "false"}},
+                state_file,
+            )
+            state_path = state_file.name
+        self.addCleanup(os.unlink, state_path)
+
+        with self.assertRaisesRegex(
+            StateStoreError,
+            r"permanently_disabled must be boolean",
+        ):
+            StateStore(state_path)
+
+    def test_rejects_invalid_state_updates_before_persisting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+
+            with self.assertRaisesRegex(
+                StateStoreError,
+                r"permanently_disabled must be boolean",
+            ):
+                store.update_vm_state(
+                    "vm-one",
+                    permanently_disabled="false",
+                )
+
+            self.assertFalse(os.path.exists(state_path))
+
+    def test_separate_store_instances_merge_under_the_file_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            monitor_store = StateStore(state_path)
+            admin_store = StateStore(state_path)
+
+            monitor_store.update_vm_state(
+                "vm-one",
+                recovery_lockout=True,
+            )
+            admin_store.update_vm_state(
+                "vm-one",
+                permanently_disabled=True,
+            )
+
+            vm_state = StateStore(state_path).get_vm_state("vm-one")
+
+        self.assertTrue(vm_state["recovery_lockout"])
+        self.assertTrue(vm_state["permanently_disabled"])
+
     def test_wraps_atomic_save_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             store = StateStore(os.path.join(directory, "state.json"))
@@ -578,6 +629,7 @@ class AzureClientTests(unittest.TestCase):
         self.assertFalse(outcome)
         self.assertTrue(outcome.retryable)
         self.assertEqual(outcome.error_code, "OverconstrainedAllocationRequest")
+        poller.result.assert_called_once_with(timeout=900)
 
     def test_authorization_start_failure_is_not_retryable(self):
         error = AzureError("AuthorizationFailed")
@@ -593,6 +645,19 @@ class AzureClientTests(unittest.TestCase):
         self.assertFalse(outcome)
         self.assertFalse(outcome.retryable)
         self.assertEqual(outcome.error_code, "AuthorizationFailed")
+        poller.result.assert_called_once_with(timeout=900)
+
+    def test_stop_has_a_bounded_wait(self):
+        poller = Mock()
+        poller.result.side_effect = TimeoutError("timed out")
+        operations = Mock()
+        operations.begin_deallocate.return_value = poller
+        client = SimpleNamespace(virtual_machines=operations)
+
+        stopped = VmController(client, "rg-one", "vm-one").stop()
+
+        self.assertFalse(stopped)
+        poller.result.assert_called_once_with(timeout=900)
 
 
 class HookFailureTests(unittest.TestCase):
@@ -713,6 +778,64 @@ class RuntimeSafetyTests(unittest.TestCase):
 
         controller.stop.assert_not_called()
         self.assertFalse(state.data["permanently_disabled"])
+
+    def test_idle_lockout_is_durable_before_vm_deallocation(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
+
+        def assert_disabled_before_stop(*, deallocate):
+            self.assertTrue(deallocate)
+            self.assertTrue(state.data["permanently_disabled"])
+            self.assertEqual(
+                state.data["disabled_reason"],
+                "krea2 active but not performing work",
+            )
+            return True
+
+        controller.stop.side_effect = assert_disabled_before_stop
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="active"),
+            patch("monitor.is_krea2_working", return_value=False),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        self.assertTrue(state.data["stopped_by_monitor"])
+        self.assertEqual(
+            state.data["last_power_state"],
+            "PowerState/deallocated",
+        )
+
+    def test_stopped_vm_does_not_run_command_job_check(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState(
+            "PowerState/deallocated"
+        )
+        state = FakeState()
+        vm_config = dict(self.vm_config)
+        vm_config["job_check"] = {
+            "type": "command",
+            "command": "check-for-work",
+        }
+
+        with patch("monitor.VmController", return_value=controller):
+            monitor.process_vm(
+                vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.run_command.assert_not_called()
+        controller.start.assert_not_called()
 
     def test_observation_only_starts_stopped_vm_with_pending_work(self):
         controller = Mock()
@@ -1063,7 +1186,10 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.get_power_state.return_value = None
         state = FakeState()
 
-        with patch("monitor.VmController", return_value=controller):
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job", return_value=False),
+        ):
             monitor.process_vm(
                 self.vm_config,
                 self.global_config,

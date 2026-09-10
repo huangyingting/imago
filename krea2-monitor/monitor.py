@@ -45,6 +45,7 @@ from guest_actions import (
     resolve_guest_action,
 )
 from hooks import has_pending_job, is_krea2_working
+from service_config import configured_services
 from state_store import (
     StateStore,
     StateStoreError,
@@ -159,25 +160,6 @@ def _validate_hook(
             log_activity.get("max_idle_seconds", 900),
             f"{context}.log_activity.max_idle_seconds",
         )
-
-
-def configured_services(
-    vm_cfg: Dict[str, Any],
-    global_cfg: Dict[str, Any],
-) -> list[Dict[str, Any]]:
-    """Return normalized monitored services, including legacy single-service config."""
-    configured = vm_cfg.get("services")
-    if configured is not None:
-        return configured
-    return [
-        {
-            "name": vm_cfg.get(
-                "service_name",
-                global_cfg.get("service_name", "krea2"),
-            ),
-            "work_check": vm_cfg.get("work_check", {"type": "systemd_only"}),
-        }
-    ]
 
 
 def validate_config(config: Any) -> Dict[str, Any]:
@@ -607,7 +589,10 @@ def _retry_pending_vm_start(
     if not _start_retry_due(vm_state, global_cfg, now):
         log.info("[%s] VM start retry is pending but not due yet", name)
         return True
-    if not has_pending_job(vm_ctrl, vm_cfg.get("job_check")):
+    if not _has_pending_job_while_stopped(
+        vm_ctrl,
+        vm_cfg.get("job_check"),
+    ):
         log.info("[%s] Pending work cleared; cancelling VM start retry", name)
         updates = cleared_start_retry_state()
         state.update_vm_state(name, **updates)
@@ -833,13 +818,6 @@ def _update_service_recovery_state(
     vm_state["service_states"] = service_states
 
 
-def _clear_all_service_recovery(
-    state: StateStore,
-    vm_name: str,
-) -> None:
-    state.update_vm_state(vm_name, **cleared_all_recovery_state())
-
-
 def _deallocate_locked_vm(
     name: str,
     vm_ctrl: VmController,
@@ -859,6 +837,19 @@ def _deallocate_locked_vm(
             "it will be retried next poll",
             name,
         )
+
+
+def _has_pending_job_while_stopped(
+    vm_ctrl: VmController,
+    job_check: Dict[str, Any] | None,
+) -> bool:
+    if (job_check or {}).get("type", "always") == "command":
+        log.error(
+            "job_check type=command cannot run while the VM is stopped; "
+            "leaving the VM stopped"
+        )
+        return False
+    return has_pending_job(vm_ctrl, job_check)
 
 
 def _lock_recovery_and_deallocate(
@@ -1117,14 +1108,25 @@ def _process_monitored_service(
                     vm_name,
                     service_name,
                 )
+                disabled_reason = (
+                    f"{service_name} active but not performing work"
+                )
+                state.update_vm_state(
+                    vm_name,
+                    **cleared_start_retry_state(),
+                    permanently_disabled=True,
+                    disabled_reason=disabled_reason,
+                )
+                vm_state.update(
+                    {
+                        **cleared_start_retry_state(),
+                        "permanently_disabled": True,
+                        "disabled_reason": disabled_reason,
+                    }
+                )
                 if vm_ctrl.stop(deallocate=True):
                     state.update_vm_state(
                         vm_name,
-                        **cleared_start_retry_state(),
-                        permanently_disabled=True,
-                        disabled_reason=(
-                            f"{service_name} active but not performing work"
-                        ),
                         stopped_by_monitor=True,
                         last_power_state="PowerState/deallocated",
                     )
@@ -1379,7 +1381,10 @@ def process_vm(
         # operation is settling. With pending work, an idempotent start request
         # either confirms availability or records a retryable Azure failure for
         # the existing backoff path. Without pending work, remain fail-closed.
-        if has_pending_job(vm_ctrl, vm_cfg.get("job_check")):
+        if _has_pending_job_while_stopped(
+            vm_ctrl,
+            vm_cfg.get("job_check"),
+        ):
             log.warning(
                 "[%s] Could not determine power state with pending work; "
                 "attempting an idempotent VM start",
@@ -1449,7 +1454,10 @@ def process_vm(
         if not was_stopped_by_monitor and not was_already_stopped:
             log.warning("[%s] Unexpected shutdown detected", name)
 
-        if has_pending_job(vm_ctrl, vm_cfg.get("job_check")):
+        if _has_pending_job_while_stopped(
+            vm_ctrl,
+            vm_cfg.get("job_check"),
+        ):
             if vm_state.get("start_retry_pending") and not _start_retry_due(
                 vm_state, global_cfg, now
             ):

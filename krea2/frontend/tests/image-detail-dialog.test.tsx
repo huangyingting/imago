@@ -26,7 +26,7 @@ const record: ImageRecord = {
 const metadata: GenerationData = {
   prompt: { positive: "A quiet harbour.", negative: "blurry" },
   base: { seed: 42, steps: 30, cfg: 1 },
-  image: { width: 2048, height: 2048 },
+  image: { width: 2048, height: 2048, stage: "seedvr2" },
 };
 
 function drawer(onNotify: (input: NotificationInput) => void = () => {}) {
@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe("Image detail dialog", () => {
-  it("copies the full path from the filename in the header", async () => {
+  it("copies the full path from the image information section", async () => {
     const written: string[] = [];
     const notices: NotificationInput[] = [];
     vi.stubGlobal("navigator", {
@@ -78,6 +78,43 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
+    const informationPanel = overlay().querySelector(".image-detail__drawer");
+    const compactHeader = overlay().querySelector(".image-detail__head");
+    const imageInformation = overlay().querySelector(
+      ".image-information",
+    );
+    expect(overlay().querySelector(".image-detail__bar")).toBeNull();
+    expect(imageInformation?.closest(".image-detail__stage")).toBeNull();
+    expect(imageInformation?.closest(".image-detail__drawer")).toBe(
+      informationPanel,
+    );
+    expect(compactHeader?.closest(".image-detail__drawer")).toBe(informationPanel);
+    expect(
+      imageInformation?.querySelector(".image-detail__path")?.textContent,
+    ).toBe("abc123.png");
+    expect(
+      compactHeader?.querySelector(".image-detail__path"),
+    ).toBeNull();
+    expect(
+      compactHeader?.querySelector('[aria-label="Close image detail"]'),
+    ).not.toBeNull();
+    expect(
+      compactHeader?.querySelector(".image-detail__tools"),
+    ).not.toBeNull();
+    expect(
+      overlay().querySelector(".image-detail__controls")
+        ?.querySelector(".image-detail__tools"),
+    ).toBeNull();
+    expect(
+      overlay().querySelector(".image-detail__controls")
+        ?.querySelector('[aria-label="Close image detail"]'),
+    ).toBeNull();
+    const facts = [...imageInformation!.querySelectorAll("dt")].map(
+      (term) => term.textContent,
+    );
+    expect(facts).toContain("File size");
+    expect(facts).toContain("Modified");
+    expect(facts).not.toContain("Stage");
     await harness.act(async () => {
       overlay()
         .querySelector<HTMLButtonElement>(".image-detail__path")
@@ -104,6 +141,76 @@ describe("Image detail dialog", () => {
     expect(
       overlay().querySelector('[aria-label="Prompt source"]'),
     ).toBeNull();
+    expect(
+      overlay().querySelectorAll('[aria-label="Describe this image"]'),
+    ).toHaveLength(1);
+    const promptPanel = overlay().querySelector<HTMLElement>(
+      ".prompt-panel",
+    );
+    const informationPanel = overlay().querySelector<HTMLElement>(
+      ".image-information",
+    );
+    const generationInfo = overlay().querySelector<HTMLElement>(
+      ".image-information__group",
+    );
+    const rawPanel = overlay().querySelector<HTMLElement>(
+      ".raw-metadata",
+    );
+    expect(generationInfo).not.toBeNull();
+    expect(informationPanel).not.toBeNull();
+    expect(promptPanel).not.toBeNull();
+    expect(rawPanel).not.toBeNull();
+    expect(
+      overlay().querySelectorAll(".image-detail__section"),
+    ).toHaveLength(3);
+    expect(
+      overlay().querySelectorAll(".image-detail__section-content"),
+    ).toHaveLength(3);
+    expect(generationInfo?.closest(".image-information")).toBe(informationPanel);
+    expect(informationPanel?.classList).toContain("is-open");
+    expect(promptPanel?.classList).not.toContain("is-open");
+    expect(rawPanel?.classList).not.toContain("is-open");
+    expect(
+      promptPanel!.compareDocumentPosition(rawPanel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const copyButton = promptPanel?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Copy"]',
+    );
+    expect(copyButton?.textContent?.trim()).toBe("");
+    expect(copyButton?.closest(".prompt-panel__bar")).not.toBeNull();
+    expect(
+      promptPanel?.querySelectorAll('button[aria-label="Copy"]'),
+    ).toHaveLength(1);
+    await harness.act(async () => {
+      rawPanel
+        ?.querySelector<HTMLButtonElement>(".image-detail__section-head")
+        ?.click();
+      await Promise.resolve();
+    });
+    expect(rawPanel?.classList).toContain("is-open");
+    expect(informationPanel?.classList).not.toContain("is-open");
+    expect(promptPanel?.classList).not.toContain("is-open");
+
+    await harness.act(async () => {
+      promptPanel
+        ?.querySelector<HTMLButtonElement>(".prompt-panel__head")
+        ?.click();
+      await Promise.resolve();
+    });
+    expect(promptPanel?.classList).toContain("is-open");
+    expect(rawPanel?.classList).not.toContain("is-open");
+    await harness.act(async () => {
+      copyButton?.click();
+      await Promise.resolve();
+    });
+    expect(promptPanel?.classList).toContain("is-open");
+
+    await harness.act(async () => {
+      promptPanel
+        ?.querySelector<HTMLButtonElement>(".prompt-panel__head")
+        ?.click();
+    });
 
     await harness.act(async () => {
       overlay()
@@ -115,6 +222,7 @@ describe("Image detail dialog", () => {
       await Promise.resolve();
     });
 
+    expect(promptPanel?.classList).toContain("is-open");
     expect(
       overlay().querySelector<HTMLTextAreaElement>(
         '[aria-label="Described prompt"]',
@@ -134,7 +242,7 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
-  it("anchors the delete prompt outside the scrolling side panel", async () => {
+  it("opens deletion in a focused confirmation dialog", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
       await Promise.resolve();
@@ -148,27 +256,110 @@ describe("Image detail dialog", () => {
     });
 
     const confirmation =
-      overlay().querySelector(".delete-confirmation");
+      overlay().querySelector(".image-delete-modal");
     expect(confirmation).not.toBeNull();
     expect(confirmation?.closest(".image-detail__drawer")).toBeNull();
+    expect(confirmation?.getAttribute("role")).toBe("dialog");
+    expect(confirmation?.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
     expect(
-      overlay().querySelector(".delete-confirmation .button--danger"),
+      overlay().querySelector(".image-detail__controls")
+        ?.closest(".image-detail__scroll"),
+    ).toBeNull();
+    expect(
+      overlay().querySelector(".image-delete-dialog .button--danger"),
     ).not.toBeNull();
     harness.unmount();
   });
 
-  it("does not repeat the file dimensions in the metadata grid", async () => {
+  it("cancels deletion on Escape without closing the full-screen viewer", async () => {
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+      const deleteButton = overlay().querySelector<HTMLButtonElement>(
+        '[aria-label="Delete image"]',
+      );
+      deleteButton?.focus();
+      deleteButton?.click();
+    });
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+
+    expect(overlay().querySelector(".image-delete-modal")).toBeNull();
+    expect(overlay().querySelector(".image-detail")).not.toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Delete image",
+    );
+    harness.unmount();
+  });
+
+  it("separates image facts from generation settings", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
       await Promise.resolve();
     });
 
     const labels = [
-      ...overlay().querySelectorAll(".metadata-grid dt"),
+      ...overlay().querySelectorAll(
+        ".image-information__facts--generation dt",
+      ),
     ].map((node) => node.textContent);
     expect(labels).not.toContain("Dimensions");
     expect(labels).not.toContain("Rendered at");
     expect(overlay().querySelector(".file-facts")).toBeNull();
+    const settings = overlay().querySelector<HTMLElement>(
+      ".image-information__group",
+    );
+    expect(settings).not.toBeNull();
+    expect(settings?.closest(".image-information")).not.toBeNull();
+    expect(settings?.closest(".image-detail__section")?.classList).toContain(
+      "is-open",
+    );
+    expect(
+      overlay().querySelector(".image-detail__generation"),
+    ).toBeNull();
+    expect(labels).toContain("Seed");
+    expect(labels).toContain("Steps");
+    expect(
+      [...(settings?.querySelectorAll("dd") ?? [])].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(expect.arrayContaining(["42", "30"]));
+    expect(settings?.querySelector(".raw-metadata")).toBeNull();
+    const raw = overlay().querySelector<HTMLElement>(".raw-metadata");
+    expect(raw).not.toBeNull();
+    expect(raw?.classList).not.toContain("is-open");
+    expect(raw?.parentElement?.classList).toContain("image-detail__scroll");
+    harness.unmount();
+  });
+
+  it("merges a distinct render size into the file summary", async () => {
+    vi.mocked(api.generationData).mockResolvedValue({
+      ...metadata,
+      image: { width: 1024, height: 1536 },
+    });
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const renderedFact = [
+      ...overlay().querySelectorAll(
+        ".image-information__facts:not(.image-information__facts--generation) .image-information__fact",
+      ),
+    ].find((node) => node.querySelector("dt")?.textContent === "Rendered at");
+    expect(renderedFact?.querySelector("dd")?.textContent).toBe("1024 × 1536");
+    expect(
+      [
+        ...overlay().querySelectorAll(
+          ".image-information__facts--generation dt",
+        ),
+      ].map((node) => node.textContent),
+    ).not.toContain("Rendered at");
     harness.unmount();
   });
 });

@@ -134,6 +134,11 @@ overrides, safe output subdirectory, and a JSON-safe snapshot of the complete
 pixel-affecting `WorkflowConfig`. Server-owned runtime paths and output policy
 are applied from the current service configuration when the worker claims the
 job. A submission also wakes the source watcher or idle theme worker.
+Paired comparison runs use `submit_many()` so every request is validated before
+one SQLite transaction inserts both the batch and its immutable evaluation
+plan. The plan stores durable job ids in the submitted-job database and prunes
+the oldest record after 200 runs. Comparison reads derive progress from the
+queue and images from `ImageCatalog`, avoiding a second mutable result state.
 
 The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
@@ -183,10 +188,9 @@ Model keys are `dit-model` and `text-encoder-model`.
 Identity Edit accepts only role-based `edit-subject-*` and `edit-scene-*`
 keys, which propagate unchanged into the workflow.
 
-Three profiles are exposed publicly. `identity-seedvr2-blend@1` is a
-first-class profile whose implementation composes the shared settings that
-omit tiled redraw with the Identity Edit layer. Profile-management commands map between it and
-`seedvr2-blend`; the tiled redraw profile has no identity variant.
+Three profiles are exposed publicly: `fast`, `balanced`, and
+`maximum-detail`. Identity Edit is an independent layer that can be enabled on
+`fast` or `balanced`; the tiled-redraw profile rejects it.
 
 ### Validation and preflight
 
@@ -197,7 +201,7 @@ Validation is split so inexpensive errors fail first:
 | Settings | types, ranges, choices, incompatible combinations |
 | Models | enabled-stage checkpoint presence, readability, checkpoint structure |
 | Device | CUDA/device capability and requested dtype/backend constraints |
-| Output | writable state/source-output/job-output directories and service port |
+| Output | writable state/source-output/job-output/probe-output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
 with tiled redraw, and exact width/height must be supplied together as multiples of
@@ -213,6 +217,7 @@ eight.
 | `.krea2pipe-source-queue.sqlite3` | Source file index and completion | SQLite WAL |
 | `.krea2pipe-submitted-job-queue.sqlite3` | Submitted prompt jobs and results | SQLite WAL |
 | `.krea2pipe-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
+| `recipes.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
 Source/theme and submitted-job images use separate configured roots. Both are
@@ -253,15 +258,17 @@ reconciliation. If the watcher fails, periodic reconciliation remains active.
 
 ### Theme progress
 
-The progress key hashes the theme plus a custom expansion system prompt. Each
-entry stores:
+The progress key hashes the theme, custom expansion system prompt, and active
+recipe revision. Each entry stores:
 
 - the original theme;
 - the expansion system prompt;
+- the recipe revision when a saved recipe is active;
 - the next prompt index;
 - resolved base, tiled redraw, and SeedVR2 seeds.
 
-Only the exact expected index may be marked complete.
+Only the exact expected index may be marked complete. Status reset removes all
+recipe revisions for the selected theme and expansion system prompt.
 
 ## Model architecture
 
@@ -384,15 +391,19 @@ The supplied installer targets a Debian/Ubuntu systemd host:
 
 ```text
 /data/krea2/
-  .venv/                 locked runtime environment
   bin/uv                 application-local package manager
-  src/krea2pipe/         deployed source
-    web/                  prebuilt Krea2 Studio static bundle
+  current -> releases/release-a|release-b
+  releases/
+    release-a|release-b/
+      .venv/             locked runtime environment
+      src/krea2pipe/     deployed source
+        web/             prebuilt Krea2 Studio static bundle
   krea2pipe.toml         preserved installation config
-  state/                 queue and API state
+  state/                 queue and API state, including comparison plans
   prompts/               default source root
-  output/                generated images
+  output/                source/theme images
   job-output/            submitted-job images
+  probe-output/          uncatalogued probe and benchmark evidence
 
 /usr/local/libexec/krea2pipe-service
 /etc/systemd/system/krea2pipe.service
@@ -404,10 +415,17 @@ UVM, and a successful PyTorch CUDA initialization. The service runs as
 `azadmin`, has read-only model access, writable application/cache paths, and a
 single systemd restart policy.
 
-The installer preserves existing config and output, installs from `uv.lock`,
-validates effective config, starts the service, and waits for HTTP health. A
-failed deployment restores the previous source, package environment,
-configuration, submitted-job queue, driver, and unit.
+The installer preserves shared config, state, cache, prompts, and outputs. It
+builds the inactive release at its final path from `uv.lock`, validates the
+effective config, drains the old worker, atomically changes `current`, starts
+the service, and waits for HTTP health. A failed deployment selects the
+previous release and restores its configuration, submitted-job queue, driver,
+and unit. The lock therefore upgrades PyTorch and every other dependency as
+one reviewed release rather than mutating the active environment in place. A
+fsynced transaction journal preserves rollback intent across an interrupted
+installer or host; the next invocation restores the recorded snapshot before
+staging another release. A migrated legacy source/environment remains
+untouched but inactive because custom operational paths may live beneath it.
 
 ## External dependencies
 

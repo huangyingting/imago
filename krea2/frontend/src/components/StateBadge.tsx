@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 
 import type { JobState } from "../types/api";
+import { type MessageKey, useI18n } from "../i18n";
 import { sentenceCase } from "../lib/format";
 
 interface StateBadgeProps {
@@ -14,6 +15,7 @@ interface StateBadgeProps {
 }
 
 export function StateBadge({ state, compact = false }: StateBadgeProps) {
+  const { t } = useI18n();
   const normalized = state.toLowerCase();
   const Icon =
     normalized === "succeeded"
@@ -23,6 +25,18 @@ export function StateBadge({ state, compact = false }: StateBadgeProps) {
         : normalized === "running"
           ? LoaderCircle
           : Clock3;
+  const stateKey: MessageKey | null =
+    normalized === "succeeded"
+      ? "Succeeded"
+      : normalized === "failed"
+        ? "Failed"
+        : normalized === "running"
+          ? "Generating"
+          : normalized === "queued"
+            ? "queued"
+            : normalized === "degraded"
+              ? "Degraded"
+              : null;
 
   return (
     <span
@@ -36,7 +50,7 @@ export function StateBadge({ state, compact = false }: StateBadgeProps) {
         className={normalized === "running" ? "spin" : undefined}
         aria-hidden="true"
       />
-      {sentenceCase(state)}
+      {stateKey ? t(stateKey) : sentenceCase(state)}
     </span>
   );
 }

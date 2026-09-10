@@ -1,14 +1,21 @@
-"""LoRA loading for compute-dtype, FP8, and INT8 inference weights.
+"""LoRA and LoKR loading for compute-dtype, FP8, and INT8 inference weights.
 
-Krea 2 LoRAs use diffusers-style keys
-(``diffusion_model.<module>.lora_A/lora_B.weight``). Without an ``alpha``
-tensor, the update is::
+Krea 2 LoRAs use either native keys
+(``diffusion_model.<module>.lora_A/lora_B.weight``) or the official diffusers
+module names (``transformer.<module>.lora_A/lora_B.weight``). Both layouts are
+normalized to the local DiT before application. Their on-disk floating dtype
+is retained when the target device supports it. Without an ``alpha`` tensor,
+the update is::
 
     W += strength * (B @ A)
 
 Compute-dtype weights merge the update in place. Packed FP8 and INT8 weights
 retain BF16/FP16 low-rank side adapters so a small LoRA delta is not
 requantized away.
+
+Full-matrix LoKR adapters use ``kron(lokr_w1, lokr_w2)``. They are merged into
+compute-dtype weights; packed bases cannot retain that update as a low-rank
+side adapter.
 """
 
 from __future__ import annotations
@@ -19,10 +26,63 @@ import torch
 from safetensors.torch import load_file
 
 logger = logging.getLogger(__name__)
+_MATMUL_DTYPES = {
+    torch.float16,
+    torch.bfloat16,
+    torch.float32,
+    torch.float64,
+}
+_DIFFUSERS_EXACT_TARGETS = {
+    "transformer.img_in": "first",
+    "transformer.final_layer.linear": "last.linear",
+    "transformer.time_embed.linear_1": "tmlp.0",
+    "transformer.time_embed.linear_2": "tmlp.2",
+    "transformer.time_mod_proj": "tproj.1",
+    "transformer.txt_in.linear_1": "txtmlp.1",
+    "transformer.txt_in.linear_2": "txtmlp.3",
+}
 
 
 def load_lora_file(path: str) -> dict[str, torch.Tensor]:
     return load_file(path, device="cpu")
+
+
+def _normalize_target(base: str, key_prefix: str) -> str:
+    if base.startswith(key_prefix):
+        return base[len(key_prefix):]
+    exact = _DIFFUSERS_EXACT_TARGETS.get(base)
+    if exact is not None:
+        return exact
+    if not base.startswith("transformer."):
+        return base
+    normalized = base.removeprefix("transformer.")
+    normalized = normalized.replace("transformer_blocks.", "blocks.")
+    normalized = normalized.replace("text_fusion.", "txtfusion.")
+    normalized = normalized.replace(".attn.to_gate", ".attn.gate")
+    normalized = normalized.replace(".attn.to_k", ".attn.wk")
+    normalized = normalized.replace(".attn.to_out.0", ".attn.wo")
+    normalized = normalized.replace(".attn.to_q", ".attn.wq")
+    normalized = normalized.replace(".attn.to_v", ".attn.wv")
+    return normalized.replace(".ff.", ".mlp.")
+
+
+def _merge_dtype(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    device: torch.device,
+) -> torch.dtype:
+    dtype = torch.promote_types(left.dtype, right.dtype)
+    if dtype not in _MATMUL_DTYPES:
+        return torch.float32
+    if (
+        device.type == "cuda"
+        and dtype == torch.bfloat16
+        and not torch.cuda.is_bf16_supported()
+    ):
+        return torch.float32
+    if device.type == "cpu" and dtype == torch.float16:
+        return torch.float32
+    return dtype
 
 
 def apply_lora(
@@ -48,33 +108,47 @@ def apply_lora(
     for key, value in lora.items():
         for suffix, slot in ((".lora_A.weight", "A"), (".lora_B.weight", "B"),
                              (".lora_down.weight", "A"), (".lora_up.weight", "B"),
+                             (".lokr_w1", "W1"), (".lokr_w2", "W2"),
                              (".alpha", "alpha")):
             if key.endswith(suffix):
-                base = key[: -len(suffix)]
-                if base.startswith(key_prefix):
-                    base = base[len(key_prefix):]
+                base = _normalize_target(
+                    key[: -len(suffix)],
+                    key_prefix,
+                )
                 pairs.setdefault(base, {})[slot] = value
                 break
 
     for base, tensors in pairs.items():
         name = base + ".weight"
-        if "A" not in tensors or "B" not in tensors:
+        is_lora = "A" in tensors and "B" in tensors
+        is_lokr = "W1" in tensors and "W2" in tensors
+        if not is_lora and not is_lokr:
             continue
         if name not in params:
             unmatched.append(name)
             continue
         weight = params[name]
         alpha = 1.0
-        if "alpha" in tensors:
-            alpha = float(tensors["alpha"].item()) / tensors["A"].shape[0]
+        if is_lora and "alpha" in tensors:
+            alpha = (
+                float(tensors["alpha"].item())
+                / tensors["A"].shape[0]
+            )
         from .quantization import FLOAT8_DTYPES, add_low_rank_adapter
 
-        if weight.dtype in FLOAT8_DTYPES:
+        if is_lokr and (
+            weight.dtype in FLOAT8_DTYPES or weight.dtype == torch.int8
+        ):
+            raise RuntimeError(
+                f"LoKR target {base!r} uses a packed weight; "
+                "select a BF16/FP16 diffusion model"
+            )
+        if is_lora and weight.dtype in FLOAT8_DTYPES:
             plan = getattr(model, "_fp8_load_plan", None)
             module = model.get_submodule(base)
-            if plan is None or plan.backend != "marlin":
+            if plan is None or plan.backend not in {"native", "marlin"}:
                 raise RuntimeError(
-                    "LoRA on an FP8 base requires the Marlin backend"
+                    "LoRA on an FP8 base requires the native or Marlin backend"
                 )
             if not isinstance(module, torch.nn.Linear):
                 raise RuntimeError(
@@ -87,7 +161,7 @@ def apply_lora(
                 strength * alpha,
                 plan.dtype,
             )
-        elif weight.dtype == torch.int8:
+        elif is_lora and weight.dtype == torch.int8:
             plan = getattr(model, "_int8_load_plan", None)
             module = model.get_submodule(base)
             if plan is None or plan.backend != "kernel":
@@ -106,18 +180,45 @@ def apply_lora(
                 plan.dtype,
             )
         else:
-            mat_a = tensors["A"].to(
-                device=weight.device,
-                dtype=torch.float32,
-            )
-            mat_b = tensors["B"].to(
-                device=weight.device,
-                dtype=torch.float32,
-            )
-            delta = torch.mm(
-                mat_b.flatten(1),
-                mat_a.flatten(1),
-            ).reshape(weight.shape)
+            if is_lokr:
+                merge_dtype = _merge_dtype(
+                    tensors["W1"],
+                    tensors["W2"],
+                    weight.device,
+                )
+                mat_w1 = tensors["W1"].to(
+                    device=weight.device,
+                    dtype=merge_dtype,
+                )
+                mat_w2 = tensors["W2"].to(
+                    device=weight.device,
+                    dtype=merge_dtype,
+                )
+                delta = torch.kron(mat_w1, mat_w2)
+            else:
+                merge_dtype = _merge_dtype(
+                    tensors["A"],
+                    tensors["B"],
+                    weight.device,
+                )
+                mat_a = tensors["A"].to(
+                    device=weight.device,
+                    dtype=merge_dtype,
+                )
+                mat_b = tensors["B"].to(
+                    device=weight.device,
+                    dtype=merge_dtype,
+                )
+                delta = torch.mm(
+                    mat_b.flatten(1),
+                    mat_a.flatten(1),
+                )
+            if delta.numel() != weight.numel():
+                raise ValueError(
+                    f"Adapter target {base!r} produced shape "
+                    f"{tuple(delta.shape)} for weight {tuple(weight.shape)}"
+                )
+            delta = delta.reshape(weight.shape)
             with torch.no_grad():
                 weight.add_((strength * alpha * delta).to(weight.dtype))
         patched += 1

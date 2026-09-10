@@ -33,8 +33,8 @@ describe("Tooltip", () => {
 
   it("hides again on blur and on escape", async () => {
     const view = render(
-      <Tooltip label="Close panel">
-        <button type="button">Close</button>
+      <Tooltip label="Panel details">
+        <button type="button">Details</button>
       </Tooltip>,
     );
     const button = view.container.querySelector("button")!;
@@ -54,6 +54,49 @@ describe("Tooltip", () => {
     });
     await view.act(() => {
       button.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(bubbles()).toHaveLength(0);
+    view.unmount();
+  });
+
+  it("does not reopen from pointer-induced focus and hides on click", async () => {
+    const view = render(
+      <Tooltip label="Run action" delay={0}>
+        <button type="button">Run</button>
+      </Tooltip>,
+    );
+    const button = view.container.querySelector("button")!;
+
+    await view.act(() => {
+      button.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    });
+    expect(bubbles()).toHaveLength(1);
+
+    await view.act(() => {
+      button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      button.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(bubbles()).toHaveLength(0);
+    view.unmount();
+  });
+
+  it("clears a stale tooltip when the pointer moves outside its anchor", async () => {
+    const view = render(
+      <Tooltip label="Refresh queue" delay={0}>
+        <button type="button">Refresh</button>
+      </Tooltip>,
+    );
+    const button = view.container.querySelector("button")!;
+
+    await view.act(() => {
+      button.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    });
+    expect(bubbles()).toHaveLength(1);
+
+    await view.act(() => {
+      document.body.dispatchEvent(new Event("pointermove", { bubbles: true }));
     });
     expect(bubbles()).toHaveLength(0);
     view.unmount();

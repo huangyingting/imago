@@ -1,0 +1,2676 @@
+#!/usr/bin/env python3
+"""Reproducible Krea 2 character LoKR training orchestration."""
+
+from __future__ import annotations
+
+import array
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import math
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+import tomllib
+
+
+FIZGIG_REPOSITORY = "https://github.com/shootthesound/Fizgig.git"
+FIZGIG_REVISION = "f320f2b301904114b4b7ebac8ff3ac068c079f01"
+IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".webp"}
+FIZGIG_IMAGE_EXTENSIONS = IMAGE_EXTENSIONS | {".avif", ".jxl"}
+FIZGIG_EXACT_IMAGE_EXTENSIONS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".bmp",
+    ".PNG",
+    ".JPG",
+    ".JPEG",
+    ".WEBP",
+    ".BMP",
+    ".avif",
+    ".AVIF",
+}
+MANAGED_IMAGE_PATTERN = re.compile(
+    r"^prep-(?:portrait|half-body|full-body)-[0-9a-f]{16}-"
+    r"[0-9a-f]{12}(?:-crop)?\.jpg$"
+)
+MODEL_SPECS = {
+    "raw_dit": {
+        "filename": "krea2_raw_bf16.safetensors",
+        "remote_path": "diffusion_models/krea2_raw_bf16.safetensors",
+        "revision": "5ea0b6cb7e43749e5202aed076e8ecbe04d2deee",
+        "size": 26_283_332_608,
+        "sha256": "f99bb0ff8e362b77342bc4994e0c50906fe7ef7074864b181b7d48d2fa6d03d7",
+    },
+    "turbo_lora": {
+        "filename": "krea2_turbo_lora_rank_64_bf16.safetensors",
+        "remote_path": "loras/krea2_turbo_lora_rank_64_bf16.safetensors",
+        "revision": "67751d8bd092b59c4398ad05634d605f1d8b6a2f",
+        "size": 469_423_778,
+        "sha256": "db8c5bae0a415d448da9d842111d6e51f7d32e47143a3118eb267e5c4773de87",
+    },
+    "vae": {
+        "filename": "qwen_image_vae.safetensors",
+        "remote_path": "vae/qwen_image_vae.safetensors",
+        "revision": "a0a28f7e5b645c950ad56fc2e45bfd3e0044c06e",
+        "size": 253_806_246,
+        "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
+    },
+    "text_encoder": {
+        "filename": "qwen3vl_4b_fp8_scaled.safetensors",
+        "remote_path": "text_encoders/qwen3vl_4b_fp8_scaled.safetensors",
+        "revision": "4aa0eed112bd2780ceea37583edbdcd2df6c2c09",
+        "size": 5_242_467_968,
+        "sha256": "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094",
+    },
+}
+MODEL_FILENAMES = {
+    key: value["filename"]
+    for key, value in MODEL_SPECS.items()
+}
+PRECISIONS = {"fp8", "int8", "nf4", "bf16"}
+FLOAT_DTYPES = {
+    "BF16": ("H", 2, 0x7F80),
+    "F16": ("H", 2, 0x7C00),
+    "F32": ("I", 4, 0x7F800000),
+    "F64": ("Q", 8, 0x7FF0000000000000),
+}
+
+
+class PipelineError(RuntimeError):
+    """An actionable training-pipeline error."""
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def toml_string(value: str | Path) -> str:
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def atomic_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        delete=False,
+    ) as handle:
+        handle.write(content)
+        temp = Path(handle.name)
+    os.replace(temp, path)
+
+
+def atomic_json(path: Path, value: Any) -> None:
+    atomic_write(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+
+def resolve_path(value: str, *, relative_to: Path) -> Path:
+    path = Path(os.path.expandvars(value)).expanduser()
+    return path.resolve() if path.is_absolute() else (relative_to / path).resolve()
+
+
+def require_table(data: dict[str, Any], name: str) -> dict[str, Any]:
+    value = data.get(name)
+    if not isinstance(value, dict):
+        raise PipelineError(f"missing [{name}] table")
+    return value
+
+
+def require_string(table: dict[str, Any], key: str, section: str) -> str:
+    value = table.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise PipelineError(f"[{section}].{key} must be a non-empty string")
+    return value.strip()
+
+
+def integer(table: dict[str, Any], key: str, default: int) -> int:
+    value = table.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PipelineError(f"{key} must be an integer")
+    return value
+
+
+def number(table: dict[str, Any], key: str, default: float) -> float:
+    value = table.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PipelineError(f"{key} must be a number")
+    return float(value)
+
+
+def boolean(table: dict[str, Any], key: str, default: bool) -> bool:
+    value = table.get(key, default)
+    if not isinstance(value, bool):
+        raise PipelineError(f"{key} must be true or false")
+    return value
+
+
+@dataclass(frozen=True)
+class Config:
+    path: Path
+    raw: dict[str, Any]
+    name: str
+    trigger: str
+    workspace: Path
+    author: str
+    license: str
+    description: str
+    tool_root: Path
+    tool_repository: str
+    tool_revision: str
+    models_directory: Path
+    models: dict[str, Path]
+    source_images: Path
+    preparation: dict[str, Any]
+    images: Path
+    cache: Path
+    resolution: tuple[int, int]
+    batch_size: int
+    num_repeats: int
+    minimum_images: int
+    recommended_images: int
+    maximum_images: int
+    caption_instruction: Path
+    caption_tokens: int
+    training: dict[str, Any]
+    preview: dict[str, Any]
+    prompts_file: Path
+
+    @property
+    def tool_python(self) -> Path:
+        return self.tool_root / "venv" / "bin" / "python"
+
+    @property
+    def output(self) -> Path:
+        return self.workspace / "output"
+
+    @property
+    def generated(self) -> Path:
+        return self.workspace / "generated"
+
+    @property
+    def dataset_config(self) -> Path:
+        return self.generated / "dataset.toml"
+
+    @property
+    def journal(self) -> Path:
+        return self.generated / "pipeline-state.json"
+
+    @property
+    def final_lokr(self) -> Path:
+        return self.output / f"{self.name}.safetensors"
+
+
+def validate_preparation_settings(
+    preparation: dict[str, Any],
+    *,
+    workspace: Path,
+    minimum_images: int,
+    maximum_images: int,
+) -> str | Path:
+    enabled = boolean(preparation, "enabled", True)
+    preparation["enabled"] = enabled
+    source_directory = preparation.get("source_directory", workspace / "raw")
+    if not isinstance(source_directory, (str, Path)):
+        raise PipelineError("[preparation].source_directory must be a path")
+    if not enabled:
+        return source_directory
+
+    preparation["recursive"] = boolean(preparation, "recursive", True)
+    target_images = integer(preparation, "target_images", 30)
+    if not minimum_images <= target_images <= maximum_images:
+        raise PipelineError(
+            "[preparation].target_images must be within the dataset minimum and maximum"
+        )
+    maximum_source_images = integer(preparation, "maximum_source_images", 500)
+    if maximum_source_images < target_images:
+        raise PipelineError(
+            "[preparation].maximum_source_images cannot be smaller than target_images"
+        )
+    if integer(preparation, "maximum_source_pixels", 64_000_000) < 1_000_000:
+        raise PipelineError(
+            "[preparation].maximum_source_pixels must be at least 1000000"
+        )
+    minimum_edge = integer(preparation, "minimum_edge", 512)
+    maximum_edge = integer(preparation, "maximum_edge", 2048)
+    if minimum_edge < 256 or maximum_edge < minimum_edge:
+        raise PipelineError("[preparation] image edge limits are invalid")
+    if not 1 <= integer(preparation, "jpeg_quality", 95) <= 100:
+        raise PipelineError("[preparation].jpeg_quality must be 1..100")
+    if integer(preparation, "maximum_faces", 1) != 1:
+        raise PipelineError(
+            "[preparation].maximum_faces must be 1 for identity training"
+        )
+    if integer(preparation, "minimum_face_edge", 40) < 16:
+        raise PipelineError("[preparation].minimum_face_edge must be at least 16")
+    if number(preparation, "minimum_blur", 60.0) < 0:
+        raise PipelineError("[preparation].minimum_blur cannot be negative")
+    minimum_luminance = number(preparation, "minimum_luminance", 25.0)
+    maximum_luminance = number(preparation, "maximum_luminance", 235.0)
+    if not 0 <= minimum_luminance < maximum_luminance <= 255:
+        raise PipelineError("[preparation] luminance limits are invalid")
+    maximum_perceptual_distance = integer(
+        preparation,
+        "maximum_perceptual_distance",
+        4,
+    )
+    if not 0 <= maximum_perceptual_distance <= 256:
+        raise PipelineError(
+            "[preparation].maximum_perceptual_distance must be 0..256"
+        )
+    if integer(preparation, "maximum_derived_portraits", 4) < 0:
+        raise PipelineError(
+            "[preparation].maximum_derived_portraits cannot be negative"
+        )
+    if integer(preparation, "minimum_derived_edge", 512) < 256:
+        raise PipelineError("[preparation].minimum_derived_edge must be at least 256")
+    defaults = {
+        "maximum_clipped_fraction": 0.35,
+        "minimum_detection_score": 0.45,
+        "secondary_face_area_ratio": 0.20,
+        "minimum_identity_similarity": 0.30,
+        "portrait_face_fraction": 0.28,
+        "half_body_face_fraction": 0.10,
+        "portrait_share": 0.25,
+        "half_body_share": 0.40,
+        "full_body_share": 0.35,
+        "derived_portrait_face_fraction": 0.32,
+    }
+    for key, default in defaults.items():
+        value = number(preparation, key, default)
+        if not 0 <= value <= 1:
+            raise PipelineError(f"[preparation].{key} must be between 0 and 1")
+    portrait_fraction = number(preparation, "portrait_face_fraction", 0.28)
+    half_body_fraction = number(preparation, "half_body_face_fraction", 0.10)
+    if portrait_fraction <= half_body_fraction:
+        raise PipelineError(
+            "portrait_face_fraction must be greater than half_body_face_fraction"
+        )
+    derived_fraction = number(
+        preparation,
+        "derived_portrait_face_fraction",
+        0.32,
+    )
+    if derived_fraction <= 0 or derived_fraction < portrait_fraction:
+        raise PipelineError(
+            "derived_portrait_face_fraction must be positive and at least "
+            "portrait_face_fraction"
+        )
+    shares = sum(
+        number(preparation, key, default)
+        for key, default in (
+            ("portrait_share", 0.25),
+            ("half_body_share", 0.40),
+            ("full_body_share", 0.35),
+        )
+    )
+    if not math.isclose(shares, 1.0, abs_tol=1e-6):
+        raise PipelineError("[preparation] framing shares must sum to 1")
+    return source_directory
+
+
+def load_config(path: Path) -> Config:
+    path = path.expanduser().resolve()
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise PipelineError(f"config does not exist: {path}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise PipelineError(f"invalid TOML in {path}: {exc}") from exc
+    if raw.get("schema_version") != 1:
+        raise PipelineError("schema_version must be 1")
+
+    project = require_table(raw, "project")
+    tool = require_table(raw, "tool")
+    models_raw = require_table(raw, "models")
+    preparation_value = raw.get("preparation")
+    if preparation_value is None:
+        preparation_raw: dict[str, Any] = {"enabled": False}
+    elif not isinstance(preparation_value, dict):
+        raise PipelineError("[preparation] must be a table")
+    else:
+        preparation_raw = preparation_value
+    dataset = require_table(raw, "dataset")
+    caption = require_table(raw, "caption")
+    training = require_table(raw, "training")
+    preview = require_table(raw, "preview")
+    base = path.parent
+
+    name = require_string(project, "name", "project")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
+        raise PipelineError(
+            "[project].name must start with a lowercase letter or digit and "
+            "contain only lowercase letters, digits, dots, underscores, or dashes"
+        )
+    trigger = require_string(project, "trigger", "project")
+    if "\n" in trigger or "," in trigger:
+        raise PipelineError("[project].trigger cannot contain a newline or comma")
+    workspace = resolve_path(
+        require_string(project, "workspace", "project"),
+        relative_to=base,
+    )
+    tool_root = resolve_path(
+        require_string(tool, "root", "tool"),
+        relative_to=base,
+    )
+    tool_repository = require_string(tool, "repository", "tool")
+    tool_revision = require_string(tool, "revision", "tool")
+    if tool_repository.rstrip("/") != FIZGIG_REPOSITORY.rstrip("/"):
+        raise PipelineError(
+            f"[tool].repository must remain pinned to {FIZGIG_REPOSITORY}"
+        )
+    if tool_revision != FIZGIG_REVISION:
+        raise PipelineError(
+            f"[tool].revision must remain pinned to {FIZGIG_REVISION}"
+        )
+    models_directory = resolve_path(
+        require_string(tool, "models_directory", "tool"),
+        relative_to=base,
+    )
+    models = {
+        key: resolve_path(
+            require_string(models_raw, key, "models"),
+            relative_to=base,
+        )
+        for key in MODEL_FILENAMES
+    }
+
+    resolution_raw = dataset.get("resolution", [1024, 1024])
+    if (
+        not isinstance(resolution_raw, list)
+        or len(resolution_raw) != 2
+        or any(isinstance(item, bool) or not isinstance(item, int) for item in resolution_raw)
+    ):
+        raise PipelineError("[dataset].resolution must be [width, height]")
+    resolution = (resolution_raw[0], resolution_raw[1])
+    if any(item < 256 or item > 2048 or item % 64 for item in resolution):
+        raise PipelineError("dataset resolution values must be 256..2048 and divisible by 64")
+
+    precision = require_string(training, "precision", "training").lower()
+    if precision not in PRECISIONS:
+        raise PipelineError(
+            f"[training].precision must be one of: {', '.join(sorted(PRECISIONS))}"
+        )
+    training = dict(training)
+    training["precision"] = precision
+    compile_blocks = str(training.get("compile_blocks", "auto")).lower()
+    if compile_blocks not in {"auto", "on", "outside", "off"}:
+        raise PipelineError(
+            "[training].compile_blocks must be auto, on, outside, or off"
+        )
+    training["compile_blocks"] = compile_blocks
+    batch_size = integer(dataset, "batch_size", 1)
+    num_repeats = integer(dataset, "num_repeats", 1)
+    minimum_images = integer(dataset, "minimum_images", 12)
+    recommended_images = integer(dataset, "recommended_images", 20)
+    maximum_images = integer(dataset, "maximum_images", 80)
+    if batch_size != 1:
+        raise PipelineError(
+            "[dataset].batch_size must be 1 so per-image loss and LR controls remain valid"
+        )
+    if num_repeats < 1:
+        raise PipelineError("[dataset].num_repeats must be at least 1")
+    if not 1 <= minimum_images <= recommended_images <= maximum_images:
+        raise PipelineError(
+            "dataset image limits must satisfy 1 <= minimum <= recommended <= maximum"
+        )
+    if require_string(caption, "backend", "caption").lower() != "qwen":
+        raise PipelineError("[caption].backend must be qwen")
+    if integer(training, "lokr_factor", 8) < 1:
+        raise PipelineError("[training].lokr_factor must be at least 1")
+    if integer(training, "target_image_steps", 1200) < 1:
+        raise PipelineError("[training].target_image_steps must be at least 1")
+    if number(training, "learning_rate", 5e-5) <= 0:
+        raise PipelineError("[training].learning_rate must be positive")
+    preparation = dict(preparation_raw)
+    source_directory = validate_preparation_settings(
+        preparation,
+        workspace=workspace,
+        minimum_images=minimum_images,
+        maximum_images=maximum_images,
+    )
+    boolean(training, "adaptive_learning_rate", True)
+    boolean(training, "auto_recaption", False)
+    boolean(preview, "enabled", True)
+
+    return Config(
+        path=path,
+        raw=raw,
+        name=name,
+        trigger=trigger,
+        workspace=workspace,
+        author=str(project.get("author", "")).strip(),
+        license=str(project.get("license", "other")).strip() or "other",
+        description=str(project.get("description", "")).strip(),
+        tool_root=tool_root,
+        tool_repository=tool_repository,
+        tool_revision=tool_revision,
+        models_directory=models_directory,
+        models=models,
+        source_images=resolve_path(
+            str(source_directory),
+            relative_to=base,
+        ),
+        preparation=preparation,
+        images=resolve_path(
+            require_string(dataset, "image_directory", "dataset"),
+            relative_to=base,
+        ),
+        cache=resolve_path(
+            require_string(dataset, "cache_directory", "dataset"),
+            relative_to=base,
+        ),
+        resolution=resolution,
+        batch_size=batch_size,
+        num_repeats=num_repeats,
+        minimum_images=minimum_images,
+        recommended_images=recommended_images,
+        maximum_images=maximum_images,
+        caption_instruction=resolve_path(
+            require_string(caption, "instruction_file", "caption"),
+            relative_to=base,
+        ),
+        caption_tokens=integer(caption, "maximum_tokens", 160),
+        training=training,
+        preview=dict(preview),
+        prompts_file=resolve_path(
+            require_string(preview, "prompts_file", "preview"),
+            relative_to=base,
+        ),
+    )
+
+
+def config_text(name: str, trigger: str, workspace: Path) -> str:
+    root = workspace.parent
+    models = root / "models"
+    tool_root = root / "tools" / "Fizgig"
+    model_lines = "\n".join(
+        f"{key} = {toml_string(models / filename)}"
+        for key, filename in MODEL_FILENAMES.items()
+    )
+    return f"""schema_version = 1
+
+[project]
+name = {toml_string(name)}
+trigger = {toml_string(trigger)}
+workspace = {toml_string(workspace)}
+author = ""
+license = "other"
+description = "Krea 2 character LoKR trained from a consented dataset."
+
+[tool]
+repository = {toml_string(FIZGIG_REPOSITORY)}
+revision = {toml_string(FIZGIG_REVISION)}
+root = {toml_string(tool_root)}
+models_directory = {toml_string(models)}
+
+[models]
+{model_lines}
+
+[preparation]
+enabled = true
+source_directory = {toml_string(workspace / "raw")}
+recursive = true
+target_images = 30
+maximum_source_images = 500
+maximum_source_pixels = 64000000
+minimum_edge = 512
+maximum_edge = 2048
+jpeg_quality = 95
+minimum_blur = 60.0
+minimum_luminance = 25.0
+maximum_luminance = 235.0
+maximum_clipped_fraction = 0.35
+minimum_detection_score = 0.45
+secondary_face_area_ratio = 0.20
+maximum_faces = 1
+minimum_face_edge = 40
+minimum_identity_similarity = 0.30
+maximum_perceptual_distance = 4
+portrait_face_fraction = 0.28
+half_body_face_fraction = 0.10
+portrait_share = 0.25
+half_body_share = 0.40
+full_body_share = 0.35
+maximum_derived_portraits = 4
+minimum_derived_edge = 512
+derived_portrait_face_fraction = 0.32
+
+[dataset]
+image_directory = {toml_string(workspace / "images")}
+cache_directory = {toml_string(workspace / "cache")}
+resolution = [1024, 1024]
+batch_size = 1
+num_repeats = 1
+minimum_images = 12
+recommended_images = 20
+maximum_images = 80
+
+[caption]
+backend = "qwen"
+instruction_file = {toml_string(workspace / "caption-instruction.txt")}
+maximum_tokens = 160
+
+[training]
+lokr_factor = 8
+target_image_steps = 1200
+minimum_epochs = 20
+maximum_epochs = 60
+learning_rate = 0.00005
+adaptive_learning_rate = true
+adaptive_minimum = 0.00005
+adaptive_maximum = 0.0001
+auto_recaption = false
+ema_decay = 0.98
+optimizer = "adamw8bit"
+precision = "fp8"
+blocks_to_swap = 0
+gradient_accumulation_steps = 1
+maximum_gradient_norm = 1.0
+save_every_epochs = 1
+keep_last_states = 2
+seed = 42
+compile_blocks = "auto"
+minimum_free_vram_gib = 48
+
+[preview]
+enabled = true
+prompts_file = {toml_string(workspace / "sample-prompts.txt")}
+every_epochs = 1
+width = 1024
+height = 1024
+steps = 8
+seed = 42
+"""
+
+
+def initialize(name: str, trigger: str, workspace: Path, force: bool) -> Path:
+    workspace = workspace.expanduser().resolve()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
+        raise PipelineError(
+            "name must use lowercase letters, digits, dots, underscores, or dashes"
+        )
+    if not trigger.strip() or "\n" in trigger or "," in trigger:
+        raise PipelineError("trigger must be non-empty and cannot contain a newline or comma")
+    config_path = workspace / "training.toml"
+    managed = [
+        config_path,
+        workspace / "caption-instruction.txt",
+        workspace / "sample-prompts.txt",
+    ]
+    existing = [path for path in managed if path.exists()]
+    if existing and not force:
+        raise PipelineError(
+            "refusing to overwrite existing project files: "
+            + ", ".join(str(path) for path in existing)
+        )
+    for directory in (
+        workspace / "raw",
+        workspace / "images",
+        workspace / "cache",
+        workspace / "output",
+        workspace / "generated",
+        workspace / "logs",
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
+    atomic_write(config_path, config_text(name, trigger.strip(), workspace))
+    atomic_write(
+        workspace / "caption-instruction.txt",
+        (
+            "Write one concise factual training caption for this image. Describe the "
+            "adult subject's framing, camera angle, expression, hairstyle, clothing, "
+            "pose, setting, and lighting. Do not guess identity, ethnicity, occupation, "
+            "or private traits. Do not mention image quality or use poetic language. "
+            "Return only the caption, without a prefix or quotation marks.\n"
+        ),
+    )
+    prompts = [
+        f"{trigger}, photorealistic neutral studio headshot, plain background, soft daylight",
+        f"{trigger}, photorealistic half-body portrait, casual clothing, outdoor overcast light",
+        f"{trigger}, photorealistic full-body photo, standing on a city street, natural daylight",
+        f"{trigger}, photorealistic three-quarter portrait, formal clothing, warm window light",
+    ]
+    atomic_write(workspace / "sample-prompts.txt", "\n".join(prompts) + "\n")
+    return config_path
+
+
+def physical_images(config: Config) -> list[Path]:
+    if not config.images.is_dir():
+        return []
+    return sorted(
+        (
+            path
+            for path in config.images.iterdir()
+            if path.is_file() and path.suffix.lower() in FIZGIG_IMAGE_EXTENSIONS
+        ),
+        key=lambda path: path.name.lower(),
+    )
+
+
+def load_preparation_report(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def pending_preparation_report(config: Config) -> Path:
+    report = config.generated / "preparation-report.json"
+    return report.with_name(f"{report.stem}.pending{report.suffix}")
+
+
+def managed_image_path(config: Config, value: Any) -> Path | None:
+    if not isinstance(value, (str, Path)):
+        return None
+    path = Path(value).expanduser().resolve()
+    if path.parent != config.images or not MANAGED_IMAGE_PATTERN.fullmatch(path.name):
+        return None
+    return path
+
+
+def report_owned_images(config: Config, report: dict[str, Any] | None) -> set[Path]:
+    if report is None:
+        return set()
+    values: list[Any] = []
+    selected = report.get("selected", [])
+    if isinstance(selected, list):
+        for item in selected:
+            if isinstance(item, dict):
+                values.append(item.get("output"))
+    for key in ("superseded_outputs", "planned_outputs"):
+        extra = report.get(key, [])
+        if isinstance(extra, list):
+            values.extend(extra)
+    return {
+        path
+        for value in values
+        if (path := managed_image_path(config, value)) is not None
+    }
+
+
+def active_prepared_images(config: Config) -> list[Path] | None:
+    if not boolean(config.preparation, "enabled", True):
+        return None
+    report = load_preparation_report(config.generated / "preparation-report.json")
+    if report is None or report.get("status") != "complete":
+        return None
+    selected = report.get("selected")
+    if not isinstance(selected, list):
+        return None
+    paths = [
+        path
+        for item in selected
+        if isinstance(item, dict)
+        and (path := managed_image_path(config, item.get("output"))) is not None
+        and path.is_file()
+    ]
+    return sorted(set(paths), key=lambda path: path.name.lower())
+
+
+def images(config: Config) -> list[Path]:
+    prepared = active_prepared_images(config)
+    if boolean(config.preparation, "enabled", True):
+        return [] if prepared is None else prepared
+    return [
+        path
+        for path in physical_images(config)
+        if path.suffix in FIZGIG_EXACT_IMAGE_EXTENSIONS
+    ]
+
+
+def incompatible_manual_images(config: Config) -> list[Path]:
+    if boolean(config.preparation, "enabled", True):
+        return []
+    return [
+        path
+        for path in physical_images(config)
+        if path.suffix not in FIZGIG_EXACT_IMAGE_EXTENSIONS
+    ]
+
+
+def raw_images(config: Config, source: Path | None = None) -> list[Path]:
+    source = (source or config.source_images).expanduser().resolve()
+    if not source.is_dir():
+        return []
+    recursive = boolean(config.preparation, "recursive", True)
+    iterator = source.rglob("*") if recursive else source.iterdir()
+    maximum = integer(config.preparation, "maximum_source_images", 500)
+    found: list[Path] = []
+    for path in iterator:
+        if (
+            path.is_file()
+            and not path.is_symlink()
+            and path.suffix.lower() in IMAGE_EXTENSIONS
+        ):
+            found.append(path)
+            if len(found) > maximum:
+                raise PipelineError(
+                    f"source contains more than the configured {maximum} images"
+                )
+    return sorted(
+        found,
+        key=lambda path: str(path.relative_to(source)).casefold(),
+    )
+
+
+def preparation_snapshot(
+    config: Config,
+    source: Path,
+) -> tuple[str, list[Path], dict[str, Any]]:
+    found = raw_images(config, source)
+    maximum = integer(config.preparation, "maximum_source_images", 500)
+    if len(found) > maximum:
+        raise PipelineError(
+            f"source contains {len(found)} images; configured maximum is {maximum}"
+        )
+    entries = [
+        {
+            "path": str(path.relative_to(source)),
+            "size": path.stat().st_size,
+            "sha256": sha256(path),
+        }
+        for path in found
+    ]
+    payload = {
+        "schema": 1,
+        "source": str(source),
+        "settings": config.preparation,
+        "dataset_limits": {
+            "minimum": config.minimum_images,
+            "maximum": config.maximum_images,
+        },
+        "files": entries,
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    fingerprint = hashlib.sha256(encoded).hexdigest()
+    manifest = {
+        "schema": 1,
+        "fingerprint": fingerprint,
+        "source": str(source),
+        "files": entries,
+    }
+    return fingerprint, found, manifest
+
+
+def preparation_fingerprint(
+    config: Config,
+    source: Path,
+) -> tuple[str, list[Path]]:
+    fingerprint, found, _ = preparation_snapshot(config, source)
+    return fingerprint, found
+
+
+def preparation_is_current(config: Config, fingerprint: str) -> bool:
+    report_path = config.generated / "preparation-report.json"
+    if pending_preparation_report(config).exists():
+        return False
+    report = load_preparation_report(report_path)
+    if (
+        report is None
+        or report.get("status") != "complete"
+        or report.get("request_fingerprint") != fingerprint
+    ):
+        return False
+    selected = report.get("selected")
+    if not isinstance(selected, list) or len(selected) < config.minimum_images:
+        return False
+    selected_paths = {
+        path
+        for item in selected
+        if isinstance(item, dict)
+        and (path := managed_image_path(config, item.get("output"))) is not None
+    }
+    if len(selected_paths) != len(selected):
+        return False
+    if set(physical_images(config)) != selected_paths:
+        return False
+    contact_sheet = Path(str(report.get("contact_sheet", "")))
+    if (
+        contact_sheet.parent != config.generated
+        or not contact_sheet.is_file()
+        or sha256(contact_sheet) != report.get("contact_sheet_sha256")
+    ):
+        return False
+    contact_alias = Path(str(report.get("contact_sheet_alias", "")))
+    if (
+        contact_alias.parent != config.generated
+        or not contact_alias.is_file()
+        or sha256(contact_alias) != report.get("contact_sheet_sha256")
+    ):
+        return False
+    for item in selected:
+        if not isinstance(item, dict):
+            return False
+        output = managed_image_path(config, item.get("output"))
+        if (
+            output is None
+            or not output.is_file()
+            or sha256(output) != item.get("output_sha256")
+        ):
+            return False
+    return True
+
+
+def preparation_command(
+    config: Config,
+    source: Path,
+    fingerprint: str,
+) -> list[str]:
+    settings = config.preparation
+    helper = Path(__file__).with_name("prepare_dataset.py")
+    command = [
+        str(config.tool_python),
+        str(helper),
+        "--source",
+        str(source),
+        "--output",
+        str(config.images),
+        "--report",
+        str(config.generated / "preparation-report.json"),
+        "--contact-sheet",
+        str(config.generated / "preparation-contact-sheet.jpg"),
+        "--request-fingerprint",
+        fingerprint,
+        "--source-manifest",
+        str(config.generated / "preparation-source-manifest.json"),
+        "--project-name",
+        config.name,
+        "--target-images",
+        str(integer(settings, "target_images", 30)),
+        "--minimum-images",
+        str(config.minimum_images),
+        "--maximum-source-images",
+        str(integer(settings, "maximum_source_images", 500)),
+        "--maximum-source-pixels",
+        str(integer(settings, "maximum_source_pixels", 64_000_000)),
+        "--minimum-edge",
+        str(integer(settings, "minimum_edge", 512)),
+        "--maximum-edge",
+        str(integer(settings, "maximum_edge", 2048)),
+        "--jpeg-quality",
+        str(integer(settings, "jpeg_quality", 95)),
+        "--minimum-blur",
+        str(number(settings, "minimum_blur", 60.0)),
+        "--minimum-luminance",
+        str(number(settings, "minimum_luminance", 25.0)),
+        "--maximum-luminance",
+        str(number(settings, "maximum_luminance", 235.0)),
+        "--maximum-clipped-fraction",
+        str(number(settings, "maximum_clipped_fraction", 0.35)),
+        "--minimum-detection-score",
+        str(number(settings, "minimum_detection_score", 0.45)),
+        "--secondary-face-area-ratio",
+        str(number(settings, "secondary_face_area_ratio", 0.20)),
+        "--maximum-faces",
+        str(integer(settings, "maximum_faces", 1)),
+        "--minimum-face-edge",
+        str(integer(settings, "minimum_face_edge", 40)),
+        "--minimum-identity-similarity",
+        str(number(settings, "minimum_identity_similarity", 0.30)),
+        "--maximum-perceptual-distance",
+        str(integer(settings, "maximum_perceptual_distance", 4)),
+        "--portrait-face-fraction",
+        str(number(settings, "portrait_face_fraction", 0.28)),
+        "--half-body-face-fraction",
+        str(number(settings, "half_body_face_fraction", 0.10)),
+        "--portrait-share",
+        str(number(settings, "portrait_share", 0.25)),
+        "--half-body-share",
+        str(number(settings, "half_body_share", 0.40)),
+        "--full-body-share",
+        str(number(settings, "full_body_share", 0.35)),
+        "--maximum-derived-portraits",
+        str(integer(settings, "maximum_derived_portraits", 4)),
+        "--minimum-derived-edge",
+        str(integer(settings, "minimum_derived_edge", 512)),
+        "--derived-portrait-face-fraction",
+        str(number(settings, "derived_portrait_face_fraction", 0.32)),
+    ]
+    if boolean(settings, "recursive", True):
+        command.append("--recursive")
+    return command
+
+
+def prepare_dataset(
+    config: Config,
+    *,
+    source: Path | None,
+    force: bool,
+    dry_run: bool,
+) -> dict[str, Any] | None:
+    if (
+        source is not None
+        and source.expanduser().resolve() != config.source_images
+    ):
+        raise PipelineError(
+            "--source must match [preparation].source_directory; update the "
+            "configuration for a persistent source change"
+        )
+    source = config.source_images
+    if not boolean(config.preparation, "enabled", True):
+        raise PipelineError("automated preparation is disabled in [preparation]")
+    current_report = load_preparation_report(
+        config.generated / "preparation-report.json"
+    )
+    interrupted_report = load_preparation_report(
+        pending_preparation_report(config)
+    )
+    owned = report_owned_images(config, current_report) | report_owned_images(
+        config,
+        interrupted_report,
+    )
+    unmanaged = [
+        image
+        for image in physical_images(config)
+        if image not in owned
+    ]
+    if unmanaged:
+        sample = ", ".join(path.name for path in unmanaged[:3])
+        raise PipelineError(
+            "automated and manually curated datasets cannot be mixed; "
+            f"move unmanaged files out of {config.images} first ({sample})"
+        )
+    fingerprint, found, source_manifest = preparation_snapshot(config, source)
+    if not found:
+        raise PipelineError(f"no supported raw images found in {source}")
+    if preparation_is_current(config, fingerprint) and not force and not dry_run:
+        print("Prepared dataset is current; CPU analysis is unchanged.")
+        return json.loads(
+            (config.generated / "preparation-report.json").read_text(encoding="utf-8")
+        )
+    if not dry_run:
+        if not config.tool_python.is_file():
+            raise PipelineError("Fizgig environment is missing; run setup first")
+        if git_output(config.tool_root, "rev-parse", "HEAD") != config.tool_revision:
+            raise PipelineError(
+                f"Fizgig checkout is not pinned to {config.tool_revision}"
+            )
+        atomic_json(
+            config.generated / "preparation-source-manifest.json",
+            source_manifest,
+        )
+    command = preparation_command(config, source, fingerprint)
+    run_command(
+        command,
+        cwd=Path(__file__).parent,
+        log_path=None if dry_run else config.workspace / "logs" / "prepare.log",
+        dry_run=dry_run,
+    )
+    if dry_run:
+        return None
+    final_fingerprint, _, _ = preparation_snapshot(config, source)
+    if final_fingerprint != fingerprint:
+        raise PipelineError(
+            "raw sources changed during preparation; rerun before captioning or training"
+        )
+    report_path = config.generated / "preparation-report.json"
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError) as exc:
+        raise PipelineError("dataset preparer did not write a valid report") from exc
+    if report.get("status") != "complete":
+        raise PipelineError(
+            f"dataset preparation failed: {report.get('error', 'unknown error')}"
+        )
+    if not preparation_is_current(config, fingerprint):
+        raise PipelineError(
+            "prepared outputs do not match the completed preparation manifest"
+        )
+    return report
+
+
+def automatic_preparation_required(config: Config) -> bool:
+    if not boolean(config.preparation, "enabled", True):
+        return False
+    if raw_images(config):
+        return True
+    raise PipelineError(
+        f"automated preparation is enabled but {config.source_images} has no raw images"
+    )
+
+
+def caption_path(image: Path) -> Path:
+    return image.with_suffix(".txt")
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def dataset_report(config: Config, *, require_captions: bool) -> dict[str, Any]:
+    found = images(config)
+    errors: list[str] = []
+    warnings: list[str] = []
+    incompatible = incompatible_manual_images(config)
+    if incompatible:
+        errors.append(
+            f"{len(incompatible)} manual images use suffixes the pinned Fizgig "
+            f"loader will ignore; first: {incompatible[0].name}"
+        )
+    missing: list[str] = []
+    trigger_missing: list[str] = []
+    trigger_only = 0
+    hashes: dict[str, list[str]] = {}
+    stems: dict[str, list[str]] = {}
+
+    if len(found) < config.minimum_images:
+        errors.append(
+            f"dataset has {len(found)} images; at least {config.minimum_images} are required"
+        )
+    elif len(found) < config.recommended_images:
+        warnings.append(
+            f"dataset has {len(found)} images; {config.recommended_images}+ is recommended"
+        )
+    if len(found) > config.maximum_images:
+        errors.append(
+            f"dataset has {len(found)} images; configured maximum is {config.maximum_images}"
+        )
+
+    for image in found:
+        hashes.setdefault(sha256(image), []).append(image.name)
+        stems.setdefault(image.stem.casefold(), []).append(image.name)
+        sidecar = caption_path(image)
+        if not sidecar.is_file():
+            missing.append(image.name)
+            continue
+        text = sidecar.read_text(encoding="utf-8").strip()
+        if not text:
+            missing.append(image.name)
+            continue
+        if not text.casefold().startswith(config.trigger.casefold()):
+            trigger_missing.append(image.name)
+        if text.strip(" ,.;").casefold() == config.trigger.casefold():
+            trigger_only += 1
+
+    duplicates = [names for names in hashes.values() if len(names) > 1]
+    duplicate_stems = [names for names in stems.values() if len(names) > 1]
+    if duplicates:
+        errors.append(
+            "duplicate image content: "
+            + "; ".join(", ".join(group) for group in duplicates)
+        )
+    if duplicate_stems:
+        errors.append(
+            "image basenames collide in Fizgig's cache: "
+            + "; ".join(", ".join(group) for group in duplicate_stems)
+        )
+    if require_captions and missing:
+        errors.append(f"{len(missing)} images have no non-empty .txt caption")
+    if require_captions and trigger_missing:
+        errors.append(f"{len(trigger_missing)} captions do not start with the trigger")
+    if found and trigger_only > len(found) // 2:
+        warnings.append(
+            "more than half of captions contain only the trigger; descriptive captions "
+            "usually generalize better"
+        )
+    return {
+        "images": len(found),
+        "missing_captions": missing,
+        "trigger_missing": trigger_missing,
+        "duplicates": duplicates,
+        "duplicate_stems": duplicate_stems,
+        "warnings": warnings,
+        "errors": errors,
+    }
+
+
+def safetensors_header(path: Path) -> tuple[dict[str, Any], int]:
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            raw_length = handle.read(8)
+            if len(raw_length) != 8:
+                raise PipelineError(f"not a safetensors file: {path}")
+            length = struct.unpack("<Q", raw_length)[0]
+            if length < 2 or length > 100 * 1024 * 1024 or 8 + length > size:
+                raise PipelineError(f"invalid safetensors header length in {path}")
+            header = json.loads(handle.read(length))
+    except FileNotFoundError as exc:
+        raise PipelineError(f"missing file: {path}") from exc
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PipelineError(f"cannot read safetensors header from {path}: {exc}") from exc
+    if not isinstance(header, dict):
+        raise PipelineError(f"invalid safetensors header object in {path}")
+    return header, 8 + length
+
+
+def tensor_entry(header: dict[str, Any], key: str) -> dict[str, Any] | None:
+    value = header.get(key)
+    return value if isinstance(value, dict) else None
+
+
+def scalar_value(path: Path, entry: dict[str, Any], data_start: int) -> float:
+    shape = entry.get("shape")
+    offsets = entry.get("data_offsets")
+    dtype = entry.get("dtype")
+    if shape != [] or not isinstance(offsets, list) or len(offsets) != 2:
+        raise PipelineError(f"alpha tensor in {path} is not scalar")
+    size = offsets[1] - offsets[0]
+    with path.open("rb") as handle:
+        handle.seek(data_start + offsets[0])
+        raw = handle.read(size)
+    if dtype == "F32" and len(raw) == 4:
+        return struct.unpack("<f", raw)[0]
+    if dtype == "F64" and len(raw) == 8:
+        return struct.unpack("<d", raw)[0]
+    if dtype == "F16" and len(raw) == 2:
+        return struct.unpack("<e", raw)[0]
+    if dtype == "BF16" and len(raw) == 2:
+        bits = struct.unpack("<H", raw)[0] << 16
+        return struct.unpack("<f", struct.pack("<I", bits))[0]
+    raise PipelineError(f"unsupported alpha dtype {dtype!r} in {path}")
+
+
+def validate_float_tensor(
+    path: Path,
+    name: str,
+    entry: dict[str, Any],
+    data_start: int,
+) -> int:
+    dtype = entry.get("dtype")
+    shape = entry.get("shape")
+    offsets = entry.get("data_offsets")
+    if dtype not in FLOAT_DTYPES:
+        raise PipelineError(f"{name} uses unsupported dtype {dtype!r}")
+    if (
+        not isinstance(shape, list)
+        or not shape
+        or any(isinstance(item, bool) or not isinstance(item, int) or item < 1 for item in shape)
+    ):
+        raise PipelineError(f"{name} has an invalid shape")
+    if (
+        not isinstance(offsets, list)
+        or len(offsets) != 2
+        or any(isinstance(item, bool) or not isinstance(item, int) for item in offsets)
+    ):
+        raise PipelineError(f"{name} has invalid data offsets")
+    typecode, element_bytes, exponent_mask = FLOAT_DTYPES[dtype]
+    expected = math.prod(shape) * element_bytes
+    if offsets[0] < 0 or offsets[1] - offsets[0] != expected:
+        raise PipelineError(f"{name} tensor byte count does not match its shape")
+    if data_start + offsets[1] > path.stat().st_size:
+        raise PipelineError(f"{name} tensor extends beyond the end of {path}")
+
+    remaining = expected
+    with path.open("rb") as handle:
+        handle.seek(data_start + offsets[0])
+        while remaining:
+            raw = handle.read(min(16 * 1024 * 1024, remaining))
+            if not raw:
+                raise PipelineError(f"{name} tensor is truncated")
+            values = array.array(typecode)
+            values.frombytes(raw)
+            if sys.byteorder != "little":
+                values.byteswap()
+            if any(value & exponent_mask == exponent_mask for value in values):
+                raise PipelineError(f"{name} contains NaN or infinity")
+            remaining -= len(raw)
+    return expected
+
+
+def verify_lokr(
+    adapter: Path,
+    base_model: Path | None,
+    *,
+    expected_modules: int = 264,
+    require_unit_alpha: bool = True,
+    expected_factor: int | None = None,
+) -> dict[str, Any]:
+    header, data_start = safetensors_header(adapter)
+    metadata = header.get("__metadata__")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    groups: dict[str, dict[str, dict[str, Any]]] = {}
+    unsupported: list[str] = []
+    unexpected: list[str] = []
+    for key, value in header.items():
+        if key == "__metadata__" or not isinstance(value, dict):
+            continue
+        matched = False
+        for suffix in (".lokr_w1", ".lokr_w2", ".alpha"):
+            if key.endswith(suffix):
+                groups.setdefault(key[: -len(suffix)], {})[suffix[1:]] = value
+                matched = True
+                break
+        if not matched and ".lokr_" in key:
+            unsupported.append(key)
+        elif not matched:
+            unexpected.append(key)
+    if unsupported:
+        raise PipelineError(
+            "adapter contains decomposed/unsupported LoKR tensors: "
+            + ", ".join(unsupported[:5])
+        )
+    if unexpected:
+        raise PipelineError(
+            "adapter contains unexpected non-LoKR tensors: "
+            + ", ".join(unexpected[:5])
+        )
+    if len(groups) != expected_modules:
+        raise PipelineError(
+            f"adapter contains {len(groups)} LoKR modules; expected {expected_modules}"
+        )
+
+    base_header: dict[str, Any] | None = None
+    if base_model is not None:
+        base_header, _ = safetensors_header(base_model)
+    shape_matches = 0
+    scanned_bytes = 0
+    missing_base: list[str] = []
+    for module, tensors in groups.items():
+        if not module.startswith("diffusion_model."):
+            raise PipelineError(f"non-Comfy LoKR module name: {module}")
+        if set(tensors) != {"lokr_w1", "lokr_w2", "alpha"}:
+            raise PipelineError(f"incomplete LoKR tensor pair: {module}")
+        shape1 = tensors["lokr_w1"].get("shape")
+        shape2 = tensors["lokr_w2"].get("shape")
+        if (
+            not isinstance(shape1, list)
+            or not isinstance(shape2, list)
+            or len(shape1) != 2
+            or len(shape2) != 2
+        ):
+            raise PipelineError(f"LoKR matrices must be two-dimensional: {module}")
+        scanned_bytes += validate_float_tensor(
+            adapter,
+            f"{module}.lokr_w1",
+            tensors["lokr_w1"],
+            data_start,
+        )
+        scanned_bytes += validate_float_tensor(
+            adapter,
+            f"{module}.lokr_w2",
+            tensors["lokr_w2"],
+            data_start,
+        )
+        alpha = scalar_value(adapter, tensors["alpha"], data_start)
+        if require_unit_alpha and not math.isclose(
+            alpha,
+            1.0,
+            rel_tol=0.0,
+            abs_tol=1e-3,
+        ):
+            raise PipelineError(
+                f"{module} has alpha {alpha:g}; krea2pipe-compatible Fizgig "
+                "full-matrix LoKR output must use alpha 1"
+            )
+        if base_header is not None:
+            target = module.removeprefix("diffusion_model.")
+            candidates = (
+                f"model.diffusion_model.{target}.weight",
+                f"model.diffusion_model.{target}",
+                f"diffusion_model.{target}.weight",
+                f"diffusion_model.{target}",
+                f"{target}.weight",
+                target,
+            )
+            base_entry = next(
+                (tensor_entry(base_header, candidate) for candidate in candidates
+                 if tensor_entry(base_header, candidate) is not None),
+                None,
+            )
+            if base_entry is None:
+                missing_base.append(module)
+                continue
+            expected = [shape1[0] * shape2[0], shape1[1] * shape2[1]]
+            if base_entry.get("shape") != expected:
+                raise PipelineError(
+                    f"{module} produces {expected}, but base tensor is "
+                    f"{base_entry.get('shape')}"
+                )
+            shape_matches += 1
+    if base_header is not None and missing_base:
+        raise PipelineError(
+            f"{len(missing_base)} LoKR modules have no matching base tensor; "
+            f"first: {missing_base[0]}"
+        )
+    report = {
+        "adapter": str(adapter),
+        "sha256": sha256(adapter),
+        "size_bytes": adapter.stat().st_size,
+        "modules": len(groups),
+        "base_shape_matches": shape_matches,
+        "finite_weight_bytes": scanned_bytes,
+        "architecture": metadata.get("ss_architecture"),
+        "network": metadata.get("ss_network_module"),
+        "lokr_factor": metadata.get("ss_lokr_factor"),
+        "verified_at": now(),
+    }
+    if metadata.get("ss_architecture") != "krea2":
+        raise PipelineError(
+            f"adapter architecture is {metadata.get('ss_architecture')!r}, not krea2"
+        )
+    if "lokr" not in str(metadata.get("ss_network_module", "")).lower():
+        raise PipelineError("adapter metadata does not identify a LoKR network")
+    try:
+        actual_factor = int(metadata.get("ss_lokr_factor", "0"))
+        if actual_factor < 1:
+            raise ValueError
+    except (TypeError, ValueError) as exc:
+        raise PipelineError("adapter metadata has no valid LoKR factor") from exc
+    if expected_factor is not None and actual_factor != expected_factor:
+        raise PipelineError(
+            f"adapter LoKR factor is {actual_factor}, expected {expected_factor}"
+        )
+    return report
+
+
+def write_dataset_config(config: Config) -> None:
+    prepared = active_prepared_images(config)
+    if boolean(config.preparation, "enabled", True) and prepared is None:
+        raise PipelineError(
+            "automated preparation is enabled but no complete manifest is active"
+        )
+    if prepared is not None and set(physical_images(config)) != set(prepared):
+        raise PipelineError(
+            "physical image directory does not exactly match the active "
+            "preparation manifest"
+        )
+    if prepared is not None:
+        fingerprint, found = preparation_fingerprint(
+            config,
+            config.source_images,
+        )
+        if not found or not preparation_is_current(config, fingerprint):
+            raise PipelineError(
+                "active preparation manifest does not match the current raw sources"
+            )
+    incompatible = incompatible_manual_images(config)
+    if incompatible:
+        raise PipelineError(
+            f"manual image suffix is not supported exactly by pinned Fizgig: "
+            f"{incompatible[0].name}"
+        )
+    text = f"""[general]
+resolution = [{config.resolution[0]}, {config.resolution[1]}]
+caption_extension = ".txt"
+batch_size = {config.batch_size}
+num_repeats = {config.num_repeats}
+enable_bucket = true
+bucket_no_upscale = true
+
+[[datasets]]
+image_directory = {toml_string(config.images)}
+cache_directory = {toml_string(config.cache)}
+"""
+    atomic_write(config.dataset_config, text)
+
+
+def file_identity(path: Path) -> dict[str, Any]:
+    stat = path.stat()
+    return {
+        "path": str(path),
+        "size": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+    }
+
+
+def cache_inputs(config: Config) -> dict[str, Any]:
+    return {
+        "schema": 1,
+        "architecture": "krea2",
+        "resolution": list(config.resolution),
+        "vae": file_identity(config.models["vae"]),
+        "text_encoder": file_identity(config.models["text_encoder"]),
+        "items": {
+            image.name: {
+                "stem": image.stem,
+                "image_sha256": sha256(image),
+                "caption_sha256": sha256(caption_path(image)),
+            }
+            for image in images(config)
+        },
+    }
+
+
+def invalidate_stale_caches(
+    config: Config,
+    current: dict[str, Any],
+    *,
+    dry_run: bool,
+) -> list[Path]:
+    manifest_path = config.generated / "cache-inputs.json"
+    try:
+        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        previous = {}
+    previous_items = previous.get("items")
+    if not isinstance(previous_items, dict):
+        previous_items = {}
+    current_items = current["items"]
+    invalidate_all_latents = (
+        previous.get("schema") != current["schema"]
+        or previous.get("architecture") != current["architecture"]
+        or previous.get("resolution") != current["resolution"]
+        or previous.get("vae") != current["vae"]
+    )
+    invalidate_all_text = (
+        previous.get("schema") != current["schema"]
+        or previous.get("architecture") != current["architecture"]
+        or previous.get("text_encoder") != current["text_encoder"]
+    )
+    targets: set[Path] = set()
+    for name, item in current_items.items():
+        old = previous_items.get(name)
+        image_changed = (
+            not isinstance(old, dict)
+            or old.get("image_sha256") != item["image_sha256"]
+        )
+        caption_changed = (
+            not isinstance(old, dict)
+            or old.get("caption_sha256") != item["caption_sha256"]
+        )
+        stem = item["stem"]
+        if invalidate_all_latents or image_changed:
+            if config.cache.is_dir():
+                pattern = re.compile(
+                    rf"{re.escape(stem)}_[0-9]+x[0-9]+_krea2\.safetensors"
+                )
+                targets.update(
+                    path
+                    for path in config.cache.iterdir()
+                    if path.is_file() and pattern.fullmatch(path.name)
+                )
+        if invalidate_all_text or caption_changed:
+            targets.add(config.cache / f"{stem}_krea2_te.safetensors")
+    existing = sorted(path for path in targets if path.is_file())
+    for path in existing:
+        print(f"{'Would invalidate' if dry_run else 'Invalidating'} stale cache: {path}")
+        if not dry_run:
+            path.unlink()
+    return existing
+
+
+def run_command(
+    command: list[str],
+    *,
+    cwd: Path,
+    log_path: Path | None = None,
+    dry_run: bool = False,
+    line_callback: Callable[[str], None] | None = None,
+) -> bool:
+    print("+ " + " ".join(json.dumps(part) if " " in part else part for part in command))
+    if dry_run:
+        return False
+    if log_path is None:
+        subprocess.run(command, cwd=cwd, check=True)
+        return False
+    paused = False
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(f"\n[{now()}] $ {' '.join(command)}\n")
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        assert process.stdout is not None
+        try:
+            for line in process.stdout:
+                print(line, end="")
+                log.write(line)
+                if line_callback is not None:
+                    line_callback(line.rstrip("\r\n"))
+                if "[pause] state saved" in line and "exiting" in line:
+                    paused = True
+        except KeyboardInterrupt:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                except ProcessLookupError:
+                    pass
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise
+        finally:
+            process.stdout.close()
+        return_code = process.wait()
+    if return_code:
+        raise PipelineError(
+            f"command exited with {return_code}; see {log_path}"
+        )
+    return paused
+
+
+def git_output(root: Path, *args: str) -> str:
+    return subprocess.check_output(
+        ["git", "-C", str(root), *args],
+        text=True,
+        stderr=subprocess.STDOUT,
+    ).strip()
+
+
+def bootstrap(config: Config, *, dry_run: bool) -> None:
+    if not config.tool_root.exists():
+        if not dry_run:
+            config.tool_root.parent.mkdir(parents=True, exist_ok=True)
+        run_command(
+            [
+                "git",
+                "clone",
+                "--filter=blob:none",
+                "--no-checkout",
+                config.tool_repository,
+                str(config.tool_root),
+            ],
+            cwd=config.tool_root.parent,
+            dry_run=dry_run,
+        )
+        run_command(
+            ["git", "-C", str(config.tool_root), "checkout", "--detach", config.tool_revision],
+            cwd=config.tool_root.parent,
+            dry_run=dry_run,
+        )
+    elif not (config.tool_root / ".git").is_dir():
+        raise PipelineError(f"tool root exists but is not a Git checkout: {config.tool_root}")
+    elif git_output(config.tool_root, "rev-parse", "HEAD") != config.tool_revision:
+        raise PipelineError(
+            f"Fizgig checkout is not pinned to {config.tool_revision}; use a separate "
+            "tool root or move it to the configured revision"
+        )
+    else:
+        origin = git_output(config.tool_root, "remote", "get-url", "origin")
+        accepted_origins = {
+            FIZGIG_REPOSITORY,
+            FIZGIG_REPOSITORY.removesuffix(".git"),
+            "git@github.com:shootthesound/Fizgig.git",
+        }
+        if origin.rstrip("/") not in accepted_origins:
+            raise PipelineError(f"unexpected Fizgig origin: {origin}")
+        dirty = git_output(
+            config.tool_root,
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+        )
+        if dirty:
+            raise PipelineError(
+                "Fizgig has modified tracked files; restore the pinned checkout before "
+                "executing it"
+            )
+    if not config.tool_python.is_file():
+        run_command(
+            [sys.executable, "install_fizgig.py"],
+            cwd=config.tool_root,
+            log_path=config.workspace / "logs" / "bootstrap.log",
+            dry_run=dry_run,
+        )
+
+
+def fetch_models(config: Config, *, dry_run: bool) -> None:
+    if not config.tool_python.is_file() and not dry_run:
+        raise PipelineError("Fizgig is not installed; run setup first")
+    if not dry_run:
+        config.models_directory.mkdir(parents=True, exist_ok=True)
+    helper = Path(__file__).with_name("fetch_models.py")
+    run_command(
+        [
+            sys.executable if dry_run else str(config.tool_python),
+            str(helper),
+            "--models-dir",
+            str(config.models_directory),
+            "--manifest",
+            str(config.generated / "model-verification.json"),
+            *(["--dry-run"] if dry_run else []),
+        ],
+        cwd=helper.parent,
+        log_path=None if dry_run else config.workspace / "logs" / "models.log",
+        dry_run=False,
+    )
+    if not dry_run:
+        errors = verify_models(config)
+        if errors:
+            raise PipelineError("\n".join(errors))
+
+
+def gpu_report() -> dict[str, Any]:
+    try:
+        line = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total,memory.free",
+                "--format=csv,noheader,nounits",
+            ],
+            text=True,
+            stderr=subprocess.STDOUT,
+        ).splitlines()[0]
+        name, total, free = (part.strip() for part in line.split(",", 2))
+        return {
+            "name": name,
+            "total_gib": int(total) / 1024,
+            "free_gib": int(free) / 1024,
+        }
+    except (FileNotFoundError, subprocess.CalledProcessError, IndexError, ValueError):
+        return {"name": None, "total_gib": 0.0, "free_gib": 0.0}
+
+
+def production_service_state() -> str | None:
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "krea2pipe.service"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    state = result.stdout.strip()
+    return state if state and state != "unknown" else None
+
+
+def accelerator_report(config: Config, *, enforce_availability: bool) -> dict[str, Any]:
+    errors: list[str] = []
+    gpu = gpu_report()
+    service_state = production_service_state()
+    minimum_free = number(config.training, "minimum_free_vram_gib", 48)
+    if not gpu["name"]:
+        errors.append("NVIDIA GPU is not visible")
+    elif enforce_availability and gpu["free_gib"] < minimum_free:
+        errors.append(
+            f"only {gpu['free_gib']:.1f} GiB VRAM is free; configured minimum is "
+            f"{minimum_free:.1f} GiB. Finish or stop inference workloads first"
+        )
+    if enforce_availability and service_state in {"active", "activating", "reloading"}:
+        errors.append(
+            f"krea2pipe.service is {service_state}; stop it deliberately before training "
+            "so queued inference cannot contend for the GPU"
+        )
+    return {
+        "errors": errors,
+        "gpu": gpu,
+        "production_service": service_state,
+    }
+
+
+def verify_models(
+    config: Config,
+    required: Iterable[str] | None = None,
+) -> list[str]:
+    manifest_path = config.generated / "model-verification.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        manifest = {}
+    if not isinstance(manifest, dict):
+        manifest = {}
+    previous = manifest.get("models")
+    if not isinstance(previous, dict):
+        previous = {}
+
+    if required is None:
+        required = ["raw_dit", "vae", "text_encoder"]
+        if boolean(config.preview, "enabled", True):
+            required.append("turbo_lora")
+    verified: dict[str, Any] = {}
+    errors: list[str] = []
+    for key in required:
+        path = config.models[key]
+        spec = MODEL_SPECS[key]
+        try:
+            safetensors_header(path)
+            identity = file_identity(path)
+        except (OSError, PipelineError) as exc:
+            errors.append(f"{key}: {exc}")
+            continue
+        if identity["size"] != spec["size"]:
+            errors.append(
+                f"{key}: expected {spec['size']} bytes, found {identity['size']} at {path}"
+            )
+            continue
+        cached = previous.get(key)
+        if (
+            isinstance(cached, dict)
+            and cached.get("identity") == identity
+            and cached.get("sha256") == spec["sha256"]
+        ):
+            digest = cached["sha256"]
+        else:
+            print(f"Hashing model once for reproducibility: {path}")
+            digest = sha256(path)
+        if digest != spec["sha256"]:
+            errors.append(
+                f"{key}: SHA-256 mismatch at {path}; expected {spec['sha256']}, "
+                f"found {digest}"
+            )
+            continue
+        verified[key] = {
+            "identity": identity,
+            "sha256": digest,
+            "repository": "Comfy-Org/Krea-2",
+            "remote_path": spec.get("remote_path"),
+            "revision": spec.get("revision"),
+        }
+    if not errors:
+        atomic_json(
+            manifest_path,
+            {
+                "schema": 1,
+                "verified_at": now(),
+                "models": verified,
+            },
+        )
+    return errors
+
+
+def validate(
+    config: Config,
+    *,
+    require_tool: bool,
+    require_models: bool,
+    require_captions: bool,
+    require_free_gpu: bool,
+    model_keys: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    errors: list[str] = []
+    warnings: list[str] = []
+    if require_tool:
+        if not config.tool_python.is_file():
+            errors.append("Fizgig environment is missing; run setup")
+        elif not (config.tool_root / ".git").is_dir():
+            errors.append("Fizgig tool root is not a Git checkout")
+        else:
+            try:
+                revision = git_output(config.tool_root, "rev-parse", "HEAD")
+            except subprocess.CalledProcessError:
+                errors.append("cannot read Fizgig revision")
+            else:
+                if revision != config.tool_revision:
+                    errors.append(
+                        f"Fizgig is at {revision}, expected {config.tool_revision}"
+                    )
+                dirty = git_output(
+                    config.tool_root,
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=no",
+                )
+                if dirty:
+                    errors.append("Fizgig has modified tracked files")
+    if require_models:
+        errors.extend(verify_models(config, model_keys))
+
+    report = dataset_report(config, require_captions=require_captions)
+    errors.extend(report["errors"])
+    warnings.extend(report["warnings"])
+    if require_tool and config.tool_python.is_file() and report["images"]:
+        image_paths = [str(path) for path in images(config)]
+        probe = (
+            "import json,sys\n"
+            "from PIL import Image\n"
+            "bad=[]; small=[]\n"
+            "for p in sys.argv[1:]:\n"
+            " try:\n"
+            "  with Image.open(p) as im:\n"
+            "   size=im.size; im.verify()\n"
+            "  if min(size)<256: small.append([p,list(size)])\n"
+            " except Exception as e: bad.append([p,type(e).__name__,str(e)])\n"
+            "print(json.dumps({'bad':bad,'small':small}))\n"
+        )
+        try:
+            decoded = json.loads(
+                subprocess.check_output(
+                    [str(config.tool_python), "-c", probe, *image_paths],
+                    text=True,
+                    stderr=subprocess.STDOUT,
+                )
+            )
+        except (subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+            errors.append(f"image validation failed to run: {exc}")
+        else:
+            if decoded["bad"]:
+                errors.append(
+                    f"{len(decoded['bad'])} source images cannot be decoded; "
+                    f"first: {decoded['bad'][0][0]} ({decoded['bad'][0][1]})"
+                )
+            if decoded["small"]:
+                warnings.append(
+                    f"{len(decoded['small'])} source images have an edge below 256 px; "
+                    "dedicated high-resolution face crops are preferable"
+                )
+    if boolean(config.preview, "enabled", True) and not config.prompts_file.is_file():
+        errors.append(f"preview prompts file is missing: {config.prompts_file}")
+    accelerator = accelerator_report(
+        config,
+        enforce_availability=require_free_gpu,
+    )
+    errors.extend(accelerator["errors"])
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "dataset": report,
+        "gpu": accelerator["gpu"],
+        "production_service": accelerator["production_service"],
+    }
+
+
+def assert_valid(report: dict[str, Any]) -> None:
+    for warning in report["warnings"]:
+        print(f"warning: {warning}", file=sys.stderr)
+    if report["errors"]:
+        raise PipelineError("\n".join(report["errors"]))
+
+
+def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
+    found = images(config)
+    selected = [
+        image
+        for image in found
+        if overwrite
+        or not caption_path(image).is_file()
+        or not caption_path(image).read_text(encoding="utf-8").strip()
+    ]
+    if not selected:
+        print("Captions are complete; nothing to generate.")
+        return 0
+    if not config.caption_instruction.is_file():
+        raise PipelineError(f"caption instruction is missing: {config.caption_instruction}")
+    list_path = config.generated / "caption-images.txt"
+    if not dry_run:
+        atomic_write(list_path, "\n".join(str(path) for path in selected) + "\n")
+    command = [
+        str(config.tool_python),
+        "src/fizgig/scripts/batch_caption.py",
+        "--backend",
+        "qwen",
+        "--list_file",
+        str(list_path),
+        "--trigger",
+        config.trigger,
+        "--max_new_tokens",
+        str(config.caption_tokens),
+        "--text_encoder",
+        str(config.models["text_encoder"]),
+        "--instruction_file",
+        str(config.caption_instruction),
+        "--device",
+        "cuda",
+    ]
+    confirmed: set[str] = set()
+    previous_captions = {
+        caption_path(image): (
+            caption_path(image).read_text(encoding="utf-8")
+            if caption_path(image).is_file()
+            else None
+        )
+        for image in selected
+    }
+
+    def caption_progress(line: str) -> None:
+        if line.startswith("OK: "):
+            confirmed.add(line.removeprefix("OK: ").strip())
+
+    def restore_unconfirmed() -> None:
+        for image in selected:
+            if image.name in confirmed:
+                continue
+            sidecar = caption_path(image)
+            previous = previous_captions[sidecar]
+            if previous is None:
+                sidecar.unlink(missing_ok=True)
+            else:
+                atomic_write(sidecar, previous)
+
+    try:
+        run_command(
+            command,
+            cwd=config.tool_root,
+            log_path=config.workspace / "logs" / "caption.log",
+            dry_run=dry_run,
+            line_callback=caption_progress,
+        )
+    except (KeyboardInterrupt, OSError, PipelineError, subprocess.SubprocessError):
+        if not dry_run:
+            restore_unconfirmed()
+        raise
+    if not dry_run:
+        expected = {image.name for image in selected}
+        missing_receipts = sorted(expected - confirmed)
+        if missing_receipts:
+            restore_unconfirmed()
+            raise PipelineError(
+                f"caption backend confirmed {len(confirmed)}/{len(expected)} images; "
+                f"first unconfirmed: {missing_receipts[0]}"
+            )
+        report = dataset_report(config, require_captions=True)
+        assert_valid(
+            {
+                "errors": report["errors"],
+                "warnings": report["warnings"],
+            }
+        )
+    return len(selected)
+
+
+def automatic_epochs(config: Config, image_count: int) -> int:
+    explicit = integer(config.training, "epochs", 0)
+    if explicit > 0:
+        return explicit
+    target = integer(config.training, "target_image_steps", 1200)
+    minimum = integer(config.training, "minimum_epochs", 20)
+    maximum = integer(config.training, "maximum_epochs", 60)
+    if minimum < 1 or maximum < minimum:
+        raise PipelineError("training epoch bounds are invalid")
+    presentations = max(
+        1,
+        math.ceil(image_count * config.num_repeats / config.batch_size),
+    )
+    return max(minimum, min(maximum, math.ceil(target / presentations)))
+
+
+def latest_state(config: Config) -> Path | None:
+    candidates: list[tuple[int, Path]] = []
+    for path in config.output.glob(f"{config.name}-*-state"):
+        required = (
+            path / "training_state.json",
+            path / "lora.safetensors",
+            path / "optimizer.pt",
+            path / "rng.pt",
+        )
+        if number(config.training, "ema_decay", 0.0) > 0:
+            required += (path / "ema.pt",)
+        if not path.is_dir() or any(not item.is_file() for item in required):
+            continue
+        try:
+            state = json.loads((path / "training_state.json").read_text(encoding="utf-8"))
+            epoch = state["epoch"]
+            if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
+                continue
+            if not path.name.endswith(f"-{epoch:06d}-state"):
+                continue
+            safetensors_header(path / "lora.safetensors")
+        except (OSError, KeyError, json.JSONDecodeError, PipelineError):
+            continue
+        candidates.append((epoch, path))
+    return max(candidates, default=(0, None), key=lambda item: item[0])[1]
+
+
+def training_commands(
+    config: Config,
+    *,
+    resume: Path | None = None,
+) -> list[tuple[str, list[str]]]:
+    count = len(images(config))
+    epochs = automatic_epochs(config, count)
+    train = [
+        str(config.tool_python),
+        "src/fizgig/scripts/krea2_train.py",
+        "--dit",
+        str(config.models["raw_dit"]),
+        "--dataset_config",
+        str(config.dataset_config),
+        "--output_dir",
+        str(config.output),
+        "--output_name",
+        config.name,
+        "--network_type",
+        "lokr",
+        "--lokr_factor",
+        str(integer(config.training, "lokr_factor", 8)),
+        "--learning_rate",
+        str(number(config.training, "learning_rate", 5e-5)),
+        "--max_train_epochs",
+        str(epochs),
+        "--save_every_n_epochs",
+        str(integer(config.training, "save_every_epochs", 1)),
+        "--save_state",
+        "--save_state_on_train_end",
+        "--keep_last_n_states",
+        str(integer(config.training, "keep_last_states", 2)),
+        "--seed",
+        str(integer(config.training, "seed", 42)),
+        "--discrete_flow_shift",
+        "2.5",
+        "--gradient_accumulation_steps",
+        str(integer(config.training, "gradient_accumulation_steps", 1)),
+        "--max_grad_norm",
+        str(number(config.training, "maximum_gradient_norm", 1.0)),
+        "--ema_decay",
+        str(number(config.training, "ema_decay", 0.98)),
+        "--optimizer_type",
+        require_string(config.training, "optimizer", "training"),
+        "--compile_blocks",
+        require_string(config.training, "compile_blocks", "training"),
+        "--blocks_to_swap",
+        str(integer(config.training, "blocks_to_swap", 0)),
+        "--log_per_image_loss",
+        "--per_image_lr",
+        "--trigger_word",
+        config.trigger,
+        "--metadata_trigger_phrase",
+        config.trigger,
+        "--metadata_title",
+        config.name,
+        "--metadata_license",
+        config.license,
+        "--text_encoder",
+        str(config.models["text_encoder"]),
+    ]
+    if config.author:
+        train.extend(["--metadata_author", config.author])
+    if config.description:
+        train.extend(["--metadata_description", config.description])
+    if boolean(config.training, "auto_recaption", False):
+        train.append("--auto_recaption")
+    if boolean(config.training, "adaptive_learning_rate", True):
+        train.extend(
+            [
+                "--adaptive_lr",
+                "--adaptive_lr_min",
+                str(number(config.training, "adaptive_minimum", 5e-5)),
+                "--adaptive_lr_max",
+                str(number(config.training, "adaptive_maximum", 1e-4)),
+            ]
+        )
+    precision = require_string(config.training, "precision", "training")
+    if precision == "int8":
+        train.extend(["--quant_int8", "bf16"])
+    elif precision == "nf4":
+        train.append("--quantize_4bit")
+    elif precision == "bf16":
+        train.append("--no_fp8")
+    if boolean(config.preview, "enabled", True):
+        train.extend(
+            [
+                "--sample_prompts",
+                str(config.prompts_file),
+                "--sample_every_n_epochs",
+                str(integer(config.preview, "every_epochs", 1)),
+                "--sample_width",
+                str(integer(config.preview, "width", 1024)),
+                "--sample_height",
+                str(integer(config.preview, "height", 1024)),
+                "--sample_steps",
+                str(integer(config.preview, "steps", 8)),
+                "--sample_seed",
+                str(integer(config.preview, "seed", 42)),
+                "--sample_at_first",
+                "--turbo_lora",
+                str(config.models["turbo_lora"]),
+                "--vae",
+                str(config.models["vae"]),
+            ]
+        )
+    if resume is not None:
+        train.extend(["--resume", str(resume)])
+    return [
+        (
+            "cache-latents",
+            [
+                str(config.tool_python),
+                "src/fizgig/scripts/krea2_cache_latents.py",
+                "--dataset_config",
+                str(config.dataset_config),
+                "--vae",
+                str(config.models["vae"]),
+                "--skip_existing",
+            ],
+        ),
+        (
+            "cache-text",
+            [
+                str(config.tool_python),
+                "src/fizgig/scripts/krea2_cache_text.py",
+                "--dataset_config",
+                str(config.dataset_config),
+                "--text_encoder",
+                str(config.models["text_encoder"]),
+                "--skip_existing",
+            ],
+        ),
+        ("train", train),
+    ]
+
+
+def update_journal(
+    config: Config,
+    *,
+    stage: str,
+    status: str,
+    command: list[str] | None = None,
+    error: str | None = None,
+) -> None:
+    try:
+        state = json.loads(config.journal.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        state = {
+            "schema": 1,
+            "project": config.name,
+            "config": str(config.path),
+            "config_sha256": sha256(config.path),
+            "created_at": now(),
+            "stages": {},
+        }
+    state["updated_at"] = now()
+    state["config_sha256"] = sha256(config.path)
+    state["stages"][stage] = {
+        "status": status,
+        "updated_at": now(),
+        "command": command,
+        "error": error,
+    }
+    atomic_json(config.journal, state)
+
+
+def add_artifact_context(config: Config, report: dict[str, Any]) -> dict[str, Any]:
+    snapshot = config.generated / "training-config.toml"
+    report["training_config_sha256"] = sha256(
+        snapshot if snapshot.is_file() else config.path
+    )
+    report["fizgig_revision"] = config.tool_revision
+    report["model_identities"] = {
+        key: file_identity(path)
+        for key, path in config.models.items()
+        if path.is_file()
+    }
+    cache_manifest = config.generated / "cache-inputs.json"
+    if cache_manifest.is_file():
+        report["cache_inputs_sha256"] = sha256(cache_manifest)
+    model_manifest = config.generated / "model-verification.json"
+    if model_manifest.is_file():
+        report["model_verification_sha256"] = sha256(model_manifest)
+    return report
+
+
+@contextlib.contextmanager
+def training_lock(config: Config):
+    lock_path = config.generated / "training.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise PipelineError(
+                f"another training pipeline owns {lock_path}"
+            ) from exc
+        write_lock_state(handle, "starting")
+        try:
+            yield handle
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def write_lock_state(handle: Any, state: str) -> None:
+    handle.seek(0)
+    handle.truncate()
+    handle.write(json.dumps({"pid": os.getpid(), "state": state}) + "\n")
+    handle.flush()
+
+
+def request_pause(config: Config) -> Path:
+    lock_path = config.generated / "training.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.seek(0)
+            try:
+                state = json.loads(handle.read())
+            except json.JSONDecodeError as exc:
+                raise PipelineError("active training lock has invalid state") from exc
+            if state.get("state") != "active":
+                raise PipelineError(
+                    "training pipeline is still starting; retry pause after preflight"
+                )
+        else:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            raise PipelineError("no active training pipeline is running")
+    pause = config.output / ".pause_requested"
+    pause.parent.mkdir(parents=True, exist_ok=True)
+    pause.touch(exist_ok=True)
+    return pause
+
+
+def record_preparation_caption_state(config: Config) -> None:
+    report_path = config.generated / "preparation-report.json"
+    if not report_path.is_file():
+        return
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    selected = report.get("selected", [])
+    selected_images = [
+        Path(str(item["output"]))
+        for item in selected
+        if isinstance(item, dict) and "output" in item
+    ]
+    report["captions"] = {
+        "complete": all(caption_path(image).is_file() for image in selected_images),
+        "present": sum(caption_path(image).is_file() for image in selected_images),
+        "required": len(selected_images),
+    }
+    atomic_json(report_path, report)
+
+
+def run_preparation(
+    config: Config,
+    *,
+    source: Path | None,
+    cpu_only: bool,
+    overwrite_captions: bool,
+    force: bool,
+    allow_busy_gpu: bool,
+    dry_run: bool,
+) -> None:
+    if dry_run:
+        prepare_dataset(
+            config,
+            source=source,
+            force=force,
+            dry_run=True,
+        )
+        if not cpu_only:
+            print("# Generate missing captions after CPU preparation")
+        return
+    with training_lock(config) as lock:
+        write_lock_state(lock, "preparing")
+        report = prepare_dataset(
+            config,
+            source=source,
+            force=force,
+            dry_run=dry_run,
+        )
+        if cpu_only:
+            if report is not None:
+                print(json.dumps(report["summary"], ensure_ascii=False, indent=2))
+            return
+        write_lock_state(lock, "captioning")
+        preflight = validate(
+            config,
+            require_tool=True,
+            require_models=True,
+            require_captions=False,
+            require_free_gpu=not allow_busy_gpu,
+            model_keys=("text_encoder",),
+        )
+        assert_valid(preflight)
+        caption_images(config, overwrite=overwrite_captions, dry_run=False)
+        record_preparation_caption_state(config)
+        assert_valid(
+            validate(
+                config,
+                require_tool=True,
+                require_models=True,
+                require_captions=True,
+                require_free_gpu=not allow_busy_gpu,
+                model_keys=("text_encoder",),
+            )
+        )
+
+
+def run_standalone_caption(
+    config: Config,
+    *,
+    overwrite: bool,
+    dry_run: bool,
+) -> None:
+    def execute() -> None:
+        report = validate(
+            config,
+            require_tool=True,
+            require_models=True,
+            require_captions=False,
+            require_free_gpu=True,
+            model_keys=("text_encoder",),
+        )
+        assert_valid(report)
+        caption_images(config, overwrite=overwrite, dry_run=dry_run)
+
+    if dry_run:
+        execute()
+        return
+    with training_lock(config) as lock:
+        write_lock_state(lock, "captioning")
+        execute()
+
+
+def run_training(
+    config: Config,
+    *,
+    resume_latest: bool,
+    allow_busy_gpu: bool,
+    dry_run: bool,
+) -> None:
+    if dry_run:
+        if automatic_preparation_required(config):
+            prepare_dataset(
+                config,
+                source=None,
+                force=False,
+                dry_run=True,
+            )
+            print(
+                json.dumps(
+                    {
+                        "project": config.name,
+                        "status": "training plan deferred until preparation "
+                        "publishes a complete manifest",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return
+        write_dataset_config(config)
+        print(json.dumps(plan(config), ensure_ascii=False, indent=2))
+        return
+    with training_lock(config) as lock:
+        pause_flag = config.output / ".pause_requested"
+        if pause_flag.exists():
+            pause_flag.unlink()
+            print(f"Removed stale pause request: {pause_flag}")
+        if automatic_preparation_required(config):
+            write_lock_state(lock, "preparing")
+            prepare_dataset(
+                config,
+                source=None,
+                force=False,
+                dry_run=False,
+            )
+        write_lock_state(lock, "active")
+        atomic_write(
+            config.generated / "training-config.toml",
+            config.path.read_text(encoding="utf-8"),
+        )
+        preflight = validate(
+            config,
+            require_tool=True,
+            require_models=True,
+            require_captions=False,
+            require_free_gpu=not allow_busy_gpu,
+        )
+        assert_valid(preflight)
+        write_dataset_config(config)
+        caption_images(config, overwrite=False, dry_run=False)
+        record_preparation_caption_state(config)
+        captions = validate(
+            config,
+            require_tool=True,
+            require_models=True,
+            require_captions=True,
+            require_free_gpu=not allow_busy_gpu,
+        )
+        assert_valid(captions)
+        current_cache_inputs = cache_inputs(config)
+        invalidate_stale_caches(config, current_cache_inputs, dry_run=False)
+        resume = latest_state(config) if resume_latest else None
+        if resume_latest and resume is None:
+            raise PipelineError("no complete resumable state directory exists")
+        for stage, command in training_commands(config, resume=resume):
+            if not allow_busy_gpu:
+                gate = accelerator_report(config, enforce_availability=True)
+                if gate["errors"]:
+                    error = f"{stage} preflight failed: " + "\n".join(gate["errors"])
+                    update_journal(
+                        config,
+                        stage=stage,
+                        status="blocked",
+                        command=command,
+                        error=error,
+                    )
+                    raise PipelineError(error)
+            update_journal(config, stage=stage, status="running", command=command)
+            try:
+                paused = run_command(
+                    command,
+                    cwd=config.tool_root,
+                    log_path=config.workspace / "logs" / f"{stage}.log",
+                    dry_run=False,
+                )
+            except Exception as exc:
+                update_journal(
+                    config,
+                    stage=stage,
+                    status="failed",
+                    command=command,
+                    error=str(exc),
+                )
+                raise
+            if stage == "train":
+                atomic_json(
+                    config.generated / "cache-inputs.json",
+                    cache_inputs(config),
+                )
+            if stage == "train" and paused:
+                state = latest_state(config)
+                if state is None:
+                    error = "trainer reported a pause but no complete state was saved"
+                    update_journal(
+                        config,
+                        stage=stage,
+                        status="failed",
+                        command=command,
+                        error=error,
+                    )
+                    raise PipelineError(error)
+                update_journal(config, stage=stage, status="paused", command=command)
+                print(f"Training paused cleanly; resume state: {state}")
+                return
+            update_journal(config, stage=stage, status="done", command=command)
+            if stage == "cache-text":
+                atomic_json(config.generated / "cache-inputs.json", current_cache_inputs)
+        report = add_artifact_context(
+            config,
+            verify_lokr(
+                config.final_lokr,
+                config.models["raw_dit"],
+                expected_factor=integer(config.training, "lokr_factor", 8),
+            ),
+        )
+        atomic_json(config.generated / "artifact-report.json", report)
+        update_journal(config, stage="verify", status="done")
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+
+
+def plan(config: Config) -> dict[str, Any]:
+    write_dataset_config(config)
+    count = len(images(config))
+    epochs = automatic_epochs(config, count)
+    commands = training_commands(config)
+    value = {
+        "project": config.name,
+        "trigger": config.trigger,
+        "images": count,
+        "resolution": list(config.resolution),
+        "epochs": epochs,
+        "target_image_steps": integer(config.training, "target_image_steps", 1200),
+        "network_type": "lokr",
+        "lokr_factor": integer(config.training, "lokr_factor", 8),
+        "commands": [
+            {"stage": stage, "argv": command}
+            for stage, command in commands
+        ],
+    }
+    atomic_json(config.generated / "run-plan.json", value)
+    return value
+
+
+def print_status(config: Config) -> None:
+    report = dataset_report(config, require_captions=False)
+    status: dict[str, Any] = {
+        "project": config.name,
+        "workspace": str(config.workspace),
+        "dataset": report,
+        "gpu": gpu_report(),
+        "latest_state": str(latest_state(config)) if latest_state(config) else None,
+        "final_lokr": str(config.final_lokr) if config.final_lokr.is_file() else None,
+    }
+    if config.journal.is_file():
+        status["pipeline"] = json.loads(config.journal.read_text(encoding="utf-8"))
+    preparation_report = config.generated / "preparation-report.json"
+    if preparation_report.is_file():
+        status["preparation"] = json.loads(
+            preparation_report.read_text(encoding="utf-8")
+        )
+    pending_report = pending_preparation_report(config)
+    if pending_report.is_file():
+        status["preparation_pending"] = json.loads(
+            pending_report.read_text(encoding="utf-8")
+        )
+    print(json.dumps(status, ensure_ascii=False, indent=2))
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        description="Automate Krea 2 character LoKR dataset preparation and training."
+    )
+    sub = result.add_subparsers(dest="command", required=True)
+
+    init = sub.add_parser("init", help="Create a character training workspace")
+    init.add_argument("--name", required=True)
+    init.add_argument("--trigger", required=True)
+    init.add_argument("--workspace", type=Path, required=True)
+    init.add_argument("--force", action="store_true")
+
+    for command, help_text in (
+        ("setup", "Install the pinned Fizgig backend"),
+        ("fetch-models", "Download the Krea 2 training model bundle"),
+        ("doctor", "Validate tools, models, dataset, captions, and GPU"),
+        ("prepare", "Prepare raw images and optionally caption the selection"),
+        ("caption", "Generate missing Qwen3-VL caption sidecars"),
+        ("plan", "Write and print the exact training plan"),
+        ("run", "Caption, cache, train, preview, checkpoint, and verify"),
+        ("verify", "Verify the final LoKR tensor and base-shape contract"),
+        ("pause", "Request a graceful pause at the next epoch boundary"),
+        ("status", "Show dataset and pipeline status"),
+        ("all", "Set up, optionally fetch models, then run the full pipeline"),
+    ):
+        item = sub.add_parser(command, help=help_text)
+        item.add_argument("--config", type=Path, required=True)
+        if command in {"setup", "fetch-models", "prepare", "caption", "run", "all"}:
+            item.add_argument("--dry-run", action="store_true")
+        if command in {"setup", "all"}:
+            item.add_argument("--download-models", action="store_true")
+        if command == "caption":
+            item.add_argument("--overwrite", action="store_true")
+        if command == "prepare":
+            item.add_argument("--source", type=Path)
+            item.add_argument("--cpu-only", action="store_true")
+            item.add_argument("--overwrite-captions", action="store_true")
+            item.add_argument("--force", action="store_true")
+            item.add_argument("--allow-busy-gpu", action="store_true")
+        if command in {"run", "all"}:
+            item.add_argument("--resume-latest", action="store_true")
+            item.add_argument("--allow-busy-gpu", action="store_true")
+    return result
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        if args.command == "init":
+            path = initialize(args.name, args.trigger, args.workspace, args.force)
+            print(path)
+            return 0
+        config = load_config(args.config)
+        if args.command == "setup":
+            bootstrap(config, dry_run=args.dry_run)
+            if args.download_models:
+                fetch_models(config, dry_run=args.dry_run)
+        elif args.command == "fetch-models":
+            fetch_models(config, dry_run=args.dry_run)
+        elif args.command == "doctor":
+            report = validate(
+                config,
+                require_tool=True,
+                require_models=True,
+                require_captions=True,
+                require_free_gpu=True,
+            )
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            assert_valid(report)
+        elif args.command == "prepare":
+            run_preparation(
+                config,
+                source=args.source,
+                cpu_only=args.cpu_only,
+                overwrite_captions=args.overwrite_captions,
+                force=args.force,
+                allow_busy_gpu=args.allow_busy_gpu,
+                dry_run=args.dry_run,
+            )
+        elif args.command == "caption":
+            run_standalone_caption(
+                config,
+                overwrite=args.overwrite,
+                dry_run=args.dry_run,
+            )
+        elif args.command == "plan":
+            print(json.dumps(plan(config), ensure_ascii=False, indent=2))
+        elif args.command == "run":
+            run_training(
+                config,
+                resume_latest=args.resume_latest,
+                allow_busy_gpu=args.allow_busy_gpu,
+                dry_run=args.dry_run,
+            )
+        elif args.command == "verify":
+            report = add_artifact_context(
+                config,
+                verify_lokr(
+                    config.final_lokr,
+                    config.models["raw_dit"],
+                    expected_factor=integer(config.training, "lokr_factor", 8),
+                ),
+            )
+            atomic_json(config.generated / "artifact-report.json", report)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        elif args.command == "pause":
+            print(request_pause(config))
+        elif args.command == "status":
+            print_status(config)
+        elif args.command == "all":
+            bootstrap(config, dry_run=args.dry_run)
+            if args.download_models:
+                fetch_models(config, dry_run=args.dry_run)
+            run_training(
+                config,
+                resume_latest=args.resume_latest,
+                allow_busy_gpu=args.allow_busy_gpu,
+                dry_run=args.dry_run,
+            )
+        return 0
+    except PipelineError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except subprocess.CalledProcessError as exc:
+        print(f"error: command exited with {exc.returncode}", file=sys.stderr)
+        return exc.returncode or 1
+    except KeyboardInterrupt:
+        print("error: interrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

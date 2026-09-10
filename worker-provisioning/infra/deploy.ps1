@@ -44,7 +44,16 @@ param(
     [string]$SshCertificateFile,
 
     [Parameter(Mandatory)]
-    [ValidatePattern('^(?:[0-9]{1,3}\.){3}[0-9]{1,3}/(?:[0-9]|[12][0-9]|3[0-2])$')]
+    [ValidateScript({
+        $parts = $_ -split '/', 2
+        $address = $null
+        $prefix = 0
+        $parts.Count -eq 2 -and
+            [System.Net.IPAddress]::TryParse($parts[0], [ref]$address) -and
+            $address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and
+            [int]::TryParse($parts[1], [ref]$prefix) -and
+            $prefix -ge 0 -and $prefix -le 32
+    })]
     [string]$SshSourceAddressPrefix,
 
     [System.Security.SecureString]$CivitaiToken,
@@ -118,15 +127,45 @@ function Test-AzureVmExists {
     )
 
     $arguments = @($script:AzureCli.Prefix) + @(
-        'vm', 'show',
+        'vm', 'list',
         '--resource-group', $ResourceGroupName,
-        '--name', $Name,
-        '--query', 'id',
+        '--query', "[?name=='$Name'].id | [0]",
         '--output', 'tsv',
         '--only-show-errors'
     )
-    $null = & $script:AzureCli.Executable @arguments 2>$null
-    return $LASTEXITCODE -eq 0
+    $result = (& $script:AzureCli.Executable @arguments | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw "Azure CLI failed while checking VM existence: $ResourceGroupName/$Name"
+    }
+    return -not [string]::IsNullOrWhiteSpace($result)
+}
+
+function Get-AzureVmDataDiskSizes {
+    param(
+        [Parameter(Mandatory)]
+        [string]$ResourceGroupName,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    $arguments = @($script:AzureCli.Prefix) + @(
+        'vm', 'show',
+        '--resource-group', $ResourceGroupName,
+        '--name', $Name,
+        '--query', 'storageProfile.dataDisks[].diskSizeGb',
+        '--output', 'tsv',
+        '--only-show-errors'
+    )
+    $result = (& $script:AzureCli.Executable @arguments | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw "Azure CLI failed while reading VM data disks: $ResourceGroupName/$Name"
+    }
+    return @(
+        $result -split '\s+' |
+            Where-Object { $_ } |
+            ForEach-Object { [int]$_ }
+    )
 }
 
 function ConvertFrom-ProtectedString {
@@ -231,6 +270,23 @@ Invoke-AzureCli -Arguments @(
 $isNewVm = -not (
     Test-AzureVmExists -ResourceGroupName $ResourceGroup -Name $VmName
 )
+if (-not $isNewVm) {
+    $installedDiskSizes = @(
+        Get-AzureVmDataDiskSizes `
+            -ResourceGroupName $ResourceGroup `
+            -Name $VmName
+    )
+    if (
+        $installedDiskSizes.Count -ne 4 -or
+        @($installedDiskSizes | Where-Object { $_ -ne $DataDiskSizeGB }).Count -gt 0
+    ) {
+        throw (
+            "Changing DataDiskSizeGB on an existing worker is unsupported " +
+            "because the guest RAID and filesystem require a separate grow " +
+            "operation. Existing sizes: $($installedDiskSizes -join ', ')."
+        )
+    }
+}
 $applyStandardSecurityType = $isNewVm
 $applyBootstrapCustomData = $isNewVm
 

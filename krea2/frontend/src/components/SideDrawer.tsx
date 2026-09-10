@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
-import { Tooltip } from "./Tooltip";
+import { useI18n } from "../i18n";
 
 interface SideDrawerProps {
   open: boolean;
@@ -23,6 +23,7 @@ export function SideDrawer({
   onClose,
   children,
 }: SideDrawerProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement>(null);
   useScrollLock(open);
   useDialogFocus(open, onClose, dialogRef);
@@ -37,7 +38,7 @@ export function SideDrawer({
         type="button"
         className="drawer__scrim"
         onClick={onClose}
-        aria-label="Close panel"
+        aria-label={t("Close panel")}
         tabIndex={-1}
       />
       <div
@@ -52,16 +53,14 @@ export function SideDrawer({
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h2>{title}</h2>
           </div>
-          <Tooltip label="Close panel" placement="left">
-            <button
-              type="button"
-              className="icon-button"
-              onClick={onClose}
-              aria-label="Close panel"
-            >
-              <X size={17} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            aria-label={t("Close panel")}
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
         </header>
         <div className="drawer__body">{children}</div>
       </div>

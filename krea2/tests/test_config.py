@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +16,7 @@ import krea2pipe.cli as cli
 from krea2pipe import config as config_module
 from krea2pipe.cli import config_from_args, main, parse_args
 from krea2pipe.profiles import PROFILE_MANAGED_KEYS
+from krea2pipe.recipes import RecipeStore
 
 
 _PROFILE_METADATA = {
@@ -49,14 +52,9 @@ def _write_config(file: Path, text: str) -> None:
             "edit-scene-image",
         }
     )
-    profile = (
-        "identity-seedvr2-blend"
-        if identity_edit
-        else "seedvr2-blend"
-    )
     values = {
         "config-schema": 3,
-        "pipeline-profile": profile,
+        "pipeline-profile": "balanced",
         "profile-revision": 1,
         "identity-edit": identity_edit,
         **operational,
@@ -84,6 +82,71 @@ def test_toml_config_supplies_service_options(tmp_path):
     assert args.job_output_dir == "/data/job-output"
     assert args.reconcile_interval == 30
     assert args.steps == 6
+
+
+def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        'prompt-mode = "source"\n'
+        'sources = ["/data/prompts"]\n'
+        'state-dir = "/data/state"\n'
+        'output-dir = "/data/output"\n'
+        'job-output-dir = "/data/job-output"\n'
+        'subdir = "source/%hostname"\n'
+        'extension = "png"\n'
+        "seed = 42\n"
+        "width = 1024\n"
+        "height = 1536\n"
+        "steps = 10\n"
+        'sampler = "euler"\n'
+        "run-tiled-redraw = false\n"
+        "tiled-redraw-seed = 43\n"
+        "seedvr2-seed = 44\n"
+    )
+    parser = cli.build_config_parser()
+    original = file.read_text()
+
+    removed = config_module.prune_recipe_generation_settings(
+        file,
+        config_module.config_options(parser),
+        "stable-default",
+    )
+    parsed = tomllib.loads(file.read_text())
+
+    assert {
+        "seed",
+        "width",
+        "height",
+        "steps",
+        "sampler",
+        "tiled-redraw-seed",
+        "seedvr2-seed",
+    } <= set(removed)
+    assert parsed["default-recipe-id"] == "stable-default"
+    assert parsed["prompt-mode"] == "source"
+    assert parsed["sources"] == ["/data/prompts"]
+    assert parsed["state-dir"] == "/data/state"
+    assert parsed["output-dir"] == "/data/output"
+    assert parsed["job-output-dir"] == "/data/job-output"
+    assert parsed["subdir"] == "source/%hostname"
+    assert parsed["extension"] == "png"
+    assert "seed" not in parsed
+    assert "pipeline-overrides" not in parsed
+    backups = list(tmp_path.glob("krea2pipe.toml.bak.*"))
+    assert len(backups) == 1
+    assert backups[0].read_text() == original
+    assert config_from_args(
+        parse_args(["--config", str(file)])
+    ).default_recipe_id == "stable-default"
+
+
+def test_toml_rejects_an_invalid_default_recipe_id(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(file, 'default-recipe-id = "../default"\n')
+
+    with pytest.raises(SystemExit, match="default-recipe-id is invalid"):
+        config_from_args(parse_args(["--config", str(file)]))
 
 
 def test_one_shot_prompt_keeps_toml_generation_settings(tmp_path):
@@ -158,74 +221,6 @@ def test_config_rejects_implicit_schema_v1(tmp_path):
         parse_args(["--config", str(file)])
 
 
-def test_migrate_service_config_preserves_content_and_adds_new_setting(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    file.write_text(
-        "config-schema = 2\n"
-        'pipeline-profile = "seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n"
-        'theme-system-prompt = """Keep [brackets] intact."""\n'
-        'output-dir = "output" # source images\n\n'
-        "[pipeline-overrides]\n"
-        "steps = 6\n",
-    )
-    file.chmod(0o640)
-
-    changes = config_module.migrate_service_config(file)
-
-    assert changes == (
-        "upgraded config schema to 3",
-        "added job-output-dir",
-    )
-    parsed = tomllib.loads(file.read_text())
-    assert parsed["config-schema"] == 3
-    assert parsed["output-dir"] == "output"
-    assert parsed["job-output-dir"] == "job-output"
-    assert parsed["pipeline-overrides"]["steps"] == 6
-    text = file.read_text()
-    assert text.index("output-dir") < text.index("job-output-dir")
-    assert text.index("job-output-dir") < text.index("[pipeline-overrides]")
-    assert "Keep [brackets] intact." in text
-    assert os.stat(file).st_mode & 0o777 == 0o640
-
-
-def test_migrate_service_config_inserts_before_overrides_without_output(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    file.write_text(
-        "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n\n"
-        "[pipeline-overrides]\n"
-        "steps = 6\n",
-    )
-
-    assert config_module.migrate_service_config(file) == (
-        "added job-output-dir",
-    )
-    parsed = tomllib.loads(file.read_text())
-    assert parsed["job-output-dir"] == "job-output"
-    assert parsed["pipeline-overrides"]["steps"] == 6
-
-
-def test_migrate_service_config_leaves_current_config_unchanged(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    text = (
-        "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n"
-        'job-output-dir = "jobs"\n'
-    )
-    file.write_text(text)
-    before = file.stat()
-
-    assert config_module.migrate_service_config(file) == ()
-    assert file.read_text() == text
-    assert file.stat().st_ino == before.st_ino
-
-
 @pytest.mark.parametrize("option", [
     ["/data/prompts"],
     ["--theme", "forest"],
@@ -246,9 +241,10 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     with file.open("rb") as fh:
         generated = tomllib.load(fh)
     assert generated["config-schema"] == 3
-    assert generated["pipeline-profile"] == "seedvr2-blend"
+    assert generated["pipeline-profile"] == "balanced"
     assert generated["profile-revision"] == 1
     assert generated["identity-edit"] is False
+    assert generated["default-recipe-id"] == "default"
     assert generated["batch-size"] == 1
     for managed in (
         "aspect-ratio",
@@ -268,9 +264,9 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
         assert managed not in generated
     assert generated["log-level"] == "INFO"
     assert "log-file = " in file.read_text()
-    assert generated["seed"] == "random"
-    assert generated["tiled-redraw-seed"] == "random"
-    assert generated["seedvr2-seed"] == "random"
+    assert "seed" not in generated
+    assert "tiled-redraw-seed" not in generated
+    assert "seedvr2-seed" not in generated
     assert generated["prompt-mode"] == "source"
     from krea2pipe.prompting import EXPANSION_SYSTEM_PROMPT
 
@@ -306,7 +302,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
     args = parse_args(["--config", str(file)])
     assert args.config_schema == 3
-    assert args.pipeline_profile == "seedvr2-blend"
+    assert args.pipeline_profile == "balanced"
     assert args.profile_revision == 1
     assert args.identity_edit is False
     assert args.batch_size == 1
@@ -321,7 +317,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.service_mode is False
     cfg = config_from_args(args)
     assert cfg.config_schema == 3
-    assert cfg.pipeline_profile == "seedvr2-blend"
+    assert cfg.pipeline_profile == "balanced"
     assert cfg.profile_revision == 1
     assert 0 <= cfg.seed <= cli.MAX_SEED
     assert 0 <= cfg.tiled_redraw_seed <= cli.MAX_SEED
@@ -333,7 +329,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         'output-dir = "custom-output"\n\n'
@@ -356,7 +352,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         "steps = 6\n"
@@ -387,7 +383,7 @@ def test_profile_metadata_rejects_underscore_spellings(tmp_path):
     _write_config(
         file,
         "config_schema = 3\n"
-        'pipeline_profile = "seedvr2-blend"\n'
+        'pipeline_profile = "balanced"\n'
         "profile_revision = 1\n"
         "identity_edit = false\n"
     )
@@ -414,12 +410,12 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
         "--config",
         str(file),
         "--apply-profile",
-        "seedvr2-blend",
+        "balanced",
     ]) == 0
 
     migrated = tomllib.loads(file.read_text())
     assert migrated["config-schema"] == 3
-    assert migrated["pipeline-profile"] == "seedvr2-blend"
+    assert migrated["pipeline-profile"] == "balanced"
     assert migrated["profile-revision"] == 1
     assert migrated["output-dir"] == "kept-output"
     assert migrated["log-level"] == "DEBUG"
@@ -429,6 +425,31 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     assert "run-tiled-redraw" not in migrated
     assert len(list(tmp_path.glob("krea2pipe.toml.bak.*"))) == 1
     assert parse_args(["--config", str(file)]).run_tiled_redraw is False
+
+
+def test_apply_profile_replaces_unresolvable_profile_metadata(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "config-schema = 3\n"
+        'pipeline-profile = "removed-profile"\n'
+        "profile-revision = 1\n"
+        "identity-edit = false\n"
+        'output-dir = "kept-output"\n'
+        'job-output-dir = "kept-jobs"\n',
+    )
+
+    assert main([
+        "--config",
+        str(file),
+        "--apply-profile",
+        "balanced",
+    ]) == 0
+
+    stored = tomllib.loads(file.read_text())
+    assert stored["pipeline-profile"] == "balanced"
+    assert stored["output-dir"] == "kept-output"
+    assert stored["job-output-dir"] == "kept-jobs"
 
 
 def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
@@ -443,7 +464,7 @@ def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
             "--config",
             str(file),
             "--apply-profile",
-            "seedvr2-blend",
+            "balanced",
         ])
 
 
@@ -457,80 +478,89 @@ def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
         "--config",
         str(file),
         "--apply-profile",
-        "seedvr2-blend",
+        "balanced",
         "--identity-reference",
         str(reference),
     ]) == 0
 
     args = parse_args(["--config", str(file)])
     cfg = config_from_args(args)
-    assert args.pipeline_profile == "identity-seedvr2-blend"
+    assert args.pipeline_profile == "balanced"
     assert args.identity_edit is True
     assert cfg.edit_subject_image == str(reference)
-    assert cfg.sampler_name == "euler"
-    assert cfg.loras == []
+    assert cfg.sampler_name == "er_sde"
+    identity_cfg = cfg.with_identity_references(reference)
+    assert identity_cfg.sampler_name == "euler"
+    assert identity_cfg.loras == []
     assert cfg.edit_grounding_px == 512
 
 
-def test_identity_profile_is_first_class_and_composed(capsys):
+def test_service_profiles_are_canonical_and_composed(capsys):
     assert main(["--list-profiles"]) == 0
     listed = capsys.readouterr().out
-    assert "seedvr2-blend@1 (default)" in listed
-    assert "identity-seedvr2-blend@1" in listed
-    assert "tiled-redraw-seedvr2-blend@1" in listed
+    assert "fast@1" in listed
+    assert "balanced@1" in listed
+    assert "maximum-detail@3" in listed
+    assert "balanced@1 (default)" in listed
 
-    assert main(["--show-profile", "identity-seedvr2-blend"]) == 0
+    assert main(["--show-profile", "balanced"]) == 0
     shown = json.loads(capsys.readouterr().out)
-    assert shown["identity_edit"] is True
+    assert "identity_edit" not in shown
     assert shown["settings"]["run-tiled-redraw"] is False
-    assert shown["settings"]["sampler"] == "euler"
+    assert shown["settings"]["sampler"] == "er_sde"
     assert shown["settings"]["scheduler"] == "simple"
-    assert shown["settings"]["loras"] == []
-    assert shown["settings"]["edit-lora"] == (
-        "krea2_identity_edit_v1_2.safetensors"
+    assert shown["settings"]["loras"] == [
+        {
+            "name": (
+                "styles/"
+                "krea2-atmospheric-photography__v1.0.0.safetensors"
+            ),
+            "strength": 0.5,
+        }
+    ]
+    assert shown["identity_edit_layer"]["edit-lora"] == (
+        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
     )
-    assert shown["settings"]["edit-subject-boost"] == 1.0
-    assert shown["settings"]["edit-scene-boost"] == 1.0
+    assert shown["identity_edit_layer"]["edit-subject-boost"] == 1.0
+    assert shown["identity_edit_layer"]["edit-scene-boost"] == 1.0
 
+    assert main(["--show-profile", "maximum-detail"]) == 0
+    maximum = json.loads(capsys.readouterr().out)
+    assert maximum["settings"]["megapixels"] == 1.5
+    assert maximum["settings"]["sampler"] == "er_sde"
+    assert maximum["settings"]["scheduler"] == "simple"
+    assert maximum["settings"]["run-tiled-redraw"] is True
+    assert maximum["settings"]["run-color-match"] is True
+    assert maximum["settings"]["run-seedvr2"] is True
+    assert maximum["settings"]["run-blend"] is True
+    assert maximum["settings"]["blend-factor"] == 0.4
+    assert maximum["settings"]["blend-refiner-model"] == ""
 
-def test_identity_profile_infers_identity_metadata(tmp_path):
+def test_identity_edit_is_an_overlay_on_composable_service_bundle(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
         f'edit-subject-image = "{reference}"\n'
     )
 
-    args = parse_args(["--config", str(file)])
-    cfg = config_from_args(args)
+    cfg = config_from_args(parse_args(["--config", str(file)]))
 
-    assert args.identity_edit is True
-    assert cfg.pipeline_profile == "identity-seedvr2-blend"
+    assert cfg.pipeline_profile == "balanced"
+    assert cfg.enhancement_preset == "seedvr2-blend"
     assert cfg.edit_subject_image == str(reference)
-    assert cfg.sampler_name == "euler"
-    assert cfg.run_tiled_redraw is False
+    assert cfg.sampler_name == "er_sde"
+    assert cfg.with_identity_references(reference).sampler_name == "euler"
+    assert cfg.run_seedvr2 is True
+    assert cfg.run_blend is True
 
 
-def test_identity_profile_rejects_false_identity_metadata(tmp_path):
-    file = tmp_path / "krea2pipe.toml"
-    _write_config(
-        file,
-        "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
-        "profile-revision = 1\n"
-        "identity-edit = false\n"
-    )
-
-    with pytest.raises(SystemExit, match="identity-edit must be true"):
-        parse_args(["--config", str(file)])
-
-
-def test_apply_identity_profile_requires_reference(tmp_path):
+def test_enable_identity_edit_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(file, 'output-dir = "output"\n')
 
@@ -539,11 +569,12 @@ def test_apply_identity_profile_requires_reference(tmp_path):
             "--config",
             str(file),
             "--apply-profile",
-            "identity-seedvr2-blend",
+            "balanced",
+            "--enable-identity-edit",
         ])
 
 
-def test_apply_identity_profile_keeps_role_based_references(tmp_path):
+def test_enable_identity_edit_keeps_role_based_references(tmp_path):
     scene = tmp_path / "scene.jpg"
     subject = tmp_path / "subject.jpg"
     scene.write_bytes(b"scene")
@@ -560,11 +591,12 @@ def test_apply_identity_profile_keeps_role_based_references(tmp_path):
         "--config",
         str(file),
         "--apply-profile",
-        "identity-seedvr2-blend",
+        "balanced",
+        "--enable-identity-edit",
     ]) == 0
 
     stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "identity-seedvr2-blend"
+    assert stored["pipeline-profile"] == "balanced"
     assert stored["identity-edit"] is True
     assert stored["edit-subject-image"] == str(subject)
     assert stored["edit-scene-image"] == str(scene)
@@ -573,14 +605,14 @@ def test_apply_identity_profile_keeps_role_based_references(tmp_path):
     ).edit_subject_image == str(subject)
 
 
-def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
+def test_disabling_identity_edit_keeps_profile_and_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
         f'edit-subject-image = "{reference}"\n'
@@ -593,7 +625,7 @@ def test_disabling_identity_profile_selects_base_and_keeps_reference(tmp_path):
     ]) == 0
 
     stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "seedvr2-blend"
+    assert stored["pipeline-profile"] == "balanced"
     assert stored["identity-edit"] is False
     assert stored["edit-subject-image"] == str(reference)
     assert (
@@ -611,7 +643,7 @@ def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
         f'edit-subject-image = "{reference}"\n'
@@ -621,11 +653,11 @@ def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
         "--config",
         str(file),
         "--apply-profile",
-        "seedvr2-blend",
+        "balanced",
     ]) == 0
 
     stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "seedvr2-blend"
+    assert stored["pipeline-profile"] == "balanced"
     assert stored["identity-edit"] is False
     assert stored["edit-subject-image"] == str(reference)
 
@@ -641,7 +673,7 @@ def test_tiled_redraw_profile_rejects_identity_reference(tmp_path):
             "--config",
             str(file),
             "--apply-profile",
-            "tiled-redraw-seedvr2-blend",
+            "maximum-detail",
             "--identity-reference",
             str(reference),
         ])
@@ -652,7 +684,7 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         'output-dir = "output"\n'
@@ -666,12 +698,12 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     assert "already the latest revision" in capsys.readouterr().out
 
 
-def test_profile_identity_edit_requires_reference(tmp_path):
+def test_identity_edit_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
         "config-schema = 3\n"
-        'pipeline-profile = "identity-seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = true\n"
     )
@@ -947,6 +979,166 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
     ) & cli.MAX_SEEDVR2
 
 
+def test_source_worker_finishes_current_prompt_before_shutdown(
+    tmp_path,
+    monkeypatch,
+):
+    from krea2pipe import batch
+    from krea2pipe.workflow import WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text("first prompt\nsecond prompt\n")
+    stop_event = threading.Event()
+    rendered: list[str] = []
+
+    def render(cfg):
+        rendered.append(cfg.prompt)
+        stop_event.set()
+        return SimpleNamespace(paths=["image.jpg"])
+
+    monkeypatch.setattr(cli, "_render", render)
+    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        assert cli._render_pending(cfg, queue, stop_event=stop_event) == 1
+        assert queue.counts() == (2, 1, 1)
+
+    assert rendered == ["first prompt"]
+
+
+def test_deployment_marker_drains_only_the_old_worker(tmp_path, monkeypatch):
+    marker = tmp_path / "deploying"
+    monkeypatch.setenv(cli.DEPLOYMENT_MARKER_ENV, str(marker))
+
+    marker.write_text(f"drain {os.getpid()}")
+    assert cli._shutdown_requested(None)
+
+    marker.write_text(f"starting {os.getpid()}")
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text("drain 999999999")
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text("starting 999999999")
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text(str(os.getpid()))
+    assert not cli._shutdown_requested(None)
+
+    marker.write_text("malformed marker contents")
+    assert cli._shutdown_requested(None)
+
+    marker.write_text(f"drain {2**63}")
+    assert cli._shutdown_requested(None)
+
+
+def test_worker_waits_for_the_starting_deployment_phase(tmp_path, monkeypatch):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"starting {os.getpid()}")
+    monkeypatch.setenv(cli.DEPLOYMENT_MARKER_ENV, str(marker))
+    waits = 0
+
+    class StopEvent:
+        def wait(self, _timeout):
+            nonlocal waits
+            waits += 1
+            if waits == 2:
+                marker.unlink()
+            return False
+
+    cli._wait_for_deployment_start(StopEvent())
+
+    assert waits == 2
+
+
+def test_worker_waits_for_deployment_transaction_resolution(
+    tmp_path,
+    monkeypatch,
+):
+    journal = tmp_path / "transaction"
+    journal.write_text(f"transaction-active {os.getpid()}")
+    monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
+    waits = 0
+
+    class StopEvent:
+        def wait(self, _timeout):
+            nonlocal waits
+            waits += 1
+            journal.unlink()
+            return False
+
+    cli._wait_for_deployment_start(StopEvent())
+
+    assert waits == 1
+
+
+def test_worker_drains_only_an_abandoned_deployment_transaction(
+    tmp_path,
+    monkeypatch,
+):
+    journal = tmp_path / "transaction"
+    monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
+
+    journal.write_text(f"transaction-active {os.getpid()}")
+    assert not cli._shutdown_requested(None)
+
+    journal.write_text("transaction-active 999999999")
+    assert cli._shutdown_requested(None)
+
+
+def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
+    tmp_path,
+    monkeypatch,
+):
+    from krea2pipe import batch
+    from krea2pipe.workflow import WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text("source-owned prompt\n")
+    bootstrap = WorkflowConfig(
+        prompt="saved default prompt",
+        state_dir=str(tmp_path / "state"),
+        output_dir=str(tmp_path / "source-output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        subdir="source-layout",
+        extension="png",
+        seed=42,
+        steps=10,
+        sampler_name="euler",
+        loras=[("portrait.safetensors", 0.7)],
+    )
+    store = RecipeStore(
+        bootstrap.state_dir,
+        initial_config=bootstrap,
+    )
+    store.initialize(bootstrap)
+    operational = replace(bootstrap, prompt=None, seed=999, steps=6)
+    resolved = store.resolve_default(operational)
+    assert resolved.seed == 42
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+    )
+
+    with batch.SourceQueue(source, resolved.state_dir) as queue:
+        queue.reconcile()
+        assert cli._render_pending(resolved, queue) == 1
+
+    assert rendered[0].prompt == "source-owned prompt"
+    assert rendered[0].seed != 999
+    assert rendered[0].steps == 10
+    assert rendered[0].sampler_name == "euler"
+    assert rendered[0].resolve_lora_entries() == [
+        ("portrait.safetensors", 0.7, ()),
+    ]
+    assert rendered[0].output_dir == str(tmp_path / "source-output")
+    assert rendered[0].subdir == "source-layout"
+    assert rendered[0].extension == "png"
+
+
 def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
     from krea2pipe import batch
     from krea2pipe.http_api import RuntimeStatus
@@ -1043,6 +1235,54 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
     assert rendered[-1].seedvr2.seed == 302
 
 
+def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
+    from krea2pipe.workflow import WorkflowConfig
+
+    bootstrap = WorkflowConfig(
+        prompt="saved default prompt",
+        state_dir=str(tmp_path / "state"),
+        output_dir=str(tmp_path / "source-output"),
+        seed=77,
+        steps=10,
+        sampler_name="euler",
+    )
+    store = RecipeStore(
+        bootstrap.state_dir,
+        initial_config=bootstrap,
+    )
+    store.initialize(bootstrap)
+    resolved = store.resolve_default(
+        replace(bootstrap, prompt=None, seed=999, steps=6)
+    )
+    selected = store.get_default()
+    assert resolved._generation_recipe_revision == (
+        f"{selected.recipe_id}\0{selected.updated_at}"
+    )
+    assert resolved._generation_recipe_uses_random_seed is False
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "expand_theme",
+        lambda cfg, _theme, _seed: (
+            "expanded theme prompt"
+            if cfg.seed == 77 and cfg.steps == 10
+            else pytest.fail("theme expansion did not use the selected default recipe")
+        ),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+    )
+
+    assert cli._render_theme(resolved, "quiet forest", 1) == 1
+    assert rendered[0].prompt == "expanded theme prompt"
+    assert rendered[0].seed == 77
+    assert rendered[0].steps == 10
+    assert rendered[0].sampler_name == "euler"
+    assert rendered[0].output_dir == str(tmp_path / "source-output")
+
+
 def test_prompt_mode_selects_source_and_ignores_theme_settings(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
@@ -1091,6 +1331,108 @@ def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
 
     assert main(["--config", str(file), "--prompt", "  a fox  "]) == 0
     assert [cfg.prompt for cfg in rendered] == ["a fox"]
+
+
+def test_direct_generation_reuses_bootstrapped_default_recipe(tmp_path, monkeypatch):
+    file = tmp_path / "krea2pipe.toml"
+    state = tmp_path / "state"
+    _write_config(
+        file,
+        f'state-dir = "{state}"\n'
+        f'output-dir = "{tmp_path / "output"}"\n'
+        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        "seed = 42\n"
+        "width = 1024\n"
+        "height = 1536\n"
+        "steps = 10\n"
+    )
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+    )
+
+    assert main(["--config", str(file), "--prompt", "first prompt"]) == 0
+    first_toml = tomllib.loads(file.read_text())
+    assert first_toml["default-recipe-id"] == "default"
+    assert "seed" not in first_toml
+    assert "pipeline-overrides" not in first_toml
+
+    assert main(["--config", str(file), "--apply-profile", "fast"]) == 0
+    assert main(["--config", str(file), "--prompt", "second prompt"]) == 0
+
+    assert [(cfg.prompt, cfg.seed, cfg.steps, cfg.width, cfg.height) for cfg in rendered] == [
+        ("first prompt", 42, 10, 1024, 1536),
+        ("second prompt", 42, 10, 1024, 1536),
+    ]
+    default_recipe = RecipeStore(state).get_default()
+    assert (
+        default_recipe.settings["params"]["seed"],
+        default_recipe.settings["params"]["steps"],
+        default_recipe.settings["params"]["width"],
+        default_recipe.settings["params"]["height"],
+    ) == (42, 10, 1024, 1536)
+    stored = json.loads((state / "recipes.json").read_text())
+    assert all("prompt" not in recipe for recipe in stored["recipes"])
+
+
+def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypatch):
+    file = tmp_path / "krea2pipe.toml"
+    state = tmp_path / "state"
+    _write_config(
+        file,
+        f'state-dir = "{state}"\n'
+        f'output-dir = "{tmp_path / "output"}"\n'
+        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        'seed = "random"\n',
+    )
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.jpg"]),
+    )
+
+    assert main(["--config", str(file), "--prompt", "random prompt"]) == 0
+
+    assert len(rendered) == 1
+    assert isinstance(rendered[0].seed, int)
+    assert (
+        RecipeStore(state).get_default().settings["params"]["seed"]
+        == "random"
+    )
+    assert "seed" not in tomllib.loads(file.read_text())
+
+
+def test_original_recipe_bootstrap_rejects_absolute_model_without_pruning(
+    tmp_path,
+    monkeypatch,
+):
+    file = tmp_path / "krea2pipe.toml"
+    state = tmp_path / "state"
+    _write_config(
+        file,
+        f'state-dir = "{state}"\n'
+        f'output-dir = "{tmp_path / "output"}"\n'
+        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        'dit-model = "/models/custom/model.safetensors"\n',
+    )
+    original = file.read_bytes()
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda _cfg: pytest.fail("unsafe model migration reached rendering"),
+    )
+
+    with pytest.raises(
+        SystemExit,
+        match="cannot bootstrap Original from an absolute dit-model",
+    ):
+        main(["--config", str(file), "--prompt", "absolute model"])
+
+    assert file.read_bytes() == original
+    assert not (state / "recipes.json").exists()
 
 
 def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):
@@ -1321,8 +1663,18 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
         "quiet forest",
         seeds,
         EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-a\0revision-1",
     )
     progress.mark_completed(0)
+    other = batch.ThemeProgress(
+        state,
+        "quiet forest",
+        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
+        EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-b\0revision-1",
+    )
+    other.mark_completed(0)
+    other.mark_completed(1)
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
@@ -1338,8 +1690,16 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
         "quiet forest",
         seeds,
         EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-a\0revision-1",
     )
     assert restarted.next_index == 0
+    assert batch.ThemeProgress(
+        state,
+        "quiet forest",
+        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
+        EXPANSION_SYSTEM_PROMPT,
+        generation_revision="recipe-b\0revision-1",
+    ).next_index == 0
 
 
 def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):
@@ -1347,7 +1707,8 @@ def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):
     _write_config(
         file,
         'loras = [\n'
-        '  { name = "first.safetensors", strength = 0.4 },\n'
+        '  { name = "first.safetensors", strength = 0.4, '
+        'triggers = ["alpha", "shared"] },\n'
         '  { name = "second.safetensors", strength = 0.75 },\n'
         ']\n'
         'tiled-redraw-sampler = "euler_ancestral"\n'
@@ -1359,6 +1720,10 @@ def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):
     assert cfg.resolve_loras() == [
         ("first.safetensors", 0.4),
         ("second.safetensors", 0.75),
+    ]
+    assert cfg.resolve_lora_entries() == [
+        ("first.safetensors", 0.4, ("alpha", "shared")),
+        ("second.safetensors", 0.75, ()),
     ]
     assert cfg.tiled_redraw_sampler_name == "euler_ancestral"
     assert cfg.tiled_redraw_scheduler == "sgm_uniform"
@@ -1430,7 +1795,7 @@ def test_public_cli_rejects_lora_overrides():
 def test_toml_rejects_malformed_lora(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(file, 'loras = [{ name = "missing-strength.safetensors" }]\n')
-    with pytest.raises(SystemExit, match="expected only 'name' and 'strength'"):
+    with pytest.raises(SystemExit, match="expected 'name', 'strength'"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
