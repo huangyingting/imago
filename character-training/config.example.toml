@@ -1,0 +1,67 @@
+schema_version = 1
+
+[project]
+name = "my-character"
+trigger = "ohwx_character"
+workspace = "/data/krea2-training/my-character"
+author = ""
+license = "other"
+description = "Krea 2 character LoKR trained from a consented dataset."
+
+[tool]
+repository = "https://github.com/shootthesound/Fizgig.git"
+revision = "f320f2b301904114b4b7ebac8ff3ac068c079f01"
+root = "/data/krea2-training/tools/Fizgig"
+models_directory = "/data/krea2-training/models"
+
+[models]
+raw_dit = "/data/krea2-training/models/krea2_raw_bf16.safetensors"
+turbo_lora = "/data/krea2-training/models/krea2_turbo_lora_rank_64_bf16.safetensors"
+vae = "/data/krea2-training/models/qwen_image_vae.safetensors"
+text_encoder = "/data/krea2-training/models/qwen3vl_4b_fp8_scaled.safetensors"
+
+[dataset]
+image_directory = "/data/krea2-training/my-character/images"
+cache_directory = "/data/krea2-training/my-character/cache"
+resolution = [1024, 1024]
+batch_size = 1
+num_repeats = 1
+minimum_images = 12
+recommended_images = 20
+maximum_images = 80
+
+[caption]
+backend = "qwen"
+instruction_file = "/data/krea2-training/my-character/caption-instruction.txt"
+maximum_tokens = 160
+
+[training]
+lokr_factor = 8
+target_image_steps = 1200
+minimum_epochs = 20
+maximum_epochs = 60
+learning_rate = 0.00005
+adaptive_learning_rate = true
+adaptive_minimum = 0.00005
+adaptive_maximum = 0.0001
+auto_recaption = false
+ema_decay = 0.98
+optimizer = "adamw8bit"
+precision = "fp8"
+blocks_to_swap = 0
+gradient_accumulation_steps = 1
+maximum_gradient_norm = 1.0
+save_every_epochs = 1
+keep_last_states = 2
+seed = 42
+compile_blocks = "auto"
+minimum_free_vram_gib = 48
+
+[preview]
+enabled = true
+prompts_file = "/data/krea2-training/my-character/sample-prompts.txt"
+every_epochs = 1
+width = 1024
+height = 1024
+steps = 8
+seed = 42
