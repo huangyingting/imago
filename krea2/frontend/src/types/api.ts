@@ -1,4 +1,4 @@
-export type ViewId = "studio" | "gallery" | "label";
+export type ViewId = "studio" | "gallery" | "compare";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed";
 
@@ -12,6 +12,7 @@ export interface StatusQueue {
 }
 
 export interface ServiceStatus {
+  instance_id?: string;
   mode: string;
   state: string;
   ready: boolean;
@@ -28,12 +29,120 @@ export interface HealthResponse {
   ready: boolean;
 }
 
-export type Sampler = "er_sde" | "euler" | "euler_ancestral";
+export type Sampler = "er_sde" | "euler" | "euler_ancestral" | "heunpp2";
 export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple";
+export type OutputFormat = "png" | "jpg" | "webp";
 
 export interface LoraSelection {
   name: string;
   strength: number;
+  triggers: string[];
+}
+
+export type LoraCollectionKind = "style" | "character" | "control";
+export type LoraCollectionSelection = "single" | "multiple" | "sliders";
+
+export interface LoraCollectionItem {
+  id: string;
+  label: string;
+  native_label?: string;
+  path: string;
+  version: string;
+  description: string;
+  default_strength: number;
+  min_strength: number;
+  max_strength: number;
+  recommended_min_strength?: number;
+  recommended_max_strength?: number;
+  step: number;
+  default_visible?: boolean;
+  low_label?: string;
+  high_label?: string;
+  category?: string;
+  trigger_words?: string[];
+  trigger_policy?: "optional" | "required_one";
+  guidance?: string;
+  translations?: Record<string, LoraCollectionItemTranslation>;
+  source?: {
+    url: string;
+    sha256: string;
+    original_filename?: string;
+  };
+  sensitive: boolean;
+  compatibility: Record<string, unknown>;
+}
+
+export interface LoraCollectionItemTranslation {
+  label?: string;
+  description?: string;
+  category?: string;
+  low_label?: string;
+  high_label?: string;
+  guidance?: string;
+}
+
+export interface LoraCollection {
+  schema: 1;
+  id: string;
+  label: string;
+  category?: string;
+  kind: LoraCollectionKind;
+  selection: LoraCollectionSelection;
+  description: string;
+  translations?: Record<
+    string,
+    {
+      label?: string;
+      category?: string;
+      description?: string;
+      guidance?: string;
+    }
+  >;
+  items: LoraCollectionItem[];
+}
+
+export interface TiledRedrawSettings {
+  enabled: boolean;
+  upscale_model: string;
+  upscale_by: number;
+  steps: number;
+  sampler: string;
+  scheduler: string;
+  denoise: number;
+  traversal: string;
+  seed: number | string;
+}
+
+export interface ColorMatchSettings {
+  enabled: boolean;
+  method: string;
+  strength: number;
+}
+
+export interface SeedVR2Settings {
+  enabled: boolean;
+  model: string;
+  resolution: number;
+  max_resolution: number;
+  color_correction: string;
+  seed: number;
+}
+
+export interface BlendSettings {
+  enabled: boolean;
+  upscale_model: string;
+  refiner_model: string | null;
+  factor: number;
+  mode: string;
+}
+
+export interface EnhancementSettings {
+  preset: string;
+  revision?: number;
+  tiled_redraw: TiledRedrawSettings;
+  color_match: ColorMatchSettings;
+  seedvr2: SeedVR2Settings;
+  blend: BlendSettings;
 }
 
 export interface JobSubmitParams {
@@ -55,8 +164,14 @@ export interface JobSubmitParams {
 export interface JobSubmission {
   prompt: string;
   params?: JobSubmitParams;
+  enhancement?: EnhancementSettings;
+  identity?: {
+    subject: string;
+    scene?: string;
+  };
   output?: {
     subdir: string;
+    format?: OutputFormat;
   };
 }
 
@@ -68,8 +183,14 @@ export interface JobRequestParams
 export interface JobRequest {
   prompt: string;
   params?: JobRequestParams;
+  enhancement?: EnhancementSettings;
+  identity?: {
+    subject: string;
+    scene?: string;
+  };
   output?: {
     subdir: string;
+    format?: OutputFormat;
   };
 }
 
@@ -84,13 +205,17 @@ export interface EffectiveJob {
     negative_guidance_strength: number;
     negative_guidance_steps: number;
     cfg: number;
-    sampler: string;
-    scheduler: string;
+    sampler: Sampler;
+    scheduler: Scheduler;
     anatomy_review: boolean;
-    loras?: LoraSelection[];
+    loras: LoraSelection[];
   };
+  enhancement?: EnhancementSettings;
   output: {
     subdir: string;
+    format?: OutputFormat;
+    width?: number;
+    height?: number;
   };
 }
 
@@ -129,12 +254,56 @@ export interface SizePresetOption {
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
-  loras: string[];
+  lora_collections: LoraCollection[];
+  identity_edit: {
+    available: boolean;
+    sizes: SizePresetOption[];
+    max_upload_bytes: number;
+  };
+  enhancement?: {
+    presets: Array<{
+      id: string;
+      revision: number;
+      label: string;
+      description: string;
+      sizes?: SizePresetOption[];
+      settings: EnhancementSettings;
+    }>;
+    upscale_models: string[];
+    seedvr2_models: string[];
+    samplers: string[];
+    schedulers: string[];
+    color_match_methods: string[];
+    color_corrections: string[];
+    blend_modes: string[];
+  };
+}
+
+export interface IdentityReference {
+  id: string;
+  url: string;
+  thumbnail_url?: string;
+  width?: number;
+  height?: number;
+  source_width?: number;
+  source_height?: number;
+  resized?: boolean;
+}
+
+export interface IdentityReferenceResponse {
+  reference: IdentityReference;
+}
+
+export interface IdentityReferencesResponse {
+  references: IdentityReference[];
 }
 
 export interface GenerationDefaults {
+  default_recipe_id: string;
+  original_recipe_id: string;
+  prompt: string;
   params: {
-    seed: number;
+    seed: number | string;
     width: number;
     height: number;
     steps: number;
@@ -143,18 +312,21 @@ export interface GenerationDefaults {
     negative_guidance_strength: number;
     negative_guidance_steps: number;
     cfg: number;
-    sampler: string;
-    scheduler: string;
+    sampler: Sampler;
+    scheduler: Scheduler;
     anatomy_review: boolean;
-    loras?: LoraSelection[];
+    loras: LoraSelection[];
   };
+  enhancement?: EnhancementSettings;
   output: {
     subdir: string;
+    format: OutputFormat;
+    root: string;
   };
-  options?: ComposerOptions;
+  options: ComposerOptions;
 }
 
-export interface GenerationTemplateSettings {
+export interface RecipeSettings {
   params: {
     seed: number | bigint | "random";
     width: number;
@@ -170,39 +342,41 @@ export interface GenerationTemplateSettings {
     anatomy_review: boolean;
     loras: LoraSelection[];
   };
+  enhancement: EnhancementSettings;
   output: {
     subdir: string;
+    format?: OutputFormat;
   };
 }
 
-export interface GenerationTemplateDraft extends GenerationTemplateSettings {
+export interface RecipeDraft extends RecipeSettings {
   name: string;
   description: string;
-  prompt: string;
 }
 
-export interface GenerationTemplate
-  extends Omit<GenerationTemplateDraft, "params"> {
+export interface Recipe
+  extends Omit<RecipeDraft, "params" | "enhancement"> {
   id: string;
-  params: Omit<GenerationTemplateSettings["params"], "seed"> & {
+  enhancement?: EnhancementSettings;
+  params: Omit<RecipeSettings["params"], "seed"> & {
     seed: number | string;
   };
   created_at: string;
   updated_at: string;
 }
 
-export interface GenerationTemplatesResponse {
-  templates: GenerationTemplate[];
+export interface RecipesResponse {
+  recipes: Recipe[];
   total: number;
+  default_recipe_id: string;
+  original_recipe_id: string;
 }
 
-export interface GenerationTemplateResponse {
-  template: GenerationTemplate;
+export interface RecipeResponse {
+  recipe: Recipe;
 }
 
-export interface AppliedGenerationDefaults extends GenerationDefaults {
-  backup: string;
-}
+export type AppliedGenerationDefaults = GenerationDefaults;
 
 export interface JobResponse {
   job: Job;
@@ -329,6 +503,7 @@ export interface JobEvent {
   event: JobState | "cancelled" | "cleared";
   job?: Job;
   cleared?: number;
+  comparison_ids?: string[];
   counts?: JobCounts;
 }
 
@@ -337,3 +512,280 @@ export interface ImagesEvent {
   count: number;
   deleted?: string[];
 }
+
+export type ComparisonKind = "model" | "lora";
+export type ComparisonCategory =
+  | "model"
+  | "style"
+  | "character"
+  | "human-control"
+  | "image-control"
+  | "stack"
+  | "other";
+export type ComparisonSuite = "quick" | "standard" | "deep";
+export type ComparisonSamplingProfile = "canonical" | "robustness";
+export type ComparisonRunState = JobState | "cancelled" | "missing";
+
+export interface ComparisonPrompt {
+  id: string;
+  label: string;
+  native_label: string;
+  prompt: string;
+  language: "en" | "zh";
+  people: "one" | "two" | "group";
+  shot: "close" | "medium" | "wide";
+  framing: "detail" | "headshot" | "half-body" | "full-body";
+  era: "ancient" | "early-modern" | "contemporary";
+  wardrobe: "bondage" | "clothed" | "lingerie" | "nude" | "partial";
+  time: "dawn" | "day" | "afternoon" | "dusk" | "night";
+  scene: string;
+  occasion: string;
+  viewpoint: string;
+  intensity: "neutral" | "aesthetic" | "erotic" | "explicit";
+  sensitive: boolean;
+  blueprint: string;
+  components: Record<string, string>;
+  attributes: Record<string, string>;
+  purpose: string;
+  purpose_zh: string;
+  checks: string[];
+}
+
+export interface ComparisonEvaluationProfile {
+  id: string;
+  label: string;
+  native_label: string;
+  category: string;
+  effect_mode: string;
+  protocols: ComparisonSuite[];
+  supports_sensitive: boolean;
+  requires_sensitive: boolean;
+  target_metrics: string[];
+  invariants: string[];
+  artifact_checks: string[];
+  canonical_sampling: {
+    sampler: Sampler;
+    scheduler: Scheduler;
+    steps: number;
+  };
+}
+
+export interface ComparisonEvaluationContract {
+  status: "profiled" | "unprofiled" | "invalid";
+  error?: string;
+  profile?: ComparisonEvaluationProfile;
+  effect_mode?: string;
+  trigger_strategy?: string;
+  strength_protocol?: string;
+  target_axis?: string | null;
+  polarity?: Record<string, string>;
+  prompt_contract?: {
+    required_concepts?: Array<Partial<Record<"en" | "zh", string>>>;
+  };
+  applicability?: Record<string, unknown>;
+  sampling?: Partial<{
+    sampler: Sampler;
+    scheduler: Scheduler;
+    steps: number;
+  }>;
+}
+
+export interface ComparisonLoraTarget {
+  id: string;
+  item_id: string;
+  label: string;
+  native_label?: string;
+  collection_id: string;
+  collection_label: string;
+  category: Exclude<ComparisonCategory, "model" | "stack">;
+  description: string;
+  default_strength: number;
+  min_strength: number;
+  max_strength: number;
+  recommended_min_strength: number;
+  recommended_max_strength: number;
+  strength_step: number;
+  trigger_words: string[];
+  trigger_policy: "optional" | "required_one";
+  sensitive: boolean;
+  source_sha256?: string;
+  evaluation: ComparisonEvaluationContract;
+  translations?: Record<
+    string,
+    {
+      label?: string;
+      description?: string;
+      category?: string;
+    }
+  >;
+}
+
+export interface ComparisonRunLoraTarget extends ComparisonLoraTarget {
+  strengths?: number[];
+}
+
+export interface ComparisonProgress {
+  state: ComparisonRunState;
+  completed: number;
+  total: number;
+  succeeded: number;
+  failed: number;
+}
+
+export interface ComparisonVariant {
+  id: string;
+  label: string;
+  model: string;
+  loras: LoraSelection[];
+  active_lora_count?: number;
+  job_id: string | null;
+  state: ComparisonRunState;
+  job: Job | null;
+  image: ImageRecord | null;
+}
+
+export interface ComparisonCase {
+  id: string;
+  prompt: ComparisonPrompt;
+  purpose?: string;
+  purpose_zh?: string;
+  checks?: string[];
+  coverage_reason?: string[];
+  trigger?: string | null;
+  triggers?: Array<{
+    lora_id: string;
+    triggers: string[];
+  }>;
+  seed: number | string;
+  sampler: Sampler;
+  scheduler: Scheduler;
+  variants: ComparisonVariant[];
+}
+
+export interface ComparisonRunSummary {
+  id: string;
+  name: string;
+  kind: ComparisonKind;
+  category: ComparisonCategory;
+  suite: ComparisonSuite;
+  protocol?: ComparisonSuite;
+  catalog_version?: string;
+  profile?: ComparisonEvaluationProfile;
+  effect_mode?: string;
+  coverage?: {
+    axes: Record<string, string[]>;
+    pair_count: number;
+    reasons: Record<string, string[]>;
+    member_profiles?: Array<{
+      id: string;
+      scenarios: string[];
+    }>;
+    lora_triggers?: Array<{
+      lora_id: string;
+      triggers: string[];
+    }>;
+    trigger_count?: number;
+    triggers?: string[];
+  };
+  fingerprint?: string;
+  base_model: string;
+  target_model: string | null;
+  target_loras: ComparisonRunLoraTarget[];
+  include_sensitive: boolean;
+  sampling_profile: ComparisonSamplingProfile;
+  width: number;
+  height: number;
+  steps: number;
+  render_count?: number;
+  pixel_count?: number;
+  created_at: string;
+  case_count: number;
+  job_count: number;
+  progress: ComparisonProgress;
+}
+
+export interface ComparisonRun
+  extends Omit<ComparisonRunSummary, "case_count" | "job_count"> {
+  schema: 1;
+  cases: ComparisonCase[];
+}
+
+export interface ComparisonPlanVariant
+  extends Omit<ComparisonVariant, "state" | "job" | "image"> {}
+
+export interface ComparisonPlanCase
+  extends Omit<ComparisonCase, "variants"> {
+  variants: ComparisonPlanVariant[];
+}
+
+export interface ComparisonPlan
+  extends Omit<ComparisonRun, "progress" | "cases"> {
+  fingerprint: string;
+  cases: ComparisonPlanCase[];
+}
+
+export interface ComparisonOptions {
+  models: string[];
+  default_model: string;
+  loras: ComparisonLoraTarget[];
+  catalog_version: string;
+  scenarios: ComparisonPrompt[];
+  profiles: ComparisonEvaluationProfile[];
+  protocols: Array<{
+    id: ComparisonSuite;
+    label: string;
+    native_label?: string;
+    description: string;
+    budget?: number;
+  }>;
+  sampling_profiles: Array<{
+    id: ComparisonSamplingProfile;
+    label: string;
+    native_label?: string;
+    description: string;
+  }>;
+}
+
+export interface ComparisonsResponse {
+  options: ComparisonOptions;
+  runs: ComparisonRunSummary[];
+}
+
+export interface ComparisonRunResponse {
+  run: ComparisonRun;
+}
+
+export interface ComparisonPreviewResponse {
+  preview: ComparisonPlan;
+}
+
+interface ComparisonSubmissionBase {
+  name?: string;
+  base_model: string;
+  protocol: ComparisonSuite;
+  scenario_ids?: string[];
+  include_sensitive?: boolean;
+  sampling_profile?: ComparisonSamplingProfile;
+  sampler?: Sampler;
+  scheduler?: Scheduler;
+  width?: number;
+  height?: number;
+  steps?: number;
+  preview_fingerprint?: string;
+}
+
+export type ComparisonSubmission = ComparisonSubmissionBase & (
+  | {
+      kind: "model";
+      target_model: string;
+      target_loras?: never;
+    }
+  | {
+      kind: "lora";
+      target_model?: never;
+      target_loras: Array<{
+        id: string;
+        strength?: number;
+      }>;
+    }
+);

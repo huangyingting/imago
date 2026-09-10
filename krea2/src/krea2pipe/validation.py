@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
-from safetensors import safe_open
+from safetensors import SafetensorError, safe_open
 
 from . import (
     blend,
@@ -26,7 +26,6 @@ from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .profiles import CONFIG_SCHEMA
-from .quantization import parse_quantized_checkpoint
 from .seedvr2 import FP8_BACKENDS
 
 if TYPE_CHECKING:
@@ -110,6 +109,16 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         if value is not None:
             _string(value, option)
+    if (
+        not isinstance(cfg.default_recipe_id, str)
+        or not cfg.default_recipe_id
+        or not cfg.default_recipe_id.isascii()
+        or not all(
+            character.isalnum() or character in "-_"
+            for character in cfg.default_recipe_id
+        )
+    ):
+        raise ValueError("default-recipe-id is invalid")
     if cfg.prompt is not None:
         _string(cfg.prompt, "prompt", allow_empty=True)
     _string(cfg.negative_prompt, "negative-prompt", allow_empty=True)
@@ -134,6 +143,48 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(f"LoRA {index} must be a (name, strength) pair")
         _string(item[0], f"LoRA {index} name")
         _number(item[1], f"LoRA {index} strength")
+    if not isinstance(cfg.lora_trigger_buckets, tuple):
+        raise ValueError("LoRA trigger buckets must be an immutable tuple")
+    lora_names = {item[0] for item in cfg.loras}
+    bucket_names: set[str] = set()
+    for index, bucket in enumerate(cfg.lora_trigger_buckets, start=1):
+        name = getattr(bucket, "name", None)
+        triggers = getattr(bucket, "triggers", None)
+        _string(name, f"LoRA trigger bucket {index} name")
+        if name not in lora_names:
+            raise ValueError(
+                f"LoRA trigger bucket {index} does not own a configured LoRA"
+            )
+        if name in bucket_names:
+            raise ValueError(
+                f"LoRA trigger bucket {index} duplicates LoRA {name!r}"
+            )
+        bucket_names.add(name)
+        if not isinstance(triggers, tuple):
+            raise ValueError(
+                f"LoRA trigger bucket {index} triggers must be an immutable tuple"
+            )
+        seen_triggers: set[str] = set()
+        for trigger_index, trigger in enumerate(triggers, start=1):
+            _string(
+                trigger,
+                f"LoRA trigger bucket {index} trigger {trigger_index}",
+            )
+            if trigger != trigger.strip():
+                raise ValueError(
+                    f"LoRA trigger bucket {index} trigger {trigger_index} "
+                    "must be trimmed"
+                )
+            if len(trigger) > 32_768:
+                raise ValueError(
+                    f"LoRA trigger bucket {index} trigger {trigger_index} "
+                    "must be at most 32768 characters"
+                )
+            if trigger in seen_triggers:
+                raise ValueError(
+                    f"LoRA trigger bucket {index} contains duplicate triggers"
+                )
+            seen_triggers.add(trigger)
     for option, value in (
         ("batch-size", cfg.batch_size),
         ("steps", cfg.steps),
@@ -291,6 +342,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tiled redraw is not supported in identity edit mode"
         )
+    if cfg.run_color_match and not cfg.run_tiled_redraw:
+        raise ValueError("ColorMatch requires tiled redraw")
+    if cfg.run_blend and not cfg.run_seedvr2:
+        raise ValueError("blend requires SeedVR2")
     if not 0 <= cfg.seed <= (1 << 64) - 1:
         raise ValueError("seed must be an unsigned 64-bit integer")
     for index, (name, strength) in enumerate(cfg.resolve_loras(), start=1):
@@ -427,21 +482,48 @@ def _validate_edit_vision_weights(text_encoder: Path) -> None:
             raise ValueError(
                 "identity edit requires a Qwen3-VL checkpoint with vision weights"
             )
-        visual_state = {
-            key: checkpoint.get_tensor(key)
+        quantized = any(
+            key.endswith(".comfy_quant")
+            or checkpoint.get_slice(key).get_dtype().startswith("F8")
             for key in visual_keys
-        }
-
-    visual_checkpoint = parse_quantized_checkpoint(
-        visual_state,
-        label="Qwen vision tower",
-        allow_mixed=True,
-    )
-    if visual_checkpoint.kind != "compute":
+        )
+    if quantized:
         raise ValueError(
             "grounded editing currently requires compute-dtype Qwen "
             "vision weights"
         )
+
+
+def validate_identity_edit_models(cfg: WorkflowConfig) -> None:
+    """Validate the deployment resources required before queuing an edit."""
+    _required_model(
+        cfg,
+        "loras",
+        cfg.edit_lora_name,
+        "Identity Edit adapter",
+    )
+    text_encoder = _required_model(
+        cfg,
+        "text_encoders",
+        cfg.text_encoder_model_name,
+        "text encoder",
+    )
+    _validate_edit_vision_weights(text_encoder)
+
+
+def identity_edit_models_available(cfg: WorkflowConfig) -> bool:
+    """Return whether this deployment can execute Identity Edit jobs."""
+    try:
+        validate_identity_edit_models(cfg)
+    except (
+        FileNotFoundError,
+        PermissionError,
+        OSError,
+        SafetensorError,
+        ValueError,
+    ):
+        return False
+    return True
 
 
 def validate_models(cfg: WorkflowConfig) -> None:
@@ -489,12 +571,24 @@ def validate_models(cfg: WorkflowConfig) -> None:
                 "edit subject boost mask",
             )
         _validate_edit_vision_weights(text_encoder)
+    validate_enhancement_models(cfg)
+
+
+def validate_enhancement_models(cfg: WorkflowConfig) -> None:
+    """Ensure every resource referenced by enabled enhancement stages exists."""
     if cfg.run_tiled_redraw:
         _required_model(
-            cfg, "upscale_models", cfg.upscale_model_name, "tiled redraw upscale model"
+            cfg,
+            "upscale_models",
+            cfg.upscale_model_name,
+            "tiled redraw upscale model",
         )
     if cfg.run_seedvr2:
-        _required_seedvr2_model(cfg, cfg.seedvr2.dit_model, "SeedVR2 checkpoint")
+        _required_seedvr2_model(
+            cfg,
+            cfg.seedvr2.dit_model,
+            "SeedVR2 checkpoint",
+        )
         _required_seedvr2_model(cfg, cfg.seedvr2.vae_model, "SeedVR2 VAE")
         if not cfg.seedvr2.config_path().is_file():
             raise FileNotFoundError(
@@ -503,7 +597,7 @@ def validate_models(cfg: WorkflowConfig) -> None:
         from .seedvr2.runner import resolve_embeddings
 
         resolve_embeddings(cfg.seedvr2)
-    if cfg.run_blend and cfg.run_seedvr2:
+    if cfg.run_blend:
         _required_model(
             cfg,
             "upscale_models",

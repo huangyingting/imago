@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -14,10 +15,13 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections import deque
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import cached_property
 from hashlib import blake2b
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,7 +31,28 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .config import apply_generation_defaults
+from . import blend, color_match, sampling
+from .config import prune_recipe_generation_settings
+from .comparisons import (
+    ComparisonNotFoundError,
+    ComparisonStore,
+    InvalidComparisonRequest,
+    attach_job_ids,
+    comparison_options,
+    comparison_summary,
+    plan_comparison,
+    preview_comparison,
+)
+from .deployment import (
+    DEPLOYMENT_JOURNAL_ENV,
+    DEPLOYMENT_MARKER_ENV,
+    deployment_marker_phase as _deployment_marker_phase,
+    deployment_transaction_active,
+)
+from .output_paths import (
+    COMPARISON_OUTPUT_DIRECTORY,
+    comparison_run_id_from_subdir,
+)
 from .events import (
     Event,
     EventHub,
@@ -42,8 +67,13 @@ from .image_description import (
     ImageDescription,
     InvalidImageDescription,
 )
+from .identity_references import (
+    IdentityReferenceStore,
+    InvalidIdentityReference,
+)
 from .jobs import (
     InvalidJobRequest,
+    JobEnhancement,
     JobNotCancellableError,
     JobNotFoundError,
     JobParameters,
@@ -58,15 +88,21 @@ from .labels import (
     MAX_BATCH_SIZE,
     select_batch,
 )
-from .loaders import available_models
-from .metadata import read_generation_manifest
-from .resolution import aspect_ratio_presets
-from .templates import (
-    GenerationTemplateStore,
-    InvalidTemplateRequest,
-    TemplateNotFoundError,
-    normalize_settings,
+from .loaders import (
+    available_lora_collections,
+    available_models,
 )
+from .metadata import manifest_from_image, read_generation_manifest
+from .profiles import enhancement_preset_options, get_base_profile
+from .resolution import aspect_ratio_presets, resolve_dimensions
+from .recipes import (
+    Recipe,
+    RecipeStore,
+    InvalidRecipeRequest,
+    ProtectedRecipeError,
+    RecipeNotFoundError,
+)
+from .validation import identity_edit_models_available
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -88,6 +124,7 @@ LISTEN_BACKLOG = 128
 # tile is served from cache instead of paying for a decode of the original.
 WARM_THUMBNAIL_SIDES = (256, 512)
 THUMBNAIL_WARM_WORKERS = 2
+THUMBNAIL_ENCODE_WORKERS = 4
 # WebP effort. 4 encodes a 512px tile in roughly half the time of 6 and costs
 # about three percent more bytes, which is the better trade for a gallery that
 # renders dozens of tiles at once.
@@ -98,6 +135,7 @@ THUMBNAIL_WEBP_QUALITY = 85
 # always forces a fresh walk, so a newly rendered image is never hidden.
 RECONCILE_INTERVAL_SECONDS = 1.0
 MAX_IMAGE_SEARCH_LENGTH = 256
+MAX_CACHED_MANIFESTS = 128
 # Versioned original URLs may be reused briefly without a round trip.
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
@@ -109,7 +147,6 @@ MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 MAX_EVENT_STREAMS = 8
 EVENT_HEARTBEAT_SECONDS = 15.0
 EVENT_RETRY_MS = 3_000
-DEPLOYMENT_MARKER_ENV = "KREA2PIPE_DEPLOY_MARKER"
 
 
 def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
@@ -122,14 +159,74 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     mode is active and drops any manual copy, so offering it as a style
     adapter would only invite a selection the pipeline overrides.
     """
+    lora_collections = available_lora_collections(cfg.model_root)
+    presets = []
+    for option in enhancement_preset_options():
+        base_profile_name = option.get("base_profile")
+        public_option = {
+            key: value
+            for key, value in option.items()
+            if key != "base_profile"
+        }
+        if isinstance(base_profile_name, str):
+            base_profile = get_base_profile(base_profile_name)
+            base_sizes = []
+            for size in aspect_ratio_presets():
+                width, height = resolve_dimensions(
+                    str(size["ratio"]),
+                    float(base_profile.values["megapixels"]),
+                    int(base_profile.values["multiple-of"]),
+                )
+                base_sizes.append({**size, "width": width, "height": height})
+            public_option["sizes"] = base_sizes
+        settings = JobEnhancement.from_json(
+            {
+                "preset": option["id"],
+                "revision": option["revision"],
+            },
+            cfg,
+        )
+        presets.append({**public_option, "settings": settings.as_json()})
+    seedvr2_dir = Path(
+        cfg.seedvr2.model_dir or Path(cfg.model_root) / "SEEDVR2"
+    ).expanduser()
+    try:
+        seedvr2_models = sorted(
+            (
+                entry.name
+                for entry in seedvr2_dir.iterdir()
+                if entry.is_file()
+                and entry.suffix.lower()
+                in {".safetensors", ".sft", ".ckpt", ".pth"}
+                and not entry.name.startswith(".")
+                and "vae" not in entry.name.casefold()
+            ),
+            key=str.casefold,
+        )
+    except OSError:
+        seedvr2_models = []
     return {
         "sizes": aspect_ratio_presets(),
         "models": available_models("diffusion_models", cfg.model_root),
-        "loras": [
-            name
-            for name in available_models("loras", cfg.model_root)
-            if name != cfg.edit_lora_name
-        ],
+        "lora_collections": lora_collections,
+        "identity_edit": {
+            "available": identity_edit_models_available(cfg),
+            "sizes": aspect_ratio_presets(long_side=1_408),
+            "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
+        },
+        "enhancement": {
+            "presets": presets,
+            "upscale_models": available_models(
+                "upscale_models",
+                cfg.model_root,
+            ),
+            "seedvr2_models": seedvr2_models,
+            "samplers": sorted(sampling.SAMPLERS),
+            "schedulers": sorted(sampling.SCHEDULERS),
+            "color_match_methods": list(color_match.METHODS),
+            "color_corrections": ["none", "wavelet", "adain", "lab"],
+            "blend_modes": list(blend.MODES),
+        },
     }
 
 UI_ROOT = Path(__file__).with_name("web").resolve()
@@ -163,28 +260,67 @@ class InvalidGenerationDataError(ValueError):
     """Raised when embedded krea2pipe metadata is invalid or unsupported."""
 
 
-def _deployment_active(marker: Path | None) -> bool:
-    if marker is None:
-        return False
-    try:
-        raw_pid = marker.read_text(encoding="ascii").strip()
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    try:
-        pid = int(raw_pid)
-    except ValueError:
-        return True
-    if pid <= 0:
-        return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+class _ThumbnailBudget:
+    """Share decode capacity across HTTP, label, and background workers."""
+
+    def __init__(self, workers: int = THUMBNAIL_ENCODE_WORKERS):
+        self._condition = threading.Condition()
+        self._workers = workers
+        self._active = 0
+        self._waiting = [0, 0, 0]
+        self._priorities: dict[str, int] = {}
+        self._queued: dict[object, int] = {}
+
+    def promote(self, key: str, priority: int) -> None:
+        with self._condition:
+            self._priorities[key] = min(
+                priority, self._priorities.get(key, priority),
+            )
+            previous = self._queued.get(key)
+            if previous is not None and priority < previous:
+                self._waiting[previous] -= 1
+                self._waiting[priority] += 1
+                self._queued[key] = priority
+                self._condition.notify_all()
+
+    def forget(self, key: str) -> None:
+        with self._condition:
+            self._priorities.pop(key, None)
+
+    @contextmanager
+    def acquire(self, priority: int, key: str | None = None):
+        ticket = key if key is not None else object()
+        with self._condition:
+            priority = self._priorities.get(key, priority)
+            self._queued[ticket] = priority
+            self._waiting[priority] += 1
+            self._condition.notify_all()
+            try:
+                while (
+                    self._active >= self._workers
+                    or any(self._waiting[:self._queued[ticket]])
+                ):
+                    self._condition.wait()
+                self._active += 1
+            finally:
+                self._waiting[self._queued.pop(ticket)] -= 1
+                self._condition.notify_all()
+        try:
+            yield
+        finally:
+            with self._condition:
+                self._active -= 1
+                self._condition.notify_all()
+
+
+def _deployment_active(
+    marker: Path | None,
+    journal: Path | None = None,
+) -> bool:
+    return (
+        _deployment_marker_phase(marker) is not None
+        or deployment_transaction_active(journal)
+    )
 
 
 @dataclass(frozen=True)
@@ -202,7 +338,7 @@ class ImageRecord:
     mtime_ns: int
     ctime_ns: int
 
-    @property
+    @cached_property
     def revision(self) -> str:
         """Short token that changes whenever the file on disk changes."""
         identity = (
@@ -271,15 +407,26 @@ class ImageCatalog:
         )
         self._records: dict[str, ImageRecord] = {}
         self._lock = threading.RLock()
+        self._reconcile_lock = threading.Lock()
+        self._generation = 0
+        self._mutations: dict[str, int] = {}
+        self._invalidations = 0
+        self._ordered_records: tuple[ImageRecord, ...] | None = None
+        self._ordered_positions: dict[str, int] = {}
+        self._gallery_records: tuple[ImageRecord, ...] | None = None
+        self._gallery_positions: dict[str, int] = {}
+        self._manifest_cache: OrderedDict[
+            str, tuple[str, dict[str, Any] | None, str | None]
+        ] = OrderedDict()
         # Encoding must not run under the catalog lock, so each thumbnail gets
         # its own gate: concurrent requests for different images proceed in
         # parallel while requests for the same one wait instead of duplicating
         # the work.
         self._thumbnail_gates: dict[str, tuple[threading.Lock, list[int]]] = {}
         self._gate_lock = threading.Lock()
-        # Search metadata is indexed lazily by image revision. A normal
-        # Gallery load stays filesystem-only; the first search pays the small
-        # metadata-read cost and subsequent searches reuse normalized text.
+        self._thumbnail_budget = _ThumbnailBudget()
+        # New/replaced records extract metadata from the header already opened
+        # for dimensions. Searches then operate on revision-keyed documents.
         self._search_documents: dict[str, tuple[str, str]] = {}
         self._search_index_lock = threading.Lock()
         self._reconciled_at = 0.0
@@ -289,11 +436,15 @@ class ImageCatalog:
         # daemon threads that exit once the queue drains, so no catalog leaves
         # a pool behind for the life of the process.
         self._warm_queue: deque[str] = deque()
+        self._backfill_queue: Iterable[str] = iter(())
+        self._backfill_pending = False
         self._warming: set[str] = set()
         self._warm_workers = 0
         self._warm_lock = threading.Lock()
 
-    def warm_thumbnails(self, image_ids: Iterable[str]) -> None:
+    def warm_thumbnails(
+        self, image_ids: Iterable[str], *, backfill: bool = False,
+    ) -> None:
         """Queue background encoding for images that have no cached tiles.
 
         Generating a tile on first request costs about 90 ms, which a gallery
@@ -301,14 +452,21 @@ class ImageCatalog:
         published moves that cost off the read path entirely.
         """
         with self._warm_lock:
-            for image_id in dict.fromkeys(image_ids):
-                if image_id in self._warming:
-                    continue
-                self._warming.add(image_id)
-                self._warm_queue.append(image_id)
+            if backfill:
+                # Only active backfill items enter the work queue. Published
+                # outputs can jump ahead of the rest of this lazy iterator.
+                self._backfill_queue = iter(image_ids)
+                self._backfill_pending = True
+            else:
+                for image_id in dict.fromkeys(image_ids):
+                    if image_id in self._warming:
+                        continue
+                    self._warming.add(image_id)
+                    self._warm_queue.append(image_id)
             starting = min(
                 THUMBNAIL_WARM_WORKERS - self._warm_workers,
-                len(self._warm_queue),
+                THUMBNAIL_WARM_WORKERS
+                if self._backfill_pending else len(self._warm_queue),
             )
             self._warm_workers += max(0, starting)
         for _ in range(max(0, starting)):
@@ -321,15 +479,24 @@ class ImageCatalog:
     def _warm_loop(self) -> None:
         while True:
             with self._warm_lock:
-                if not self._warm_queue:
-                    self._warm_workers -= 1
-                    return
-                image_id = self._warm_queue.popleft()
+                priority = 1
+                if self._warm_queue:
+                    image_id = self._warm_queue.popleft()
+                else:
+                    priority = 2
+                    image_id = next(self._backfill_queue, None)
+                    if image_id is None:
+                        self._backfill_pending = False
+                        self._warm_workers -= 1
+                        return
+                    if image_id in self._warming:
+                        continue
+                    self._warming.add(image_id)
             try:
                 # Largest first: the smaller sides then downscale the tile this
                 # produced instead of decoding the original again.
                 for side in sorted(WARM_THUMBNAIL_SIDES, reverse=True):
-                    self.thumbnail(image_id, side)
+                    self.thumbnail(image_id, side, _priority=priority)
             except (ImageNotFoundError, InvalidImageRequest, OSError) as exc:
                 logger.debug(
                     "thumbnail warm skipped for %s: %s", image_id, exc
@@ -352,8 +519,7 @@ class ImageCatalog:
         except OSError:
             logger.debug("thumbnail backfill skipped: catalog walk failed")
             return 0
-        with self._lock:
-            records = list(self._records.values())
+        records = self._gallery_snapshot()
         largest = max(WARM_THUMBNAIL_SIDES)
         pending = [
             record.image_id
@@ -362,7 +528,7 @@ class ImageCatalog:
         ]
         if pending:
             logger.info("warming %d missing thumbnail sets", len(pending))
-            self.warm_thumbnails(pending)
+            self.warm_thumbnails(pending, backfill=True)
         return len(pending)
 
     def wait_for_thumbnail_warm(self, timeout: float = 30.0) -> bool:
@@ -370,11 +536,11 @@ class ImageCatalog:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             with self._warm_lock:
-                if not self._warming:
+                if not self._warming and not self._backfill_pending:
                     return True
             time.sleep(0.01)
         with self._warm_lock:
-            return not self._warming
+            return not self._warming and not self._backfill_pending
 
     def close(self) -> None:
         """Drop queued warming; running workers finish their current tile."""
@@ -382,6 +548,8 @@ class ImageCatalog:
             for image_id in self._warm_queue:
                 self._warming.discard(image_id)
             self._warm_queue.clear()
+            self._backfill_queue = iter(())
+            self._backfill_pending = False
 
     @staticmethod
     def _image_id(relative_path: str, origin: str = "source") -> str:
@@ -409,7 +577,15 @@ class ImageCatalog:
         root: Path,
         file: Path,
         previous: ImageRecord | None,
+        scanned_stat: os.stat_result | None = None,
     ) -> ImageRecord | None:
+        if (
+            scanned_stat is not None
+            and previous is not None
+            and previous.path == file
+            and self._same_stat(previous, scanned_stat)
+        ):
+            return previous
         safe = self._safe_file(file, root)
         if safe is None:
             return None
@@ -428,17 +604,23 @@ class ImageCatalog:
             previous is not None
             and previous.origin == origin
             and previous.relative_path == relative_path
-            and previous.device == stat.st_dev
-            and previous.inode == stat.st_ino
-            and previous.size == stat.st_size
-            and previous.mtime_ns == stat.st_mtime_ns
-            and previous.ctime_ns == stat.st_ctime_ns
+            and self._same_stat(previous, stat)
         ):
             return previous
         try:
             with Image.open(safe) as image:
                 width, height = image.size
                 image_format = image.format
+                try:
+                    manifest = manifest_from_image(image)
+                    metadata_error = None
+                except (OSError, ValueError) as exc:
+                    manifest = None
+                    metadata_error = str(exc)
+                    logger.warning(
+                        "could not index image metadata for %s: %s",
+                        safe, exc,
+                    )
         except (OSError, UnidentifiedImageError):
             return None
         if (
@@ -447,7 +629,7 @@ class ImageCatalog:
             or height < 1
         ):
             return None
-        return ImageRecord(
+        record = ImageRecord(
             image_id=self._image_id(relative_path, origin),
             origin=origin,
             relative_path=relative_path,
@@ -461,6 +643,121 @@ class ImageCatalog:
             mtime_ns=stat.st_mtime_ns,
             ctime_ns=stat.st_ctime_ns,
         )
+        try:
+            if not self._same_stat(record, safe.stat()):
+                return None
+        except OSError:
+            return None
+        with self._lock:
+            current = self._records.get(record.image_id)
+            if current is previous:
+                self._cache_manifest(record, manifest, metadata_error)
+        return record
+
+    @staticmethod
+    def _same_stat(record: ImageRecord, stat: os.stat_result) -> bool:
+        return (
+            record.device == stat.st_dev
+            and record.inode == stat.st_ino
+            and record.size == stat.st_size
+            and record.mtime_ns == stat.st_mtime_ns
+            and record.ctime_ns == stat.st_ctime_ns
+        )
+
+    def _image_files(self, root: Path):
+        pending = [root]
+        while pending:
+            directory = pending.pop()
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        if entry.name.startswith("."):
+                            continue
+                        file = directory / entry.name
+                        if file == self.thumbnail_root:
+                            continue
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                pending.append(file)
+                            elif (
+                                file.suffix.lower() in IMAGE_SUFFIXES
+                                and entry.is_file(follow_symlinks=False)
+                            ):
+                                yield file, entry.stat(follow_symlinks=False)
+                        except (FileNotFoundError, NotADirectoryError):
+                            continue
+                        except PermissionError as exc:
+                            logger.warning(
+                                "catalog skipped inaccessible entry %s: %s",
+                                file, exc,
+                            )
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except PermissionError as exc:
+                logger.warning(
+                    "catalog skipped inaccessible directory %s: %s",
+                    directory, exc,
+                )
+
+    def _changed_locked(self, image_id: str | None = None) -> None:
+        self._generation += 1
+        if image_id is not None:
+            self._mutations[image_id] = self._generation
+        self._ordered_records = None
+        self._ordered_positions = {}
+        self._gallery_records = None
+        self._gallery_positions = {}
+
+    def _ordered_snapshot(self) -> tuple[ImageRecord, ...]:
+        with self._lock:
+            if self._ordered_records is not None:
+                return self._ordered_records
+            generation = self._generation
+            records = tuple(self._records.values())
+        ordered = tuple(sorted(
+            records,
+            key=lambda item: (item.mtime_ns, item.origin, item.relative_path),
+            reverse=True,
+        ))
+        positions = {record.image_id: index for index, record in enumerate(ordered)}
+        gallery = tuple(
+            record for record in ordered if self._visible_in_gallery(record)
+        )
+        gallery_positions = {
+            record.image_id: index for index, record in enumerate(gallery)
+        }
+        with self._lock:
+            if generation == self._generation:
+                self._ordered_records = ordered
+                self._ordered_positions = positions
+                self._gallery_records = gallery
+                self._gallery_positions = gallery_positions
+        return ordered
+
+    def _gallery_snapshot(self) -> tuple[ImageRecord, ...]:
+        with self._lock:
+            cached = self._gallery_records
+        if cached is not None:
+            return cached
+        ordered = self._ordered_snapshot()
+        with self._lock:
+            cached = self._gallery_records
+        if cached is not None:
+            return cached
+        return tuple(
+            record for record in ordered if self._visible_in_gallery(record)
+        )
+
+    @staticmethod
+    def _visible_in_gallery(record: ImageRecord) -> bool:
+        return not (
+            record.origin == "job"
+            and comparison_run_id_from_subdir(record.relative_path) is not None
+        )
+
+    def _fresh_locked(self, max_age: float) -> bool:
+        updated = max(self._reconciled_at, self._direct_update_at)
+        return max_age > 0 and updated > 0 and time.monotonic() - updated < max_age
 
     def reconcile(self, *, max_age: float = 0.0) -> None:
         """Refresh the catalog and discard files removed outside the API.
@@ -469,60 +766,29 @@ class ImageCatalog:
         zero always walks the filesystem.
         """
         with self._lock:
-            now = time.monotonic()
-            if (
-                max_age > 0.0
-                and (
-                    (
-                        self._reconciled_at > 0.0
-                        and now - self._reconciled_at < max_age
-                    )
-                    or (
-                        self._direct_update_at > 0.0
-                        and now - self._direct_update_at < max_age
-                    )
-                )
-            ):
+            if self._fresh_locked(max_age):
                 return
+        with self._reconcile_lock:
+            with self._lock:
+                if self._fresh_locked(max_age):
+                    return
+                before = dict(self._records)
+                generation = self._generation
+                invalidations = self._invalidations
             discovered: dict[str, ImageRecord] = {}
-            roots = tuple(self.output_roots.items())
-            for origin, root in roots:
-                if not root.is_dir():
-                    continue
-                for file in root.rglob("*"):
-                    if file.suffix.lower() not in IMAGE_SUFFIXES:
-                        continue
-                    if file.is_relative_to(self.thumbnail_root):
-                        continue
-                    if any(
-                        other_root != root
-                        and len(other_root.parts) > len(root.parts)
-                        and file.is_relative_to(other_root)
-                        for _other_origin, other_root in roots
-                    ):
-                        continue
+            for origin, root in self.output_roots.items():
+                for file, stat in self._image_files(root):
                     relative_hint = file.relative_to(root).as_posix()
                     image_id = self._image_id(relative_hint, origin)
                     record = self._record(
                         origin,
                         root,
                         file,
-                        self._records.get(image_id),
+                        before.get(image_id),
+                        stat,
                     )
                     if record is None:
                         continue
-                    previous = self._records.get(record.image_id)
-                    if (
-                        previous is not None
-                        and (
-                            previous.device != record.device
-                            or previous.inode != record.inode
-                            or previous.mtime_ns != record.mtime_ns
-                            or previous.ctime_ns != record.ctime_ns
-                            or previous.size != record.size
-                        )
-                    ):
-                        self._remove_thumbnails(record.image_id)
                     existing = discovered.get(record.image_id)
                     if (
                         existing is not None
@@ -538,17 +804,48 @@ class ImageCatalog:
                         )
                         continue
                     discovered[record.image_id] = record
-            removed = set(self._records) - set(discovered)
-            self._records = discovered
-            self._reconciled_at = time.monotonic()
-            self._direct_update_at = 0.0
-            for image_id in removed:
-                self._search_documents.pop(image_id, None)
-                self._remove_thumbnails(image_id)
+            with self._lock:
+                tombstones: set[str] = set()
+                if generation != self._generation:
+                    # API writes win over a scan that started before them,
+                    # including tombstones represented by a removed record.
+                    for image_id, changed in self._mutations.items():
+                        if changed <= generation:
+                            continue
+                        current = self._records.get(image_id)
+                        if current is None:
+                            discovered.pop(image_id, None)
+                            tombstones.add(image_id)
+                        else:
+                            discovered[image_id] = current
+                obsolete = {
+                    image_id
+                    for image_id, record in self._records.items()
+                    if record is not discovered.get(image_id)
+                } | tombstones
+                if self._records != discovered:
+                    self._records = discovered
+                    self._changed_locked()
+                self._reconciled_at = (
+                    time.monotonic()
+                    if invalidations == self._invalidations else 0.0
+                )
+                self._mutations.clear()
+                for image_id in obsolete:
+                    current = discovered.get(image_id)
+                    for cache in (self._search_documents, self._manifest_cache):
+                        cached = cache.get(image_id)
+                        if cached is not None and (
+                            current is None or cached[0] != current.revision
+                        ):
+                            cache.pop(image_id, None)
+            self._remove_thumbnails_many(obsolete)
 
     def invalidate(self) -> None:
         """Force the next listing to walk the filesystem again."""
         with self._lock:
+            self._invalidations += 1
+            self._generation += 1
             self._reconciled_at = 0.0
             self._direct_update_at = 0.0
 
@@ -561,6 +858,7 @@ class ImageCatalog:
         filesystem changes.
         """
         published: list[str] = []
+        obsolete: set[str] = set()
         with self._lock:
             had_snapshot = self._reconciled_at > 0.0
             complete = True
@@ -599,17 +897,23 @@ class ImageCatalog:
                     previous is not None
                     and previous.revision != record.revision
                 ):
-                    self._search_documents.pop(record.image_id, None)
-                    self._remove_thumbnails(record.image_id)
+                    obsolete.add(record.image_id)
+                if previous is not record:
+                    self._changed_locked(record.image_id)
                 self._records[record.image_id] = record
-                published.append(record.image_id)
+                if self._visible_in_gallery(record):
+                    published.append(record.image_id)
             if complete and had_snapshot:
                 self._direct_update_at = time.monotonic()
             elif not complete:
+                self._invalidations += 1
+                self._generation += 1
                 self._reconciled_at = 0.0
                 self._direct_update_at = 0.0
         # Encoding must never hold the catalog lock.
-        self.warm_thumbnails(published)
+        self._remove_thumbnails_many(obsolete)
+        if published:
+            self.warm_thumbnails(published)
         return complete
 
     def list(
@@ -658,12 +962,9 @@ class ImageCatalog:
                         fields.append(name)
         return fields
 
-    def _search_document(self, record: ImageRecord) -> str:
-        with self._lock:
-            cached = self._search_documents.get(record.image_id)
-            if cached is not None and cached[0] == record.revision:
-                return cached[1]
-
+    def _document_for_record(
+        self, record: ImageRecord, manifest: dict[str, Any] | None,
+    ) -> str:
         fields = [
             record.relative_path,
             record.image_format,
@@ -671,40 +972,41 @@ class ImageCatalog:
             "studio" if record.origin == "job" else "source",
             f"{record.width}x{record.height}",
         ]
-        cacheable = True
-        try:
-            manifest = read_generation_manifest(record.path)
-        except OSError:
-            manifest = None
-            cacheable = False
-            logger.warning(
-                "could not read image metadata while searching: %s",
-                record.path,
-                exc_info=True,
-            )
-        except ValueError:
-            manifest = None
-            logger.warning(
-                "invalid image metadata ignored while searching: %s",
-                record.path,
-                exc_info=True,
-            )
         if manifest is not None:
             fields.extend(self._metadata_search_fields(manifest))
-        document = "\n".join(fields).casefold()
+        return "\n".join(fields).casefold()
 
-        if cacheable:
+    def _cache_manifest(
+        self,
+        record: ImageRecord,
+        manifest: dict[str, Any] | None,
+        error: str | None = None,
+    ) -> None:
+        self._manifest_cache[record.image_id] = (
+            record.revision, manifest, error,
+        )
+        self._manifest_cache.move_to_end(record.image_id)
+        while len(self._manifest_cache) > MAX_CACHED_MANIFESTS:
+            self._manifest_cache.popitem(last=False)
+        self._search_documents[record.image_id] = (
+            record.revision, self._document_for_record(record, manifest),
+        )
+
+    def _search_document(self, record: ImageRecord) -> str:
+        with self._lock:
+            cached = self._search_documents.get(record.image_id)
+            if cached is not None and cached[0] == record.revision:
+                return cached[1]
+        with self._search_index_lock:
             with self._lock:
-                current = self._records.get(record.image_id)
-                if (
-                    current is not None
-                    and current.revision == record.revision
-                ):
-                    self._search_documents[record.image_id] = (
-                        record.revision,
-                        document,
-                    )
-        return document
+                cached = self._search_documents.get(record.image_id)
+                if cached is not None and cached[0] == record.revision:
+                    return cached[1]
+            try:
+                manifest = self._manifest_for_record(record)
+            except (OSError, ValueError):
+                manifest = None
+            return self._document_for_record(record, manifest)
 
     def search(
         self,
@@ -731,16 +1033,9 @@ class ImageCatalog:
         terms = tuple(normalized_query.casefold().split())
 
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-        with self._lock:
-            records = sorted(
-                self._records.values(),
-                key=lambda item: (
-                    item.mtime_ns,
-                    item.origin,
-                    item.relative_path,
-                ),
-                reverse=True,
-            )
+        records: tuple[ImageRecord, ...] | list[ImageRecord] = (
+            self._gallery_snapshot()
+        )
         if normalized_origin is not None:
             records = [
                 record
@@ -754,30 +1049,33 @@ class ImageCatalog:
                 record for record in records if record.image_id in favorites
             ]
         if terms:
-            # Aborted/replaced browser searches may overlap. Only one request
-            # populates missing documents; followers then reuse the cache
-            # instead of reopening the whole image library.
-            with self._search_index_lock:
-                matches: list[ImageRecord] = []
-                for record in records:
-                    document = self._search_document(record)
-                    if all(term in document for term in terms):
-                        matches.append(record)
-                records = matches
+            matches = []
+            for record in records:
+                document = self._search_document(record)
+                if all(term in document for term in terms):
+                    matches.append(record)
+            records = matches
 
         start = 0
         if cursor is not None:
             if not IMAGE_ID_PATTERN.fullmatch(cursor):
                 raise InvalidImageRequest("cursor is invalid")
             try:
-                start = next(
-                    index + 1
-                    for index, item in enumerate(records)
-                    if item.image_id == cursor
+                with self._lock:
+                    position = (
+                        self._gallery_positions.get(cursor)
+                        if records is self._gallery_records else None
+                    )
+                start = (
+                    position + 1 if position is not None else next(
+                        index + 1
+                        for index, item in enumerate(records)
+                        if item.image_id == cursor
+                    )
                 )
             except StopIteration as exc:
                 raise InvalidImageRequest("cursor no longer exists") from exc
-        page = records[start : start + limit]
+        page = list(records[start : start + limit])
         next_cursor = (
             page[-1].image_id
             if page and start + len(page) < len(records)
@@ -786,24 +1084,15 @@ class ImageCatalog:
         return page, next_cursor, len(records)
 
     def snapshot(self) -> list[ImageRecord]:
-        """Every known record, newest first.
+        """Every Gallery-visible record, newest first.
 
         Labelling samples across the whole corpus, which the paginated
         ``list`` cannot express without walking every page.
         """
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-        with self._lock:
-            return sorted(
-                self._records.values(),
-                key=lambda item: (
-                    item.mtime_ns,
-                    item.origin,
-                    item.relative_path,
-                ),
-                reverse=True,
-            )
+        return list(self._gallery_snapshot())
 
-    def get(self, image_id: str) -> ImageRecord:
+    def get(self, image_id: str, *, _reconcile: bool = True) -> ImageRecord:
         if not IMAGE_ID_PATTERN.fullmatch(image_id):
             raise ImageNotFoundError(image_id)
         reconciled = False
@@ -811,7 +1100,7 @@ class ImageCatalog:
             with self._lock:
                 record = self._records.get(image_id)
             if record is None:
-                if reconciled:
+                if reconciled or not _reconcile:
                     raise ImageNotFoundError(image_id)
                 self.reconcile()
                 reconciled = True
@@ -834,10 +1123,33 @@ class ImageCatalog:
                         and stat.st_ctime_ns == record.ctime_ns
                     ):
                         return record
-            if reconciled:
+            if reconciled or not _reconcile:
                 raise ImageNotFoundError(image_id)
             self.reconcile()
             reconciled = True
+
+    def get_many(
+        self, image_ids: Iterable[str],
+    ) -> tuple[list[ImageRecord], list[str]]:
+        """Resolve a selection with at most one safety scan for stale IDs."""
+        ids = list(dict.fromkeys(image_ids))
+        found: dict[str, ImageRecord] = {}
+        missing: list[str] = []
+        for image_id in ids:
+            try:
+                found[image_id] = self.get(image_id, _reconcile=False)
+            except ImageNotFoundError:
+                missing.append(image_id)
+        if missing:
+            self.reconcile()
+            found.clear()
+            missing.clear()
+            for image_id in ids:
+                try:
+                    found[image_id] = self.get(image_id, _reconcile=False)
+                except ImageNotFoundError:
+                    missing.append(image_id)
+        return [found[image_id] for image_id in ids if image_id in found], missing
 
     def resolve_output_path(self, output_path: str) -> ImageRecord:
         """Resolve an absolute workflow result path to its catalog record."""
@@ -868,16 +1180,43 @@ class ImageCatalog:
             return self.get(self._image_id(relative, origin))
         raise ImageNotFoundError(f"image output not found: {output_path}")
 
-    def generation_data(self, image_id: str) -> dict[str, Any]:
+    def generation_data(
+        self, image_id: str, *, expected_revision: str | None = None,
+    ) -> dict[str, Any]:
         # Reading the manifest touches the disk, so it happens outside the
         # catalog lock; `get` already validated that the file is unchanged.
         record = self.get(image_id)
+        if expected_revision is not None and record.revision != expected_revision:
+            raise ImageNotFoundError("image revision no longer exists")
         try:
-            manifest = read_generation_manifest(record.path)
+            manifest = self._manifest_for_record(record)
         except ValueError as exc:
             raise InvalidGenerationDataError(str(exc)) from exc
         if manifest is None:
             raise GenerationDataNotFoundError(image_id)
+        return deepcopy(manifest)
+
+    def _manifest_for_record(self, record: ImageRecord) -> dict[str, Any] | None:
+        with self._lock:
+            cached = self._manifest_cache.get(record.image_id)
+            if cached is not None and cached[0] == record.revision:
+                self._manifest_cache.move_to_end(record.image_id)
+                if cached[2] is not None:
+                    raise ValueError(cached[2])
+                return cached[1]
+        error = None
+        try:
+            manifest = read_generation_manifest(record.path)
+        except ValueError as exc:
+            manifest = None
+            error = str(exc)
+        if not self._same_stat(record, record.path.stat()):
+            raise ImageNotFoundError("image revision changed while reading metadata")
+        with self._lock:
+            if self._records.get(record.image_id) is record:
+                self._cache_manifest(record, manifest, error)
+        if error is not None:
+            raise ValueError(error)
         return manifest
 
     def thumbnail(
@@ -886,12 +1225,13 @@ class ImageCatalog:
         max_side: int,
         *,
         expected_revision: str | None = None,
+        _priority: int = 0,
     ) -> Path:
         if not 1 <= max_side <= MAX_THUMBNAIL_SIDE:
             raise InvalidImageRequest(
                 f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
             )
-        record = self.get(image_id)
+        record = self.get(image_id, _reconcile=_priority == 0)
         if (
             expected_revision is not None
             and record.revision != expected_revision
@@ -903,7 +1243,7 @@ class ImageCatalog:
         if target.is_file() and not target.is_symlink():
             return target
 
-        gate = self._acquire_thumbnail_gate(target.name)
+        gate = self._acquire_thumbnail_gate(target.name, _priority)
         try:
             with gate:
                 # A racing request may have finished while this one waited.
@@ -911,9 +1251,10 @@ class ImageCatalog:
                     return target
                 self.thumbnail_root.mkdir(parents=True, exist_ok=True)
                 source = self._cached_source(record, max_side) or record.path
-                self._encode_thumbnail(source, target, max_side)
+                with self._thumbnail_budget.acquire(_priority, target.name):
+                    self._encode_thumbnail(source, target, max_side)
                 try:
-                    current = self.get(image_id)
+                    current = self.get(image_id, _reconcile=_priority == 0)
                 except ImageNotFoundError:
                     target.unlink(missing_ok=True)
                     raise
@@ -923,7 +1264,7 @@ class ImageCatalog:
                         raise ImageNotFoundError(
                             f"image revision no longer exists: {image_id}"
                         )
-                    return self.thumbnail(image_id, max_side)
+                    return self.thumbnail(image_id, max_side, _priority=_priority)
         finally:
             self._release_thumbnail_gate(target.name)
         return target
@@ -952,13 +1293,16 @@ class ImageCatalog:
                 return candidate
         return None
 
-    def _acquire_thumbnail_gate(self, name: str) -> threading.Lock:
+    def _acquire_thumbnail_gate(
+        self, name: str, priority: int = 0,
+    ) -> threading.Lock:
         with self._gate_lock:
             entry = self._thumbnail_gates.get(name)
             if entry is None:
                 entry = (threading.Lock(), [0])
                 self._thumbnail_gates[name] = entry
             entry[1][0] += 1
+            self._thumbnail_budget.promote(name, priority)
             return entry[0]
 
     def _release_thumbnail_gate(self, name: str) -> None:
@@ -971,6 +1315,7 @@ class ImageCatalog:
             # queued request wait on a lock nobody else can see.
             if entry[1][0] <= 0:
                 self._thumbnail_gates.pop(name, None)
+                self._thumbnail_budget.forget(name)
 
     def _encode_thumbnail(
         self,
@@ -1012,18 +1357,27 @@ class ImageCatalog:
                     pass
                 raise
 
-    def delete(self, image_id: str) -> ImageRecord:
-        with self._lock:
-            record = self.get(image_id)
-            self._reconciled_at = 0.0
-            try:
-                record.path.unlink()
-            except FileNotFoundError as exc:
-                raise ImageNotFoundError(image_id) from exc
-            self._records.pop(image_id, None)
-            self._search_documents.pop(image_id, None)
+    def delete(
+        self, image_id: str, *, _reconcile: bool = True, _cleanup: bool = True,
+    ) -> ImageRecord:
+        while True:
+            record = self.get(image_id, _reconcile=_reconcile)
+            with self._lock:
+                if self._records.get(image_id) is not record:
+                    continue
+                try:
+                    record.path.unlink()
+                except FileNotFoundError as exc:
+                    raise ImageNotFoundError(image_id) from exc
+                self._records.pop(image_id, None)
+                self._search_documents.pop(image_id, None)
+                self._manifest_cache.pop(image_id, None)
+                self._changed_locked(image_id)
+                self._direct_update_at = time.monotonic()
+                break
+        if _cleanup:
             self._remove_thumbnails(image_id)
-            return record
+        return record
 
     def delete_many(
         self,
@@ -1035,11 +1389,14 @@ class ImageCatalog:
         every ID is reported back as deleted, already missing, or failed.
         """
         deleted: list[str] = []
-        missing: list[str] = []
+        records, missing = self.get_many(image_ids)
         failed: list[str] = []
-        for image_id in image_ids:
+        for record in records:
+            image_id = record.image_id
             try:
-                record = self.delete(image_id)
+                record = self.delete(
+                    image_id, _reconcile=False, _cleanup=False,
+                )
             except ImageNotFoundError:
                 missing.append(image_id)
             except OSError:
@@ -1047,16 +1404,38 @@ class ImageCatalog:
                 failed.append(image_id)
             else:
                 deleted.append(record.image_id)
+        self._remove_thumbnails_many(deleted)
         return deleted, missing, failed
 
     def _remove_thumbnails(self, image_id: str) -> None:
-        if not self.thumbnail_root.is_dir():
+        self._remove_thumbnails_many((image_id,))
+
+    def _remove_thumbnails_many(self, image_ids: Iterable[str]) -> None:
+        wanted = set(image_ids)
+        if not wanted:
             return
-        for thumbnail in self.thumbnail_root.glob(f"{image_id}-*.webp"):
-            try:
-                thumbnail.unlink()
-            except FileNotFoundError:
-                pass
+        try:
+            entries = os.scandir(self.thumbnail_root)
+        except FileNotFoundError:
+            return
+        with entries:
+            for entry in entries:
+                image_id, separator, revision = entry.name.partition("-")
+                if (
+                    not separator or image_id not in wanted
+                    or not entry.name.endswith(".webp")
+                ):
+                    continue
+                with self._lock:
+                    current = self._records.get(image_id)
+                    if current is not None and revision.startswith(
+                        current.revision + "-"
+                    ):
+                        continue
+                try:
+                    Path(entry.path).unlink()
+                except FileNotFoundError:
+                    pass
 
 
 class ArchiveTooLargeError(ValueError):
@@ -1074,21 +1453,14 @@ def _build_image_archive(
     compressed, so members are stored rather than deflated. Returns the
     archive path, the number of packed images, and the IDs that were skipped.
     """
-    records: list[ImageRecord] = []
-    skipped: list[str] = []
+    records, skipped = catalog.get_many(image_ids)
     total = 0
-    for image_id in image_ids:
-        try:
-            record = catalog.get(image_id)
-        except ImageNotFoundError:
-            skipped.append(image_id)
-            continue
+    for record in records:
         total += record.size
         if total > MAX_ARCHIVE_BYTES:
             raise ArchiveTooLargeError(
                 f"the selected images exceed {MAX_ARCHIVE_BYTES} bytes"
             )
-        records.append(record)
     if not records:
         raise ImageNotFoundError("none of the requested images are available")
 
@@ -1168,6 +1540,7 @@ class RuntimeStatus:
 
     def __init__(self, mode: str):
         self._lock = threading.Lock()
+        self._instance_id = secrets.token_hex(12)
         self._started_at = time.time()
         self._mode = mode
         self._ready = False
@@ -1278,6 +1651,7 @@ class RuntimeStatus:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
+                "instance_id": self._instance_id,
                 "mode": self._mode,
                 "state": self._state,
                 "ready": self._ready,
@@ -1319,9 +1693,11 @@ class HttpApiServer:
         favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
         backfill_thumbnails: bool = True,
-        templates: GenerationTemplateStore | None = None,
+        recipes: RecipeStore | None = None,
         config_path: str | os.PathLike | None = None,
         config_valid: dict[str, str] | None = None,
+        identity_references: IdentityReferenceStore | None = None,
+        comparison_store: ComparisonStore | None = None,
     ):
         self.backfill_thumbnails = backfill_thumbnails
         self.host = host
@@ -1338,8 +1714,40 @@ class HttpApiServer:
         self.image_describer = image_describer
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
-        self.templates = templates or GenerationTemplateStore(
-            catalog.thumbnail_root.parent
+        self.identity_references = (
+            identity_references
+            if identity_references is not None
+            else (
+                IdentityReferenceStore(
+                    catalog.thumbnail_root.parent,
+                    submitted_jobs.active_identity_reference_ids,
+                )
+                if submitted_jobs is not None and job_config is not None
+                else None
+            )
+        )
+        self.recipes = recipes or RecipeStore(
+            catalog.thumbnail_root.parent,
+            default_recipe_id=(
+                job_config.default_recipe_id
+                if job_config is not None
+                else "default"
+            ),
+            initial_config=job_config,
+        )
+        if (
+            comparison_store is not None
+            and submitted_jobs is not None
+            and comparison_store.path != submitted_jobs.path.resolve()
+        ):
+            raise ValueError(
+                "comparison store and submitted jobs must share a database"
+            )
+        self.comparisons = comparison_store or ComparisonStore(
+            catalog.thumbnail_root.parent,
+            database_path=(
+                submitted_jobs.path if submitted_jobs is not None else None
+            ),
         )
         self.config_path = (
             Path(config_path).expanduser()
@@ -1350,6 +1758,21 @@ class HttpApiServer:
         self._defaults_lock = threading.RLock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
+            self.recipes.initialize(
+                self.job_config,
+                self.job_config.default_recipe_id,
+            )
+            resolved = self.recipes.resolve_default(
+                self.job_config,
+                prompt=self.job_config.prompt,
+            )
+            self._replace_live_generation_config(resolved)
+            if self.config_path is not None and self.config_valid:
+                prune_recipe_generation_settings(
+                    self.config_path,
+                    self.config_valid,
+                    self.job_config.default_recipe_id,
+                )
         configured_marker = (
             os.environ.get(DEPLOYMENT_MARKER_ENV)
             if deployment_marker is None
@@ -1358,6 +1781,12 @@ class HttpApiServer:
         self.deployment_marker = (
             Path(configured_marker).expanduser()
             if configured_marker
+            else None
+        )
+        configured_journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+        self.deployment_journal = (
+            Path(configured_journal).expanduser()
+            if configured_journal
             else None
         )
         self._server: ThreadingHTTPServer | None = None
@@ -1386,26 +1815,43 @@ class HttpApiServer:
             if address.version == 6
             else _BacklogThreadingHTTPServer
         )
-        self.status.set_observer(self._publish_status)
-        if self.submitted_jobs is not None:
-            self.submitted_jobs.set_change_callback(self._publish_job)
-        handler = self._handler_type()
-        self._server = server_type((self.host, self.port), handler)
-        self._server.daemon_threads = True
-        self._thread = threading.Thread(
-            target=self._server.serve_forever,
-            name="krea2-http-api",
-            daemon=True,
-        )
-        self._thread.start()
-        if self.backfill_thumbnails:
-            # Off the startup path: the walk and the encoding both take longer
-            # than a client is willing to wait for the first page.
-            threading.Thread(
-                target=self._backfill_thumbnails,
-                name="thumbnail-backfill",
+        try:
+            if self.submitted_jobs is not None:
+                self._prune_comparison_runs()
+            handler = self._handler_type()
+            self._server = server_type((self.host, self.port), handler)
+            self._server.daemon_threads = True
+            self._thread = threading.Thread(
+                target=self._server.serve_forever,
+                name="krea2-http-api",
                 daemon=True,
-            ).start()
+            )
+            self.status.set_observer(self._publish_status)
+            if self.submitted_jobs is not None:
+                self.submitted_jobs.set_change_callback(self._publish_job)
+            self._thread.start()
+            if self.backfill_thumbnails:
+                # Off the startup path: the walk and the encoding both take
+                # longer than a client waits for the first page.
+                threading.Thread(
+                    target=self._backfill_thumbnails,
+                    name="thumbnail-backfill",
+                    daemon=True,
+                ).start()
+        except BaseException:
+            self.status.set_observer(None)
+            if self.submitted_jobs is not None:
+                self.submitted_jobs.set_change_callback(None)
+            self.events.close()
+            if self._server is not None:
+                if self._thread is not None and self._thread.is_alive():
+                    self._server.shutdown()
+                self._server.server_close()
+            if self._thread is not None and self._thread.is_alive():
+                self._thread.join(timeout=5)
+            self._server = None
+            self._thread = None
+            raise
         host, port = self.address
         display_host = f"[{host}]" if ":" in host else host
         logger.info("HTTP API listening on http://%s:%d", display_host, port)
@@ -1441,55 +1887,301 @@ class HttpApiServer:
             except Exception:  # pragma: no cover - counts are advisory
                 logger.debug("job counts unavailable for event", exc_info=True)
         self.events.publish("jobs", payload)
+        if event in {"succeeded", "failed", "cancelled"}:
+            self._prune_comparison_runs()
 
-    def _apply_generation_defaults(
+    def _select_default_recipe(
         self,
         value: object,
     ) -> dict[str, Any]:
         if self.job_config is None:
-            raise InvalidTemplateRequest(
+            raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
             )
-        if self.config_path is None or not self.config_valid:
-            raise InvalidTemplateRequest(
-                "this service cannot write its configuration"
+        if not isinstance(value, dict):
+            raise InvalidRecipeRequest("request body must be a JSON object")
+        unknown = set(value) - {"recipe_id"}
+        if unknown:
+            raise InvalidRecipeRequest(
+                f"unknown defaults field: {sorted(unknown)[0]}"
             )
-        settings, runtime_params = normalize_settings(value)
+        if "recipe_id" not in value:
+            raise InvalidRecipeRequest("default selection is missing recipe_id")
         with self._defaults_lock:
-            resolved = runtime_params.apply(
+            self.recipes.select_default(
+                value["recipe_id"],
                 self.job_config,
-                prompt="generation defaults",
-                output_subdir="",
             )
-            applied = apply_generation_defaults(
-                self.config_path,
-                self.config_valid,
-                settings["params"],
+            resolved = self.recipes.resolve_default(self.job_config)
+            self._replace_live_generation_config(resolved)
+            return self._generation_defaults_payload()
+
+    def _update_generation_recipe(
+        self,
+        recipe_id: str,
+        value: object,
+    ) -> Recipe:
+        if (
+            recipe_id == self.recipes.default_recipe_id
+            and self.job_config is None
+        ):
+            raise InvalidRecipeRequest(
+                "generation defaults require a configured service"
             )
-            for name in (
-                "seed",
-                "width",
-                "height",
-                "steps",
-                "negative_prompt",
-                "negative_guidance_strength",
-                "negative_guidance_steps",
-                "cfg",
-                "scheduler",
-                "anatomy_review",
-                "loras",
-            ):
-                setattr(self.job_config, name, getattr(resolved, name))
-            self.job_config.dit_model_name = resolved.dit_model_name
-            self.job_config.sampler_name = resolved.sampler_name
-            return {
-                "params": JobParameters.effective_json(self.job_config),
-                # Submitted-job folders are recipe-specific and deliberately
-                # do not rewrite source/theme output layout in the service TOML.
-                "output": {"subdir": ""},
-                "options": _composer_options(self.job_config),
-                "backup": str(applied.backup),
-            }
+        with self._defaults_lock:
+            recipe = self.recipes.update(recipe_id, value)
+            if recipe_id == self.recipes.default_recipe_id:
+                resolved = self.recipes.resolve_default(
+                    self.job_config,
+                    validate_resources=True,
+                )
+                self._replace_live_generation_config(resolved)
+            return recipe
+
+    def _replace_live_generation_config(
+        self,
+        resolved: WorkflowConfig,
+    ) -> None:
+        if self.job_config is None:
+            raise InvalidRecipeRequest(
+                "generation defaults require a configured service"
+            )
+        for name in (
+            "prompt",
+            "seed",
+            "width",
+            "height",
+            "steps",
+            "dit_model_name",
+            "negative_prompt",
+            "negative_guidance_strength",
+            "negative_guidance_steps",
+            "cfg",
+            "sampler_name",
+            "scheduler",
+            "anatomy_review",
+            "loras",
+            "lora_trigger_buckets",
+            "enhancement_preset",
+            "enhancement_revision",
+            "upscale_model_name",
+            "tiled_redraw_upscale_by",
+            "tiled_redraw_steps",
+            "tiled_redraw_sampler_name",
+            "tiled_redraw_scheduler",
+            "tiled_redraw_denoise",
+            "tiled_redraw_traversal",
+            "tiled_redraw_seed",
+            "run_tiled_redraw",
+            "run_color_match",
+            "color_match_method",
+            "color_match_strength",
+            "run_seedvr2",
+            "run_blend",
+            "blend_upscale_model_name",
+            "blend_refiner_model_name",
+            "blend_factor",
+            "blend_mode",
+        ):
+            setattr(self.job_config, name, getattr(resolved, name))
+        self.job_config.seedvr2 = resolved.seedvr2
+        revision = getattr(resolved, "_generation_recipe_revision", None)
+        if revision is not None:
+            self.job_config._generation_recipe_revision = revision
+        self.job_config._generation_recipe_uses_random_seed = getattr(
+            resolved,
+            "_generation_recipe_uses_random_seed",
+            False,
+        )
+
+    def _generation_defaults_payload(self) -> dict[str, Any]:
+        if self.job_config is None:
+            raise InvalidRecipeRequest(
+                "generation defaults require a configured service"
+            )
+        default = self.recipes.get_default()
+        output = self.recipes.default_output()
+        output["root"] = str(
+            Path(self.job_config.job_output_dir).expanduser().resolve()
+        )
+        payload = {
+            "default_recipe_id": self.recipes.default_recipe_id,
+            "original_recipe_id": self.recipes.original_recipe_id,
+            "prompt": self.job_config.prompt or "",
+            "params": deepcopy(default.settings["params"]),
+            "output": output,
+            "options": _composer_options(self.job_config),
+        }
+        if "enhancement" in default.settings:
+            payload["enhancement"] = deepcopy(default.settings["enhancement"])
+        return payload
+
+    def _comparison_run_payload(
+        self,
+        run: dict[str, Any],
+        *,
+        include_cases: bool,
+    ) -> dict[str, Any]:
+        payload = deepcopy(run)
+        if not isinstance(payload.get("target_loras"), list):
+            legacy_target = payload.pop("target_lora", None)
+            payload["target_loras"] = (
+                [legacy_target]
+                if isinstance(legacy_target, dict)
+                else []
+            )
+        states: list[str] = []
+        completed = 0
+        for case in payload["cases"]:
+            for variant in case["variants"]:
+                job_id = variant["job_id"]
+                try:
+                    job = (
+                        self.submitted_jobs.get(job_id)
+                        if self.submitted_jobs is not None
+                        else None
+                    )
+                except JobNotFoundError:
+                    job = None
+                if job is None:
+                    variant["state"] = "missing"
+                    variant["job"] = None
+                    variant["image"] = None
+                    states.append("missing")
+                    continue
+                resolved_state = job.state
+                job_payload = job.as_json()
+                variant["job"] = job_payload
+                variant["image"] = None
+                if job.state == "succeeded":
+                    if job.result_paths:
+                        try:
+                            record = self.catalog.resolve_output_path(
+                                job.result_paths[0]
+                            )
+                        except (
+                            ImageNotFoundError,
+                            InvalidImageRequest,
+                            OSError,
+                        ):
+                            logger.warning(
+                                "comparison output is not in the image catalog: %s",
+                                job.result_paths[0],
+                            )
+                            resolved_state = "missing"
+                        else:
+                            variant["image"] = record.as_json(
+                                favorite=self.favorites.contains(record.image_id)
+                            )
+                    else:
+                        logger.warning(
+                            "comparison job %s succeeded without an output",
+                            job.job_id,
+                        )
+                        resolved_state = "missing"
+                variant["state"] = resolved_state
+                states.append(resolved_state)
+                if resolved_state in {
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "missing",
+                }:
+                    completed += 1
+        total = len(states)
+        if any(state in {"queued", "running"} for state in states):
+            state = "running" if "running" in states else "queued"
+        elif states and all(state == "succeeded" for state in states):
+            state = "succeeded"
+        else:
+            state = "failed"
+        progress = {
+            "state": state,
+            "completed": completed,
+            "total": total,
+            "succeeded": states.count("succeeded"),
+            "failed": (
+                states.count("failed")
+                + states.count("cancelled")
+                + states.count("missing")
+            ),
+        }
+        if include_cases:
+            payload["progress"] = progress
+            return payload
+
+        return {**comparison_summary(payload), "progress": progress}
+
+    def _delete_comparison_output(self, run_id: str) -> bool:
+        if self.job_config is None:
+            raise OSError("comparison generation is not enabled")
+        if (
+            comparison_run_id_from_subdir(
+                f"{COMPARISON_OUTPUT_DIRECTORY}/{run_id}"
+            )
+            != run_id
+        ):
+            raise OSError("invalid comparison run ID")
+        comparison_root = (
+            Path(self.job_config.job_output_dir).expanduser().resolve()
+            / COMPARISON_OUTPUT_DIRECTORY
+        )
+        if comparison_root.is_symlink():
+            raise OSError(
+                "comparison output directory must not be a symlink"
+            )
+        run_directory = comparison_root / run_id
+        if run_directory.is_symlink():
+            raise OSError(
+                "comparison run directory must not be a symlink"
+            )
+        if run_directory.resolve().parent != comparison_root.resolve():
+            raise OSError("comparison output directory is outside its root")
+        if not run_directory.exists():
+            return False
+        if not run_directory.is_dir():
+            raise OSError("comparison output path is not a directory")
+        shutil.rmtree(run_directory)
+        return True
+
+    def _prune_comparison_runs(self) -> None:
+        if self.submitted_jobs is None or self.job_config is None:
+            return
+        try:
+            candidates = self.comparisons.retention_candidates(
+                self.submitted_jobs.active_job_ids()
+            )
+        except (OSError, sqlite3.DatabaseError):
+            logger.exception("comparison retention scan failed")
+            return
+        catalog_changed = False
+        for run_id in candidates:
+            try:
+                run = self.comparisons.get(run_id)
+                run_job_ids = {
+                    variant["job_id"]
+                    for case in run.get("cases", [])
+                    if isinstance(case, dict)
+                    for variant in case.get("variants", [])
+                    if isinstance(variant, dict)
+                    and isinstance(variant.get("job_id"), str)
+                }
+                if run_job_ids & self.submitted_jobs.active_job_ids():
+                    continue
+                catalog_changed = (
+                    self._delete_comparison_output(run_id)
+                    or catalog_changed
+                )
+                self.comparisons.delete(run_id)
+            except ComparisonNotFoundError:
+                continue
+            except (OSError, sqlite3.DatabaseError):
+                logger.exception(
+                    "comparison retention cleanup failed for %s",
+                    run_id,
+                )
+        if catalog_changed:
+            self.catalog.invalidate()
 
     def _backfill_thumbnails(self) -> None:
         try:
@@ -1518,11 +2210,14 @@ class HttpApiServer:
         favorites = self.favorites
         runtime = self.status
         events = self.events
-        templates = self.templates
+        recipes = self.recipes
+        comparisons = self.comparisons
         submitted_jobs = self.submitted_jobs
         job_config = self.job_config
         deployment_marker = self.deployment_marker
+        deployment_journal = self.deployment_journal
         image_describer = self.image_describer
+        identity_references = self.identity_references
         description_gate = self._description_gate
         api = self
 
@@ -1576,6 +2271,8 @@ class HttpApiServer:
                 cache_control: str = "no-store",
                 disposition: str | None = None,
                 etag: str | None = None,
+                content_encoding: str | None = None,
+                vary: str | None = None,
             ) -> None:
                 self.send_response(status)
                 if self.close_connection:
@@ -1587,6 +2284,10 @@ class HttpApiServer:
                 self.send_header("Cache-Control", cache_control)
                 if etag is not None:
                     self.send_header("ETag", etag)
+                if content_encoding is not None:
+                    self.send_header("Content-Encoding", content_encoding)
+                if vary is not None:
+                    self.send_header("Vary", vary)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
@@ -1610,13 +2311,23 @@ class HttpApiServer:
                 self,
                 status: HTTPStatus,
                 body: dict[str, Any],
+                *,
+                cache_control: str = "no-store",
+                etag: str | None = None,
             ) -> None:
+                if etag is not None and self._matches_etag(etag):
+                    self._not_modified(etag, cache_control)
+                    return
                 raw = json.dumps(
                     body,
+                    allow_nan=False,
                     ensure_ascii=False,
                     separators=(",", ":"),
                 ).encode()
-                self._headers(status, "application/json; charset=utf-8", len(raw))
+                self._headers(
+                    status, "application/json; charset=utf-8", len(raw),
+                    cache_control=cache_control, etag=etag,
+                )
                 self.wfile.write(raw)
 
             def _error(
@@ -1635,10 +2346,14 @@ class HttpApiServer:
                     {"error": {"code": code, "message": message}},
                 )
 
-            def _not_modified(self, etag: str, cache_control: str) -> None:
+            def _not_modified(
+                self, etag: str, cache_control: str, vary: str | None = None,
+            ) -> None:
                 self.send_response(HTTPStatus.NOT_MODIFIED)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", cache_control)
+                if vary is not None:
+                    self.send_header("Vary", vary)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -1717,6 +2432,8 @@ class HttpApiServer:
                 cache_control: str = "no-store",
                 etag: str | None = None,
                 expected_record: ImageRecord | None = None,
+                content_encoding: str | None = None,
+                vary: str | None = None,
             ) -> None:
                 try:
                     if (
@@ -1724,7 +2441,7 @@ class HttpApiServer:
                         and etag is not None
                         and self._matches_etag(etag)
                     ):
-                        self._not_modified(etag, cache_control)
+                        self._not_modified(etag, cache_control, vary)
                         return
                     with path.open("rb") as fh:
                         stat = os.fstat(fh.fileno())
@@ -1739,7 +2456,7 @@ class HttpApiServer:
                                 "image revision changed before it was opened"
                             )
                         if etag is not None and self._matches_etag(etag):
-                            self._not_modified(etag, cache_control)
+                            self._not_modified(etag, cache_control, vary)
                             return
                         self._headers(
                             HTTPStatus.OK,
@@ -1748,6 +2465,8 @@ class HttpApiServer:
                             cache_control=cache_control,
                             disposition=disposition,
                             etag=etag,
+                            content_encoding=content_encoding,
+                            vary=vary,
                         )
                         if self.command != "HEAD":
                             shutil.copyfileobj(fh, self.wfile)
@@ -1793,9 +2512,55 @@ class HttpApiServer:
                 content_type = UI_CONTENT_TYPES.get(candidate.suffix.lower())
                 if content_type is None:
                     return False
+                original_stat = candidate.stat()
+                encodings: dict[str, float] = {}
+                for item in self.headers.get("Accept-Encoding", "").split(","):
+                    coding, *parameters = item.strip().lower().split(";")
+                    coding = coding.strip()
+                    if not coding:
+                        continue
+                    quality = 1.0
+                    for parameter in parameters:
+                        name, separator, value = parameter.strip().partition("=")
+                        if name.strip() == "q" and separator:
+                            try:
+                                quality = float(value)
+                            except ValueError:
+                                quality = 0.0
+                    encodings[coding] = quality if 0 <= quality <= 1 else 0.0
+                identity_quality = encodings.get(
+                    "identity", 0.0 if encodings.get("*") == 0 else 0.001,
+                )
+                choices = [(identity_quality, 0, candidate, None)]
+                for preference, coding, suffix in ((1, "gzip", ".gz"), (2, "br", ".br")):
+                    quality = encodings.get(coding, encodings.get("*", 0.0))
+                    compressed = candidate.with_name(candidate.name + suffix)
+                    if (
+                        quality > 0 and compressed.is_file()
+                        and not compressed.is_symlink()
+                        and compressed.stat().st_mtime_ns >= original_stat.st_mtime_ns
+                    ):
+                        choices.append((quality, preference, compressed, coding))
+                quality, _preference, representation, coding = max(choices)
+                if quality <= 0:
+                    self._error(
+                        HTTPStatus.NOT_ACCEPTABLE, "not_acceptable",
+                        "no acceptable asset encoding is available",
+                    )
+                    return True
+                representation_stat = representation.stat()
                 self._file(
-                    candidate,
+                    representation,
                     content_type,
+                    content_encoding=coding,
+                    vary="Accept-Encoding",
+                    etag=(
+                        f'"asset-{representation_stat.st_dev:x}-'
+                        f'{representation_stat.st_ino:x}-'
+                        f'{representation_stat.st_mtime_ns:x}-'
+                        f'{representation_stat.st_ctime_ns:x}-'
+                        f'{representation_stat.st_size:x}-{coding or "identity"}"'
+                    ),
                     cache_control=(
                         "public, max-age=31536000, immutable"
                         if relative.parts[0] == "assets"
@@ -1886,21 +2651,117 @@ class HttpApiServer:
                             )
                             return
                         with api._defaults_lock:
-                            payload = {
-                                "params": JobParameters.effective_json(
-                                    job_config
-                                ),
-                                "output": {"subdir": ""},
-                                "options": _composer_options(job_config),
-                            }
+                            payload = api._generation_defaults_payload()
                         self._json(HTTPStatus.OK, payload)
                         return
-                    if target.path == "/v1/templates":
+                    if target.path == "/v1/recipes":
                         if target.query:
                             raise InvalidImageRequest(
-                                "templates does not accept query parameters"
+                                "recipes does not accept query parameters"
                             )
-                        self._json(HTTPStatus.OK, templates.as_json())
+                        self._json(HTTPStatus.OK, recipes.as_json())
+                        return
+                    if target.path == "/v1/comparisons":
+                        if submitted_jobs is None or job_config is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "comparison generation is not enabled",
+                            )
+                            return
+                        query = self._query(target.query, {"limit"})
+                        try:
+                            limit = int(query.get("limit", 20))
+                            runs = comparisons.list_recent(limit)
+                            options = comparison_options(job_config)
+                        except (InvalidComparisonRequest, ValueError) as exc:
+                            raise InvalidImageRequest(str(exc)) from exc
+                        except (OSError, sqlite3.DatabaseError):
+                            logger.exception("comparison listing failed")
+                            self._error(
+                                HTTPStatus.INTERNAL_SERVER_ERROR,
+                                "comparison_store_error",
+                                "comparison history is unavailable",
+                            )
+                            return
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "options": options,
+                                "runs": [
+                                    api._comparison_run_payload(
+                                        run,
+                                        include_cases=False,
+                                    )
+                                    for run in runs
+                                ],
+                            },
+                        )
+                        return
+                    if (
+                        len(parts) == 3
+                        and parts[:2] == ["v1", "comparisons"]
+                    ):
+                        if target.query:
+                            raise InvalidImageRequest(
+                                "comparison detail does not accept query parameters"
+                            )
+                        if submitted_jobs is None or job_config is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "comparison generation is not enabled",
+                            )
+                            return
+                        try:
+                            run = comparisons.get(parts[2])
+                        except ComparisonNotFoundError as exc:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "comparison_not_found",
+                                str(exc.args[0]),
+                            )
+                            return
+                        except (OSError, sqlite3.DatabaseError):
+                            logger.exception("comparison lookup failed")
+                            self._error(
+                                HTTPStatus.INTERNAL_SERVER_ERROR,
+                                "comparison_store_error",
+                                "comparison history is unavailable",
+                            )
+                            return
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "run": api._comparison_run_payload(
+                                    run,
+                                    include_cases=True,
+                                )
+                            },
+                        )
+                        return
+                    if target.path == "/v1/identity-references":
+                        if identity_references is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "endpoint not found",
+                            )
+                            return
+                        if target.query:
+                            raise InvalidImageRequest(
+                                "identity references does not accept query parameters"
+                            )
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "references": [
+                                    reference.as_json()
+                                    for reference
+                                    in identity_references.list_recent()
+                                ],
+                            },
+                        )
                         return
                     if target.path == "/v1/events":
                         query = self._query(target.query, {"last_event_id"})
@@ -1920,6 +2781,63 @@ class HttpApiServer:
                                     "last_event_id must not be negative"
                                 )
                         self._stream_events(cursor)
+                        return
+                    if (
+                        len(parts) == 4
+                        and parts[:2] == ["v1", "identity-references"]
+                        and parts[3] == "thumbnail"
+                    ):
+                        if identity_references is None or target.query:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        try:
+                            path = identity_references.thumbnail(parts[2])
+                        except InvalidIdentityReference:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "identity_reference_not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        self._file(
+                            path,
+                            "image/webp",
+                            cache_control=(
+                                "private, max-age=31536000, immutable"
+                            ),
+                            etag=f'"{parts[2]}-thumbnail"',
+                        )
+                        return
+                    if (
+                        len(parts) == 3
+                        and parts[:2] == ["v1", "identity-references"]
+                    ):
+                        if identity_references is None or target.query:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        try:
+                            path = identity_references.resolve(parts[2])
+                        except InvalidIdentityReference:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "identity_reference_not_found",
+                                "identity reference not found",
+                            )
+                            return
+                        self._file(
+                            path,
+                            "image/png",
+                            cache_control="private, max-age=31536000, immutable",
+                            etag=f'"{parts[2]}"',
+                        )
                         return
                     if target.path == "/v1/jobs":
                         if submitted_jobs is None:
@@ -2199,9 +3117,14 @@ class HttpApiServer:
                                 raise InvalidImageRequest(
                                     "generation-data does not accept query parameters"
                                 )
+                            record = catalog.get(image_id)
                             self._json(
                                 HTTPStatus.OK,
-                                catalog.generation_data(image_id),
+                                catalog.generation_data(
+                                    image_id, expected_revision=record.revision,
+                                ),
+                                cache_control="private, no-cache",
+                                etag=f'"generation-{image_id}-{record.revision}"',
                             )
                             return
                     self._error(
@@ -2326,45 +3249,141 @@ class HttpApiServer:
                         "clearing jobs requires state=queued",
                     )
                     return
-                cleared = submitted_jobs.cancel_queued()
+                cancelled = submitted_jobs.cancel_queued_jobs()
+                cleared = len(cancelled)
                 counts = submitted_jobs.counts()
                 if cleared:
+                    comparison_ids = sorted(
+                        {
+                            run_id
+                            for job in cancelled
+                            if (
+                                run_id := comparison_run_id_from_subdir(
+                                    job.output_subdir
+                                )
+                            )
+                            is not None
+                        }
+                    )
                     events.publish(
                         "jobs",
                         {
                             "event": "cleared",
                             "cleared": cleared,
                             "counts": counts,
+                            "comparison_ids": comparison_ids,
                         },
                     )
+                    api._prune_comparison_runs()
                 self._json(
                     HTTPStatus.OK,
                     {"cleared": cleared, "counts": counts},
                 )
 
             def do_DELETE(self) -> None:
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "updates are paused during deployment",
+                    )
+                    return
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 if (
                     len(parts) == 3
-                    and parts[:2] == ["v1", "templates"]
+                    and parts[:2] == ["v1", "comparisons"]
+                ):
+                    if target.query:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_request",
+                            "comparison deletion does not accept query parameters",
+                        )
+                        return
+                    if submitted_jobs is None or job_config is None:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "not_found",
+                            "comparison generation is not enabled",
+                        )
+                        return
+                    try:
+                        run = comparisons.get(parts[2])
+                    except ComparisonNotFoundError as exc:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "comparison_not_found",
+                            str(exc.args[0]),
+                        )
+                        return
+                    try:
+                        active = []
+                        for case in run["cases"]:
+                            for variant in case["variants"]:
+                                job_id = variant.get("job_id")
+                                if not isinstance(job_id, str):
+                                    continue
+                                try:
+                                    job = submitted_jobs.get(job_id)
+                                except JobNotFoundError:
+                                    continue
+                                if job.state in {"queued", "running"}:
+                                    active.append(job_id)
+                        if active:
+                            self._error(
+                                HTTPStatus.CONFLICT,
+                                "comparison_active",
+                                "an active comparison cannot be deleted",
+                            )
+                            return
+                        api._delete_comparison_output(parts[2])
+                        comparisons.delete(parts[2])
+                        catalog.invalidate()
+                    except (OSError, sqlite3.DatabaseError):
+                        logger.exception("comparison deletion failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "comparison_store_error",
+                            "comparison could not be deleted",
+                        )
+                        return
+                    self._headers(
+                        HTTPStatus.NO_CONTENT,
+                        "application/json",
+                        0,
+                    )
+                    return
+                if (
+                    len(parts) == 3
+                    and parts[:2] == ["v1", "recipes"]
                     and not target.query
                 ):
                     try:
-                        templates.delete(parts[2])
-                    except TemplateNotFoundError:
+                        recipes.delete(parts[2])
+                    except ProtectedRecipeError as exc:
+                        self._error(
+                            HTTPStatus.CONFLICT,
+                            "protected_recipe",
+                            str(exc),
+                        )
+                        return
+                    except RecipeNotFoundError:
                         self._error(
                             HTTPStatus.NOT_FOUND,
-                            "template_not_found",
-                            "generation template not found",
+                            "recipe_not_found",
+                            "recipe not found",
                         )
                         return
                     except OSError:
-                        logger.exception("template deletion failed")
+                        logger.exception("recipe deletion failed")
                         self._error(
                             HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "template_store_error",
-                            "generation templates are unavailable",
+                            "recipe_store_error",
+                            "recipes are unavailable",
                         )
                         return
                     self._headers(
@@ -2429,6 +3448,16 @@ class HttpApiServer:
                     )
 
             def do_POST(self) -> None:
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "updates are paused during deployment",
+                    )
+                    return
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 if (
@@ -2445,30 +3474,37 @@ class HttpApiServer:
                 is_labels = target.path == "/v1/labels" and labels is not None
                 is_bulk_delete = target.path == "/v1/images/delete"
                 is_archive = target.path == "/v1/images/archive"
-                is_templates = target.path == "/v1/templates"
+                is_recipes = target.path == "/v1/recipes"
+                is_comparisons = (
+                    target.path == "/v1/comparisons"
+                    and submitted_jobs is not None
+                    and job_config is not None
+                )
+                is_comparison_preview = (
+                    target.path == "/v1/comparisons/preview"
+                    and submitted_jobs is not None
+                    and job_config is not None
+                )
                 is_description = (
                     target.path == "/v1/images/describe"
                     and image_describer is not None
+                )
+                is_identity_reference = (
+                    target.path == "/v1/identity-references"
+                    and identity_references is not None
                 )
                 if not (
                     is_jobs
                     or is_labels
                     or is_description
+                    or is_identity_reference
                     or is_bulk_delete
                     or is_archive
-                    or is_templates
+                    or is_recipes
+                    or is_comparisons
+                    or is_comparison_preview
                 ):
                     self._method_not_allowed()
-                    return
-                if (
-                    (is_jobs or is_description)
-                    and _deployment_active(deployment_marker)
-                ):
-                    self._error(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "service_unavailable",
-                        "GPU requests are paused during deployment",
-                    )
                     return
                 if target.query:
                     self._error(
@@ -2487,7 +3523,7 @@ class HttpApiServer:
                 content_type = self.headers.get_content_type()
                 supported_content_types = (
                     IMAGE_DESCRIPTION_CONTENT_TYPES
-                    if is_description
+                    if is_description or is_identity_reference
                     else {"application/json"}
                 )
                 if content_type not in supported_content_types:
@@ -2497,7 +3533,7 @@ class HttpApiServer:
                         (
                             "Content-Type must be image/png, image/jpeg, or "
                             "image/webp"
-                            if is_description
+                            if is_description or is_identity_reference
                             else "Content-Type must be application/json"
                         ),
                     )
@@ -2528,7 +3564,7 @@ class HttpApiServer:
                     return
                 max_length = (
                     MAX_IMAGE_DESCRIPTION_BYTES
-                    if is_description
+                    if is_description or is_identity_reference
                     else MAX_JOB_REQUEST_BYTES
                 )
                 if length > max_length:
@@ -2538,7 +3574,7 @@ class HttpApiServer:
                         (
                             (
                                 "image upload"
-                                if is_description
+                                if is_description or is_identity_reference
                                 else "job request"
                             )
                             + f" must be at most {max_length} bytes"
@@ -2582,6 +3618,29 @@ class HttpApiServer:
                         description_gate.release()
                     self._json(HTTPStatus.OK, result.as_json())
                     return
+                if is_identity_reference:
+                    try:
+                        reference = identity_references.put(raw, content_type)
+                    except InvalidIdentityReference as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_identity_reference",
+                            str(exc),
+                        )
+                        return
+                    except OSError:
+                        logger.exception("identity reference storage failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "identity_reference_store_error",
+                            "identity reference storage is unavailable",
+                        )
+                        return
+                    self._json(
+                        HTTPStatus.CREATED,
+                        {"reference": reference.as_json()},
+                    )
+                    return
                 try:
                     payload = json.loads(raw.decode("utf-8"))
                 except (
@@ -2602,27 +3661,105 @@ class HttpApiServer:
                 if is_archive:
                     self._archive_images(payload)
                     return
-                if is_templates:
+                if is_recipes:
                     try:
-                        template = templates.create(payload)
-                    except InvalidTemplateRequest as exc:
+                        recipe = recipes.create(payload)
+                    except InvalidRecipeRequest as exc:
                         self._error(
                             HTTPStatus.BAD_REQUEST,
-                            "invalid_template",
+                            "invalid_recipe",
                             str(exc),
                         )
                         return
                     except OSError:
-                        logger.exception("template creation failed")
+                        logger.exception("recipe creation failed")
                         self._error(
                             HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "template_store_error",
-                            "generation templates are unavailable",
+                            "recipe_store_error",
+                            "recipes are unavailable",
                         )
                         return
                     self._json(
                         HTTPStatus.CREATED,
-                        {"template": template.as_json()},
+                        {"recipe": recipe.as_json()},
+                    )
+                    return
+                if is_comparison_preview:
+                    try:
+                        with api._defaults_lock:
+                            preview = preview_comparison(payload, job_config)
+                    except (InvalidComparisonRequest, InvalidJobRequest) as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_comparison",
+                            str(exc),
+                        )
+                        return
+                    self._json(
+                        HTTPStatus.OK,
+                        {"preview": preview},
+                    )
+                    return
+                if is_comparisons:
+                    run: dict[str, Any] | None = None
+                    try:
+                        with api._defaults_lock:
+                            plan, requests = plan_comparison(
+                                payload,
+                                job_config,
+                            )
+
+                            def persist_plan(
+                                staged: Any,
+                                transaction: sqlite3.Connection,
+                            ) -> None:
+                                nonlocal run
+                                run = comparisons.create(
+                                    attach_job_ids(
+                                        plan,
+                                        [job.job_id for job in staged],
+                                    ),
+                                    connection=transaction,
+                                )
+
+                            submitted_jobs.submit_many(
+                                requests,
+                                job_config,
+                                before_commit=persist_plan,
+                                allow_reserved_output=True,
+                            )
+                    except (InvalidComparisonRequest, InvalidJobRequest) as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_comparison",
+                            str(exc),
+                        )
+                        return
+                    except (
+                        OSError,
+                        sqlite3.DatabaseError,
+                        SubmittedJobSchemaError,
+                    ):
+                        logger.exception("comparison creation failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "comparison_store_error",
+                            "comparison run could not be created",
+                        )
+                        return
+                    if run is None:
+                        raise RuntimeError(
+                            "comparison plan was not persisted"
+                        )
+                    api._prune_comparison_runs()
+                    self._json(
+                        HTTPStatus.ACCEPTED,
+                        {
+                            "run": api._comparison_run_payload(
+                                run,
+                                include_cases=True,
+                            )
+                        },
                     )
                     return
                 if is_labels:
@@ -2691,11 +3828,31 @@ class HttpApiServer:
                         raise InvalidJobRequest(
                             "request body must be a JSON object"
                         )
-                    # A defaults update mutates the shared WorkflowConfig only
-                    # after the TOML replacement succeeds. Snapshot a job
-                    # under the same lock so it sees either complete set.
+                    # Default selection/updates and submitted-job snapshots
+                    # share one lock, so a job sees one complete recipe.
                     with api._defaults_lock:
-                        job = submitted_jobs.submit(payload, job_config)
+                        default_output = (
+                            recipes.default_output()
+                            if job_config is not None
+                            else None
+                        )
+                        job = submitted_jobs.submit(
+                            payload,
+                            job_config,
+                            (
+                                identity_references.resolve
+                                if identity_references is not None
+                                else None
+                            ),
+                            (
+                                (
+                                    default_output.get("subdir", ""),
+                                    default_output.get("format"),
+                                )
+                                if default_output is not None
+                                else None
+                            ),
+                        )
                 except InvalidJobRequest as exc:
                     self._error(
                         HTTPStatus.BAD_REQUEST,
@@ -2721,6 +3878,16 @@ class HttpApiServer:
                 )
 
             def do_PUT(self) -> None:
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
+                    self._error(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        "service_unavailable",
+                        "updates are paused during deployment",
+                    )
+                    return
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 if (
@@ -2732,11 +3899,17 @@ class HttpApiServer:
                     self._set_favorite(parts[2], True)
                     return
                 is_defaults = target.path == "/v1/defaults"
-                is_template = (
+                is_recipe = (
                     len(parts) == 3
-                    and parts[:2] == ["v1", "templates"]
+                    and parts[:2] == ["v1", "recipes"]
                 )
-                if not (is_defaults or is_template):
+                is_comparison = (
+                    len(parts) == 3
+                    and parts[:2] == ["v1", "comparisons"]
+                    and submitted_jobs is not None
+                    and job_config is not None
+                )
+                if not (is_defaults or is_recipe or is_comparison):
                     self._method_not_allowed()
                     return
                 if target.query:
@@ -2802,24 +3975,76 @@ class HttpApiServer:
                         "request body must be valid UTF-8 JSON",
                     )
                     return
+                if is_comparison:
+                    try:
+                        if (
+                            not isinstance(payload, dict)
+                            or set(payload) != {"name"}
+                        ):
+                            raise InvalidComparisonRequest(
+                                "comparison update requires only a name"
+                            )
+                        run = comparisons.rename(
+                            parts[2],
+                            payload["name"],
+                        )
+                    except ComparisonNotFoundError as exc:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "comparison_not_found",
+                            str(exc.args[0]),
+                        )
+                    except InvalidComparisonRequest as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_comparison",
+                            str(exc),
+                        )
+                    except (OSError, sqlite3.DatabaseError):
+                        logger.exception("comparison update failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "comparison_store_error",
+                            "comparison history is unavailable",
+                        )
+                    else:
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "run": api._comparison_run_payload(
+                                    run,
+                                    include_cases=True,
+                                )
+                            },
+                        )
+                    return
                 try:
                     if is_defaults:
                         self._json(
                             HTTPStatus.OK,
-                            api._apply_generation_defaults(payload),
+                            api._select_default_recipe(payload),
                         )
                         return
-                    template = templates.update(parts[2], payload)
-                except TemplateNotFoundError:
+                    recipe = api._update_generation_recipe(
+                        parts[2],
+                        payload,
+                    )
+                except ProtectedRecipeError as exc:
+                    self._error(
+                        HTTPStatus.CONFLICT,
+                        "protected_recipe",
+                        str(exc),
+                    )
+                except RecipeNotFoundError:
                     self._error(
                         HTTPStatus.NOT_FOUND,
-                        "template_not_found",
-                        "generation template not found",
+                        "recipe_not_found",
+                        "recipe not found",
                     )
-                except InvalidTemplateRequest as exc:
+                except InvalidRecipeRequest as exc:
                     self._error(
                         HTTPStatus.BAD_REQUEST,
-                        "invalid_template",
+                        "invalid_recipe",
                         str(exc),
                     )
                 except (OSError, ValueError, SystemExit) as exc:
@@ -2832,7 +4057,7 @@ class HttpApiServer:
                 else:
                     self._json(
                         HTTPStatus.OK,
-                        {"template": template.as_json()},
+                        {"recipe": recipe.as_json()},
                     )
 
             def _describe_catalog_image(
@@ -2852,7 +4077,10 @@ class HttpApiServer:
                         "this endpoint does not accept query parameters",
                     )
                     return
-                if _deployment_active(deployment_marker):
+                if _deployment_active(
+                    deployment_marker,
+                    deployment_journal,
+                ):
                     self._error(
                         HTTPStatus.SERVICE_UNAVAILABLE,
                         "service_unavailable",

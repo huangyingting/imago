@@ -23,7 +23,11 @@ def test_describe_image_uses_qwen_as_a_prompt_writer(monkeypatch):
             calls.append((images, prompt, kwargs))
             return "A cobalt ceramic vessel on a weathered oak table."
 
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: Pipeline())
+    monkeypatch.setattr(
+        workflow,
+        "_conditioning_pipeline",
+        lambda _cfg: Pipeline(),
+    )
     cfg = workflow.WorkflowConfig(
         text_encoder_model_name="qwen3vl_4b_bf16.safetensors"
     )
@@ -98,7 +102,11 @@ def test_qwen_descriptions_are_serialized(monkeypatch):
             return "A reusable prompt."
 
     pipeline = Pipeline()
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: pipeline)
+    monkeypatch.setattr(
+        workflow,
+        "_conditioning_pipeline",
+        lambda _cfg: pipeline,
+    )
     cfg = workflow.WorkflowConfig()
 
     with ThreadPoolExecutor(max_workers=2) as executor:

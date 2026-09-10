@@ -32,6 +32,28 @@ function job(overrides: Partial<Job> = {}): Job {
     id: "0123456789abcdef",
     state: "succeeded",
     request: { prompt: "a quiet street at dawn", params: { steps: 12 } },
+    effective: {
+      params: {
+        seed: 1,
+        width: 2048,
+        height: 2048,
+        steps: 12,
+        model: "base.safetensors",
+        negative_prompt: "",
+        negative_guidance_strength: 0,
+        negative_guidance_steps: 0,
+        cfg: 1,
+        sampler: "euler",
+        scheduler: "simple",
+        anatomy_review: false,
+        loras: [],
+      },
+      output: {
+        subdir: "api",
+        width: 4096,
+        height: 4096,
+      },
+    },
     attempts: 1,
     created_at: "2026-01-01T00:00:00Z",
     started_at: "2026-01-01T00:00:01Z",
@@ -110,10 +132,40 @@ describe("QueuePanel", () => {
     expect(html).toContain('aria-expanded="false"');
     // The row leads with the generated-image facts; the prompt is detail only.
     expect(html).toContain("12 steps");
+    expect(html).toContain("4096×4096");
+    expect(html).not.toContain("2048×2048");
     expect(html).not.toContain("a quiet street at dawn");
     expect(html).toContain('class="sr-only">Succeeded');
     expect(html).not.toContain("job-card");
     expect(html).not.toContain("count-pill");
+  });
+
+  it("distinguishes the delivered image from its base render size", async () => {
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[job()]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+
+    expect(harness.container.textContent).toContain("Output size4096 × 4096");
+    expect(harness.container.textContent).toContain("Base render2048 × 2048");
+    harness.unmount();
+    load.mockRestore();
   });
 
   it("keeps the counts inside the filter control", () => {
@@ -353,14 +405,14 @@ describe("QueuePanel", () => {
         ?.click();
     });
 
-    expect(remix).toHaveBeenCalledWith({
+    expect(remix).toHaveBeenCalledWith(expect.objectContaining({
       source: "job 01234567",
       values: expect.objectContaining({
         prompt: "a quiet street at dawn",
         steps: "12",
         anatomyReview: false,
       }),
-    });
+    }));
     harness.unmount();
     load.mockRestore();
   });

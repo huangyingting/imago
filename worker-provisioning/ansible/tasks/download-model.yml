@@ -17,14 +17,6 @@
             and installed_model_asset.stat.checksum | default('') == model_asset.sha256
           }}
 
-    - name: "Remove an invalid installed model | {{ model_asset.name }}"
-      ansible.builtin.file:
-        path: "{{ comfyui_path }}/models/{{ model_asset.destination }}"
-        state: absent
-      when:
-        - installed_model_asset.stat.exists
-        - not installed_model_asset_valid | bool
-
     - name: "Create model destination directory | {{ model_asset.name }}"
       ansible.builtin.file:
         path: >-

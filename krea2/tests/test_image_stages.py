@@ -250,6 +250,23 @@ def test_save_image_jpeg_with_metadata(tmp_path):
         assert "a prompt".encode("utf-16-be") in img.info.get("exif", b"")
 
 
+@pytest.mark.parametrize("extension", ["jpg", "webp"])
+def test_metadata_is_written_during_initial_encoding(tmp_path, monkeypatch, extension):
+    import piexif
+    from PIL import Image
+
+    def reject_rewrite(*_args, **_kwargs):
+        raise AssertionError("encoded image was rewritten for metadata")
+
+    monkeypatch.setattr(piexif, "insert", reject_rewrite)
+    (path,) = image_output.save_image_batch(
+        torch.rand(1, 16, 16, 3), str(tmp_path), "embedded",
+        extension=extension, metadata="cafe \u00e9",
+    )
+    with Image.open(path) as image:
+        assert "cafe \u00e9".encode("utf-16-be") in image.info["exif"]
+
+
 def test_save_image_is_atomic_and_leaves_no_temporary_file(tmp_path):
     (path,) = image_output.save_image_batch(
         torch.rand(1, 8, 8, 3), str(tmp_path), "atomic", extension="png"
@@ -295,7 +312,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
 
     cfg = WorkflowConfig(
         config_schema=3,
-        pipeline_profile="seedvr2-blend",
+        pipeline_profile="balanced",
         profile_revision=1,
         prompt="portable prompt",
         prompt_theme="future city",
@@ -332,11 +349,13 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 3
+        assert restored["schema_version"] == 4
         assert restored["profile"] == {
             "config_schema": 3,
-            "name": "seedvr2-blend",
+            "name": "balanced",
             "revision": 1,
+            "enhancement_preset": "seedvr2-blend",
+            "enhancement_revision": 1,
         }
         assert (
             restored["prompt"]["expansion"]["system_prompt"]
@@ -344,6 +363,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         )
         assert restored["prompt"]["expansion"]["system_prompt_source"] is None
         assert restored["prompt"]["positive"] == "portable prompt"
+        assert restored["prompt"]["user"] == "portable prompt"
         assert restored["prompt"]["expansion"]["theme"] == "future city"
         assert restored["prompt"]["expansion"]["index"] == 7
         assert restored["prompt"]["expansion"]["seed"] == 108
@@ -351,6 +371,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         assert restored["models"]["loras"][1] == {
             "name": "style-b.safetensors",
             "strength": 0.7,
+            "triggers": [],
         }
         assert restored["base"]["seed"] == 101
         assert restored["base"]["scheduler"] == "simple"
@@ -409,9 +430,56 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
     }
     assert manifest["models"]["loras"] == [
         {
-            "name": "krea2_identity_edit_v1_2.safetensors",
+            "name": (
+                "_internal/"
+                "conradlocke-identity-edit__v1.2.0.safetensors"
+            ),
             "strength": 1.0,
+            "triggers": [],
         }
+    ]
+
+
+def test_generation_manifest_records_raw_and_effective_lora_prompts():
+    from krea2pipe.workflow import (
+        LoraTriggerBucket,
+        WorkflowConfig,
+        assemble_effective_prompt,
+    )
+
+    cfg = WorkflowConfig(
+        prompt="  an untouched user phrase, alpha  ",
+        loras=[
+            ("first.safetensors", 0.4),
+            ("second.safetensors", 0.7),
+        ],
+        lora_trigger_buckets=(
+            LoraTriggerBucket("first.safetensors", ("alpha", "shared")),
+            LoraTriggerBucket("second.safetensors", ("shared", "beta")),
+        ),
+    )
+    effective = assemble_effective_prompt(
+        cfg.resolve_user_prompt(),
+        cfg.resolve_lora_trigger_buckets(),
+    )
+
+    manifest = metadata.build_generation_manifest(cfg, effective, 512, 512)
+
+    assert manifest["prompt"]["positive"] == (
+        "alpha, shared, beta, an untouched user phrase, alpha"
+    )
+    assert manifest["prompt"]["user"] == "an untouched user phrase, alpha"
+    assert manifest["models"]["loras"] == [
+        {
+            "name": "first.safetensors",
+            "strength": 0.4,
+            "triggers": ["alpha", "shared"],
+        },
+        {
+            "name": "second.safetensors",
+            "strength": 0.7,
+            "triggers": ["shared", "beta"],
+        },
     ]
 
 
@@ -509,7 +577,11 @@ def test_workflow_defaults_match_the_json():
     assert cfg.steps == 8 and cfg.cfg == 1.0
     assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
     assert cfg.resolve_loras() == [
-        ("atmospheric photography.safetensors", 0.5)
+        (
+            "styles/"
+            "krea2-atmospheric-photography__v1.0.0.safetensors",
+            0.5,
+        )
     ]
     assert cfg.tiled_redraw_upscale_by == 2.0 and cfg.tiled_redraw_seed == 82616517812345
     assert (
@@ -558,7 +630,7 @@ def test_config_parses_workflow_defaults(tmp_path):
     file = tmp_path / "settings.toml"
     file.write_text(
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         "save = false\n"
@@ -567,6 +639,7 @@ def test_config_parses_workflow_defaults(tmp_path):
         "height = 512\n"
         "run-tiled-redraw = false\n"
         "run-seedvr2 = false\n"
+        "run-blend = false\n"
         "seedvr2-resolution = 1024\n"
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))
@@ -581,7 +654,7 @@ def test_config_dtype_choice(tmp_path):
     file = tmp_path / "settings.toml"
     file.write_text(
         "config-schema = 3\n"
-        'pipeline-profile = "seedvr2-blend"\n'
+        'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
         'dtype = "float32"\n'

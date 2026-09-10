@@ -4,8 +4,8 @@
   "description": "Local image generation, queue, and gallery.",
   "start_url": "/#create",
   "display": "standalone",
-  "background_color": "#efece4",
-  "theme_color": "#15171c",
+  "background_color": "#f6f5f1",
+  "theme_color": "#f6f5f1",
   "icons": [
     {
       "src": "/favicon.svg",

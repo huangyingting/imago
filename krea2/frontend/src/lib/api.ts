@@ -2,18 +2,23 @@ import type {
   AppliedGenerationDefaults,
   BulkDeleteResponse,
   ClearedJobsResponse,
+  ComparisonRunResponse,
+  ComparisonPreviewResponse,
+  ComparisonSubmission,
+  ComparisonsResponse,
   FavoriteResponse,
   GenerationData,
   GenerationDefaults,
-  GenerationTemplateDraft,
-  GenerationTemplateResponse,
-  GenerationTemplatesResponse,
-  GenerationTemplateSettings,
+  RecipeDraft,
+  RecipeResponse,
+  RecipesResponse,
   HealthResponse,
   ImageFilters,
   ImageDescriptionResponse,
   ImagesResponse,
   ImageResponse,
+  IdentityReferenceResponse,
+  IdentityReferencesResponse,
   JobResponse,
   LabelBatchResponse,
   LabelSaveResponse,
@@ -23,6 +28,7 @@ import type {
   JobSubmission,
   ServiceStatus,
 } from "../types/api";
+import { translate } from "../i18n";
 
 interface ApiErrorPayload {
   error?: {
@@ -75,14 +81,17 @@ export function parseApiError(
   return new ApiError(message, { status, code, payload });
 }
 
-export function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown, locale = "en-US"): string {
   if (error instanceof ApiError) {
     return error.message;
   }
   if (error instanceof Error && error.message) {
     return error.message;
   }
-  return "Something went wrong. Please try again.";
+  return translate(
+    locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US",
+    "Something went wrong. Please try again.",
+  );
 }
 
 function preserveLargeSeedIntegers(text: string): string {
@@ -253,54 +262,114 @@ export const api = {
     return requestJson("/v1/status", { signal });
   },
 
+  comparisons(signal?: AbortSignal): Promise<ComparisonsResponse> {
+    return requestJson("/v1/comparisons?limit=100", { signal });
+  },
+
+  comparison(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ComparisonRunResponse> {
+    return requestJson(`/v1/comparisons/${encodeURIComponent(id)}`, {
+      signal,
+    });
+  },
+
+  renameComparison(
+    id: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<ComparisonRunResponse> {
+    return requestJson(`/v1/comparisons/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+      signal,
+    });
+  },
+
+  async deleteComparison(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await requestJson<undefined>(
+      `/v1/comparisons/${encodeURIComponent(id)}`,
+      { method: "DELETE", signal },
+    );
+  },
+
+  createComparison(
+    payload: ComparisonSubmission,
+    signal?: AbortSignal,
+  ): Promise<ComparisonRunResponse> {
+    return requestJson("/v1/comparisons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
+  },
+
+  previewComparison(
+    payload: ComparisonSubmission,
+    signal?: AbortSignal,
+  ): Promise<ComparisonPreviewResponse> {
+    return requestJson("/v1/comparisons/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: serializeExactJson(payload),
+      signal,
+    });
+  },
+
   defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
     return requestJson("/v1/defaults", { signal });
   },
 
-  applyDefaults(
-    settings: GenerationTemplateSettings,
+  setDefaultRecipe(
+    recipeId: string,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
     return requestJson("/v1/defaults", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: serializeExactJson(settings),
+      body: serializeExactJson({ recipe_id: recipeId }),
       signal,
     });
   },
 
-  templates(signal?: AbortSignal): Promise<GenerationTemplatesResponse> {
-    return requestJson("/v1/templates", { signal });
+  recipes(signal?: AbortSignal): Promise<RecipesResponse> {
+    return requestJson("/v1/recipes", { signal });
   },
 
-  createTemplate(
-    template: GenerationTemplateDraft,
+  createRecipe(
+    recipe: RecipeDraft,
     signal?: AbortSignal,
-  ): Promise<GenerationTemplateResponse> {
-    return requestJson("/v1/templates", {
+  ): Promise<RecipeResponse> {
+    return requestJson("/v1/recipes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: serializeExactJson(template),
+      body: serializeExactJson(recipe),
       signal,
     });
   },
 
-  updateTemplate(
+  updateRecipe(
     id: string,
-    template: GenerationTemplateDraft,
+    recipe: RecipeDraft,
     signal?: AbortSignal,
-  ): Promise<GenerationTemplateResponse> {
-    return requestJson(`/v1/templates/${encodeURIComponent(id)}`, {
+  ): Promise<RecipeResponse> {
+    return requestJson(`/v1/recipes/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: serializeExactJson(template),
+      body: serializeExactJson(recipe),
       signal,
     });
   },
 
-  async deleteTemplate(id: string, signal?: AbortSignal): Promise<void> {
+  async deleteRecipe(id: string, signal?: AbortSignal): Promise<void> {
     await requestJson<undefined>(
-      `/v1/templates/${encodeURIComponent(id)}`,
+      `/v1/recipes/${encodeURIComponent(id)}`,
       { method: "DELETE", signal },
     );
   },
@@ -315,6 +384,24 @@ export const api = {
       body: serializeJobSubmission(payload),
       signal,
     });
+  },
+
+  uploadIdentityReference(
+    image: Blob,
+    signal?: AbortSignal,
+  ): Promise<IdentityReferenceResponse> {
+    return requestJson("/v1/identity-references", {
+      method: "POST",
+      headers: { "Content-Type": image.type },
+      body: image,
+      signal,
+    });
+  },
+
+  identityReferences(
+    signal?: AbortSignal,
+  ): Promise<IdentityReferencesResponse> {
+    return requestJson("/v1/identity-references", { signal });
   },
 
   jobs(

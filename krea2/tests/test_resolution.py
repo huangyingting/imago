@@ -7,6 +7,7 @@ from krea2pipe.resolution import (
     PRESET_LONG_SIDE,
     PRESET_MULTIPLE,
     aspect_ratio_presets,
+    expected_output_dimensions,
     preset_dimensions,
     resolve_dimensions,
 )
@@ -80,3 +81,65 @@ def test_the_megapixel_solver_still_serves_the_configured_ratios():
     # changed that path.
     assert resolve_dimensions("1:1", 4.0, 32) == (2_048, 2_048)
     assert resolve_dimensions("3:5", 4.0, 32) == (1_600, 2_656)
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        (
+            {
+                "tiled_redraw_enabled": False,
+                "seedvr2_enabled": False,
+            },
+            (2_048, 2_048),
+        ),
+        (
+            {
+                "tiled_redraw_enabled": True,
+                "seedvr2_enabled": False,
+            },
+            (4_096, 4_096),
+        ),
+        (
+            {
+                "tiled_redraw_enabled": False,
+                "seedvr2_enabled": True,
+            },
+            (4_096, 2_720),
+        ),
+        (
+            {
+                "tiled_redraw_enabled": False,
+                "seedvr2_enabled": True,
+                "seedvr2_max_resolution": 8_192,
+            },
+            (7_680, 4_096),
+        ),
+    ],
+)
+def test_expected_output_dimensions_follow_enabled_pipeline_stages(
+    settings,
+    expected,
+):
+    settings = dict(settings)
+    maximum = settings.pop("seedvr2_max_resolution", 4_096)
+    assert expected_output_dimensions(
+        (
+            496
+            if maximum == 8_192
+            else 1_536
+            if settings["seedvr2_enabled"]
+            else 2_048
+        ),
+        (
+            264
+            if maximum == 8_192
+            else 1_024
+            if settings["seedvr2_enabled"]
+            else 2_048
+        ),
+        tiled_redraw_upscale_by=2,
+        seedvr2_resolution=4_096,
+        seedvr2_max_resolution=maximum,
+        **settings,
+    ) == expected

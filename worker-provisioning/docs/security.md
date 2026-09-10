@@ -55,12 +55,13 @@ all interfaces or add an NSG 8080 rule as a shortcut.
 The generic deployment requires an explicit IPv4 CIDR. Prefer the operator's
 current public `/32` or a controlled VPN/egress range.
 
-The checked-in VM01, VM03, and VM02 profiles use `0.0.0.0/0`. That permits
-Internet-wide SSH connection attempts and should be narrowed whenever
-operationally possible. All three profiles disable password authentication and
-require the configured public key, but changing the port and requiring a key
-do not replace network access control. Review SSH logs and rotate the key if
-its confidentiality is uncertain.
+The VM01 and VM03 profiles require an operator-supplied source CIDR and have
+no Internet-wide default. The VM02 profile uses `0.0.0.0/0` as an explicit
+exception. That permits Internet-wide SSH connection attempts and should be
+narrowed whenever operationally possible. All three profiles disable password
+authentication and require the configured public key, but changing the port
+and requiring a key do not replace network access control. Review SSH logs and
+rotate the key if its confidentiality is uncertain.
 
 ### Public HTTP/HTTPS before Caddy configuration
 
@@ -148,9 +149,8 @@ user's access to ComfyUI data and models.
 ### Caddy
 
 Caddy runs as a dedicated non-login user with restricted state paths and a
-capability bounding set. The unit currently grants `CAP_NET_ADMIN` and
-`CAP_NET_BIND_SERVICE`; reassess whether `CAP_NET_ADMIN` remains necessary for
-the chosen modules/configuration.
+capability bounding set. The unit grants only `CAP_NET_BIND_SERVICE`, which
+Caddy needs to bind ports 80 and 443.
 
 An optional `/etc/caddy/caddy.env` is read by systemd. Keep it root-owned,
 group-readable only when necessary, and never use diagnostic commands that dump
@@ -195,27 +195,25 @@ branches are stable.
 - a known subscription/resource group;
 - H100 Spot SKU in Indonesia Central;
 - local key paths under `C:\Tools`;
-- SSH source `0.0.0.0/0`; and
+- a required operator-supplied SSH source CIDR; and
 - `CostControl=Ignore` and `SecurityControl=Ignore` tags.
 
-This profile is operational policy encoded in source, not a secure generic
-default. Review subscription, capacity, key ownership, source CIDR, and tag
-semantics before every use. Narrow SSH and remove exception tags when their
-justification no longer applies.
+This profile is operational policy encoded in source. Review subscription,
+capacity, key ownership, source CIDR, and tag semantics before every use.
+Remove exception tags when their justification no longer applies.
 
 `infra/deploy-vm03.ps1` similarly encodes:
 
 - the same fixed subscription and local key paths;
 - an A100 Spot SKU in Southeast Asia;
 - regional, non-zonal placement;
-- SSH source `0.0.0.0/0`; and
+- a required operator-supplied SSH source CIDR; and
 - workload/region tags.
 
-Its all-address SSH rule is an explicit operational exception. Spot eviction
-and regional capacity are separate availability risks: `Deallocate` preserves
-the VM and detached data disks but does not guarantee that Spot capacity will
-be available for restart. Review the SSH exception, key ownership, current
-capacity/quota, and recovery plan before every use.
+Spot eviction and regional capacity are separate availability risks:
+`Deallocate` preserves the VM and detached data disks but does not guarantee
+that Spot capacity will be available for restart. Review key ownership,
+current capacity/quota, and the recovery plan before every use.
 
 `infra/deploy-vm02.ps1` encodes the same operational pattern for an H100 Spot
 worker in Malaysia West: fixed local key paths, regional non-zonal placement,

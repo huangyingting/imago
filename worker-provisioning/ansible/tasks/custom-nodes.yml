@@ -1,4 +1,18 @@
 ---
+- name: Inspect a pending ComfyUI restart request
+  ansible.builtin.stat:
+    path: "{{ comfyui_restart_marker_path }}"
+  register: custom_nodes_restart_marker
+
+- name: Restore the pending ComfyUI restart request
+  ansible.builtin.set_fact:
+    comfyui_restart_required: >-
+      {{
+        (comfyui_restart_required | default(false) | bool)
+        or custom_nodes_restart_marker.stat.exists
+      }}
+  changed_when: false
+
 - name: Require the supported custom-node manifest
   ansible.builtin.assert:
     that:
@@ -38,6 +52,14 @@
     group: "{{ worker_admin_user }}"
     mode: '0755'
 
+- name: Protect ComfyUI restart intent before custom-node updates
+  ansible.builtin.file:
+    path: "{{ comfyui_restart_marker_path }}"
+    state: touch
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_user }}"
+    mode: '0644'
+
 - name: Update ComfyUI custom-node repositories
   ansible.builtin.include_tasks: install-custom-node.yml
   loop: "{{ comfyui_custom_nodes }}"
@@ -55,3 +77,16 @@
       - pip
       - check
   changed_when: false
+
+- name: Queue restart after validated custom-node changes
+  ansible.builtin.command:
+    argv:
+      - /bin/true
+  changed_when: comfyui_restart_required | default(false) | bool
+  notify: Restart ComfyUI
+
+- name: Remove a speculative no-op custom-node restart request
+  ansible.builtin.file:
+    path: "{{ comfyui_restart_marker_path }}"
+    state: absent
+  when: not (comfyui_restart_required | default(false) | bool)

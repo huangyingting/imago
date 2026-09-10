@@ -66,11 +66,39 @@ function notice(action: NotificationRecord["action"]): NotificationRecord {
     tone: "success",
     duration: 5_000,
     action,
+    priority: 0,
     createdAt: 0,
+    closing: false,
   };
 }
 
 describe("NotificationCenter", () => {
+  it("does not reserve space without a notification", () => {
+    const harness = render(
+      <NotificationCenter notifications={[]} onDismiss={() => {}} />,
+    );
+
+    expect(harness.container.querySelector(".notification-stack")).toBeNull();
+    harness.unmount();
+  });
+
+  it("keeps the title and description in one message line", () => {
+    const harness = render(
+      <NotificationCenter
+        notifications={[notice(null)]}
+        onDismiss={() => {}}
+      />,
+    );
+
+    const message = harness.container.querySelector(".notification__message");
+    expect(message?.querySelectorAll("p")).toHaveLength(0);
+    expect(message?.textContent).toContain("Image ready");
+    expect(message?.textContent).toContain("a quiet harbour at dawn");
+    expect(message?.querySelector(".notification__title")).not.toBeNull();
+    expect(message?.querySelector(".notification__description")).not.toBeNull();
+    harness.unmount();
+  });
+
   it("acts on a click anywhere on an actionable message", async () => {
     const onSelect = vi.fn();
     const onDismiss = vi.fn();
@@ -78,8 +106,6 @@ describe("NotificationCenter", () => {
       <NotificationCenter
         notifications={[notice({ label: "View image", onSelect })]}
         onDismiss={onDismiss}
-        onPause={() => {}}
-        onResume={() => {}}
       />,
     );
 
@@ -101,8 +127,6 @@ describe("NotificationCenter", () => {
       <NotificationCenter
         notifications={[notice({ label: "View image", onSelect })]}
         onDismiss={onDismiss}
-        onPause={() => {}}
-        onResume={() => {}}
       />,
     );
 
@@ -122,8 +146,6 @@ describe("NotificationCenter", () => {
       <NotificationCenter
         notifications={[notice(null)]}
         onDismiss={onDismiss}
-        onPause={() => {}}
-        onResume={() => {}}
       />,
     );
 
@@ -134,6 +156,20 @@ describe("NotificationCenter", () => {
     });
 
     expect(onDismiss).not.toHaveBeenCalled();
+    harness.unmount();
+  });
+
+  it("marks the capsule for its closing animation", () => {
+    const harness = render(
+      <NotificationCenter
+        notifications={[{ ...notice(null), closing: true }]}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(
+      harness.container.querySelector(".notification")?.className,
+    ).toContain("is-collapsing");
     harness.unmount();
   });
 });
@@ -255,7 +291,7 @@ describe("GalleryView focus", () => {
     });
     await harness.act(async () => {
       overlay().querySelector<HTMLButtonElement>(
-          ".delete-confirmation .button--danger",
+          ".image-delete-dialog .button--danger",
         )
         ?.click();
       await Promise.resolve();

@@ -2,8 +2,10 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
+import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
 import { api } from "../src/lib/api";
 import type {
+  GenerationDefaults,
   ImageRecord,
   Job,
   JobCounts,
@@ -28,6 +30,54 @@ const COUNTS: JobCounts = {
   running: 1,
   succeeded: 9,
   failed: 0,
+};
+
+const DEFAULTS: GenerationDefaults = {
+  default_recipe_id: "default",
+  original_recipe_id: "default",
+  prompt: "",
+  params: {
+    seed: 1,
+    width: 2048,
+    height: 2048,
+    steps: 8,
+    model: "base.safetensors",
+    negative_prompt: "",
+    negative_guidance_strength: 0,
+    negative_guidance_steps: 5,
+    cfg: 1,
+    sampler: "er_sde",
+    scheduler: "simple",
+    anatomy_review: false,
+    loras: [],
+  },
+  output: {
+    subdir: "",
+    format: "jpg",
+    root: "/data/krea2/jobs",
+  },
+  options: {
+    sizes: [{
+      ratio: "1:1",
+      label: "Square",
+      width: 2048,
+      height: 2048,
+      orientation: "square",
+    }],
+    models: ["base.safetensors"],
+    lora_collections: [],
+    identity_edit: {
+      available: true,
+      sizes: [{
+        ratio: "1:1",
+        label: "Square",
+        width: 1408,
+        height: 1408,
+        orientation: "square",
+      }],
+      max_upload_bytes: 20 * 1024 * 1024,
+    },
+  },
 };
 
 function galleryImage(id: string, path: string): ImageRecord {
@@ -80,11 +130,13 @@ class SilentEventSource {
 }
 
 beforeEach(() => {
+  window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
   SilentEventSource.instances = [];
   Element.prototype.scrollTo ??= () => {};
   vi.stubGlobal("EventSource", SilentEventSource);
   vi.spyOn(api, "status").mockResolvedValue(STATUS);
-  vi.spyOn(api, "defaults").mockRejectedValue(new Error("offline"));
+  vi.spyOn(api, "defaults").mockResolvedValue(DEFAULTS);
+  vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
   vi.spyOn(api, "jobs").mockResolvedValue({
     jobs: [],
     counts: COUNTS,
@@ -93,6 +145,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "#studio");
@@ -107,13 +160,142 @@ async function mount() {
 }
 
 describe("studio shell", () => {
+  it("applies a queue remix even when Studio is already open", async () => {
+    const job: Job = {
+      id: "0123456789abcdef",
+      state: "succeeded",
+      request: {
+        prompt: "The previous job prompt",
+        params: {
+          negative_prompt: "The previous negative prompt",
+          negative_guidance_strength: 0.3,
+          negative_guidance_steps: 4,
+          cfg: 1,
+        },
+      },
+      attempts: 1,
+      created_at: "2026-09-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: { paths: [] },
+      error: null,
+      url: "/v1/jobs/0123456789abcdef",
+    };
+    vi.mocked(api.jobs).mockResolvedValue({ jobs: [job], counts: COUNTS, next_cursor: null });
+    const harness = await mount();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".status__queue")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__actions .button")?.click();
+    });
+    expect(harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value)
+      .toBe("The previous job prompt");
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-prompt")?.value)
+      .toBe("The previous negative prompt");
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-guidance-strength")?.value)
+      .toBe("0.3");
+    expect(overlay().querySelector('[role="dialog"]')).toBeNull();
+    harness.unmount();
+  });
+
+  it("routes an identity job remix to Studio without its references", async () => {
+    const referenceId = "0123456789abcdef0123456789abcdef";
+    const job: Job = {
+      id: "fedcba9876543210",
+      state: "succeeded",
+      request: {
+        prompt: "A portrait in soft light",
+        identity: { subject: referenceId },
+      },
+      attempts: 1,
+      created_at: "2026-09-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: { paths: [] },
+      error: null,
+      url: "/v1/jobs/fedcba9876543210",
+    };
+    vi.mocked(api.jobs).mockResolvedValue({
+      jobs: [job],
+      counts: COUNTS,
+      next_cursor: null,
+    });
+    const harness = await mount();
+
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".status__queue")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    await harness.act(() => {
+      overlay().querySelector<HTMLButtonElement>(".job-row__actions .button")?.click();
+    });
+
+    expect(window.location.hash).toBe("#studio");
+    expect(
+      harness.container.querySelector('[aria-label="Face transfer settings"]'),
+    ).toBeNull();
+    expect(harness.container.querySelector(".identity-reference__preview"))
+      .toBeNull();
+    expect(harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value)
+      .toBe("A portrait in soft light");
+    harness.unmount();
+  });
+
+  it("preserves prompt edits through Gallery navigation and a page remount", async () => {
+    vi.spyOn(api, "images").mockResolvedValue({ images: [], next_cursor: null });
+    let harness = await mount();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    await harness.act(() => {
+      for (const [id, value] of [
+        ["prompt", "A quiet observatory"],
+        ["negative-prompt", "text, watermark, blurry"],
+      ]) {
+        const node = harness.container.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`);
+        const prototype = node instanceof HTMLInputElement
+          ? HTMLInputElement.prototype
+          : HTMLTextAreaElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(node, value);
+        node?.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    for (const view of ["Gallery", "Studio"]) {
+      await harness.act(() => {
+        [...harness.container.querySelectorAll<HTMLButtonElement>(".topnav__item")]
+          .find((button) => button.textContent === view)?.click();
+      });
+    }
+    expect(harness.container.querySelector("#settings-negative-heading")?.textContent)
+      .toContain("Prompt set");
+    harness.unmount();
+    harness = await mount();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
+    });
+    expect(harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value)
+      .toBe("A quiet observatory");
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-prompt")?.value)
+      .toBe("text, watermark, blurry");
+    harness.unmount();
+  });
+
   it("keeps a single workspace with the queue off the primary nav", () => {
     window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
     expect(html).toContain(">Studio<");
+    expect(html).not.toContain(">Face transfer<");
     expect(html).toContain(">Gallery<");
+    expect(html).toContain(">Compare<");
+    expect(html).not.toContain(">Label<");
     expect(html).not.toContain('aria-current="page">Queue');
   });
 
@@ -129,14 +311,6 @@ describe("studio shell", () => {
     expect(bar).toContain('class="topnav"');
     expect(bar).toContain('aria-label="Service status"');
     expect(bar).toContain("Show the job queue");
-  });
-
-  it("redirects the retired queue page onto the studio", () => {
-    window.history.replaceState(null, "", "#queue");
-
-    const html = renderToString(<App />);
-
-    expect(html).toContain("Describe your image");
   });
 
   it("does not reopen a consumed queue image after normal navigation", async () => {
@@ -434,14 +608,6 @@ describe("queue drawer", () => {
     harness.unmount();
   });
 
-  it("opens straight away for #queue deep links", async () => {
-    window.history.replaceState(null, "", "#queue");
-    const harness = await mount();
-
-    expect(overlay().querySelector('[role="dialog"]')).not.toBeNull();
-    harness.unmount();
-  });
-
   it("stays closed when a prompt is submitted", async () => {
     window.history.replaceState(null, "", "#studio");
     const job: Job = {
@@ -456,8 +622,24 @@ describe("queue drawer", () => {
       error: null,
       url: "/v1/jobs/job-1",
     };
-    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job });
+    let finishSubmission:
+      | ((value: Awaited<ReturnType<typeof api.submitJob>>) => void)
+      | undefined;
+    const submit = vi.spyOn(api, "submitJob").mockImplementation(
+      () => new Promise((resolve) => {
+        finishSubmission = resolve;
+      }),
+    );
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
     const harness = await mount();
+    const generationNotifications = () => [
+      ...harness.container.querySelectorAll(".notification__title"),
+    ].map((node) => node.textContent);
 
     const prompt = harness.container.querySelector<HTMLTextAreaElement>(
       "textarea#prompt",
@@ -478,11 +660,237 @@ describe("queue drawer", () => {
     });
 
     expect(submit).toHaveBeenCalledTimes(1);
+    const generate = harness.container.querySelector<HTMLButtonElement>(
+      ".button--generate",
+    );
+    expect(generate?.textContent).toContain("Generate");
+    expect(generate?.textContent).not.toContain("Submitting");
+    expect(generate?.getAttribute("aria-busy")).toBe("true");
+    await harness.act(async () => {
+      finishSubmission?.({ job });
+      await Promise.resolve();
+    });
     // The submission already raises a notification, so the drawer must not
     // slide over the composer the reader is still using.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.classList.contains("modal-open")).toBe(false);
     expect(document.body.textContent).toContain("Queued for generation");
+    expect(generationNotifications()).toEqual(["Queued for generation"]);
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "running",
+        job: {
+          ...job,
+          state: "running",
+          started_at: "2026-01-01T00:00:01Z",
+        },
+        counts: COUNTS,
+      });
+    });
+    expect(generationNotifications()).toEqual(["Generating"]);
+    expect(document.body.textContent).toContain("Generating");
+    expect(document.body.textContent).not.toContain("Queued for generation");
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "succeeded",
+        job: {
+          ...job,
+          state: "succeeded",
+          started_at: "2026-01-01T00:00:01Z",
+          finished_at: "2026-01-01T00:00:31Z",
+          result: { paths: ["/data/krea2/job-output/job-1/result.jpg"] },
+        },
+        counts: COUNTS,
+      });
+    });
+    expect(generationNotifications()).toEqual(["Image ready"]);
+    expect(document.body.textContent).toContain("Image ready");
+    harness.unmount();
+  });
+
+  it("coalesces every image in one comparison into one notification", async () => {
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+    const aggregateProgress = [
+      { state: "running", completed: 0, total: 2, succeeded: 0, failed: 0 },
+      { state: "queued", completed: 1, total: 2, succeeded: 1, failed: 0 },
+      { state: "running", completed: 1, total: 2, succeeded: 1, failed: 0 },
+      { state: "succeeded", completed: 2, total: 2, succeeded: 2, failed: 0 },
+    ] as const;
+    let refresh = 0;
+    vi.spyOn(api, "comparison").mockImplementation(async () => ({
+      run: {
+        progress: aggregateProgress[
+          Math.min(refresh++, aggregateProgress.length - 1)
+        ],
+      },
+    } as never));
+    const harness = await mount();
+    const comparisonNotifications = () => [
+      ...harness.container.querySelectorAll(".notification__title"),
+    ].map((node) => node.textContent);
+    const runId = "0123456789abcdef0123456789abcdef";
+    const comparisonJob = (id: string, state: Job["state"]): Job => ({
+      id,
+      state,
+      request: {
+        prompt: `comparison ${id}`,
+        output: {
+          subdir: `comparisons/${runId}/case/${id}`,
+          format: "webp",
+        },
+      },
+      attempts: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: state === "queued" ? null : "2026-01-01T00:00:01Z",
+      finished_at: state === "succeeded" ? "2026-01-01T00:00:31Z" : null,
+      result: state === "succeeded"
+        ? { paths: [`/data/krea2/job-output/comparisons/${runId}/${id}.webp`] }
+        : null,
+      error: null,
+      url: `/v1/jobs/${id}`,
+    });
+
+    for (const [id, state] of [
+      ["comparison-job-1", "running"],
+      ["comparison-job-1", "succeeded"],
+      ["comparison-job-2", "running"],
+      ["comparison-job-2", "succeeded"],
+    ] as const) {
+      await harness.act(async () => {
+        SilentEventSource.instances[0]?.emit("jobs", {
+          event: state,
+          job: comparisonJob(id, state),
+          counts: COUNTS,
+        });
+      });
+      expect(comparisonNotifications()).toHaveLength(1);
+    }
+
+    expect(document.body.textContent).toContain("Comparison ready");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(".notification__action")
+        ?.textContent,
+    ).toContain("Compare");
+    harness.unmount();
+  });
+
+  it("coalesces burst comparison events into one request plus one refresh", async () => {
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+    let resolveFirst!: (value: never) => void;
+    const refresh = vi.spyOn(api, "comparison")
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockResolvedValue({
+        run: {
+          progress: {
+            state: "running",
+            completed: 1,
+            total: 20,
+            succeeded: 1,
+            failed: 0,
+          },
+        },
+      } as never);
+    const harness = await mount();
+    const runId = "0123456789abcdef0123456789abcdef";
+    const job: Job = {
+      id: "comparison-job",
+      state: "queued",
+      request: {
+        prompt: "comparison",
+        output: {
+          subdir: `comparisons/${runId}/case/result`,
+          format: "webp",
+        },
+      },
+      attempts: 0,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: null,
+      error: null,
+      url: "/v1/jobs/comparison-job",
+    };
+
+    await harness.act(() => {
+      for (let index = 0; index < 20; index += 1) {
+        SilentEventSource.instances[0]?.emit("jobs", {
+          event: "queued",
+          job: { ...job, id: `comparison-job-${index}` },
+          counts: COUNTS,
+        });
+      }
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    await harness.act(async () => {
+      resolveFirst({
+        run: {
+          progress: {
+            state: "queued",
+            completed: 0,
+            total: 20,
+            succeeded: 0,
+            failed: 0,
+          },
+        },
+      } as never);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    harness.unmount();
+  });
+
+  it("refreshes affected comparison notifications after clearing the queue", async () => {
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [],
+      total: 0,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+    const runId = "0123456789abcdef0123456789abcdef";
+    const refresh = vi.spyOn(api, "comparison").mockResolvedValue({
+      run: {
+        progress: {
+          state: "failed",
+          completed: 4,
+          total: 4,
+          succeeded: 0,
+          failed: 4,
+        },
+      },
+    } as never);
+    const harness = await mount();
+
+    await harness.act(async () => {
+      SilentEventSource.instances[0]?.emit("jobs", {
+        event: "cleared",
+        cleared: 4,
+        comparison_ids: [runId],
+        counts: { ...COUNTS, queued: 0 },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(refresh).toHaveBeenCalledWith(runId);
+    expect(document.body.textContent).toContain("Comparison incomplete");
     harness.unmount();
   });
 

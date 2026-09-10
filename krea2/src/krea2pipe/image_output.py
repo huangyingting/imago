@@ -137,12 +137,10 @@ def save_image_batch(
                     if extension in {"jpg", "jpeg"}
                     else extension.upper()
                 )
-                image_file.save(
-                    temporary,
-                    format=image_format,
-                    optimize=True,
-                    quality=quality,
-                )
+                save_options: dict[str, Any] = {
+                    "optimize": True,
+                    "quality": quality,
+                }
                 if metadata or manifest_text:
                     import piexif
                     import piexif.helper
@@ -161,7 +159,12 @@ def save_image_batch(
                                     encoding="unicode",
                                 )
                         }
-                    piexif.insert(piexif.dump(exif), temporary)
+                    save_options["exif"] = piexif.dump(exif)
+                image_file.save(
+                    temporary,
+                    format=image_format,
+                    **save_options,
+                )
             with open(temporary, "rb") as handle:
                 os.fsync(handle.fileno())
             os.replace(temporary, path)

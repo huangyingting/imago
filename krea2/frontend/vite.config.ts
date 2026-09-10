@@ -2,11 +2,12 @@ import { fileURLToPath, URL } from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { gzipAssets } from "./gzipAssets.ts";
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "/",
-  plugins: [react()],
+  plugins: [react(), gzipAssets()],
   server: {
     proxy: {
       "/v1": {
@@ -20,6 +21,7 @@ export default defineConfig({
       new URL("../src/krea2pipe/web", import.meta.url),
     ),
     emptyOutDir: true,
+    assetsInlineLimit: 0,
     target: "es2022",
     sourcemap: false,
     assetsDir: "assets",

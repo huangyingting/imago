@@ -12,7 +12,6 @@ import glob
 import json
 import os
 import sqlite3
-import tempfile
 import threading
 import time
 from collections import Counter
@@ -25,7 +24,7 @@ from pathspec import PathSpec
 from watchfiles import watch
 
 from .prompting import EXPANSION_SYSTEM_PROMPT
-from .state import resolve_sqlite_state
+from .state import atomic_write_text, resolve_sqlite_state
 
 #: Text extensions considered prompt files when a folder is given.
 PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")
@@ -352,7 +351,7 @@ class SourceQueue:
     """Compact incremental SQLite index backed by immutable source-file ranges."""
 
     # Bump this for every table or index change so incompatible state is rejected.
-    _SCHEMA_VERSION = 3
+    _SCHEMA_VERSION = 4
     _TAIL_BYTES = 4096
     _INSERT_BATCH = 1000
     _PROMPT_UPSERT = """
@@ -430,7 +429,7 @@ class SourceQueue:
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, 2, self._SCHEMA_VERSION}:
+        if version not in {0, 2, 3, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -439,6 +438,19 @@ class SourceQueue:
         try:
             if version == 2:
                 self._migrate_v2()
+            if version in {2, 3}:
+                self._db.execute(
+                    "ALTER TABLE source_prompts "
+                    "ADD COLUMN pending INTEGER NOT NULL DEFAULT 1"
+                )
+                self._db.execute(
+                    """
+                    UPDATE source_prompts SET pending = 0
+                    WHERE prompt_id IN (
+                        SELECT prompt_id FROM source_prompt_completions
+                    )
+                    """
+                )
             self._create_schema()
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._db.commit()
@@ -493,6 +505,7 @@ class SourceQueue:
                 text_hash BLOB NOT NULL,
                 occurrence INTEGER NOT NULL,
                 active INTEGER NOT NULL DEFAULT 1,
+                pending INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (source_id, prompt_id)
             ) WITHOUT ROWID
             """
@@ -509,14 +522,7 @@ class SourceQueue:
             ON source_files (source_id, size)
             """
         )
-        self._db.execute(
-            """
-            CREATE INDEX IF NOT EXISTS source_prompts_pending
-            ON source_prompts (
-                source_id, active, file_id, line_number, prompt_id
-            )
-            """
-        )
+        self._db.execute("DROP INDEX IF EXISTS source_prompts_pending")
         self._db.execute(
             """
             CREATE TABLE IF NOT EXISTS source_prompt_completions (
@@ -525,6 +531,54 @@ class SourceQueue:
             ) WITHOUT ROWID
             """
         )
+        for statement in (
+            """
+            CREATE INDEX IF NOT EXISTS source_files_order
+            ON source_files (source_id, active, path, file_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS source_prompts_occurrence
+            ON source_prompts (source_id, file_id, text_hash, occurrence)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS source_prompts_identity
+            ON source_prompts (prompt_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS source_prompts_ready
+            ON source_prompts (source_id, file_id, line_number, prompt_id)
+            WHERE active = 1 AND pending = 1
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS source_prompt_inserted
+            AFTER INSERT ON source_prompts
+            WHEN EXISTS (
+                SELECT 1 FROM source_prompt_completions
+                WHERE prompt_id = NEW.prompt_id
+            )
+            BEGIN
+                UPDATE source_prompts SET pending = 0
+                WHERE source_id = NEW.source_id AND prompt_id = NEW.prompt_id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS source_prompt_completed
+            AFTER INSERT ON source_prompt_completions
+            BEGIN
+                UPDATE source_prompts SET pending = 0
+                WHERE prompt_id = NEW.prompt_id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS source_prompt_reset
+            AFTER DELETE ON source_prompt_completions
+            BEGIN
+                UPDATE source_prompts SET pending = 1
+                WHERE prompt_id = OLD.prompt_id;
+            END
+            """,
+        ):
+            self._db.execute(statement)
 
     @staticmethod
     def _snapshot(stat: os.stat_result) -> tuple[int, int, int, int]:
@@ -1058,16 +1112,26 @@ class SourceQueue:
                 SELECT f.path, f.file_id, f.file_key, q.line_number,
                        q.byte_offset, q.byte_length, q.text_hash,
                        q.occurrence, q.prompt_id
-                FROM source_prompts AS q
+                FROM source_prompts AS q INDEXED BY source_prompts_ready
                 JOIN source_files AS f ON f.file_id = q.file_id
-                LEFT JOIN source_prompt_completions AS c
-                    ON c.prompt_id = q.prompt_id
                 WHERE q.source_id = ? AND q.active = 1
-                  AND c.prompt_id IS NULL
-                ORDER BY f.path, q.line_number, q.prompt_id
+                  AND q.pending = 1 AND q.file_id = (
+                      SELECT first.file_id FROM source_files AS first
+                      WHERE first.source_id = ? AND first.active = 1
+                        AND EXISTS (
+                            SELECT 1 FROM source_prompts AS ready
+                            INDEXED BY source_prompts_ready
+                            WHERE ready.source_id = first.source_id
+                              AND ready.file_id = first.file_id
+                              AND ready.active = 1 AND ready.pending = 1
+                        )
+                      ORDER BY first.path
+                      LIMIT 1
+                  )
+                ORDER BY q.line_number, q.prompt_id
                 LIMIT 1
                 """,
-                (self.source_id,),
+                (self.source_id, self.source_id),
             ).fetchone()
             if row is None:
                 return None
@@ -1246,7 +1310,9 @@ class ThemeProgress:
 
     def __init__(self, state_dir: str | os.PathLike, theme: str,
                  seeds: dict[str, int],
-                 system_prompt: str = EXPANSION_SYSTEM_PROMPT):
+                 system_prompt: str = EXPANSION_SYSTEM_PROMPT,
+                 *, generation_revision: str | None = None,
+                 migrate_revisionless: bool = False):
         self.path = Path(state_dir).expanduser() / THEME_PROGRESS_NAME
         self.path.parent.mkdir(parents=True, exist_ok=True)
         identity = (
@@ -1254,6 +1320,8 @@ class ThemeProgress:
             if system_prompt == EXPANSION_SYSTEM_PROMPT
             else f"{theme}\0{system_prompt}"
         )
+        if generation_revision is not None:
+            identity = f"{identity}\0{generation_revision}"
         self.key = blake2b(identity.encode(), digest_size=16).hexdigest()
         if self.path.exists():
             try:
@@ -1275,10 +1343,43 @@ class ThemeProgress:
             }
 
         entry = self.state["themes"].get(self.key)
+        if entry is None and generation_revision is not None:
+            legacy_identity = (
+                theme
+                if system_prompt == EXPANSION_SYSTEM_PROMPT
+                else f"{theme}\0{system_prompt}"
+            )
+            legacy_key = blake2b(
+                legacy_identity.encode(),
+                digest_size=16,
+            ).hexdigest()
+            legacy_entry = self.state["themes"].get(legacy_key)
+            if (
+                isinstance(legacy_entry, dict)
+                and legacy_entry.get("theme") == theme
+                and legacy_entry.get(
+                    "system_prompt",
+                    EXPANSION_SYSTEM_PROMPT,
+                )
+                == system_prompt
+                and legacy_entry.get("generation_revision") is None
+                and (
+                    migrate_revisionless
+                    or legacy_entry.get("seeds") == dict(seeds)
+                )
+            ):
+                entry = {
+                    **legacy_entry,
+                    "generation_revision": generation_revision,
+                }
+                del self.state["themes"][legacy_key]
+                self.state["themes"][self.key] = entry
+                self._write()
         if entry is None:
             entry = {
                 "theme": theme,
                 "system_prompt": system_prompt,
+                "generation_revision": generation_revision,
                 "next_index": 0,
                 "seeds": dict(seeds),
             }
@@ -1288,6 +1389,8 @@ class ThemeProgress:
             raise ThemeProgressError(f"theme digest collision in {self.path}")
         elif entry.get("system_prompt", EXPANSION_SYSTEM_PROMPT) != system_prompt:
             raise ThemeProgressError(f"theme system prompt mismatch in {self.path}")
+        elif entry.get("generation_revision") != generation_revision:
+            raise ThemeProgressError(f"theme recipe revision mismatch in {self.path}")
         self.entry = entry
 
     @property
@@ -1330,26 +1433,45 @@ class ThemeProgress:
         self._write()
         return completed
 
+    def reset_all_revisions(self) -> int:
+        """Reset every recipe revision for this theme and system prompt."""
+        theme = self.entry["theme"]
+        system_prompt = self.entry.get(
+            "system_prompt",
+            EXPANSION_SYSTEM_PROMPT,
+        )
+        matching: list[tuple[str, int]] = []
+        for key, entry in self.state["themes"].items():
+            if not isinstance(entry, dict):
+                raise ThemeProgressError(
+                    f"invalid theme progress entry in {self.path}"
+                )
+            if (
+                entry.get("theme") != theme
+                or entry.get(
+                    "system_prompt",
+                    EXPANSION_SYSTEM_PROMPT,
+                )
+                != system_prompt
+            ):
+                continue
+            next_index = entry.get("next_index")
+            if (
+                isinstance(next_index, bool)
+                or not isinstance(next_index, int)
+                or next_index < 0
+            ):
+                raise ThemeProgressError(
+                    f"invalid theme prompt index in {self.path}"
+                )
+            matching.append((key, next_index))
+        for key, _next_index in matching:
+            del self.state["themes"][key]
+        self._write()
+        return sum(next_index for _key, next_index in matching)
+
     def _write(self) -> None:
-        with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            dir=self.path.parent,
-            prefix=f".{self.path.name}-",
-            delete=False,
-        ) as fh:
-            temporary = Path(fh.name)
-            json.dump(self.state, fh, ensure_ascii=False, sort_keys=True)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        try:
-            os.replace(temporary, self.path)
-            directory_fd = os.open(self.path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except Exception:
-            temporary.unlink(missing_ok=True)
-            raise
+        atomic_write_text(
+            self.path,
+            json.dumps(self.state, ensure_ascii=False, sort_keys=True) + "\n",
+        )

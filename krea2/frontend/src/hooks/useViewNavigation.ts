@@ -3,13 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { ViewId } from "../types/api";
 
 const STORAGE_KEY = "krea2-studio:view";
-const VIEWS = new Set<ViewId>(["studio", "gallery", "label"]);
-
-/** Older links used a page per task; both now land on the studio. */
-const ALIASES: Record<string, ViewId> = {
-  create: "studio",
-  queue: "studio",
-};
+const VIEWS = new Set<ViewId>([
+  "studio",
+  "gallery",
+  "compare",
+]);
 
 function readHash(): string {
   return window.location.hash.replace(/^#\/?/, "");
@@ -20,12 +18,7 @@ function viewFromHash(): ViewId | null {
   if (VIEWS.has(candidate as ViewId)) {
     return candidate as ViewId;
   }
-  return ALIASES[candidate] ?? null;
-}
-
-/** True when the entry URL pointed at the standalone queue page. */
-export function queueRequestedByHash(): boolean {
-  return readHash() === "queue";
+  return null;
 }
 
 function initialView(): ViewId {
@@ -33,13 +26,13 @@ function initialView(): ViewId {
   if (hashView) {
     return hashView;
   }
+  if (readHash() === "label") {
+    return "studio";
+  }
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved && VIEWS.has(saved as ViewId)) {
       return saved as ViewId;
-    }
-    if (saved && ALIASES[saved]) {
-      return ALIASES[saved];
     }
   } catch {
     // Storage can be disabled; hash navigation still works.

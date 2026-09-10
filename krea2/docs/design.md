@@ -130,12 +130,13 @@ The public profile set is:
 
 | Profile | Policy |
 | --- | --- |
-| `seedvr2-blend@1` | 2048 base -> SeedVR2 4096 -> restored-reference blend |
-| `identity-seedvr2-blend@1` | Identity Edit base -> SeedVR2 4096 -> restored-reference blend |
-| `tiled-redraw-seedvr2-blend@1` | 2048 base -> 2x tiled redraw -> SeedVR2 4096 -> restored-reference blend |
+| `fast@1` | 2048 base render without enhancement |
+| `balanced@1` | 2048 base -> SeedVR2 4096 -> restored-reference blend |
+| `maximum-detail@3` | 1.5 MP base -> 2x tiled redraw -> ColorMatch -> SeedVR2 4096 -> Nomos blend 0.4 |
 
-The default avoids tiled redraw. Identity Edit is exposed as its own profile for
-operator clarity, but internally composes a reusable Identity Edit layer with
+Historical profile revisions remain addressable for reproducible replay.
+
+The default avoids tiled redraw. Identity Edit composes a reusable layer with
 the profile that omits tiled redraw. This avoids duplicated settings and
 prevents selection of the unsupported Identity Edit plus tiled redraw
 combination. The serialized
@@ -187,8 +188,9 @@ Its design assumes source files are normally immutable after publication:
 
 Theme mode keeps the Qwen text encoder resident and expands a theme into a
 deterministic sequence of prompts. A compact JSON file stores the next index
-and all resolved stage seeds. The same theme and expansion system prompt resume
-the same sequence after restart.
+and all resolved stage seeds. Each active recipe revision has its own entry;
+the same theme, expansion system prompt, and recipe revision resume the same
+sequence after restart.
 
 ## Reliability model
 
@@ -218,18 +220,42 @@ artifacts.
 
 ### Deployment rollback
 
-The installer snapshots deployed source, lock files, configuration, service
-driver, and systemd unit. It installs and validates the new application before
-starting it. Failed startup or health checks restore the previous deployment.
+The installer builds the inactive release slot from the locked dependency
+graph and validates it before stopping the running service. On
+release-to-release upgrades, the old worker finishes and commits its active
+item without claiming another; an atomic symlink then selects the staged
+release. The initial migration from an older in-place runtime may retry its
+active item because an already-running process cannot gain the new drain
+handler. Failed startup or health checks select the previous release and
+restore its configuration, queue checkpoints, service driver, and systemd
+unit. A durable transaction journal makes the next installer invocation
+perform the same restoration after a process interruption or host failure.
 
 ## Service and API trust boundary
 
 The HTTP API exposes health, status, parameterized job submission/status and
-recent-job pagination, output catalog, downloads, thumbnails, embedded
-generation data, and deletion. The bundled browser UI is a static same-origin
-client of those routes. Request threads may validate and snapshot a job into
-the submitted-job queue but never perform generation; the main worker remains
-the only workflow caller.
+recent-job pagination, persistent paired comparison plans, output catalog,
+downloads, thumbnails, embedded generation data, and deletion. The bundled
+browser UI is a static same-origin client of those routes. Request threads may
+validate and atomically snapshot a job batch into the submitted-job queue but
+never perform generation; the main worker remains the only workflow caller.
+
+Comparison cases hold prompt, browser-safe seed, dimensions, steps, sampler, and
+scheduler constant across variants. Model selection or an ordered cumulative
+LoRA prefix is the only changing variable; enhancement is fixed to base-only
+and output to WebP. Curated bilingual prompt suites are category-specific.
+Completed plans remain immutable: management may rename the display title,
+hydrate a new planner from the stored settings, or delete one terminal plan
+with its exact output tree. Active plans are never pruned; retention removes
+the oldest terminal plan and WebP tree after 200 retained runs.
+Adult-only aesthetic, anatomy, erotic, explicit, partnered, group, and bondage
+templates require explicit opt-in and use nested protocol budgets rather than
+being appended wholesale. Purpose-specific LoRAs select specialized profiles,
+while multi-LoRA runs deterministically combine every member profile and
+applicable prompt contract. Plans share one SQLite transaction with their submitted jobs rather than
+duplicating job lifecycle, and completed paths resolve through the normal image
+catalog. Missing or deleted outputs are reported as missing rather than as
+successful results.
 
 There is no authentication or TLS, so the server accepts only numeric loopback
 addresses. Remote access must cross an independently authenticated local proxy
@@ -245,7 +271,8 @@ opening an image renders the cached 512 px frame immediately and fetches a
 full-resolution view or download.
 
 The catalog treats both `output-dir` and `job-output-dir` as untrusted mutable
-storage:
+storage. Probe and benchmark evidence lives in the separate
+`/data/krea2/probe-output` root and is intentionally outside the catalog:
 
 - symlinks, hidden files, incomplete files, and unsupported formats are
   excluded;
@@ -266,11 +293,15 @@ pixel-affecting workflow configuration is stored with the request. Operational
 settings, model roots, devices, state paths, output policy, and API settings
 remain server-owned and are resolved when the worker claims the job.
 
-During deployment, a PID-bearing marker makes job submission return 503 while
-the new process is health-checked. The stopped service's submitted-job database
-is WAL-checkpointed and copied into the deployment backup; rollback restores it
-before the previous binary starts. A stale marker whose owner process no
-longer exists does not block submissions.
+During deployment, a phase- and PID-bearing marker makes every mutating API
+request return 503 throughout worker drain and new-process health checking.
+Only a live `drain` phase stops workers from claiming another item; the
+`starting` phase allows the new worker to initialize but not process work
+before the transaction commits. The stopped service's submitted-job database
+is WAL-checkpointed and copied into the deployment backup; rollback restores
+it before the previous binary starts. A persistent transaction journal keeps
+the API read-only and workers paused if the installer disappears, while a
+stale volatile marker alone does not block work.
 
 ## Model and backend policy
 

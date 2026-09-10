@@ -11,9 +11,14 @@ Loads supported checkpoints directly from a configurable model directory:
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 import os
+import re
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import torch
 from safetensors.torch import load_file
@@ -26,6 +31,11 @@ from .models.vae import WanVAE
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/ComfyUI/models")
+# Durable submitted jobs can still contain paths from before this adapter moved.
+_QUEUED_LORA_PATH_ALIASES = {
+    "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
+        "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
+}
 
 
 @dataclass(frozen=True)
@@ -55,12 +65,17 @@ def _resolve_weight_only_fp8_backend(
         WEIGHT_ONLY_FP8_BACKENDS,
         device_supports_marlin,
     )
-    from .quantization import conversion_fits_device
-
+    from .native_fp8 import device_supports_native_fp8
     if requested not in WEIGHT_ONLY_FP8_BACKENDS:
         raise ValueError(f"unsupported weight-only FP8 backend {requested!r}")
     if requested == "convert":
         return requested
+    if requested == "native":
+        if device_supports_native_fp8(device, dtype):
+            return requested
+        raise RuntimeError(
+            f"native FP8 is not supported on {torch.device(device)} with {dtype}"
+        )
     if requested == "marlin":
         if dtype not in {torch.float16, torch.bfloat16}:
             raise RuntimeError(
@@ -71,17 +86,8 @@ def _resolve_weight_only_fp8_backend(
         raise RuntimeError(
             f"Marlin FP8 is not supported on {torch.device(device)} with {dtype}"
         )
-    if conversion_fits_device(
-        device,
-        converted_bytes,
-        available_bytes=available_bytes,
-    ):
-        return "convert"
-    if (
-        dtype in {torch.float16, torch.bfloat16}
-        and device_supports_marlin(device, dtype)
-    ):
-        return "marlin"
+    if device_supports_native_fp8(device, dtype):
+        return "native"
     return "convert"
 
 
@@ -101,24 +107,58 @@ def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) ->
     name = os.path.expanduser(name)
     if os.path.isabs(name):
         return name
+    if kind == "loras":
+        name = _QUEUED_LORA_PATH_ALIASES.get(name, name)
     return os.path.join(normalize_model_root(model_root), kind, name)
 
 
 #: Weight containers the composer can offer for selection.
 MODEL_SUFFIXES = (".safetensors", ".sft", ".ckpt", ".pth")
+LORA_COLLECTION_MANIFEST = ".krea2-collection.json"
+LORA_COLLECTION_METADATA = ".krea2-metadata.json"
+VERSIONED_LORA_FILENAME = re.compile(
+    r"^[a-z0-9]+(?:-[a-z0-9]+)*__v"
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"\.safetensors$"
+)
+LORA_COLLECTION_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+LORA_COLLECTION_KINDS = {"style", "character", "control"}
+LORA_COLLECTION_SELECTIONS = {"single", "multiple", "sliders"}
+LORA_TRIGGER_POLICIES = {"optional", "required_one"}
+LORA_LOCALE = re.compile(r"^[a-z]{2}(?:-[A-Z]{2})?$")
 
 
-def available_models(
-    kind: str,
-    model_root: str = DEFAULT_MODEL_ROOT,
+def _available_model_files(
+    directory: str,
     suffixes: tuple[str, ...] = MODEL_SUFFIXES,
+    *,
+    recursive: bool = False,
 ) -> list[str]:
-    """List selectable weight files directly under ``model_root/kind``.
-
-    Returns an empty list when the directory is missing or unreadable so a
-    partially provisioned library still serves the rest of the interface.
-    """
-    directory = os.path.join(normalize_model_root(model_root), kind)
+    if recursive:
+        names: list[str] = []
+        try:
+            for root, directories, files in os.walk(
+                directory,
+                followlinks=False,
+            ):
+                directories[:] = [
+                    name for name in directories if not name.startswith(".")
+                ]
+                for name in files:
+                    if (
+                        name.startswith(".")
+                        or os.path.splitext(name)[1].lower() not in suffixes
+                    ):
+                        continue
+                    path = os.path.join(root, name)
+                    if not os.path.isfile(path):
+                        continue
+                    names.append(
+                        os.path.relpath(path, directory).replace(os.sep, "/")
+                    )
+        except OSError:
+            return []
+        return sorted(names, key=str.casefold)
     try:
         entries = os.scandir(directory)
     except OSError:
@@ -136,6 +176,465 @@ def available_models(
             if os.path.splitext(entry.name)[1].lower() in suffixes:
                 names.append(entry.name)
     return sorted(names, key=str.casefold)
+
+
+def available_models(
+    kind: str,
+    model_root: str = DEFAULT_MODEL_ROOT,
+    suffixes: tuple[str, ...] = MODEL_SUFFIXES,
+    *,
+    recursive: bool = False,
+) -> list[str]:
+    """List selectable weight files under ``model_root/kind``.
+
+    Returns an empty list when the directory is missing or unreadable so a
+    partially provisioned library still serves the rest of the interface.
+    """
+    directory = os.path.join(normalize_model_root(model_root), kind)
+    return _available_model_files(
+        directory,
+        suffixes,
+        recursive=recursive,
+    )
+
+
+def _manifest_string(
+    value: Any,
+    field: str,
+    *,
+    pattern: re.Pattern[str] | None = None,
+) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    value = value.strip()
+    if pattern is not None and not pattern.fullmatch(value):
+        raise ValueError(f"{field} has an invalid value")
+    return value
+
+
+def _manifest_number(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{field} must be finite")
+    return number
+
+
+def _parse_translations(
+    value: Any,
+    field: str,
+    allowed_fields: set[str],
+) -> dict[str, dict[str, str]]:
+    if not isinstance(value, dict) or not value:
+        raise ValueError(f"{field} must be a non-empty object")
+    translations: dict[str, dict[str, str]] = {}
+    for locale, raw in value.items():
+        if not isinstance(locale, str) or not LORA_LOCALE.fullmatch(locale):
+            raise ValueError(f"{field} contains an invalid locale")
+        if not isinstance(raw, dict) or not raw:
+            raise ValueError(f"{field}.{locale} must be a non-empty object")
+        unexpected = set(raw) - allowed_fields
+        if unexpected:
+            raise ValueError(
+                f"{field}.{locale} contains unsupported fields: "
+                f"{sorted(unexpected)}"
+            )
+        translations[locale] = {
+            key: _manifest_string(text, f"{field}.{locale}.{key}")
+            for key, text in raw.items()
+        }
+    return translations
+
+
+def _parse_lora_collection(
+    path: Path,
+    lora_root: Path,
+) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("manifest root must be an object")
+    if data.get("schema") != 1:
+        raise ValueError("schema must be 1")
+    collection_id = _manifest_string(
+        data.get("id"),
+        "id",
+        pattern=LORA_COLLECTION_ID,
+    )
+    label = _manifest_string(data.get("label"), "label")
+    category = (
+        _manifest_string(data["category"], "category")
+        if "category" in data
+        else label
+    )
+    kind = _manifest_string(data.get("kind"), "kind")
+    selection = _manifest_string(data.get("selection"), "selection")
+    if kind not in LORA_COLLECTION_KINDS:
+        raise ValueError(f"kind must be one of {sorted(LORA_COLLECTION_KINDS)}")
+    if selection not in LORA_COLLECTION_SELECTIONS:
+        raise ValueError(
+            f"selection must be one of {sorted(LORA_COLLECTION_SELECTIONS)}"
+        )
+    expected_selection = {
+        "style": "multiple",
+        "character": "single",
+        "control": "sliders",
+    }[kind]
+    if selection != expected_selection:
+        raise ValueError(
+            f"{kind} collections must use {expected_selection!r} selection"
+        )
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        raise ValueError("items must be a non-empty array")
+
+    relative_directory = path.parent.relative_to(lora_root).as_posix()
+    ids: set[str] = set()
+    names: set[str] = set()
+    items: list[dict[str, Any]] = []
+    for index, raw in enumerate(raw_items):
+        prefix = f"items[{index}]"
+        if not isinstance(raw, dict):
+            raise ValueError(f"{prefix} must be an object")
+        item_id = _manifest_string(
+            raw.get("id"),
+            f"{prefix}.id",
+            pattern=LORA_COLLECTION_ID,
+        )
+        if item_id in ids:
+            raise ValueError(f"{prefix}.id is duplicated")
+        ids.add(item_id)
+        item_label = _manifest_string(raw.get("label"), f"{prefix}.label")
+        filename = _manifest_string(raw.get("path"), f"{prefix}.path")
+        if (
+            Path(filename).name != filename
+            or not VERSIONED_LORA_FILENAME.fullmatch(filename)
+        ):
+            raise ValueError(
+                f"{prefix}.path must be a local versioned safetensors filename"
+            )
+        if filename in names:
+            raise ValueError(f"{prefix}.path is duplicated")
+        names.add(filename)
+        version = _manifest_string(raw.get("version"), f"{prefix}.version")
+        if f"__v{version}.safetensors" not in filename:
+            raise ValueError(f"{prefix}.version does not match its filename")
+        model_path = path.parent / filename
+        if not model_path.is_file():
+            raise ValueError(f"{prefix}.path does not exist")
+        default_strength = _manifest_number(
+            raw.get("default_strength"),
+            f"{prefix}.default_strength",
+        )
+        minimum = _manifest_number(
+            raw.get("min_strength", -4.0),
+            f"{prefix}.min_strength",
+        )
+        maximum = _manifest_number(
+            raw.get("max_strength", 4.0),
+            f"{prefix}.max_strength",
+        )
+        recommended_minimum = _manifest_number(
+            raw.get("recommended_min_strength", minimum),
+            f"{prefix}.recommended_min_strength",
+        )
+        recommended_maximum = _manifest_number(
+            raw.get("recommended_max_strength", maximum),
+            f"{prefix}.recommended_max_strength",
+        )
+        step = _manifest_number(
+            raw.get("step", 0.05),
+            f"{prefix}.step",
+        )
+        if minimum >= maximum:
+            raise ValueError(f"{prefix}.min_strength must be below max_strength")
+        if step <= 0 or not minimum <= default_strength <= maximum:
+            raise ValueError(
+                f"{prefix} has an invalid strength range or default"
+            )
+        if not (
+            minimum
+            <= recommended_minimum
+            <= default_strength
+            <= recommended_maximum
+            <= maximum
+        ):
+            raise ValueError(
+                f"{prefix} has an invalid recommended strength range"
+            )
+        default_visible = raw.get("default_visible", True)
+        if not isinstance(default_visible, bool):
+            raise ValueError(f"{prefix}.default_visible must be a boolean")
+        enabled = raw.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise ValueError(f"{prefix}.enabled must be a boolean")
+        if not enabled:
+            continue
+        item: dict[str, Any] = {
+            "id": item_id,
+            "label": item_label,
+            "path": (
+                f"{relative_directory}/{filename}"
+                if relative_directory != "."
+                else filename
+            ),
+            "version": version,
+            "description": _manifest_string(
+                raw.get("description"),
+                f"{prefix}.description",
+            ),
+            "default_strength": default_strength,
+            "min_strength": minimum,
+            "max_strength": maximum,
+            "recommended_min_strength": recommended_minimum,
+            "recommended_max_strength": recommended_maximum,
+            "step": step,
+            "default_visible": default_visible,
+        }
+        for optional in (
+            "native_label",
+            "low_label",
+            "high_label",
+            "category",
+        ):
+            if optional in raw:
+                item[optional] = _manifest_string(
+                    raw[optional],
+                    f"{prefix}.{optional}",
+                )
+        sensitive = raw.get("sensitive", False)
+        if not isinstance(sensitive, bool):
+            raise ValueError(f"{prefix}.sensitive must be a boolean")
+        item["sensitive"] = sensitive
+        compatibility = raw.get("compatibility", {})
+        if not isinstance(compatibility, dict):
+            raise ValueError(f"{prefix}.compatibility must be an object")
+        item["compatibility"] = compatibility
+        if kind == "control" and (
+            "low_label" not in item or "high_label" not in item
+        ):
+            raise ValueError(
+                f"{prefix} control sliders require low_label and high_label"
+            )
+        items.append(item)
+
+    return {
+        "schema": 1,
+        "id": collection_id,
+        "label": label,
+        "category": category,
+        "kind": kind,
+        "selection": selection,
+        "description": _manifest_string(data.get("description"), "description"),
+        "items": items,
+    }
+
+
+def _apply_lora_collection_metadata(
+    path: Path,
+    collection: dict[str, Any],
+) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("metadata root must be an object")
+    if not {"schema", "collection", "items"} <= set(data) or set(data) - {
+        "schema",
+        "collection",
+        "guidance",
+        "translations",
+        "items",
+    }:
+        raise ValueError(
+            "metadata must contain schema, collection, items, and optional "
+            "guidance"
+        )
+    if data["schema"] != 1:
+        raise ValueError("metadata schema must be 1")
+    if data["collection"] != collection["id"]:
+        raise ValueError("metadata collection must match the manifest id")
+    raw_items = data["items"]
+    if not isinstance(raw_items, list):
+        raise ValueError("metadata items must be an array")
+    collection_guidance = (
+        _manifest_string(data["guidance"], "metadata.guidance")
+        if "guidance" in data
+        else None
+    )
+    if "translations" in data:
+        collection["translations"] = _parse_translations(
+            data["translations"],
+            "metadata.translations",
+            {"label", "category", "description", "guidance"},
+        )
+
+    manifest_items = {item["id"]: item for item in collection["items"]}
+    metadata_ids: set[str] = set()
+    for index, raw in enumerate(raw_items):
+        prefix = f"metadata.items[{index}]"
+        if not isinstance(raw, dict):
+            raise ValueError(f"{prefix} must be an object")
+        unexpected = set(raw) - {
+            "id",
+            "trigger_policy",
+            "trigger_words",
+            "guidance",
+            "translations",
+            "source",
+        }
+        if unexpected:
+            raise ValueError(
+                f"{prefix} contains unsupported fields: {sorted(unexpected)}"
+            )
+        item_id = _manifest_string(
+            raw.get("id"),
+            f"{prefix}.id",
+            pattern=LORA_COLLECTION_ID,
+        )
+        if item_id in metadata_ids:
+            raise ValueError(f"{prefix}.id is duplicated")
+        metadata_ids.add(item_id)
+        item = manifest_items.get(item_id)
+        if item is None:
+            raise ValueError(f"{prefix}.id is not present in the manifest")
+
+        if "trigger_words" in raw:
+            trigger_words = raw["trigger_words"]
+            if not isinstance(trigger_words, list):
+                raise ValueError(f"{prefix}.trigger_words must be an array")
+            parsed_words = [
+                _manifest_string(word, f"{prefix}.trigger_words[{word_index}]")
+                for word_index, word in enumerate(trigger_words)
+            ]
+            if len(parsed_words) != len(set(parsed_words)):
+                raise ValueError(f"{prefix}.trigger_words contains duplicates")
+            item["trigger_words"] = parsed_words
+        if "trigger_policy" in raw:
+            trigger_policy = _manifest_string(
+                raw["trigger_policy"],
+                f"{prefix}.trigger_policy",
+            )
+            if trigger_policy not in LORA_TRIGGER_POLICIES:
+                raise ValueError(
+                    f"{prefix}.trigger_policy must be one of "
+                    f"{sorted(LORA_TRIGGER_POLICIES)}"
+                )
+            if not item.get("trigger_words"):
+                raise ValueError(
+                    f"{prefix}.trigger_policy requires trigger_words"
+                )
+            item["trigger_policy"] = trigger_policy
+        if "guidance" in raw:
+            item["guidance"] = _manifest_string(
+                raw["guidance"],
+                f"{prefix}.guidance",
+            )
+        if "translations" in raw:
+            item["translations"] = _parse_translations(
+                raw["translations"],
+                f"{prefix}.translations",
+                {
+                    "label",
+                    "description",
+                    "category",
+                    "low_label",
+                    "high_label",
+                    "guidance",
+                },
+            )
+        if "source" in raw:
+            source = raw["source"]
+            if not isinstance(source, dict):
+                raise ValueError(f"{prefix}.source must be an object")
+            unexpected_source = set(source) - {
+                "url",
+                "sha256",
+                "original_filename",
+            }
+            if unexpected_source:
+                raise ValueError(
+                    f"{prefix}.source contains unsupported fields: "
+                    f"{sorted(unexpected_source)}"
+                )
+            source_url = _manifest_string(
+                source.get("url"),
+                f"{prefix}.source.url",
+            )
+            if not source_url.startswith("https://"):
+                raise ValueError(f"{prefix}.source.url must use HTTPS")
+            sha256 = _manifest_string(
+                source.get("sha256"),
+                f"{prefix}.source.sha256",
+            ).lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+                raise ValueError(
+                    f"{prefix}.source.sha256 must be a SHA-256 digest"
+                )
+            parsed_source = {"url": source_url, "sha256": sha256}
+            if "original_filename" in source:
+                original_filename = _manifest_string(
+                    source["original_filename"],
+                    f"{prefix}.source.original_filename",
+                )
+                if Path(original_filename).name != original_filename:
+                    raise ValueError(
+                        f"{prefix}.source.original_filename must be a filename"
+                    )
+                parsed_source["original_filename"] = original_filename
+            item["source"] = parsed_source
+
+    if metadata_ids != set(manifest_items):
+        missing = sorted(set(manifest_items) - metadata_ids)
+        raise ValueError(f"metadata is missing manifest items: {missing}")
+    if collection_guidance:
+        for item in manifest_items.values():
+            item.setdefault("guidance", collection_guidance)
+
+
+def available_lora_collections(
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> list[dict[str, Any]]:
+    """Load manifests from direct, non-reserved LoRA collection folders."""
+    lora_root = Path(normalize_model_root(model_root)) / "loras"
+    collections: list[dict[str, Any]] = []
+    try:
+        manifests = sorted(
+            (
+                directory / LORA_COLLECTION_MANIFEST
+                for directory in lora_root.iterdir()
+                if directory.is_dir()
+                and not directory.is_symlink()
+                and not directory.name.startswith((".", "_"))
+                and (directory / LORA_COLLECTION_MANIFEST).is_file()
+            ),
+            key=lambda path: path.as_posix().casefold(),
+        )
+    except OSError:
+        return []
+    ids: set[str] = set()
+    item_paths: set[str] = set()
+    for manifest in manifests:
+        try:
+            collection = _parse_lora_collection(manifest, lora_root)
+            metadata = manifest.with_name(LORA_COLLECTION_METADATA)
+            if metadata.is_file():
+                _apply_lora_collection_metadata(metadata, collection)
+            if collection["id"] in ids:
+                raise ValueError(
+                    f"collection id {collection['id']!r} is duplicated"
+                )
+            paths = {item["path"] for item in collection["items"]}
+            duplicate_paths = paths & item_paths
+            if duplicate_paths:
+                raise ValueError(
+                    f"item paths are duplicated: {sorted(duplicate_paths)}"
+                )
+            ids.add(collection["id"])
+            item_paths.update(paths)
+            if collection["items"]:
+                collections.append(collection)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            logger.error("invalid LoRA collection manifest %s: %s", manifest, exc)
+    return collections
 
 
 def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,
@@ -283,9 +782,21 @@ def load_dit(
 
     uses_float8 = checkpoint.kind == "fp8"
     converted_bytes = checkpoint.converted_nbytes(dtype)
+    native_auto = (
+        uses_float8
+        and fp8_backend == "auto"
+        and _resolve_weight_only_fp8_backend(
+            fp8_backend,
+            device,
+            dtype,
+            converted_bytes,
+            available_bytes=0,
+        )
+        == "native"
+    )
     reservation = (
         try_reserve_conversion(device, converted_bytes)
-        if uses_float8 and fp8_backend == "auto"
+        if uses_float8 and fp8_backend == "auto" and not native_auto
         else None
     )
     try:
@@ -318,12 +829,12 @@ def load_dit(
             sd,
             dtype,
             device,
-            preserve_float8=backend == "marlin",
+            preserve_float8=backend in {"native", "marlin"},
         )
     finally:
         if reservation is not None:
             reservation.release()
-    if backend == "marlin":
+    if backend in {"native", "marlin"}:
         model._fp8_load_plan = FP8LoadPlan(
             backend,
             dtype,
@@ -354,13 +865,24 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
     plan = getattr(model, "_fp8_load_plan", None)
     if plan is None:
         return
-    from .marlin import convert_fp8_linears
     from .quantization import FLOAT8_DTYPES
 
-    conversion = convert_fp8_linears(model, plan.dtype, plan.scales)
-    if not conversion.converted:
+    if plan.backend == "native":
+        from .native_fp8 import convert_native_fp8_linears
+
+        conversion = convert_native_fp8_linears(model, plan.dtype, plan.scales)
+        backend_name = "native"
+        skipped = conversion.skipped
+    else:
+        from .marlin import convert_fp8_linears
+
+        conversion = convert_fp8_linears(model, plan.dtype, plan.scales)
+        backend_name = "Marlin"
+        skipped = conversion.skipped_unaligned
+    if not conversion.converted and not skipped:
         raise RuntimeError(
-            "Marlin FP8 selected but no compatible Krea2 linear layers were found"
+            f"{backend_name} FP8 selected but no compatible Krea2 linear layers "
+            "were found"
         )
     remaining = [
         name
@@ -371,12 +893,17 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
         raise RuntimeError(
             f"Krea2 FP8 parameters were not converted: {remaining[:3]}"
         )
-    model.to(dtype=plan.dtype)
-    model._uses_marlin = True
+    if plan.backend == "native":
+        if conversion.converted:
+            model._uses_native_fp8 = True
+    else:
+        model.to(dtype=plan.dtype)
+        model._uses_marlin = True
     logger.info(
-        "Krea2 FP8 backend: Marlin (%d linears, %d compute-dtype fallbacks)",
+        "Krea2 FP8 backend: %s (%d linears, %d compute-dtype fallbacks)",
+        backend_name,
         conversion.converted,
-        len(conversion.skipped_unaligned),
+        len(skipped),
     )
 
 

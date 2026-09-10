@@ -95,6 +95,40 @@
     UV_INSTALLER_SHA256: "{{ krea2pipe_uv_installer_sha256 }}"
   changed_when: true
 
+- name: Create application-versioned LoRA evaluation directories
+  ansible.builtin.file:
+    path: >-
+      {{ comfyui_path }}/models/{{ lora_catalog_file.destination | dirname }}
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0755'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    == '.krea2-evaluation.json'
+
+- name: Install application-compatible LoRA evaluation contracts
+  ansible.builtin.copy:
+    src: >-
+      {{ krea2pipe_source_path }}/worker-provisioning/{{
+      lora_catalog_file.source }}
+    dest: "{{ comfyui_path }}/models/{{ lora_catalog_file.destination }}"
+    remote_src: true
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0644'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    == '.krea2-evaluation.json'
+
 - name: Verify the krea2pipe service is enabled
   ansible.builtin.command:
     argv:

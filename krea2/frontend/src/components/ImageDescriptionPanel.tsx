@@ -1,11 +1,9 @@
 import {
   ClipboardPaste,
-  ImagePlus,
   LoaderCircle,
   RotateCcw,
   Sparkles,
   Upload,
-  X,
 } from "lucide-react";
 import {
   type DragEvent,
@@ -13,24 +11,22 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
-
-import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { fileName, formatBytes } from "../lib/format";
 import {
   clipboardImage,
 } from "../lib/imageDescription";
 import { MAX_PROMPT_LENGTH } from "../lib/generation";
+import { useI18n } from "../i18n";
+import { Modal } from "./Modal";
 
 export interface ImageDescriptionSession {
   file: File | null;
   description: string;
   loading: boolean;
   error: string | null;
-  image: { width: number; height: number } | null;
 }
 
-interface ImageDescriptionDialogProps {
+interface ImageDescriptionPanelProps {
   session: ImageDescriptionSession;
   hasPrompt: boolean;
   onClose: () => void;
@@ -40,7 +36,7 @@ interface ImageDescriptionDialogProps {
   onUse: () => void;
 }
 
-export function ImageDescriptionDialog({
+export function ImageDescriptionPanel({
   session,
   hasPrompt,
   onClose,
@@ -48,12 +44,20 @@ export function ImageDescriptionDialog({
   onDescriptionChange,
   onRetry,
   onUse,
-}: ImageDescriptionDialogProps) {
-  const dialogRef = useRef<HTMLElement>(null);
+}: ImageDescriptionPanelProps) {
+  const { t } = useI18n();
+  const pickerRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  useScrollLock(true);
-  useDialogFocus(true, onClose, dialogRef);
+  const state = !session.file
+    ? "empty"
+    : session.loading
+      ? "loading"
+      : session.description
+        ? "result"
+        : session.error
+          ? "error"
+          : "ready";
 
   useEffect(() => {
     if (!session.file) {
@@ -64,21 +68,6 @@ export function ImageDescriptionDialog({
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [session.file]);
-
-  useEffect(() => {
-    const handlePaste = (event: ClipboardEvent) => {
-      const file = clipboardImage(event.clipboardData);
-      if (!file) {
-        return;
-      }
-      event.preventDefault();
-      if (!session.loading) {
-        onFile(file);
-      }
-    };
-    document.addEventListener("paste", handlePaste);
-    return () => document.removeEventListener("paste", handlePaste);
-  }, [onFile, session.loading]);
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -93,10 +82,14 @@ export function ImageDescriptionDialog({
   };
 
   const picker = (
-    <label className="button button--secondary image-description__picker">
+    <label
+      className="button button--secondary image-description__picker"
+      aria-disabled={session.loading}
+    >
       <Upload size={16} aria-hidden="true" />
-      <span>{session.file ? "Choose another" : "Choose image"}</span>
+      <span>{session.file ? t("Choose another") : t("Choose image")}</span>
       <input
+        ref={pickerRef}
         className="sr-only"
         type="file"
         accept="image/png,image/jpeg,image/webp"
@@ -112,42 +105,26 @@ export function ImageDescriptionDialog({
     </label>
   );
 
-  return createPortal(
-    <div
-      className="lightbox image-description-layer"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+  return (
+    <Modal
+      title={t("Describe an image")}
+      eyebrow={t("Image to prompt")}
+      onClose={onClose}
+      closeLabel={t("Close image description")}
+      className="image-description-modal"
+      initialFocusRef={pickerRef}
     >
-      <section
+      <div
         className="image-description"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="image-description-title"
-        ref={dialogRef}
+        data-state={state}
+        id="image-description"
+        onPaste={(event) => {
+          const file = clipboardImage(event.clipboardData);
+          if (!file) return;
+          event.preventDefault();
+          if (!session.loading) onFile(file);
+        }}
       >
-        <header className="image-description__head">
-          <div className="image-description__heading">
-            <span className="image-description__mark">
-              <ImagePlus size={20} aria-hidden="true" />
-            </span>
-            <div>
-              <p className="eyebrow">Local Qwen3-VL 4B</p>
-              <h2 id="image-description-title">Describe an image</h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            aria-label="Close image description"
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </header>
-
         <div className="image-description__body">
           {!session.file ? (
             <div
@@ -165,36 +142,37 @@ export function ImageDescriptionDialog({
               <span className="image-description__drop-icon">
                 <ClipboardPaste size={26} aria-hidden="true" />
               </span>
-              <strong>Paste an image here</strong>
-              <span>or drop a file anywhere in this panel</span>
+              <strong>{t("Paste an image here")}</strong>
+              <span>{t("or drop a file anywhere in this panel")}</span>
               {picker}
             </div>
           ) : (
             <>
               <div className="image-description__source">
-                {previewUrl && (
-                  <img src={previewUrl} alt="" />
-                )}
+                <span
+                  className="image-description__preview"
+                  aria-hidden="true"
+                >
+                  {previewUrl && <img src={previewUrl} alt="" />}
+                </span>
                 <div>
-                  <strong>{fileName(session.file.name) || "Pasted image"}</strong>
-                  <span>
-                    {session.image
-                      ? `${session.image.width} × ${session.image.height} · `
-                      : ""}
-                    {formatBytes(session.file.size)}
-                  </span>
+                  <strong>
+                    {fileName(session.file.name) || t("Pasted image")}
+                  </strong>
+                  <span>{formatBytes(session.file.size)}</span>
                 </div>
-                {!session.loading && picker}
+                {picker}
               </div>
 
               {session.loading && (
                 <div className="image-description__status" role="status">
                   <LoaderCircle className="spin" size={20} aria-hidden="true" />
                   <div>
-                    <strong>Describing with Qwen</strong>
+                    <strong>{t("Describing with Qwen")}</strong>
                     <span>
-                      Runs after any active render, then extracts subject,
-                      composition, lighting, and style…
+                      {t(
+                        "Runs after any active render, then extracts subject, composition, lighting, and style…",
+                      )}
                     </span>
                   </div>
                 </div>
@@ -204,9 +182,9 @@ export function ImageDescriptionDialog({
                 <div className="image-description__result">
                   <div className="field__label-row">
                     <label htmlFor="image-description-result">
-                      Reusable prompt
+                      {t("Reusable prompt")}
                     </label>
-                    <span>Editable</span>
+                    <span>{t("Editable")}</span>
                   </div>
                   <textarea
                     id="image-description-result"
@@ -232,7 +210,7 @@ export function ImageDescriptionDialog({
                   onClick={onRetry}
                 >
                   <RotateCcw size={14} aria-hidden="true" />
-                  Retry
+                  {t("Retry")}
                 </button>
               )}
             </div>
@@ -240,7 +218,9 @@ export function ImageDescriptionDialog({
         </div>
 
         <footer className="image-description__footer">
-          <p>The image stays local and is never saved by the service.</p>
+          <p>
+            {t("The image stays local and is never saved by the service.")}
+          </p>
           <button
             type="button"
             className="button button--primary"
@@ -248,11 +228,10 @@ export function ImageDescriptionDialog({
             onClick={onUse}
           >
             <Sparkles size={17} aria-hidden="true" />
-            {hasPrompt ? "Replace prompt" : "Use as prompt"}
+            {hasPrompt ? t("Replace prompt") : t("Use as prompt")}
           </button>
         </footer>
-      </section>
-    </div>,
-    document.body,
+      </div>
+    </Modal>
   );
 }

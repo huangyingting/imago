@@ -37,11 +37,68 @@ class Krea2Models:
     def __post_init__(self) -> None:
         object.__setattr__(self, "loras", tuple(self.loras))
 
+    @property
+    def text_encoder_key(self) -> tuple:
+        return (
+            self.model_root, self.text_encoder_model_name, self.device,
+            self.dtype, self.fp8_backend, self.int8_backend,
+        )
+
+    @property
+    def vae_key(self) -> tuple:
+        return (self.model_root, self.vae_name, self.device, self.dtype)
+
+    @property
+    def dit_key(self) -> tuple:
+        return (
+            self.model_root, self.dit_model_name, self.loras, self.device,
+            self.dtype, self.fp8_backend, self.int8_backend,
+        )
+
+
+class SharedModels:
+    """Keep at most one Qwen and one VAE, independently of DiT/LoRA identity."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._models: dict[str, tuple[tuple, object]] = {}
+
+    def get(self, kind: str, key: tuple, load):
+        with self._lock:
+            entry = self._models.get(kind)
+            if entry is not None and entry[0] == key:
+                return entry[1]
+            self._models.pop(kind, None)
+            replacing = entry is not None
+            del entry
+            if replacing:
+                gc.collect()
+            model = load()
+            self._models[kind] = (key, model)
+            return model
+
+    def discard(self, kind: str, key: tuple) -> bool:
+        with self._lock:
+            entry = self._models.get(kind)
+            if entry is not None and entry[0] == key:
+                del self._models[kind]
+                return True
+            return False
+
+    def clear(self) -> None:
+        with self._lock:
+            self._models.clear()
+
 
 class Krea2Pipeline:
     """Own the lazily loaded models and expose generation operations."""
 
-    def __init__(self, config: Krea2Models | None = None):
+    def __init__(
+        self,
+        config: Krea2Models | None = None,
+        *,
+        shared_models: SharedModels | None = None,
+    ):
         self.config = config or Krea2Models()
         self.device = self.config.device
         self.dtype = self.config.dtype
@@ -50,19 +107,17 @@ class Krea2Pipeline:
         self._dit_lock = threading.Lock()
         self._vae: WanVAE | None = None
         self._text_encoder = None
+        self._shared_models = shared_models
         self._sampler_cache_lock = threading.Lock()
-        self._conditioning_source: Tensor | None = None
-        self._conditioning_version: int | None = None
-        self._prepared_contexts: OrderedDict[tuple[int, float, float], Tensor] = (
+        self._prepared_contexts: OrderedDict[tuple, tuple[Tensor, Tensor]] = (
             OrderedDict()
         )
+        self._prompt_cache: OrderedDict[str, tuple[int | None, Tensor]] = OrderedDict()
         self._frequency_cache: OrderedDict[tuple, Tensor] = OrderedDict()
         self._schedule_cache: OrderedDict[tuple, Tensor] = OrderedDict()
         self._weighted_prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
         self._grounded_cache: OrderedDict[tuple, Tensor] = OrderedDict()
-        self._edit_source_cache: OrderedDict[
-            tuple, tuple[tuple[Tensor, ...], bool]
-        ] = OrderedDict()
+        self._edit_source_cache: OrderedDict[tuple, tuple[Tensor, ...]] = OrderedDict()
         self._projected_source_cache: OrderedDict[
             tuple, edit.PreparedSources
         ] = OrderedDict()
@@ -100,6 +155,7 @@ class Krea2Pipeline:
             # Packed backends already own the GEMM and currently graph-break.
             if not (
                 getattr(dit, "_uses_marlin", False)
+                or getattr(dit, "_uses_native_fp8", False)
                 or getattr(dit, "_uses_int8", False)
             ):
                 accel.compile_repeated_blocks(dit.blocks)
@@ -108,16 +164,23 @@ class Krea2Pipeline:
 
     @property
     def vae(self) -> WanVAE:
-        if self._vae is None:
-            self._vae = loaders.load_vae(
+        if self._vae is not None:
+            return self._vae
+        def load():
+            return loaders.load_vae(
                 self.config.vae_name, self.device, self.dtype, self.config.model_root
             )
+        if self._shared_models is not None:
+            return self._shared_models.get("vae", self.config.vae_key, load)
+        self._vae = load()
         return self._vae
 
     @property
     def text_encoder(self):
-        if self._text_encoder is None:
-            self._text_encoder = loaders.load_text_encoder(
+        if self._text_encoder is not None:
+            return self._text_encoder
+        def load():
+            return loaders.load_text_encoder(
                 self.config.text_encoder_model_name,
                 self.device,
                 self.dtype,
@@ -125,19 +188,82 @@ class Krea2Pipeline:
                 self.config.fp8_backend,
                 self.config.int8_backend,
             )
+        if self._shared_models is not None:
+            return self._shared_models.get(
+                "text_encoder", self.config.text_encoder_key, load
+            )
+        self._text_encoder = load()
         return self._text_encoder
+
+    def release_dit(self) -> None:
+        """Release the previous DiT before loading a different model/adapter set."""
+        with self._dit_lock:
+            self._dit = None
+            with self._sampler_cache_lock:
+                self._prepared_contexts.clear()
+                self._frequency_cache.clear()
+                self._projected_source_cache.clear()
+
+    def inherit_conditioning(self, previous: Krea2Pipeline) -> None:
+        """Carry model-independent inputs across a serialized DiT replacement."""
+        with previous._sampler_cache_lock:
+            if self.config.text_encoder_key == previous.config.text_encoder_key:
+                self._prompt_cache = previous._prompt_cache.copy()
+                self._weighted_prompt_cache = previous._weighted_prompt_cache.copy()
+                self._grounded_cache = previous._grounded_cache.copy()
+            if self.config.vae_key == previous.config.vae_key:
+                self._edit_source_cache = previous._edit_source_cache.copy()
+
+    def inherit_dit(self, previous: Krea2Pipeline) -> None:
+        """Transfer, rather than duplicate, an unchanged resident DiT."""
+        if self.config.dit_key != previous.config.dit_key:
+            raise ValueError("cannot reuse a different DiT or adapter configuration")
+        with previous._dit_lock:
+            self._dit, previous._dit = previous._dit, None
+        with previous._sampler_cache_lock:
+            self._frequency_cache = previous._frequency_cache.copy()
+            if self.config.text_encoder_key == previous.config.text_encoder_key:
+                self._prepared_contexts = previous._prepared_contexts.copy()
+            if self.config.vae_key == previous.config.vae_key:
+                self._projected_source_cache = previous._projected_source_cache.copy()
 
     def free_text_encoder(self) -> None:
         """Drop the Qwen3-VL weights once conditioning has been computed."""
-        if self._text_encoder is not None:
-            self._text_encoder = None
+        released = self._text_encoder is not None
+        self._text_encoder = None
+        if self._shared_models is not None:
+            released = self._shared_models.discard(
+                "text_encoder", self.config.text_encoder_key
+            ) or released
+        with self._sampler_cache_lock:
+            self._prompt_cache.clear()
+            self._weighted_prompt_cache.clear()
+            self._grounded_cache.clear()
+        if released:
             gc.collect()
             torch.cuda.empty_cache()
 
     # --- conditioning and latent operations -----------------------------------
     def encode_prompt(self, prompt: str) -> Tensor:
-        """Encode text to ``(1, seq, txtlayers*txtdim)`` conditioning."""
-        return self.text_encoder.encode(prompt)
+        """Encode text; cached conditioning should be treated as read-only."""
+        with self._sampler_cache_lock:
+            entry = self._prompt_cache.get(prompt)
+            if entry is not None:
+                version, conditioning = entry
+                if version is not None and self._tensor_version(conditioning) == version:
+                    self._prompt_cache.move_to_end(prompt)
+                    return conditioning
+                del self._prompt_cache[prompt]
+        conditioning = self.text_encoder.encode(prompt)
+        with self._sampler_cache_lock:
+            self._remember(
+                self._prompt_cache,
+                prompt,
+                (self._tensor_version(conditioning), conditioning),
+                max_entries=8,
+                max_bytes=256 * 1024**2,
+            )
+        return conditioning
 
     def encode_prompt_weighted(self, prompt: str) -> Tensor:
         """Encode CFG negative text with ``(concept:weight)`` syntax."""
@@ -153,6 +279,7 @@ class Krea2Pipeline:
                 prompt,
                 conditioning,
                 max_entries=8,
+                max_bytes=256 * 1024**2,
             )
 
     def encode_grounded(
@@ -182,6 +309,7 @@ class Krea2Pipeline:
             references,
             grounding_px,
             system_prompt,
+            reference_keys=reference_keys,
         )
         if reference_keys is None:
             return conditioning
@@ -191,6 +319,7 @@ class Krea2Pipeline:
                 cache_key,
                 conditioning,
                 max_entries=8,
+                max_bytes=256 * 1024**2,
             )
 
     def encode_grounded_weighted(
@@ -221,6 +350,7 @@ class Krea2Pipeline:
             references,
             grounding_px,
             system_prompt,
+            reference_keys=reference_keys,
         )
         if reference_keys is None:
             return conditioning
@@ -230,6 +360,7 @@ class Krea2Pipeline:
                 cache_key,
                 conditioning,
                 max_entries=8,
+                max_bytes=256 * 1024**2,
             )
 
     def expand_theme(
@@ -293,11 +424,23 @@ class Krea2Pipeline:
         key: object,
         value,
         max_entries: int = 4,
+        max_bytes: int | None = None,
     ):
         cache[key] = value
         cache.move_to_end(key)
         while len(cache) > max_entries:
             cache.popitem(last=False)
+        if max_bytes is not None:
+            def nbytes(item):
+                if isinstance(item, Tensor):
+                    return item.nbytes
+                if isinstance(item, (tuple, list)):
+                    return sum(nbytes(part) for part in item)
+                return 0
+            size = sum(nbytes(item) for item in cache.values())
+            while cache and size > max_bytes:
+                _, removed = cache.popitem(last=False)
+                size -= nbytes(removed)
         return value
 
     def _prepare_context(
@@ -310,6 +453,8 @@ class Krea2Pipeline:
         dit = self.dit
         version = self._tensor_version(cond)
         key = (
+            id(cond),
+            version,
             batch_size,
             prompt_adherence_strength,
             prompt_adherence_text_scale,
@@ -322,27 +467,30 @@ class Krea2Pipeline:
                     prompt_adherence_strength,
                     prompt_adherence_text_scale,
                 )
-            if (
-                self._conditioning_source is not cond
-                or self._conditioning_version != version
-            ):
-                self._conditioning_source = cond
-                self._conditioning_version = version
-                self._prepared_contexts.clear()
-            context = self._prepared_contexts.get(key)
-            if context is not None:
+            entry = self._prepared_contexts.get(key)
+            if entry is not None:
                 self._prepared_contexts.move_to_end(key)
-                return context
-            return self._remember(
+                return entry[1]
+            stale = [
+                old_key for old_key in self._prepared_contexts
+                if old_key[0] == id(cond) and old_key[1] != version
+            ]
+            for old_key in stale:
+                del self._prepared_contexts[old_key]
+            context = dit.prepare_context(
+                cond.to(self.device, self.dtype),
+                batch_size,
+                prompt_adherence_strength,
+                prompt_adherence_text_scale,
+            )
+            self._remember(
                 self._prepared_contexts,
                 key,
-                dit.prepare_context(
-                    cond.to(self.device, self.dtype),
-                    batch_size,
-                    prompt_adherence_strength,
-                    prompt_adherence_text_scale,
-                ),
+                (cond, context),
+                max_entries=8,
+                max_bytes=256 * 1024**2,
             )
+            return context
 
     def _prepare_frequencies(self, latent: Tensor, text_length: int) -> Tensor:
         dit = self.dit

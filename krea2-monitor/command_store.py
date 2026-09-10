@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Protocol
 
+from durability import fsync_directory
+
 try:
     import fcntl
 except ImportError:  # pragma: no cover - local service runtime is Linux
@@ -412,6 +414,7 @@ class FileCommandStore:
                     output.write(payload)
                     output.flush()
                     os.fsync(output.fileno())
+                fsync_directory(self.directory)
                 return
             except FileExistsError as exc:
                 raise CommandStoreConflictError(
@@ -430,6 +433,7 @@ class FileCommandStore:
                 output.flush()
                 os.fsync(output.fileno())
             os.replace(temporary, path)
+            fsync_directory(self.directory)
         except OSError as exc:
             raise CommandStoreError(f"Cannot update command file: {exc}") from exc
         finally:
@@ -590,6 +594,7 @@ class FileCommandStore:
                 ):
                     try:
                         os.unlink(self._path(record["id"]))
+                        fsync_directory(self.directory)
                     except OSError as exc:
                         raise CommandStoreError(
                             f"Cannot remove command {record['id']}: {exc}"

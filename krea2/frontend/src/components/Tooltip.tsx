@@ -100,6 +100,7 @@ export function Tooltip({
   const anchorRef = useRef<HTMLElement | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<number | null>(null);
+  const pointerDownRef = useRef(false);
   const id = `${useId()}-tip`;
 
   const cancel = useCallback(() => {
@@ -150,13 +151,36 @@ export function Tooltip({
         hide();
       }
     };
+    const onPointerMove = (event: PointerEvent) => {
+      const anchor = anchorRef.current;
+      if (
+        !anchor ||
+        !(event.target instanceof Node) ||
+        !anchor.contains(event.target)
+      ) {
+        hide();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        hide();
+      }
+    };
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
+    window.addEventListener("blur", hide);
     window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointermove", onPointerMove, true);
+    document.addEventListener("pointerdown", hide, true);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("scroll", hide, true);
       window.removeEventListener("resize", hide);
+      window.removeEventListener("blur", hide);
       window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointermove", onPointerMove, true);
+      document.removeEventListener("pointerdown", hide, true);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [hide, open, placement]);
 
@@ -191,9 +215,28 @@ export function Tooltip({
         show(false);
       }
     }),
-    onPointerLeave: wrap("onPointerLeave", hide),
-    onPointerDown: wrap("onPointerDown", hide),
-    onFocus: wrap("onFocus", () => show(true)),
+    onPointerLeave: wrap("onPointerLeave", () => {
+      pointerDownRef.current = false;
+      hide();
+    }),
+    onMouseLeave: wrap("onMouseLeave", hide),
+    onPointerDown: wrap("onPointerDown", () => {
+      pointerDownRef.current = true;
+      hide();
+    }),
+    onPointerUp: wrap("onPointerUp", () => {
+      pointerDownRef.current = false;
+    }),
+    onPointerCancel: wrap("onPointerCancel", () => {
+      pointerDownRef.current = false;
+      hide();
+    }),
+    onClick: wrap("onClick", hide),
+    onFocus: wrap("onFocus", () => {
+      if (!pointerDownRef.current) {
+        show(true);
+      }
+    }),
     onBlur: wrap("onBlur", hide),
   });
 

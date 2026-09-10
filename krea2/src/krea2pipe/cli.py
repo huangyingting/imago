@@ -9,8 +9,10 @@ import math
 import os
 import secrets
 import shutil
+import signal
 import sqlite3
 import sys
+import threading
 import time
 from collections.abc import Collection
 from contextlib import ExitStack, nullcontext
@@ -26,10 +28,22 @@ from .config import (
     apply_pipeline_profile,
     config_options,
     load_config,
+    prune_recipe_generation_settings,
     render_effective_config,
     write_config_template,
 )
-from .http_api import HttpApiServer, ImageCatalog, RuntimeStatus
+from .deployment import (
+    DEPLOYMENT_JOURNAL_ENV,
+    DEPLOYMENT_MARKER_ENV,
+    deployment_marker_phase,
+    deployment_transaction_abandoned,
+    deployment_transaction_active,
+)
+from .http_api import (
+    HttpApiServer,
+    ImageCatalog,
+    RuntimeStatus,
+)
 from .int8 import INT8_BACKENDS
 from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
@@ -40,13 +54,14 @@ from .profiles import (
     identity_edit_values,
     latest_revision,
     profile_names,
-    profile_with_identity_edit,
     resolve_profile,
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
+from .recipes import RecipeStore, InvalidRecipeRequest
 from .validation import DeviceConfigurationError, validate_settings
 from .workflow import (
     AnatomyReviewRejected,
+    LoraTriggerBucket,
     PipelineOutOfMemoryError,
     WorkflowConfig,
     describe_image,
@@ -60,6 +75,39 @@ MAX_SEEDVR2 = (1 << 32) - 1
 DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 DEFAULT_THEME_PROMPT_COUNT = 0
 logger = logging.getLogger(__name__)
+
+
+def _shutdown_requested(stop_event: threading.Event | None) -> bool:
+    if stop_event is not None and stop_event.is_set():
+        return True
+    marker = os.environ.get(DEPLOYMENT_MARKER_ENV)
+    if marker and deployment_marker_phase(Path(marker)) in {
+        "drain",
+        "malformed",
+    }:
+        return True
+    journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+    return bool(
+        journal
+        and deployment_transaction_abandoned(Path(journal))
+    )
+
+
+def _wait_for_deployment_start(stop_event: threading.Event) -> None:
+    marker = os.environ.get(DEPLOYMENT_MARKER_ENV)
+    journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+    if not marker and not journal:
+        return
+    marker_path = Path(marker) if marker else None
+    journal_path = Path(journal) if journal else None
+    while (
+        (
+            deployment_marker_phase(marker_path) == "starting"
+            or deployment_transaction_active(journal_path)
+        )
+        and not stop_event.wait(0.1)
+    ):
+        pass
 
 
 def _seed_value(value: object) -> int | str:
@@ -95,22 +143,28 @@ def _resolve_seed(value: object, option: str, max_seed: int = MAX_SEED) -> int:
     return parsed
 
 
-def _parse_loras(value: object) -> list[tuple[str, float]] | None:
+def _parse_lora_config(
+    value: object,
+) -> tuple[list[tuple[str, float]], tuple[LoraTriggerBucket, ...]] | None:
     if value is None:
         return None
     if not isinstance(value, list):
         raise SystemExit("loras: expected an array of { name, strength } entries")
     result: list[tuple[str, float]] = []
+    buckets: list[LoraTriggerBucket] = []
     for index, item in enumerate(value, start=1):
         if isinstance(item, dict):
-            extra = set(item) - {"name", "strength"}
+            extra = set(item) - {"name", "strength", "triggers"}
             if extra or "name" not in item or "strength" not in item:
                 raise SystemExit(
-                    f"loras[{index}]: expected only 'name' and 'strength'"
+                    f"loras[{index}]: expected 'name', 'strength', and "
+                    "optional 'triggers'"
                 )
             name, strength = item["name"], item["strength"]
+            raw_triggers = item.get("triggers", [])
         elif isinstance(item, (list, tuple)) and len(item) == 2:
             name, strength = item
+            raw_triggers = []
         else:
             raise SystemExit(f"loras[{index}]: expected {{ name, strength }}")
         if not isinstance(name, str) or not name.strip():
@@ -123,8 +177,36 @@ def _parse_loras(value: object) -> list[tuple[str, float]] | None:
             raise SystemExit(f"loras[{index}].strength: expected a number") from exc
         if not math.isfinite(numeric_strength):
             raise SystemExit(f"loras[{index}].strength: expected a finite number")
+        if not isinstance(raw_triggers, list):
+            raise SystemExit(f"loras[{index}].triggers: expected an array")
+        triggers: list[str] = []
+        seen: set[str] = set()
+        for trigger_index, raw_trigger in enumerate(raw_triggers, start=1):
+            if not isinstance(raw_trigger, str) or not raw_trigger.strip():
+                raise SystemExit(
+                    f"loras[{index}].triggers[{trigger_index}]: expected a "
+                    "non-empty string"
+                )
+            trigger = raw_trigger.strip()
+            if len(trigger) > jobs.MAX_PROMPT_CHARS:
+                raise SystemExit(
+                    f"loras[{index}].triggers[{trigger_index}]: must be at "
+                    f"most {jobs.MAX_PROMPT_CHARS} characters"
+                )
+            if trigger in seen:
+                raise SystemExit(
+                    f"loras[{index}].triggers: duplicate trigger {trigger!r}"
+                )
+            seen.add(trigger)
+            triggers.append(trigger)
         result.append((name, numeric_strength))
-    return result
+        buckets.append(LoraTriggerBucket(name, tuple(triggers)))
+    return result, tuple(buckets)
+
+
+def _parse_loras(value: object) -> list[tuple[str, float]] | None:
+    parsed = _parse_lora_config(value)
+    return parsed[0] if parsed is not None else None
 
 
 class _AppendLoRA(argparse.Action):
@@ -170,6 +252,11 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="versioned packaged profile controlling pixel-affecting settings")
     g.add_argument("--profile-revision", type=int, default=d.profile_revision,
                    help="pinned packaged profile revision")
+    g.add_argument(
+        "--default-recipe-id",
+        default=d.default_recipe_id,
+        help="stable internal ID of the immutable Original recipe",
+    )
     g.add_argument("--identity-edit", action="store_true",
                    help="enable the Identity Edit layer; requires edit-subject-image")
 
@@ -217,7 +304,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                         "negative-conditioning evaluation")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
                    choices=sorted(sampling.SAMPLERS),
-                   help="base sampler: er_sde (opt-in), euler, or euler_ancestral")
+                   help="base sampler: er_sde (opt-in), euler, euler_ancestral, "
+                        "or heunpp2")
     g.add_argument("--scheduler", default=d.scheduler, choices=sorted(sampling.SCHEDULERS),
                    help="base scheduler: beta, normal, sgm_uniform, or simple")
 
@@ -326,8 +414,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
-                        "compute-dtype conversion when GPU memory safely fits it "
-                        "and Marlin as the lower-memory fallback")
+                        "native FP8 on supported GPUs and compute-dtype "
+                        "conversion elsewhere")
     g.add_argument("--int8-backend", default=d.int8_backend,
                    choices=INT8_BACKENDS,
                    help="INT8 ConvRot execution: auto uses optimized W8A8 kernels "
@@ -350,7 +438,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="diffusion steps per redraw tile")
     g.add_argument("--tiled-redraw-sampler", dest="tiled_redraw_sampler_name",
                    default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
-                   help="upscale sampler: er_sde (opt-in), euler, or euler_ancestral")
+                   help="upscale sampler: er_sde (opt-in), euler, euler_ancestral, "
+                        "or heunpp2")
     g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
                    choices=sorted(sampling.SCHEDULERS),
                    help="upscale scheduler: beta, normal, sgm_uniform, or simple")
@@ -576,15 +665,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     defaults = WorkflowConfig()
+    profile = get_profile(args.pipeline_profile, args.profile_revision)
     if args.identity_edit and not args.edit_subject_image:
         raise SystemExit("identity-edit requires edit-subject-image")
     try:
         model_root = loaders.normalize_model_root(args.model_root)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
-    loras = _parse_loras(args.loras)
-    if loras is None:
+    parsed_loras = _parse_lora_config(args.loras)
+    if parsed_loras is None:
         loras = list(defaults.loras)
+        lora_trigger_buckets = defaults.lora_trigger_buckets
+    else:
+        loras, lora_trigger_buckets = parsed_loras
     sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
     scheduler = _require_choice(args.scheduler, sampling.SCHEDULERS, "scheduler")
     tiled_redraw_sampler = _require_choice(
@@ -615,6 +708,9 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         config_schema=args.config_schema,
         pipeline_profile=args.pipeline_profile,
         profile_revision=args.profile_revision,
+        enhancement_preset=profile.enhancement_preset,
+        enhancement_revision=profile.enhancement_revision,
+        default_recipe_id=args.default_recipe_id,
         prompt=args.prompt,
         negative_prompt=args.negative_prompt,
         theme_system_prompt=args.theme_system_prompt,
@@ -625,6 +721,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,
+        lora_trigger_buckets=lora_trigger_buckets,
         upscale_model_name=args.upscale_model_name,
         blend_upscale_model_name=args.blend_upscale_model_name,
         blend_refiner_model_name=args.blend_refiner_model_name or None,
@@ -754,8 +851,11 @@ def _render_next_submitted(
     cfg: WorkflowConfig,
     submitted_jobs: jobs.SubmittedJobQueue,
     runtime: RuntimeStatus | None = None,
+    stop_event: threading.Event | None = None,
 ) -> bool:
     """Render the oldest submitted prompt, if one is queued."""
+    if _shutdown_requested(stop_event):
+        return False
     job = submitted_jobs.claim_next()
     if job is None:
         return False
@@ -812,10 +912,19 @@ def _generation_config_snapshot(cfg: WorkflowConfig) -> WorkflowConfig:
     lock = getattr(cfg, "_generation_defaults_lock", None)
     context = lock if lock is not None else nullcontext()
     with context:
-        return replace(
+        snapshot = replace(
             cfg,
             loras=[list(entry) for entry in cfg.loras],
         )
+        revision = getattr(cfg, "_generation_recipe_revision", None)
+        if revision is not None:
+            snapshot._generation_recipe_revision = revision
+        snapshot._generation_recipe_uses_random_seed = getattr(
+            cfg,
+            "_generation_recipe_uses_random_seed",
+            False,
+        )
+        return snapshot
 
 
 def _render_pending(
@@ -824,6 +933,7 @@ def _render_pending(
     announce_empty: bool = False,
     max_prompts: int | None = None,
     runtime: RuntimeStatus | None = None,
+    stop_event: threading.Event | None = None,
 ) -> int:
     """Render pending prompts directly from the durable source index."""
     pending: int | None = None
@@ -836,7 +946,10 @@ def _render_pending(
         if runtime is not None:
             runtime.set_queue(total=total, completed=done, pending=pending)
     rendered = 0
-    while (prompt := queue.next_pending()) is not None:
+    while (
+        not _shutdown_requested(stop_event)
+        and (prompt := queue.next_pending()) is not None
+    ):
         rendered += 1
         queue_status = (
             f"{pending - rendered + 1} pending"
@@ -903,6 +1016,7 @@ def _run_source_queue(
     reconcile_interval: float,
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
+    stop_event: threading.Event | None = None,
 ) -> int:
     """Run an event-driven source queue with periodic full reconciliation."""
     with batch.SourceQueue(
@@ -915,8 +1029,15 @@ def _run_source_queue(
                 queue,
                 submitted_jobs,
                 runtime,
+                stop_event,
             )
-            _render_pending(cfg, queue, announce_empty=True, runtime=runtime)
+            _render_pending(
+                cfg,
+                queue,
+                announce_empty=True,
+                runtime=runtime,
+                stop_event=stop_event,
+            )
             return 0
 
         try:
@@ -929,16 +1050,18 @@ def _run_source_queue(
                         queue,
                         submitted_jobs,
                         runtime,
+                        stop_event,
                     )
                     last_reconcile = time.monotonic()
                     announce = True
-                    while True:
+                    while not _shutdown_requested(stop_event):
                         if (
                             submitted_jobs is not None
                             and _render_next_submitted(
                                 cfg,
                                 submitted_jobs,
                                 runtime,
+                                stop_event,
                             )
                         ):
                             announce = False
@@ -946,15 +1069,22 @@ def _run_source_queue(
                         options = {"announce_empty": announce, "max_prompts": 1}
                         if runtime is not None:
                             options["runtime"] = runtime
+                        if stop_event is not None:
+                            options["stop_event"] = stop_event
                         rendered = _render_pending(cfg, queue, **options)
+                        if _shutdown_requested(stop_event):
+                            break
                         announce = False
                         remaining = max(
                             0.1,
                             reconcile_interval
                             - (time.monotonic() - last_reconcile),
                         )
+                        wait_seconds = remaining
+                        if stop_event is not None:
+                            wait_seconds = min(wait_seconds, 1.0)
                         changed_paths = watcher.wait(
-                            0 if rendered else remaining
+                            0 if rendered else wait_seconds
                         )
                         if changed_paths:
                             queue.update_paths(changed_paths)
@@ -968,6 +1098,7 @@ def _run_source_queue(
                                 queue,
                                 submitted_jobs,
                                 runtime,
+                                stop_event,
                             )
                             _update_source_status(queue, runtime)
                             last_reconcile = time.monotonic()
@@ -986,6 +1117,7 @@ def _run_source_queue(
                 reconcile_interval,
                 runtime,
                 submitted_jobs,
+                stop_event,
             )
 
 
@@ -1004,18 +1136,28 @@ def _reconcile_source_with_priority(
     queue: batch.SourceQueue,
     submitted_jobs: jobs.SubmittedJobQueue | None,
     runtime: RuntimeStatus | None,
+    stop_event: threading.Event | None = None,
 ) -> None:
-    while True:
+    while not _shutdown_requested(stop_event):
         while submitted_jobs is not None and _render_next_submitted(
             cfg,
             submitted_jobs,
             runtime,
+            stop_event,
         ):
             pass
-        if submitted_jobs is None:
-            queue.reconcile()
+        if _shutdown_requested(stop_event):
             return
-        if queue.reconcile(submitted_jobs.has_queued) is not None:
+        if submitted_jobs is None:
+            if stop_event is None:
+                queue.reconcile()
+            else:
+                queue.reconcile(lambda: _shutdown_requested(stop_event))
+            return
+        if queue.reconcile(
+            lambda: submitted_jobs.has_queued()
+            or _shutdown_requested(stop_event)
+        ) is not None:
             return
 
 
@@ -1025,6 +1167,7 @@ def _run_reconciliation_fallback(
     reconcile_interval: float,
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
+    stop_event: threading.Event | None = None,
 ) -> None:
     """Keep reconciliation periodic when filesystem events are unavailable."""
     _reconcile_source_with_priority(
@@ -1032,21 +1175,27 @@ def _run_reconciliation_fallback(
         queue,
         submitted_jobs,
         runtime,
+        stop_event,
     )
     last_reconcile = time.monotonic()
     announce = True
-    while True:
+    while not _shutdown_requested(stop_event):
         if submitted_jobs is not None and _render_next_submitted(
             cfg,
             submitted_jobs,
             runtime,
+            stop_event,
         ):
             announce = False
             continue
         options = {"announce_empty": announce, "max_prompts": 1}
         if runtime is not None:
             options["runtime"] = runtime
+        if stop_event is not None:
+            options["stop_event"] = stop_event
         rendered = _render_pending(cfg, queue, **options)
+        if _shutdown_requested(stop_event):
+            break
         announce = False
         now = time.monotonic()
         if now - last_reconcile >= reconcile_interval:
@@ -1055,20 +1204,30 @@ def _run_reconciliation_fallback(
                 queue,
                 submitted_jobs,
                 runtime,
+                stop_event,
             )
             _update_source_status(queue, runtime)
             last_reconcile = time.monotonic()
         elif not rendered:
             delay = reconcile_interval - (now - last_reconcile)
-            if submitted_jobs is not None and submitted_jobs.wait(delay):
+            wait_seconds = min(delay, 1.0) if stop_event is not None else delay
+            if submitted_jobs is not None and submitted_jobs.wait(wait_seconds):
                 continue
             if submitted_jobs is None:
-                time.sleep(delay)
+                if stop_event is None:
+                    time.sleep(wait_seconds)
+                else:
+                    stop_event.wait(wait_seconds)
+            if _shutdown_requested(stop_event):
+                break
+            if wait_seconds < delay:
+                continue
             _reconcile_source_with_priority(
                 cfg,
                 queue,
                 submitted_jobs,
                 runtime,
+                stop_event,
             )
             _update_source_status(queue, runtime)
             last_reconcile = time.monotonic()
@@ -1080,6 +1239,7 @@ def _render_theme(
     prompt_count: int,
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
+    stop_event: threading.Event | None = None,
 ) -> int:
     initial_cfg = _generation_config_snapshot(cfg)
     progress = batch.ThemeProgress(
@@ -1091,6 +1251,21 @@ def _render_theme(
             "seedvr2": initial_cfg.seedvr2.seed,
         },
         initial_cfg.theme_system_prompt,
+        generation_revision=getattr(
+            initial_cfg,
+            "_generation_recipe_revision",
+            None,
+        ),
+        migrate_revisionless=getattr(
+            initial_cfg,
+            "_generation_recipe_uses_random_seed",
+            False,
+        ),
+    )
+    generation_revision = getattr(
+        initial_cfg,
+        "_generation_recipe_revision",
+        None,
     )
     seeds = progress.seeds
     index = progress.next_index
@@ -1102,14 +1277,42 @@ def _render_theme(
             target=None if prompt_count == 0 else prompt_count,
         )
     rendered = 0
-    while prompt_count == 0 or index < prompt_count:
+    while not _shutdown_requested(stop_event):
+        current_cfg = _generation_config_snapshot(cfg)
+        current_revision = getattr(
+            current_cfg,
+            "_generation_recipe_revision",
+            None,
+        )
+        if current_revision != generation_revision:
+            progress = batch.ThemeProgress(
+                current_cfg.state_dir,
+                theme,
+                {
+                    "base": current_cfg.seed,
+                    "tiled_redraw": current_cfg.tiled_redraw_seed,
+                    "seedvr2": current_cfg.seedvr2.seed,
+                },
+                current_cfg.theme_system_prompt,
+                generation_revision=current_revision,
+            )
+            generation_revision = current_revision
+            seeds = progress.seeds
+            index = progress.next_index
+            if runtime is not None:
+                runtime.set_queue(
+                    completed=index,
+                    target=None if prompt_count == 0 else prompt_count,
+                )
+        if prompt_count != 0 and index >= prompt_count:
+            break
         if submitted_jobs is not None and _render_next_submitted(
             cfg,
             submitted_jobs,
             runtime,
+            stop_event,
         ):
             continue
-        current_cfg = _generation_config_snapshot(cfg)
         theme_cfg = replace(
             current_cfg,
             seed=seeds["base"],
@@ -1178,12 +1381,18 @@ def _run_submitted_idle(
     cfg: WorkflowConfig,
     submitted_jobs: jobs.SubmittedJobQueue,
     runtime: RuntimeStatus,
+    stop_event: threading.Event | None = None,
 ) -> None:
     """Keep a finite service available for future submitted prompts."""
-    while True:
-        if _render_next_submitted(cfg, submitted_jobs, runtime):
+    while not _shutdown_requested(stop_event):
+        if _render_next_submitted(
+            cfg,
+            submitted_jobs,
+            runtime,
+            stop_event,
+        ):
             continue
-        submitted_jobs.wait(3600)
+        submitted_jobs.wait(1.0 if stop_event is not None else 3600)
 
 
 def _configure_logging(level_name: str, verbose: bool, log_file: str | None) -> None:
@@ -1313,7 +1522,7 @@ def _reset_status(
             },
             cfg.theme_system_prompt,
         )
-        reset = progress.reset()
+        reset = progress.reset_all_revisions()
     print(f"reset {reset} completed {mode} prompts")
     return 0
 
@@ -1337,7 +1546,6 @@ def main(argv: list[str] | None = None) -> int:
                     "name": profile.name,
                     "revision": profile.revision,
                     "description": profile.description,
-                    "identity_edit": profile.identity_edit,
                     "settings": resolve_profile(
                         profile.name,
                         profile.revision,
@@ -1372,19 +1580,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(
                     "--upgrade-profile requires a config that already selects a profile"
                 )
-        try:
-            if args.identity_reference or args.enable_identity_edit:
-                profile_name = profile_with_identity_edit(
-                    profile_name or DEFAULT_PROFILE,
-                    True,
-                )
-            elif args.disable_identity_edit:
-                profile_name = profile_with_identity_edit(
-                    profile_name or DEFAULT_PROFILE,
-                    False,
-                )
-        except ValueError as exc:
-            raise SystemExit(str(exc)) from exc
+        profile_name = profile_name or DEFAULT_PROFILE
         revision = (
             latest_revision(profile_name)
             if args.apply_profile or args.upgrade_profile
@@ -1476,6 +1672,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None
     cfg = config_from_args(args)
+    recipes: RecipeStore | None = None
     if not args.reset_status and mode == "source" and not cfg.save:
         raise SystemExit("batch mode requires saving so completed lines can be resumed safely")
     if not args.reset_status and mode == "theme" and not cfg.save:
@@ -1500,9 +1697,47 @@ def main(argv: list[str] | None = None) -> int:
         if cfg.service_mode and not args.reset_status and mode != "prompt"
         else None
     )
+    stop_event = threading.Event()
     try:
         with ExitStack() as stack:
+            if runtime is not None:
+                def request_shutdown(
+                    _signum: int,
+                    _frame: object,
+                ) -> None:
+                    if stop_event.is_set():
+                        raise KeyboardInterrupt
+                    stop_event.set()
+
+                for shutdown_signal in (signal.SIGINT, signal.SIGTERM):
+                    previous = signal.signal(shutdown_signal, request_shutdown)
+                    stack.callback(signal.signal, shutdown_signal, previous)
             stack.enter_context(lock)
+            if not args.reset_status:
+                recipes = RecipeStore(
+                    cfg.state_dir,
+                    default_recipe_id=cfg.default_recipe_id,
+                    initial_config=cfg,
+                )
+                try:
+                    recipes.initialize(
+                        cfg,
+                        cfg.default_recipe_id,
+                        bootstrap_seed=args.seed,
+                    )
+                    cfg = recipes.resolve_default(
+                        cfg,
+                        prompt=cfg.prompt if mode == "prompt" else None,
+                    )
+                    prune_recipe_generation_settings(
+                        args.config,
+                        config_options(build_config_parser()),
+                        cfg.default_recipe_id,
+                    )
+                except (InvalidRecipeRequest, OSError, ValueError) as exc:
+                    raise SystemExit(
+                        f"startup recipe unavailable: {exc}"
+                    ) from exc
             submitted_jobs: jobs.SubmittedJobQueue | None = None
             if runtime is not None:
                 submitted_jobs = stack.enter_context(
@@ -1532,12 +1767,14 @@ def main(argv: list[str] | None = None) -> int:
                             data,
                             content_type,
                         ),
+                        recipes=recipes,
                         config_path=args.config,
                         config_valid=config_options(build_config_parser()),
                     )
                 )
             if runtime is not None:
                 runtime.ready()
+                _wait_for_deployment_start(stop_event)
             logger.info(
                 "starting device=%s batch-size=%d model-root=%s "
                 "state-dir=%s output-dir=%s",
@@ -1566,8 +1803,15 @@ def main(argv: list[str] | None = None) -> int:
                         args.prompt_count,
                         runtime,
                         submitted_jobs,
+                        stop_event,
                     )
-                    _run_submitted_idle(cfg, submitted_jobs, runtime)
+                    _run_submitted_idle(
+                        cfg,
+                        submitted_jobs,
+                        runtime,
+                        stop_event,
+                    )
+                    runtime.stopping()
                 return 0
 
             if source_spec is None:
@@ -1579,6 +1823,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.reconcile_interval,
                     runtime,
                     submitted_jobs,
+                    stop_event,
                 )
                 if runtime is not None
                 else _run_source_queue(
@@ -1592,7 +1837,13 @@ def main(argv: list[str] | None = None) -> int:
                     raise RuntimeError(
                         "service mode requires a submitted-job queue"
                     )
-                _run_submitted_idle(cfg, submitted_jobs, runtime)
+                _run_submitted_idle(
+                    cfg,
+                    submitted_jobs,
+                    runtime,
+                    stop_event,
+                )
+                runtime.stopping()
             return result
     except KeyboardInterrupt:
         logger.warning("interrupted; the active prompt remains pending for the next run")

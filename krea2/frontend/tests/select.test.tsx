@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Select } from "../src/components/Select";
 import { render } from "./harness";
@@ -37,6 +37,40 @@ function key(node: HTMLElement, value: string) {
 }
 
 describe("Select", () => {
+  it("does not open a disabled picker", async () => {
+    const change = vi.fn();
+    const view = render(
+      <Select id="busy" disabled value="" options={OPTIONS} onChange={change} />,
+    );
+    expect(trigger(view.container).disabled).toBe(true);
+    await view.act(() => { trigger(view.container).click(); });
+    expect(options()).toHaveLength(0);
+    expect(change).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("keeps compact styling and an accessible name on its portalled menu", async () => {
+    const view = render(
+      <Select
+        id="lora"
+        compact
+        ariaLabel="Add a LoRA"
+        placeholder="Add a LoRA…"
+        value=""
+        options={[{ value: "grain", label: "Grain" }]}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(trigger(view.container).getAttribute("aria-label")).toBe("Add a LoRA");
+    expect(view.container.querySelector(".select")?.hasAttribute("data-compact")).toBe(true);
+    await view.act(() => { trigger(view.container).click(); });
+    const menu = document.querySelector(".select__menu");
+    expect(menu?.hasAttribute("data-compact")).toBe(true);
+    expect(menu?.getAttribute("aria-labelledby")).toBe("lora");
+    expect(options().map((node) => node.textContent)).toEqual(["Grain"]);
+    view.unmount();
+  });
+
   it("stays collapsed until it is opened", async () => {
     const view = render(<Harness />);
     expect(options(view.container)).toHaveLength(0);
@@ -104,6 +138,24 @@ describe("Select", () => {
     view.unmount();
   });
 
+  it("keeps keyboard navigation visible by scrolling only the menu", async () => {
+    const view = render(<Harness />);
+    await view.act(() => { trigger(view.container).click(); });
+    const menu = document.querySelector<HTMLElement>(".select__menu");
+    if (!menu) throw new Error("missing menu");
+    const last = options().at(-1);
+    if (!last) throw new Error("missing option");
+    Object.defineProperty(menu, "clientHeight", { value: 100 });
+    Object.defineProperty(last, "offsetTop", { value: 160 });
+    Object.defineProperty(last, "offsetHeight", { value: 34 });
+    await view.act(() => { key(trigger(view.container), "End"); });
+    expect(menu.scrollTop).toBe(94);
+    await view.act(() => { key(trigger(view.container), "Home"); });
+    expect(menu.scrollTop).toBe(0);
+    expect(trigger(view.container).getAttribute("aria-expanded")).toBe("true");
+    view.unmount();
+  });
+
   it("abandons the pending highlight when escape is pressed", async () => {
     const view = render(<Harness />);
     await view.act(() => {
@@ -156,6 +208,33 @@ describe("Select", () => {
         .querySelector<HTMLElement>(".select__menu")
         ?.dataset.placement,
     ).toBe("up");
+    view.unmount();
+  });
+
+  it("keeps the portalled menu within the trigger width", async () => {
+    const view = render(<Harness />);
+    const control = trigger(view.container);
+    control.getBoundingClientRect = () =>
+      ({
+        left: 24,
+        right: 244,
+        top: 100,
+        bottom: 134,
+        width: 220,
+        height: 34,
+      }) as DOMRect;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 800,
+    });
+
+    await view.act(() => {
+      control.click();
+    });
+
+    const menu = document.querySelector<HTMLElement>(".select__menu");
+    expect(menu?.style.getPropertyValue("--menu-w")).toBe("220px");
+    expect(menu?.style.getPropertyValue("--menu-x")).toBe("24px");
     view.unmount();
   });
 

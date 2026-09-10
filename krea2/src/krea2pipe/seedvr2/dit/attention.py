@@ -20,9 +20,14 @@ norm here, since SeedVR attends over fixed-size windows), which keeps a single
 fused kernel launch per group instead of one call per window.
 """
 
+from dataclasses import dataclass
+from math import prod
+
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
+
+from krea2pipe.seedvr2.cache import Cache
 
 SDPA_VARLEN_MAX_GROUP_BYTES = 256 * 1024**2
 SDPA_VARLEN_MAX_GROUP_SEQUENCES = 64
@@ -37,62 +42,127 @@ def _sdpa(q: Tensor, k: Tensor, v: Tensor, softmax_scale=None, causal=False) -> 
     return out.transpose(1, 2)
 
 
+@dataclass(frozen=True)
+class _AttentionChunk:
+    sequences: int
+    length_q: int
+    length_k: int
+    indices_q: Tensor
+    indices_k: Tensor
+
+
+@dataclass(frozen=True)
+class _AttentionPlan:
+    sequences: int
+    equal_length: int | None
+    chunks: tuple[_AttentionChunk, ...]
+
+
+def _build_attention_plan(q, k, v, cu_seqlens_q, cu_seqlens_k) -> _AttentionPlan:
+    offsets_q = cu_seqlens_q.detach().cpu().tolist()
+    offsets_k = (
+        offsets_q if cu_seqlens_k is cu_seqlens_q
+        else cu_seqlens_k.detach().cpu().tolist()
+    )
+    if (
+        len(offsets_q) != len(offsets_k) or len(offsets_q) < 2
+        or offsets_q[0] != 0 or offsets_k[0] != 0
+        or offsets_q[-1] != q.shape[0] or offsets_k[-1] != k.shape[0]
+        or k.shape[0] != v.shape[0]
+    ):
+        raise ValueError("attention prefix sums must cover matching query/key sequences")
+    lengths_q = tuple(b - a for a, b in zip(offsets_q, offsets_q[1:]))
+    lengths_k = tuple(b - a for a, b in zip(offsets_k, offsets_k[1:]))
+    if min(*lengths_q, *lengths_k) < 0:
+        raise ValueError("attention prefix sums must be nondecreasing")
+    sequences = len(lengths_q)
+    if len(set(lengths_q)) == len(set(lengths_k)) == 1 and lengths_q[0] == lengths_k[0]:
+        return _AttentionPlan(sequences, lengths_q[0], ())
+
+    groups: dict[tuple[int, int], list[int]] = {}
+    for i, lengths in enumerate(zip(lengths_q, lengths_k)):
+        groups.setdefault(lengths, []).append(i)
+
+    chunks = []
+    for (length_q, length_k), indices in groups.items():
+        per_sequence_bytes = (
+            2 * length_q * prod(q.shape[1:]) * q.element_size()
+            + length_k * prod(k.shape[1:]) * k.element_size()
+            + length_k * prod(v.shape[1:]) * v.element_size()
+        )
+        chunk_size = max(1, SDPA_VARLEN_MAX_GROUP_BYTES // max(1, per_sequence_bytes))
+        chunk_size = min(chunk_size, SDPA_VARLEN_MAX_GROUP_SEQUENCES)
+        for start in range(0, len(indices), chunk_size):
+            chunk = indices[start:start + chunk_size]
+            indices_q = torch.tensor(
+                [offsets_q[i] for i in chunk], device=q.device, dtype=torch.long
+            )[:, None] + torch.arange(length_q, device=q.device)
+            if offsets_q == offsets_k and q.device == k.device:
+                indices_k = indices_q
+            else:
+                indices_k = torch.tensor(
+                    [offsets_k[i] for i in chunk], device=k.device, dtype=torch.long
+                )[:, None] + torch.arange(length_k, device=k.device)
+            chunks.append(_AttentionChunk(
+                len(chunk), length_q, length_k, indices_q.flatten(), indices_k.flatten()
+            ))
+    return _AttentionPlan(sequences, None, tuple(chunks))
+
+
+def _attention_plan(q, k, v, cu_seqlens_q, cu_seqlens_k, cache) -> _AttentionPlan:
+    if cache is None or cu_seqlens_q.is_inference() or cu_seqlens_k.is_inference():
+        return _build_attention_plan(q, k, v, cu_seqlens_q, cu_seqlens_k)
+    signature = (
+        id(cu_seqlens_q), cu_seqlens_q._version,
+        id(cu_seqlens_k), cu_seqlens_k._version,
+        *((tuple(x.shape), x.dtype, x.device) for x in (q, k, v)),
+        SDPA_VARLEN_MAX_GROUP_BYTES, SDPA_VARLEN_MAX_GROUP_SEQUENCES,
+    )
+    entry = cache("sdpa_plan", dict)
+    if entry.get("signature") != signature:
+        plan = _build_attention_plan(q, k, v, cu_seqlens_q, cu_seqlens_k)
+        entry.update(
+            signature=signature,
+            plan=plan,
+            # Keep identities alive until replacement, preventing Python id reuse.
+            prefix_sums=(cu_seqlens_q, cu_seqlens_k),
+        )
+    return entry["plan"]
+
+
 def sdpa_varlen_func(q, k, v, cu_seqlens_q, cu_seqlens_k, max_seqlen_q=None,
                      max_seqlen_k=None, dropout_p=0.0, softmax_scale=None,
-                     causal=False, **kwargs) -> Tensor:
+                     causal=False, cache: Cache | None = None, **kwargs) -> Tensor:
     """Drop-in replacement for ``flash_attn_varlen_func``.
 
     ``q``/``k``/``v`` are ``(total_tokens, heads, head_dim)`` and ``cu_seqlens_*``
     are the exclusive prefix sums of the per-sequence lengths.
     """
-    lens_q = (cu_seqlens_q[1:] - cu_seqlens_q[:-1]).to(torch.int64)
-    lens_k = (cu_seqlens_k[1:] - cu_seqlens_k[:-1]).to(torch.int64)
-    n = lens_q.numel()
-
-    if n == 1:
+    if cu_seqlens_q.numel() == cu_seqlens_k.numel() == 2:
         return _sdpa(q[None], k[None], v[None], softmax_scale, causal)[0]
 
+    plan = _attention_plan(q, k, v, cu_seqlens_q, cu_seqlens_k, cache)
     # Fast path: every sequence has the same length -> a plain reshape (no copy).
-    same_q = bool((lens_q == lens_q[0]).all())
-    same_k = bool((lens_k == lens_k[0]).all())
-    if same_q and same_k and bool(lens_q[0] == lens_k[0]):
-        length = int(lens_q[0])
+    if plan.equal_length is not None:
+        n, length = plan.sequences, plan.equal_length
         h, d = q.shape[1], q.shape[2]
         out = _sdpa(q.view(n, length, h, d), k.view(n, length, h, d),
                     v.view(n, length, h, d), softmax_scale, causal)
         return out.reshape(-1, h, d)
 
-    # General path: group the sequences by (len_q, len_k) and batch each group.
-    lens_q_cpu = lens_q.cpu()
-    lens_k_cpu = lens_k.cpu()
-    q_splits = torch.split(q, lens_q_cpu.tolist(), dim=0)
-    k_splits = torch.split(k, lens_k_cpu.tolist(), dim=0)
-    v_splits = torch.split(v, lens_k_cpu.tolist(), dim=0)
-
-    groups: dict[tuple[int, int], list[int]] = {}
-    for i, (lq, lk) in enumerate(zip(lens_q_cpu.tolist(), lens_k_cpu.tolist())):
-        groups.setdefault((lq, lk), []).append(i)
-
     output = torch.empty_like(q)
-    q_offsets = cu_seqlens_q.detach().cpu().tolist()
-    for idx in groups.values():
-        lq = q_splits[idx[0]].shape[0]
-        lk = k_splits[idx[0]].shape[0]
-        per_sequence_bytes = (
-            2 * lq * q[0].numel() * q.element_size()
-            + lk * k[0].numel() * k.element_size()
-            + lk * v[0].numel() * v.element_size()
+    for chunk in plan.chunks:
+        qb = q.index_select(0, chunk.indices_q).view(
+            chunk.sequences, chunk.length_q, *q.shape[1:]
         )
-        chunk_size = max(1, SDPA_VARLEN_MAX_GROUP_BYTES // per_sequence_bytes)
-        chunk_size = min(chunk_size, SDPA_VARLEN_MAX_GROUP_SEQUENCES)
-        for start in range(0, len(idx), chunk_size):
-            chunk = idx[start:start + chunk_size]
-            qb = torch.stack([q_splits[i] for i in chunk])
-            kb = torch.stack([k_splits[i] for i in chunk])
-            vb = torch.stack([v_splits[i] for i in chunk])
-            ob = _sdpa(qb, kb, vb, softmax_scale, causal)
-            for j, i in enumerate(chunk):
-                output[q_offsets[i]:q_offsets[i + 1]].copy_(ob[j])
+        kb = k.index_select(0, chunk.indices_k).view(
+            chunk.sequences, chunk.length_k, *k.shape[1:]
+        )
+        vb = v.index_select(0, chunk.indices_k).view(
+            chunk.sequences, chunk.length_k, *v.shape[1:]
+        )
+        ob = _sdpa(qb, kb, vb, softmax_scale, causal)
+        output.index_copy_(0, chunk.indices_q, ob.reshape(-1, *q.shape[1:]))
     return output
 
 

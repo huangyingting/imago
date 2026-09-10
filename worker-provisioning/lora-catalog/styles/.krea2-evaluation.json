@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "collection": "styles",
+  "defaults": {},
+  "items": [
+    {
+      "id": "atmospheric-photography",
+      "profile": "style.cinematic@1",
+      "target_axis": "style.atmospheric-photography"
+    },
+    {
+      "id": "commercial-photography",
+      "profile": "style.cinematic@1",
+      "trigger_strategy": "selected-one",
+      "target_axis": "style.commercial-photography"
+    },
+    {
+      "id": "illustrator",
+      "profile": "style.art@1",
+      "trigger_strategy": "selected-one",
+      "target_axis": "style.illustration",
+      "sampling": {
+        "sampler": "heunpp2",
+        "scheduler": "sgm_uniform",
+        "steps": 10
+      }
+    },
+    {
+      "id": "mysticxxx",
+      "profile": "style.adult-concept@1",
+      "target_axis": "style.adult-concept",
+      "sampling": {
+        "sampler": "euler",
+        "scheduler": "beta",
+        "steps": 12
+      }
+    },
+    {
+      "id": "voyespy-epoch-16",
+      "profile": "style.trained-concept@1",
+      "effect_mode": "categorical-trigger",
+      "trigger_strategy": "each-separately",
+      "target_axis": "style.trained-concept"
+    },
+    {
+      "id": "snofs-krea",
+      "profile": "style.adult-concept@1",
+      "effect_mode": "amplify",
+      "target_axis": "style.adult-detail"
+    },
+    {
+      "id": "bondage-gags-megapack",
+      "profile": "style.adult-bondage@1",
+      "effect_mode": "amplify",
+      "target_axis": "style.adult-bondage",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "consensual adult bondage with clearly visible gag construction and strap routing",
+            "zh": "自愿成年束缚，口塞结构和束带走向清晰可见"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wetness",
+      "profile": "image.material-texture@1",
+      "effect_mode": "bidirectional-control",
+      "strength_protocol": "bidirectional-endpoints",
+      "target_axis": "material.wetness"
+    },
+    {
+      "id": "candid",
+      "profile": "style.candid-motion@1",
+      "target_axis": "style.candid"
+    }
+  ]
+}
