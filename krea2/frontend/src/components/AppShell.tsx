@@ -1,7 +1,14 @@
-import { ClipboardCheck, Images, Moon, Sparkles, Sun } from "lucide-react";
+import {
+  GitCompareArrows,
+  Images,
+  Moon,
+  Sparkles,
+  Sun,
+} from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
 import { useTheme } from "../hooks/useTheme";
+import { type MessageKey, useI18n } from "../i18n";
 import type { ViewId } from "../types/api";
 import { Tooltip } from "./Tooltip";
 
@@ -17,14 +24,14 @@ interface AppShellProps {
 
 interface NavigationItem {
   id: ViewId;
-  label: string;
+  label: MessageKey;
   icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
 }
 
 const NAVIGATION: NavigationItem[] = [
   { id: "studio", label: "Studio", icon: Sparkles },
   { id: "gallery", label: "Gallery", icon: Images },
-  { id: "label", label: "Label", icon: ClipboardCheck },
+  { id: "compare", label: "Compare", icon: GitCompareArrows },
 ];
 
 function Brand() {
@@ -51,8 +58,9 @@ function Navigation({
   view,
   onNavigate,
 }: Pick<AppShellProps, "view" | "onNavigate">) {
+  const { t } = useI18n();
   return (
-    <nav className="topnav" aria-label="Primary">
+    <nav className="topnav" aria-label={t("Primary")}>
       {NAVIGATION.map((item) => {
         const Icon = item.icon;
         const active = view === item.id;
@@ -65,7 +73,7 @@ function Navigation({
             aria-current={active ? "page" : undefined}
           >
             <Icon size={16} aria-hidden={true} />
-            <span>{item.label}</span>
+            <span>{t(item.label)}</span>
           </button>
         );
       })}
@@ -80,7 +88,11 @@ function ThemeToggle({
   theme: "light" | "dark";
   onToggle: () => void;
 }) {
-  const label = theme === "light" ? "Switch to dark theme" : "Switch to light theme";
+  const { t } = useI18n();
+  const label =
+    theme === "light"
+      ? t("Switch to dark theme")
+      : t("Switch to light theme");
   return (
     <Tooltip label={label} placement="bottom">
       <button
@@ -99,6 +111,43 @@ function ThemeToggle({
   );
 }
 
+function LanguageSwitch() {
+  const { locale, setLocale, t } = useI18n();
+
+  return (
+    <div
+      className="language-switch segmented segmented--tight"
+      role="group"
+      aria-label={t("Language")}
+    >
+      <button
+        type="button"
+        className={`segmented__option ${
+          locale === "zh-CN" ? "is-active" : ""
+        }`}
+        onClick={() => setLocale("zh-CN")}
+        aria-pressed={locale === "zh-CN"}
+        lang="zh-CN"
+      >
+        中文
+        <span className="sr-only">（{t("Simplified Chinese")}）</span>
+      </button>
+      <button
+        type="button"
+        className={`segmented__option ${
+          locale === "en-US" ? "is-active" : ""
+        }`}
+        onClick={() => setLocale("en-US")}
+        aria-pressed={locale === "en-US"}
+        lang="en"
+      >
+        EN
+        <span className="sr-only">（{t("English")}）</span>
+      </button>
+    </div>
+  );
+}
+
 export function AppShell({
   view,
   onNavigate,
@@ -107,11 +156,12 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
+  const { t } = useI18n();
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell app-shell--${view}`}>
       <a className="skip-link" href="#main-content">
-        Skip to content
+        {t("Skip to content")}
       </a>
 
       {/* Navigation, service health, and the queue handle share one bar so
@@ -121,11 +171,16 @@ export function AppShell({
           <Brand />
           <Navigation view={view} onNavigate={onNavigate} />
           {status}
+          <LanguageSwitch />
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </header>
 
-      <main id="main-content" className="main-content" tabIndex={-1}>
+      <main
+        id="main-content"
+        className={`main-content main-content--${view}`}
+        tabIndex={-1}
+      >
         <div className="view-swap" key={view}>
           {children}
         </div>

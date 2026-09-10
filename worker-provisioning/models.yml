@@ -101,8 +101,137 @@ comfyui_lora_assets:
     model_version_id: 3125499
     file_id: 3005951
     url: https://civitai.com/api/download/models/3125499?fileId=3005951
-    destination: loras/atmospheric photography.safetensors
+    destination: loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors
     size_bytes: 161062624
     sha256: d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591
     authentication: civitai
+
+  - name: Nana Ming Zhu Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3207721
+    file_id: 3089269
+    url: https://civitai.com/api/download/models/3207721?fileId=3089269
+    destination: loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: cb7bc7b41a7cd2037f9e9cacf561f9082e8a9cd891342b962ece58378ded7dd3
+    authentication: civitai
+
+  - name: Zixuan Golden Magnolia Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3204122
+    file_id: 3085557
+    url: https://civitai.com/api/download/models/3204122?fileId=3085557
+    destination: loras/independent-characters/zixuan-golden-magnolia__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: 93d18e47605c699baaa3a3d48512e7c22a0739bc31561344cc7b76cbad60c6ea
+    authentication: civitai
+
+  - name: BSS Mila Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3087625
+    file_id: 2967472
+    url: https://civitai.com/api/download/models/3087625?fileId=2967472
+    destination: loras/independent-characters/bss-mila__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: b9045836e216930d5a9192b0f4464c09852c8a239db929d5a0250f420b8c8e7e
+    authentication: civitai
+
+  - name: Vivian Shanghai Noir Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3197938
+    file_id: 3079007
+    url: https://civitai.com/api/download/models/3197938?fileId=3079007
+    destination: loras/independent-characters/vivian-shanghai-noir__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: ee4c94eec58273c08cf34993c75b6f2b2b4efefe5836b7548793bbbf0436b8e6
+    authentication: civitai
+
+  - name: Xiao Xi Hangzhou Morning Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3277742
+    file_id: 3161824
+    url: https://civitai.com/api/download/models/3277742?fileId=3161824
+    destination: loras/independent-characters/xiao-xi-hangzhou-morning__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: 8c9bb5b1891c8b8730d800051992fb3b01a76525f7d291e5d3592478dff4d642
+    authentication: civitai
+
+  - name: Yanxi Chinese Glamour Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3249019
+    file_id: 3131921
+    url: https://civitai.com/api/download/models/3249019?fileId=3131921
+    destination: loras/independent-characters/yanxi-chinese-glamour__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: b319574f6d4660bcebb1692587afe7c0d9ce179c8b08d37a4905ee20532e6bea
+    authentication: civitai
+
+  - name: LingLan Dragon Grace Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3269507
+    file_id: 3153289
+    url: https://civitai.com/api/download/models/3269507?fileId=3153289
+    destination: loras/independent-characters/linglan-dragon-grace__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: 361caecc50bed1aafe28fda60459b90be35f8cd23dfbf581aee4a527552b5f15
+    authentication: civitai
+
+  - name: Ricks Versatile Beauty V2 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3287460
+    file_id: 3171840
+    url: https://civitai.com/api/download/models/3287460?fileId=3171840
+    destination: loras/independent-characters/ricks-versatile-beauty__v2.0.0.safetensors
+    size_bytes: 234680560
+    sha256: 8675b20719364fc96180dcfe1ed9cda624b4f4058d6179fbac6365206ac3dd8a
+    authentication: civitai
+
+  - name: Nari Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3205596
+    file_id: 3087089
+    url: https://civitai.com/api/download/models/3205596?fileId=3087089
+    destination: loras/independent-characters/nari__v1.0.0.safetensors
+    size_bytes: 342849928
+    sha256: 3589bd4d8f41c0247693a542eacf773aa741c66e8939755fb95c938aba3dd5a1
+    authentication: civitai
+
+  - name: Jungnago V1 Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3099949
+    file_id: 2979656
+    url: https://civitai.com/api/download/models/3099949?fileId=2979656
+    destination: loras/independent-characters/jungnago__v1.0.0.safetensors
+    size_bytes: 228587728
+    sha256: 045caf0936b9cb66f30e46f0cba685d4ae7862914aec5e88984971cd6188f4d6
+    authentication: civitai
+
+comfyui_lora_catalog_files:
+  - name: Independent character collection manifest
+    source: lora-catalog/independent-characters/.krea2-collection.json
+    destination: loras/independent-characters/.krea2-collection.json
+
+  - name: Independent character metadata
+    source: lora-catalog/independent-characters/.krea2-metadata.json
+    destination: loras/independent-characters/.krea2-metadata.json
+
+  - name: GirlsLike character evaluation contracts
+    source: lora-catalog/characters/.krea2-evaluation.json
+    destination: loras/characters/.krea2-evaluation.json
+
+  - name: Independent character evaluation contracts
+    source: lora-catalog/independent-characters/.krea2-evaluation.json
+    destination: loras/independent-characters/.krea2-evaluation.json
+
+  - name: Human control evaluation contracts
+    source: lora-catalog/human-controls/.krea2-evaluation.json
+    destination: loras/human-controls/.krea2-evaluation.json
+
+  - name: Image control evaluation contracts
+    source: lora-catalog/image-controls/.krea2-evaluation.json
+    destination: loras/image-controls/.krea2-evaluation.json
+
+  - name: Style evaluation contracts
+    source: lora-catalog/styles/.krea2-evaluation.json
+    destination: loras/styles/.krea2-evaluation.json
 ...

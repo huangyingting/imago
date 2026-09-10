@@ -12,6 +12,7 @@
 # // See the License for the specific language governing permissions and
 # // limitations under the License.
 
+import logging
 from typing import List
 import torch
 import torch.distributed as dist
@@ -27,7 +28,6 @@ from krea2pipe.seedvr2.parallel import (
 )
 from krea2pipe.seedvr2.parallel import Gather
 from krea2pipe.seedvr2.logger import get_logger
-from krea2pipe.seedvr2.half_precision import safe_pad_operation
 from krea2pipe.seedvr2.vae.types import MemoryState
 
 logger = get_logger(__name__)
@@ -74,7 +74,7 @@ def causal_conv_gather_outputs(x):
 
     # Padding to max_len for gather.
     max_len = unpad_lens.max()
-    x_pad = safe_pad_operation(x, (0, 0, 0, 0, 0, max_len - x.size(2))).contiguous()
+    x_pad = F.pad(x, (0, 0, 0, 0, 0, max_len - x.size(2))).contiguous()
 
     # Gather outputs.
     x_pad = Gather.apply(sp_group, x_pad, 2, True)
@@ -102,12 +102,9 @@ def get_cache_size(conv_module, input_len, pad_len, dim=0):
     overlap_len = dilated_kernerl_size - conv_module.stride[dim]
     cache_len = overlap_len + remain_len  # >= 0
     logger.debug(
-        f"I:{input_len}, "
-        f"P:{pad_len}, "
-        f"K:{conv_module.kernel_size[dim]}, "
-        f"S:{conv_module.stride[dim]}, "
-        f"O:{output_len}, "
-        f"Cache:{cache_len}"
+        "I:%s, P:%s, K:%s, S:%s, O:%s, Cache:%s",
+        input_len, pad_len, conv_module.kernel_size[dim],
+        conv_module.stride[dim], output_len, cache_len,
     )
     assert output_len > 0
     return cache_len
@@ -122,9 +119,11 @@ def cache_send_recv(tensor: List[Tensor], cache_size, times, memory=None):
     recv_buffer = None
     recv_req = None
 
-    logger.debug(
-        f"[sp{sp_rank}] cur_tensors:{[(t.size(), t.dtype) for t in tensor]}, times: {times}"
-    )
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug(
+            "[sp%s] cur_tensors:%s, times: %s",
+            sp_rank, [(t.size(), t.dtype) for t in tensor], times,
+        )
     if sp_rank == 0 or sp_group is None:
         if memory is not None:
             recv_buffer = memory.to(tensor[0])
@@ -158,7 +157,7 @@ def cache_send_recv(tensor: List[Tensor], cache_size, times, memory=None):
             recv_req.wait()
 
     logger.debug(
-        f"[sp{sp_rank}] recv_src:{recv_src}, "
-        f"recv_buffer:{recv_buffer.size() if recv_buffer is not None else None}"
+        "[sp%s] recv_src:%s, recv_buffer:%s",
+        sp_rank, recv_src, recv_buffer.size() if recv_buffer is not None else None,
     )
     return recv_buffer

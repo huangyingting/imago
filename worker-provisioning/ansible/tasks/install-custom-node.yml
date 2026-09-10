@@ -138,3 +138,12 @@
   when:
     - custom_node_requirements.stat.exists
     - custom_node_requirements.stat.isreg
+  register: custom_node_packages
+
+- name: "Record custom-node runtime change | {{ custom_node.name }}"
+  ansible.builtin.set_fact:
+    comfyui_restart_required: true
+  when: >-
+    custom_node_checkout.changed
+    or custom_node_packages.changed
+  changed_when: false

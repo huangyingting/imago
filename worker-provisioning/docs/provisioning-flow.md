@@ -193,12 +193,17 @@ A final `pip check` rejects dependency conflicts.
 Skipped only when `model_downloads_enabled` is false. The task validates schema,
 paths, sizes, hashes, authentication values, and protected controller token
 file. Each asset is revalidated, resumed through `.part`, checked, and
-atomically published. See [Manifests](manifests.md).
+atomically published. Versioned LoRA collection sidecars are copied only after
+every requested weight has passed verification, making first deployment and
+later repair runs use the same catalog. See [Manifests](manifests.md).
 
 ### 10. ComfyUI service
 
-Installs the hardened unit, enables/restarts it, waits up to ten minutes for
-`127.0.0.1:8080`, and verifies active state.
+Installs the hardened unit, enables it, and restarts it only when ComfyUI,
+custom-node, dependency, launcher, or unit content changed. Restart intent is
+persisted on the data volume before later validation, retained across failed
+provisioning runs, and cleared only after a successful restart. The play then
+waits up to ten minutes for `127.0.0.1:8080` and verifies active state.
 
 ### 11. Krea2Pipe handoff
 
@@ -214,7 +219,7 @@ A full rerun is the normal convergence mechanism. Expected changes include:
 
 - rolling source repositories advancing;
 - package dependencies updating within unconstrained ranges;
-- services restarting after environment updates; and
+- services restarting only after their environment changes; and
 - invalid model files being replaced.
 
 Expected no-op/reuse behavior includes:

@@ -52,10 +52,9 @@ def load_function_config() -> Dict[str, Any]:
     return validate_config(config)
 
 
-def build_blob_state_store() -> BlobStateStore:
+def _blob_storage_settings() -> tuple[str, str, Dict[str, str]]:
     account_url = os.environ.get("KREA2_STATE_ACCOUNT_URL")
     container_name = os.environ.get("KREA2_STATE_CONTAINER", "monitor-state")
-    blob_name = os.environ.get("KREA2_STATE_BLOB", "state.json")
     if not account_url:
         raise ConfigError("KREA2_STATE_ACCOUNT_URL is not set")
 
@@ -63,6 +62,12 @@ def build_blob_state_store() -> BlobStateStore:
     client_id = os.environ.get("KREA2_MANAGED_IDENTITY_CLIENT_ID")
     if client_id:
         credential_config["client_id"] = client_id
+    return account_url, container_name, credential_config
+
+
+def build_blob_state_store() -> BlobStateStore:
+    account_url, container_name, credential_config = _blob_storage_settings()
+    blob_name = os.environ.get("KREA2_STATE_BLOB", "state.json")
 
     return BlobStateStore(
         account_url=account_url,
@@ -73,16 +78,8 @@ def build_blob_state_store() -> BlobStateStore:
 
 
 def build_blob_control_store() -> BlobControlStore:
-    account_url = os.environ.get("KREA2_STATE_ACCOUNT_URL")
-    container_name = os.environ.get("KREA2_STATE_CONTAINER", "monitor-state")
+    account_url, container_name, credential_config = _blob_storage_settings()
     blob_name = os.environ.get("KREA2_CONTROL_BLOB", "control.json")
-    if not account_url:
-        raise ConfigError("KREA2_STATE_ACCOUNT_URL is not set")
-
-    credential_config: Dict[str, str] = {"auth_type": "managed_identity"}
-    client_id = os.environ.get("KREA2_MANAGED_IDENTITY_CLIENT_ID")
-    if client_id:
-        credential_config["client_id"] = client_id
 
     return BlobControlStore(
         account_url=account_url,
@@ -93,16 +90,8 @@ def build_blob_control_store() -> BlobControlStore:
 
 
 def build_blob_command_store() -> BlobCommandStore:
-    account_url = os.environ.get("KREA2_STATE_ACCOUNT_URL")
-    container_name = os.environ.get("KREA2_STATE_CONTAINER", "monitor-state")
+    account_url, container_name, credential_config = _blob_storage_settings()
     prefix = os.environ.get("KREA2_COMMAND_PREFIX", "commands")
-    if not account_url:
-        raise ConfigError("KREA2_STATE_ACCOUNT_URL is not set")
-
-    credential_config: Dict[str, str] = {"auth_type": "managed_identity"}
-    client_id = os.environ.get("KREA2_MANAGED_IDENTITY_CLIENT_ID")
-    if client_id:
-        credential_config["client_id"] = client_id
     return BlobCommandStore(
         account_url=account_url,
         container_name=container_name,

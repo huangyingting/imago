@@ -221,6 +221,60 @@ def sample_euler(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = 
 
 
 @torch.no_grad()
+def sample_heunpp2(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    disable: bool = False,
+    callback=None,
+    **kwargs,
+) -> Tensor:
+    """Deterministic Heun++ 2 three-evaluation solver."""
+    del seed, kwargs
+    s_in = x.new_ones([x.shape[0]])
+    step_count = len(sigmas) - 1
+    sigma_start = sigmas[0]
+
+    for i in trange(step_count, disable=disable):
+        sigma = sigmas[i]
+        denoised = model(x, sigma * s_in)
+        derivative = (x - denoised) / sigma
+        if callback is not None:
+            callback(i, sigma, denoised)
+        dt = sigmas[i + 1] - sigma
+
+        if i == step_count - 1:
+            x = x + derivative * dt
+            continue
+
+        x_2 = x + derivative * dt
+        denoised_2 = model(x_2, sigmas[i + 1] * s_in)
+        derivative_2 = (x_2 - denoised_2) / sigmas[i + 1]
+
+        if i == step_count - 2:
+            weight_2 = sigmas[i + 1] / (2 * sigma_start)
+            derivative_prime = (
+                derivative * (1 - weight_2)
+                + derivative_2 * weight_2
+            )
+        else:
+            dt_2 = sigmas[i + 2] - sigmas[i + 1]
+            x_3 = x_2 + derivative_2 * dt_2
+            denoised_3 = model(x_3, sigmas[i + 2] * s_in)
+            derivative_3 = (x_3 - denoised_3) / sigmas[i + 2]
+            weight_2 = sigmas[i + 1] / (3 * sigma_start)
+            weight_3 = sigmas[i + 2] / (3 * sigma_start)
+            derivative_prime = (
+                derivative * (1 - weight_2 - weight_3)
+                + derivative_2 * weight_2
+                + derivative_3 * weight_3
+            )
+        x = x + derivative_prime * dt
+    return x
+
+
+@torch.no_grad()
 def sample_er_sde(
     model: Denoiser,
     x: Tensor,
@@ -341,6 +395,7 @@ def sample_er_sde(
 SAMPLERS: dict[str, Callable] = {
     "euler_ancestral": sample_euler_ancestral_rf,
     "euler": sample_euler,
+    "heunpp2": sample_heunpp2,
     "er_sde": sample_er_sde,
 }
 

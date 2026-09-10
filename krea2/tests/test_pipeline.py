@@ -452,7 +452,7 @@ def test_grounded_conditioning_cache_uses_reference_hashes():
     class Encoder:
         calls = 0
 
-        def encode_grounded(self, *_args):
+        def encode_grounded(self, *_args, **_kwargs):
             self.calls += 1
             return torch.full((1, 2, 8), float(self.calls))
 
@@ -522,6 +522,7 @@ def test_grounded_weighted_cache_includes_negative_prompt():
             _references,
             _grounding_px,
             _system_prompt,
+            **_kwargs,
         ):
             self.calls.append(prompt)
             return prompt

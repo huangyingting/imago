@@ -195,9 +195,11 @@ sequenceDiagram
     end
 ```
 
-`prompt-count = 0` means unbounded. A positive count is a resumable target.
-After a finite service-mode theme reaches its target, the generation worker
-becomes idle while the API remains available and wakes for submitted jobs.
+`prompt-count = 0` means unbounded. A positive count is a resumable target for
+each active recipe revision. Changing the default recipe switches to that
+revision's sequence between theme items. After a finite service-mode theme
+reaches its target, the generation worker becomes idle while the API remains
+available and wakes for submitted jobs.
 
 The image manifest includes the original theme, expansion index, prompt seed,
 expanded prompt, expansion system prompt, and whether the packaged system
@@ -236,11 +238,13 @@ into the SeedVR2 result.
 
 ### Default profile
 
-`seedvr2-blend@1` runs:
+`balanced@1` runs:
 
 1. Resolve a 4 Mi-pixel square base, exactly `2048 x 2048`.
-2. Encode the positive prompt and, when guidance is enabled, the independent
-   weighted negative-conditioning branch.
+2. Stable-deduplicate the ordered per-LoRA trigger buckets, prepend them to the
+   untouched user prompt, and encode that effective positive prompt. When
+   guidance is enabled, encode the independent weighted negative-conditioning
+   branch.
 3. Sample and decode the base image.
 4. Run SeedVR2 at a 4096 target with a 4096 long-edge cap.
 5. Model-upscale the base reference, resize it to SeedVR2 dimensions, optionally
@@ -250,16 +254,24 @@ into the SeedVR2 result.
 
 Tiled redraw and standalone color matching are disabled in this profile.
 
-`identity-seedvr2-blend@1` uses the same post-processing flow but replaces the
-base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
+`balanced@1` with Identity Edit uses the same post-processing flow but replaces
+the base stage's ER-SDE/style-LoRA policy with the composed Identity Edit layer:
 Euler/simple, no style LoRAs, the v1.2 edit adapter, fit geometry, 512 px
 grounding, and neutral reference boost. It requires a top-level
 `edit-subject-image`; an optional `edit-scene-image` is ordered before the
 subject for two-reference edits.
 
-`tiled-redraw-seedvr2-blend@1` enables the 2x tiled redraw stage. It has no Identity Edit
-variant because the current tiled redraw redraw path does not carry clean reference
-latents, edit RoPE frames, attention boosts, or per-tile reference masks.
+`maximum-detail@3` keeps the tuned ER-SDE/simple base sampler but uses the
+source workflow's 1.5 MP resolution budget. It runs 2x tiled redraw,
+ColorMatch, SeedVR2 with a 4096 long-edge cap, and the active Nomos blend at
+factor `0.4`. In normal mode that final node retains 60% of the SeedVR2 image
+and mixes in 40% of the conventional upscale. The source workflow's
+SkinContrast node is bypassed, so its downstream factor-0.2 self-blend is a
+no-op and is not part of this profile. `tiled-redraw@2` uses the same path
+through ColorMatch and stops before SeedVR2. Earlier revisions remain
+available for exact replay. Tiled redraw has no Identity Edit variant
+because its redraw path does not carry clean reference latents, edit RoPE
+frames, attention boosts, or per-tile reference masks.
 
 ### Stage bookkeeping
 
@@ -304,9 +316,9 @@ semantics:
 8. Continue through enabled post-processing stages.
 
 Identity Edit and tiled redraw are intentionally rejected together in the current
-configuration. Applying identity profile commands selects
-`identity-seedvr2-blend`; disabling selects `seedvr2-blend` and retains the
-subject and scene paths.
+configuration. Identity profile commands preserve the selected service profile
+and toggle the independent Identity Edit layer while retaining subject and scene
+paths.
 
 ## Output flow
 
@@ -374,8 +386,11 @@ back to `queued`.
 
 ## Shutdown and failure flow
 
-- `SIGINT`/keyboard interruption logs that the active prompt remains pending
-  and exits with code 130.
+- In service mode, the first `SIGINT` or `SIGTERM` drains the worker: the active
+  render finishes and commits its queue state, but no new item is claimed. A
+  second signal forces the normal interruption path.
+- Outside service mode, `SIGINT` leaves the active prompt pending and exits
+  with code 130.
 - Expected configuration, state, device, filesystem, and database errors are
   logged and return code 1.
 - A stage-specific CUDA OOM reports the stage and relevant dimensions.
@@ -384,8 +399,8 @@ back to `queued`.
 - The HTTP status changes to degraded on fatal active prompt failure.
 - Context managers stop the API, watcher, database, and lock.
 - systemd restarts transient service failures according to its bounded policy.
-- A failed deployment health check restores the previous code, config, and
-  submitted-job queue.
+- A failed deployment health check atomically selects the previous release and
+  restores its config, service assets, and submitted-job queue.
 
 ## Observability
 

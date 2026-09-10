@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from io import BytesIO
 import json
 import zipfile
 import os
 import re
 import socket
+import sqlite3
 import threading
 import tomllib
 from http.client import HTTPConnection, IncompleteRead
@@ -19,12 +21,15 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
+import torch
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
+from safetensors.torch import save_file
 
 from krea2pipe import favorites as favorites_module
 from krea2pipe import http_api, metadata
 from krea2pipe.cli import build_config_parser
+from krea2pipe.comparisons import MAX_COMPARISON_RUNS
 from krea2pipe.config import config_options, render_config_template
 from krea2pipe.http_api import (
     HttpApiServer,
@@ -39,9 +44,9 @@ from krea2pipe.image_description import (
     ImageDescription,
     InvalidImageDescription,
 )
-from krea2pipe.jobs import SubmittedJobQueue
+from krea2pipe.jobs import JobEnhancement, SubmittedJobQueue
 from krea2pipe.labels import LabelStore, THUMBNAIL_DIRECTORY
-from krea2pipe.templates import GenerationTemplateStore
+from krea2pipe.recipes import RecipeStore
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -142,6 +147,15 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
     _image(source_output / "same.png")
     _image(job_output / "same.png")
     _image(job_output / "client-a" / "job.png")
+    _image(job_output / "comparisons" / "legacy.png")
+    comparison = (
+        job_output
+        / "comparisons"
+        / ("a" * 32)
+        / "case"
+        / "comparison.webp"
+    )
+    _image(comparison)
 
     catalog = ImageCatalog(
         source_output,
@@ -155,6 +169,7 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
         ("source", "same.png"),
         ("job", "same.png"),
         ("job", "client-a/job.png"),
+        ("job", "comparisons/legacy.png"),
     }
     same = [item for item in records if item.relative_path == "same.png"]
     assert len({item.image_id for item in same}) == 2
@@ -162,6 +177,11 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
         catalog.resolve_output_path(str(job_output / "same.png")).origin
         == "job"
     )
+    resolved_comparison = catalog.resolve_output_path(str(comparison))
+    assert resolved_comparison.relative_path.startswith("comparisons/")
+    assert catalog.get(resolved_comparison.image_id) == resolved_comparison
+    assert resolved_comparison not in catalog.snapshot()
+    assert resolved_comparison not in catalog.search(query="comparison")[0]
 
 
 def test_image_catalog_resolves_a_new_job_result_path(tmp_path):
@@ -316,14 +336,14 @@ def test_image_search_cache_tracks_replaced_revisions(tmp_path, monkeypatch):
     write("old lighthouse")
     catalog = ImageCatalog(output, tmp_path / "state")
     reads: list[Path] = []
-    original_read = metadata.read_generation_manifest
+    original_read = metadata.manifest_from_image
 
-    def track_read(file):
-        reads.append(Path(file))
-        return original_read(file)
+    def track_read(image):
+        reads.append(Path(image.filename))
+        return original_read(image)
 
     monkeypatch.setattr(
-        "krea2pipe.http_api.read_generation_manifest",
+        "krea2pipe.http_api.manifest_from_image",
         track_read,
     )
     assert catalog.search(query="old lighthouse")[2] == 1
@@ -465,6 +485,43 @@ def test_http_api_resolves_a_job_result_path_to_an_image(tmp_path):
     assert image["path"] == "client-a/result.png"
     assert missing_code == HTTPStatus.NOT_FOUND
     assert json.loads(missing_body)["error"]["code"] == "image_not_found"
+
+
+def test_http_api_cleans_up_when_its_server_thread_cannot_start(
+    tmp_path,
+    monkeypatch,
+):
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    runtime = RuntimeStatus("source")
+    reserved = socket.socket()
+    reserved.bind(("127.0.0.1", 0))
+    port = reserved.getsockname()[1]
+    reserved.close()
+    server = HttpApiServer(
+        "127.0.0.1",
+        port,
+        catalog,
+        runtime,
+        backfill_thumbnails=False,
+    )
+
+    def fail_start(_thread):
+        raise RuntimeError("thread creation failed")
+
+    monkeypatch.setattr(threading.Thread, "start", fail_start)
+    with pytest.raises(RuntimeError, match="thread creation failed"):
+        server.__enter__()
+
+    assert runtime._observer is None
+    assert server.events.publish("status") is None
+    assert server._server is None
+    assert server._thread is None
+    rebound = socket.socket()
+    try:
+        rebound.bind(("127.0.0.1", port))
+    finally:
+        rebound.close()
+        catalog.close()
 
 
 def test_label_save_captures_the_cached_1024px_training_image(
@@ -685,6 +742,52 @@ def test_publishing_an_output_warms_its_gallery_tiles(tmp_path):
     record = catalog.get(catalog._image_id("fresh.png"))
     for side in http_api.WARM_THUMBNAIL_SIDES:
         assert catalog._thumbnail_path(record, side).is_file()
+    catalog.close()
+
+
+def test_comparison_outputs_are_not_preheated_as_gallery_tiles(
+    tmp_path,
+    monkeypatch,
+):
+    output = tmp_path / "output"
+    ordinary = output / "ordinary.png"
+    comparison = (
+        output
+        / "comparisons"
+        / ("a" * 32)
+        / "case"
+        / "comparison.webp"
+    )
+    _image(ordinary, (1200, 1200))
+    _image(comparison, (1200, 1200))
+    catalog = ImageCatalog(
+        tmp_path / "source-output",
+        tmp_path / "state",
+        output,
+    )
+    queued: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        catalog,
+        "warm_thumbnails",
+        lambda image_ids, **_kwargs: queued.append(tuple(image_ids)),
+    )
+
+    assert catalog.warm_missing_thumbnails() == 1
+    ordinary_record = catalog.resolve_output_path(str(ordinary))
+    comparison_record = catalog.resolve_output_path(str(comparison))
+    assert queued == [(ordinary_record.image_id,)]
+
+    published = (
+        output
+        / "comparisons"
+        / ("b" * 32)
+        / "case"
+        / "published.webp"
+    )
+    _image(published, (1200, 1200))
+    assert catalog.register_output_paths([str(published)]) is True
+    assert queued == [(ordinary_record.image_id,)]
+    assert catalog.get(comparison_record.image_id) == comparison_record
     catalog.close()
 
 
@@ -1144,7 +1247,10 @@ def test_http_api_serves_bundled_ui_with_restricted_assets(tmp_path):
                 assert response.headers["Cache-Control"] == (
                     "public, max-age=31536000, immutable"
                 )
-                assert response.read()
+                content = response.read()
+                assert content
+                if asset.endswith(".css"):
+                    assert b"data:font" not in content
 
         code, _content_type, body = _request(base, "/assets/missing.js")
         assert code == HTTPStatus.NOT_FOUND
@@ -1337,6 +1443,459 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert json.loads(body)["error"]["code"] == "job_not_found"
 
 
+def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    output = tmp_path / "output"
+    job_output = tmp_path / "job-output"
+    model_root = tmp_path / "models"
+    models = model_root / "diffusion_models"
+    models.mkdir(parents=True)
+    for name in ("base.safetensors", "target.safetensors"):
+        (models / name).touch()
+    catalog = ImageCatalog(output, state, job_output)
+    config = WorkflowConfig(
+        output_dir=str(output),
+        job_output_dir=str(job_output),
+        model_root=str(model_root),
+        dit_model_name="base.safetensors",
+        seed=100,
+        width=1024,
+        height=1024,
+    )
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+            backfill_thumbnails=False,
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        request = {
+            "kind": "model",
+            "target_model": "target.safetensors",
+            "protocol": "quick",
+            "sampling_profile": "robustness",
+        }
+        code, content_type, body = _request(
+            base,
+            "/v1/comparisons/preview",
+            method="POST",
+            data=json.dumps(request).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert (code, content_type) == (
+            HTTPStatus.OK,
+            "application/json",
+        )
+        preview = json.loads(body)["preview"]
+        assert preview["profile"]["id"] == "model.general@1"
+        assert preview["protocol"] == "quick"
+        assert preview["render_count"] == 8
+        assert preview["coverage"]["pair_count"] > 0
+
+        code, content_type, body = _request(
+            base,
+            "/v1/comparisons",
+            method="POST",
+            data=json.dumps(
+                {
+                    **request,
+                    "preview_fingerprint": preview["fingerprint"],
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert (code, content_type) == (
+            HTTPStatus.ACCEPTED,
+            "application/json",
+        )
+        run = json.loads(body)["run"]
+        assert run["fingerprint"] == preview["fingerprint"]
+        assert run["progress"] == {
+            "state": "queued",
+            "completed": 0,
+            "total": 8,
+            "succeeded": 0,
+            "failed": 0,
+        }
+        assert len(run["cases"]) == 4
+        first_case = run["cases"][0]
+        assert [variant["state"] for variant in first_case["variants"]] == [
+            "queued",
+            "queued",
+        ]
+        assert {
+            variant["job"]["effective"]["params"]["seed"]
+            for variant in first_case["variants"]
+        } == {first_case["seed"]}
+        assert {
+            variant["job"]["effective"]["params"]["sampler"]
+            for variant in first_case["variants"]
+        } == {first_case["sampler"]}
+        assert all(
+            variant["job"]["effective"]["output"]["format"] == "webp"
+            for case in run["cases"]
+            for variant in case["variants"]
+        )
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+            method="PUT",
+            data=json.dumps({"name": "Reference comparison"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["run"]["name"] == "Reference comparison"
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"]["code"] == "comparison_active"
+
+        first_variant = first_case["variants"][0]
+        submitted = jobs.get(first_variant["job_id"])
+        result = (
+            job_output
+            / submitted.output_subdir
+            / "comparison-result.webp"
+        )
+        result.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (1024, 1024), "navy").save(
+            result,
+            format="WEBP",
+        )
+        claimed = jobs.claim_next()
+        assert claimed is not None
+        assert claimed.job_id == submitted.job_id
+        jobs.complete(submitted.job_id, [str(result)])
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+        )
+        assert code == HTTPStatus.OK
+        detail = json.loads(body)["run"]
+        completed = detail["cases"][0]["variants"][0]
+        assert completed["state"] == "succeeded"
+        assert completed["image"]["format"] == "webp"
+        assert completed["image"]["path"].endswith(
+            "comparison-result.webp"
+        )
+        code, _content_type, body = _request(
+            base,
+            "/v1/images?limit=100",
+        )
+        assert code == HTTPStatus.OK
+        gallery = json.loads(body)
+        assert gallery["images"] == []
+        assert gallery["total"] == 0
+
+        code, content_type, image_body = _request(
+            base,
+            completed["image"]["urls"]["image"],
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "image/webp")
+        assert image_body
+        code, content_type, thumbnail_body = _request(
+            base,
+            completed["image"]["urls"]["thumbnail"],
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "image/webp")
+        assert thumbnail_body
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/comparisons",
+        )
+        listing = json.loads(body)
+        assert code == HTTPStatus.OK
+        assert listing["options"]["models"] == [
+            "base.safetensors",
+            "target.safetensors",
+        ]
+        assert listing["runs"][0]["id"] == run["id"]
+        assert listing["runs"][0]["progress"]["succeeded"] == 1
+
+        result.unlink()
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+        )
+        missing = json.loads(body)["run"]
+        assert code == HTTPStatus.OK
+        assert missing["cases"][0]["variants"][0]["state"] == "missing"
+        assert missing["progress"]["failed"] == 1
+        assert jobs.cancel_queued() == 7
+        run_directory = job_output / "comparisons" / run["id"]
+        assert run_directory.is_dir()
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.NO_CONTENT
+        assert body == b""
+        assert not run_directory.exists()
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+        )
+        assert code == HTTPStatus.NOT_FOUND
+        code, _content_type, body = _request(base, "/v1/comparisons")
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["runs"] == []
+
+    with sqlite3.connect(jobs.path) as connection:
+        persisted = connection.execute(
+            "SELECT run_json FROM comparison_runs WHERE run_id = ?",
+            (run["id"],),
+        ).fetchone()
+    assert persisted is None
+
+
+def test_http_api_retention_removes_terminal_comparison_outputs(tmp_path):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    output = tmp_path / "output"
+    job_output = tmp_path / "job-output"
+    catalog = ImageCatalog(output, state)
+    config = WorkflowConfig(
+        output_dir=str(output),
+        job_output_dir=str(job_output),
+        model_root=str(tmp_path / "models"),
+    )
+
+    with SubmittedJobQueue(state) as jobs:
+        server = HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+        )
+        for index in range(MAX_COMPARISON_RUNS + 1):
+            server.comparisons.create(
+                {
+                    "schema": 1,
+                    "id": f"{index:032x}",
+                    "name": f"Comparison {index}",
+                    "created_at": f"2026-01-01T00:00:{index:03d}Z",
+                    "cases": [],
+                }
+            )
+        oldest_directory = job_output / "comparisons" / f"{0:032x}"
+        oldest_directory.mkdir(parents=True)
+        (oldest_directory / "result.webp").write_bytes(b"result")
+
+        with server:
+            with sqlite3.connect(jobs.path) as connection:
+                retained = connection.execute(
+                    "SELECT COUNT(*) FROM comparison_runs"
+                ).fetchone()[0]
+            assert retained == MAX_COMPARISON_RUNS
+            assert all(
+                item["id"] != f"{0:032x}"
+                for item in server.comparisons.list_recent(limit=100)
+            )
+            assert not oldest_directory.exists()
+
+
+def test_http_api_retention_rechecks_active_candidate_before_deletion(
+    tmp_path,
+    monkeypatch,
+):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    output = tmp_path / "output"
+    job_output = tmp_path / "job-output"
+    catalog = ImageCatalog(output, state)
+    config = WorkflowConfig(
+        output_dir=str(output),
+        job_output_dir=str(job_output),
+        model_root=str(tmp_path / "models"),
+    )
+    run_id = "0123456789abcdef0123456789abcdef"
+
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+        ) as server,
+    ):
+        job = jobs.submit_many(
+            [
+                {
+                    "prompt": "active comparison",
+                    "output": {
+                        "subdir": f"comparisons/{run_id}/case/result",
+                    },
+                }
+            ],
+            config,
+            allow_reserved_output=True,
+        )[0]
+        server.comparisons.create(
+            {
+                "schema": 1,
+                "id": run_id,
+                "name": "Active comparison",
+                "created_at": "2026-01-01T00:00:00Z",
+                "cases": [
+                    {"variants": [{"job_id": job.job_id}]}
+                ],
+            }
+        )
+        run_directory = job_output / "comparisons" / run_id
+        run_directory.mkdir(parents=True)
+        (run_directory / "partial.webp").write_bytes(b"partial")
+        monkeypatch.setattr(
+            server.comparisons,
+            "retention_candidates",
+            lambda _active: [run_id],
+        )
+
+        server._prune_comparison_runs()
+
+        assert server.comparisons.get(run_id)["id"] == run_id
+        assert run_directory.is_dir()
+
+
+def test_http_api_prepares_and_queues_identity_references(tmp_path):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    catalog = ImageCatalog(tmp_path / "output", state)
+    model_root = tmp_path / "models"
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        model_root=str(model_root),
+        width=1_408,
+        height=1_408,
+    )
+    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora.parent.mkdir(parents=True)
+    identity_lora.touch()
+    text_encoder = (
+        model_root / "text_encoders" / config.text_encoder_model_name
+    )
+    text_encoder.parent.mkdir(parents=True)
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
+        text_encoder,
+    )
+    upload = BytesIO()
+    Image.new("RGBA", (3_000, 1_500), (20, 40, 60, 128)).save(
+        upload,
+        format="PNG",
+    )
+
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, content_type, body = _request(
+            base,
+            "/v1/identity-references",
+            method="POST",
+            data=upload.getvalue(),
+            headers={"Content-Type": "image/png"},
+        )
+        assert (code, content_type) == (
+            HTTPStatus.CREATED,
+            "application/json",
+        )
+        reference = json.loads(body)["reference"]
+        assert reference["source_width"] == 3_000
+        assert reference["source_height"] == 1_500
+        assert reference["width"] == 2_048
+        assert reference["height"] == 1_024
+        assert reference["resized"] is True
+
+        code, content_type, body = _request(
+            base,
+            "/v1/identity-references",
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "application/json")
+        assert json.loads(body)["references"] == [
+            {
+                "id": reference["id"],
+                "width": 2_048,
+                "height": 1_024,
+                "source_width": 2_048,
+                "source_height": 1_024,
+                "resized": False,
+                "url": reference["url"],
+                "thumbnail_url": reference["thumbnail_url"],
+            }
+        ]
+
+        code, content_type, body = _request(
+            base,
+            reference["thumbnail_url"],
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "image/webp")
+        with Image.open(BytesIO(body)) as thumbnail:
+            assert thumbnail.format == "WEBP"
+            assert max(thumbnail.size) == 128
+
+        code, content_type, body = _request(base, reference["url"])
+        assert (code, content_type) == (HTTPStatus.OK, "image/png")
+        with Image.open(BytesIO(body)) as prepared:
+            assert prepared.mode == "RGB"
+            assert prepared.size == (2_048, 1_024)
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "put this person in a quiet bookshop",
+                    "identity": {"subject": reference["id"]},
+                    "params": {"width": 1_408, "height": 1_408},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        job = json.loads(body)["job"]
+        assert job["request"]["identity"] == {"subject": reference["id"]}
+        assert job["effective"]["params"]["sampler"] == "euler"
+        assert job["effective"]["params"]["scheduler"] == "simple"
+        assert job["effective"]["params"]["loras"] == [
+            {"name": config.edit_lora_name, "strength": 1.0, "triggers": []}
+        ]
+
+        render = jobs.get(job["id"]).render_config(config)
+        assert Path(render.edit_subject_image).is_file()
+        assert render.run_tiled_redraw is False
+
+
 def test_http_api_publishes_the_generation_defaults(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
@@ -1347,6 +1906,8 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         width=1024,
         height=1024,
         steps=9,
+        loras=[("portrait-style.safetensors", 0.5)],
+        edit_subject_image=str(tmp_path / "service-identity.png"),
     )
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -1362,11 +1923,26 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert code == HTTPStatus.OK
         assert content_type == "application/json"
         payload = json.loads(body)
+        assert payload["default_recipe_id"] == "default"
+        assert payload["original_recipe_id"] == "default"
+        assert payload["prompt"] == ""
         assert payload["params"]["width"] == 1024
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
-        assert payload["output"] == {"subdir": ""}
+        assert payload["params"]["sampler"] == "er_sde"
+        assert payload["params"]["loras"] == [
+            {
+                "name": "portrait-style.safetensors",
+                "strength": 0.5,
+                "triggers": [],
+            }
+        ]
+        assert payload["output"] == {
+            "subdir": "",
+            "format": "jpg",
+            "root": str((tmp_path / "job-output").resolve()),
+        }
         # The published defaults must match what an inheriting job renders.
         code, _content_type, submitted = _request(
             base,
@@ -1384,11 +1960,10 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert json.loads(body)["error"]["code"] == "invalid_request"
 
 
-def _template_payload(name: str = "Portrait") -> dict:
+def _recipe_payload(name: str = "Portrait") -> dict:
     return {
         "name": name,
         "description": "Soft editorial portrait settings",
-        "prompt": "A quiet editorial portrait",
         "params": {
             "seed": "random",
             "width": 1376,
@@ -1403,17 +1978,27 @@ def _template_payload(name: str = "Portrait") -> dict:
             "scheduler": "simple",
             "anatomy_review": True,
             "loras": [
-                {"name": "grain.safetensors", "strength": 0.4},
+                {
+                    "name": "grain.safetensors",
+                    "strength": 0.4,
+                    "triggers": [],
+                },
+                {
+                    "name": "detail.safetensors",
+                    "strength": -0.25,
+                    "triggers": [],
+                },
             ],
         },
-        "output": {"subdir": "portraits"},
+        "enhancement": JobEnhancement.from_config(WorkflowConfig()).as_json(),
+        "output": {"subdir": "portraits", "format": "webp"},
     }
 
 
-def test_http_api_crud_for_generation_templates(tmp_path):
+def test_http_api_crud_for_generation_recipes(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
-    store = GenerationTemplateStore(tmp_path / "state")
+    store = RecipeStore(tmp_path / "state")
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
@@ -1424,55 +2009,92 @@ def test_http_api_crud_for_generation_templates(tmp_path):
         catalog,
         runtime,
         job_config=config,
-        templates=store,
+        recipes=store,
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
+        payload = _recipe_payload()
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
-            data=json.dumps(_template_payload()).encode(),
+            data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.CREATED
-        created = json.loads(body)["template"]
+        created = json.loads(body)["recipe"]
         assert created["name"] == "Portrait"
+        assert "prompt" not in created
         assert created["params"]["seed"] == "random"
-        template_id = created["id"]
+        assert created["params"]["loras"] == _recipe_payload()["params"]["loras"]
+        recipe_id = created["id"]
 
-        code, _content_type, body = _request(base, "/v1/templates")
+        code, _content_type, body = _request(base, "/v1/recipes")
         assert code == HTTPStatus.OK
-        assert json.loads(body)["templates"] == [created]
+        listed = json.loads(body)
+        assert listed["default_recipe_id"] == "default"
+        assert listed["original_recipe_id"] == "default"
+        assert listed["recipes"][1] == created
+        assert listed["recipes"][0]["id"] == "default"
 
-        updated_payload = _template_payload("Portrait · Warm")
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes/default",
+            method="PUT",
+            data=json.dumps(_recipe_payload("Renamed Original")).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"] == {
+            "code": "protected_recipe",
+            "message": "the Original recipe cannot be updated",
+        }
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes/default",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"] == {
+            "code": "protected_recipe",
+            "message": "the Original recipe cannot be deleted",
+        }
+
+        updated_payload = _recipe_payload("Portrait · Warm")
         updated_payload["params"]["steps"] = 11
         code, _content_type, body = _request(
             base,
-            f"/v1/templates/{template_id}",
+            f"/v1/recipes/{recipe_id}",
             method="PUT",
             data=json.dumps(updated_payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.OK
-        updated = json.loads(body)["template"]
-        assert updated["id"] == template_id
+        updated = json.loads(body)["recipe"]
+        assert updated["id"] == recipe_id
         assert updated["created_at"] == created["created_at"]
         assert updated["name"] == "Portrait · Warm"
+        assert "prompt" not in updated
         assert updated["params"]["steps"] == 11
+        assert updated["params"]["loras"] == updated_payload["params"]["loras"]
 
         code, _content_type, _body = _request(
             base,
-            f"/v1/templates/{template_id}",
+            f"/v1/recipes/{recipe_id}",
             method="DELETE",
         )
         assert code == HTTPStatus.NO_CONTENT
-        assert json.loads(_request(base, "/v1/templates")[2])["total"] == 0
+        remaining = json.loads(_request(base, "/v1/recipes")[2])
+        assert remaining["total"] == 1
+        assert [item["id"] for item in remaining["recipes"]] == ["default"]
 
     assert store.path.is_file()
+    persisted = json.loads(store.path.read_text())
+    assert persisted["version"] == 1
+    assert all("prompt" not in recipe for recipe in persisted["recipes"])
 
 
-def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
+def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config = WorkflowConfig(
@@ -1484,29 +2106,29 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
     ) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
-        payload = _template_payload()
+        payload = _recipe_payload()
         assert _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )[0] == HTTPStatus.CREATED
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.BAD_REQUEST
-        assert json.loads(body)["error"]["code"] == "invalid_template"
+        assert json.loads(body)["error"]["code"] == "invalid_recipe"
 
-        incomplete = _template_payload("Incomplete")
+        incomplete = _recipe_payload("Incomplete")
         incomplete["params"].pop("scheduler")
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(incomplete).encode(),
             headers={"Content-Type": "application/json"},
@@ -1514,11 +2136,23 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "missing scheduler" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Invalid")
+        incomplete = _recipe_payload("Missing enhancement")
+        incomplete.pop("enhancement")
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(incomplete).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "enhancement is required" in json.loads(body)["error"]["message"]
+
+        invalid = _recipe_payload("Invalid")
         invalid["id"] = "client-owned"
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
@@ -1526,11 +2160,11 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "server-managed" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Too many steps")
+        invalid = _recipe_payload("Too many steps")
         invalid["params"]["steps"] = 20
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
@@ -1538,11 +2172,11 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "between 6 and 12" in json.loads(body)["error"]["message"]
 
-        invalid = _template_payload("Unknown sampler")
+        invalid = _recipe_payload("Unknown sampler")
         invalid["params"]["sampler"] = "not-a-sampler"
         code, _content_type, body = _request(
             base,
-            "/v1/templates",
+            "/v1/recipes",
             method="POST",
             data=json.dumps(invalid).encode(),
             headers={"Content-Type": "application/json"},
@@ -1550,73 +2184,195 @@ def test_http_api_rejects_incomplete_and_duplicate_templates(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "unsupported sampler" in json.loads(body)["error"]["message"]
 
+        invalid = _recipe_payload("Duplicate triggers")
+        invalid["params"]["loras"][0]["triggers"] = ["grain", " grain "]
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "duplicate trigger" in json.loads(body)["error"]["message"]
 
-def test_generation_template_store_fails_closed_on_corrupt_state(tmp_path):
+        invalid = _recipe_payload("Prompt is not recipe data")
+        invalid["prompt"] = "a current composition"
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["message"] == (
+            "unknown recipe field: prompt"
+        )
+
+
+def test_recipe_store_fails_closed_on_corrupt_state(tmp_path):
     state_dir = tmp_path / "state"
     state_dir.mkdir()
-    path = state_dir / "generation-templates.json"
+    path = state_dir / "recipes.json"
     original = "{not valid JSON"
     path.write_text(original)
-    store = GenerationTemplateStore(state_dir)
+    store = RecipeStore(state_dir)
 
-    with pytest.raises(OSError, match="invalid template store"):
-        store.create(_template_payload())
+    with pytest.raises(OSError, match="invalid recipe store"):
+        store.create(_recipe_payload())
 
     assert path.read_text() == original
 
 
-def test_generation_template_store_requires_version_and_stable_metadata(
+def test_recipe_store_bootstraps_one_stable_original(tmp_path):
+    config = WorkflowConfig(
+        default_recipe_id="studio-default",
+        prompt="  saved opening prompt  ",
+        seed=42,
+        width=1024,
+        height=1536,
+        steps=20,
+        loras=[("portrait.safetensors", 0.6)],
+    )
+    store = RecipeStore(
+        tmp_path / "state",
+        default_recipe_id=config.default_recipe_id,
+        initial_config=config,
+    )
+
+    assert store.initialize(config) is True
+    default = store.get_default()
+    assert default.recipe_id == "studio-default"
+    assert default.name == "Original"
+    assert default.description == ""
+    assert "prompt" not in default.as_json()
+    assert default.settings["params"]["seed"] == 42
+    assert default.settings["params"]["width"] == 1024
+    assert default.settings["params"]["steps"] == 20
+    assert default.settings["params"]["loras"] == [
+        {
+            "name": "portrait.safetensors",
+            "strength": 0.6,
+            "triggers": [],
+        }
+    ]
+
+    reopened = RecipeStore(
+        tmp_path / "state",
+        default_recipe_id="studio-default",
+        initial_config=replace(config, seed=999, steps=12),
+    )
+    assert reopened.initialize(replace(config, seed=999)) is False
+    assert reopened.get_default() == default
+    resolved = reopened.resolve_default(replace(config, seed=999, steps=12))
+    assert resolved.prompt == config.prompt
+    assert resolved.seed == 42
+    assert resolved.steps == config.steps
+
+
+def test_recipe_store_rejects_missing_configured_original(tmp_path):
+    state = tmp_path / "state"
+    first = RecipeStore(state)
+    first.get_default()
+
+    with pytest.raises(
+        OSError,
+        match="configured original recipe 'other' does not match 'default'",
+    ):
+        RecipeStore(
+            state,
+            default_recipe_id="other",
+        ).get_default()
+
+
+def test_recipe_store_reopens_owned_trigger_buckets(tmp_path):
+    payload = _recipe_payload()
+    payload["params"]["loras"][0]["triggers"] = [
+        "fine grain",
+        "editorial",
+    ]
+    state = tmp_path / "state"
+
+    created = RecipeStore(state).create(payload)
+    reopened = RecipeStore(state).list()
+
+    assert reopened[1] == created
+    assert reopened[1].as_json()["params"]["loras"][0]["triggers"] == [
+        "fine grain",
+        "editorial",
+    ]
+
+
+def test_recipe_store_requires_version_and_stable_metadata(
     tmp_path,
 ):
     state_dir = tmp_path / "state"
     state_dir.mkdir()
-    path = state_dir / "generation-templates.json"
-    payload = _template_payload()
+    path = state_dir / "recipes.json"
+    payload = _recipe_payload()
     path.write_text(
-        json.dumps({"version": 1, "templates": [payload]}),
+        json.dumps(
+            {
+                "version": 1,
+                "original_recipe_id": "default",
+                "default_recipe_id": "default",
+                "recipes": [payload],
+            }
+        ),
     )
 
-    with pytest.raises(OSError, match="stored template is missing"):
-        GenerationTemplateStore(state_dir).list()
+    with pytest.raises(OSError, match="stored recipe is missing"):
+        RecipeStore(state_dir).list()
 
-    path.write_text(json.dumps({"version": 2, "templates": []}))
+    path.write_text(json.dumps({"version": 2, "recipes": []}))
     with pytest.raises(OSError, match="unsupported version"):
-        GenerationTemplateStore(state_dir).list()
+        RecipeStore(state_dir).list()
 
 
 @pytest.mark.parametrize(
     "subdir",
     ["x" * 1025, "bad\0path", r"bad\path"],
 )
-def test_generation_template_store_rejects_invalid_output_subdir(
+def test_recipe_store_rejects_invalid_output_subdir(
     tmp_path,
     subdir,
 ):
-    payload = _template_payload()
+    payload = _recipe_payload()
     payload["output"]["subdir"] = subdir
 
     with pytest.raises(ValueError, match="output.subdir"):
-        GenerationTemplateStore(tmp_path / "state").create(payload)
+        RecipeStore(tmp_path / "state").create(payload)
 
 
-def test_generation_template_store_keeps_memory_when_write_fails(
+def test_recipe_store_rejects_invalid_output_format(tmp_path):
+    payload = _recipe_payload()
+    payload["output"]["format"] = "gif"
+
+    with pytest.raises(ValueError, match="output.format"):
+        RecipeStore(tmp_path / "state").create(payload)
+
+
+def test_recipe_store_keeps_memory_when_write_fails(
     tmp_path,
     monkeypatch,
 ):
-    store = GenerationTemplateStore(tmp_path / "state")
-    original = store.create(_template_payload())
+    store = RecipeStore(tmp_path / "state")
+    original = store.create(_recipe_payload())
 
-    def fail_write(_templates):
+    def fail_write(_recipes):
         raise OSError("disk full")
 
     monkeypatch.setattr(store, "_write_locked", fail_write)
     with pytest.raises(OSError, match="disk full"):
-        store.create(_template_payload("Second"))
+        store.create(_recipe_payload("Second"))
 
-    assert store.list() == [original]
+    assert store.list()[1:] == [original]
 
 
-def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
+def test_http_api_persists_default_selection_without_mutating_original(
+    tmp_path,
+):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config_file = tmp_path / "krea2pipe.toml"
@@ -1625,6 +2381,7 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
+        prompt="Independent service prompt",
         steps=8,
         width=2048,
         height=2048,
@@ -1644,17 +2401,26 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
     ):
         host, port = server.address
         base = f"http://{host}:{port}"
-        payload = _template_payload()
+        bootstrapped_config = config_file.read_bytes()
+        original = server.recipes.get_original()
+        assert config._generation_recipe_revision == (
+            f"{original.recipe_id}\0{original.updated_at}"
+        )
+        payload = _recipe_payload()
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.CREATED
+        selected = json.loads(body)["recipe"]
         code, _content_type, body = _request(
             base,
             "/v1/defaults",
             method="PUT",
-            data=json.dumps(
-                {
-                    "params": payload["params"],
-                    "output": payload["output"],
-                }
-            ).encode(),
+            data=json.dumps({"recipe_id": selected["id"]}).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.OK
@@ -1663,7 +2429,27 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
         assert response["params"]["height"] == 2048
         assert response["params"]["steps"] == 10
         assert response["params"]["anatomy_review"] is True
-        assert Path(response["backup"]).is_file()
+        assert response["params"]["loras"] == payload["params"]["loras"]
+        assert response["params"]["seed"] == "random"
+        assert response["default_recipe_id"] == selected["id"]
+        assert response["original_recipe_id"] == "default"
+        assert response["prompt"] == "Independent service prompt"
+        assert response["output"]["format"] == "webp"
+        assert "backup" not in response
+        assert server.recipes.get_original() == original
+        assert config._generation_recipe_revision == (
+            f"{selected['id']}\0{selected['updated_at']}"
+        )
+        assert config._generation_recipe_uses_random_seed is True
+        code, _content_type, body = _request(
+            base,
+            f"/v1/recipes/{selected['id']}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"]["message"] == (
+            "the default recipe must be changed before it can be deleted"
+        )
 
         defaults = json.loads(_request(base, "/v1/defaults")[2])
         assert defaults["params"] == response["params"]
@@ -1675,18 +2461,161 @@ def test_http_api_overwrites_toml_and_live_generation_defaults(tmp_path):
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.ACCEPTED
-        effective = json.loads(body)["job"]["effective"]["params"]
+        submitted_job = json.loads(body)["job"]
+        effective = submitted_job["effective"]["params"]
         assert effective["steps"] == 10
         assert effective["width"] == 1376
         assert effective["anatomy_review"] is True
+        assert effective["loras"] == payload["params"]["loras"]
+        assert submitted_job["request"]["output"] == {
+            "subdir": "portraits",
+            "format": "webp",
+        }
 
-    written = tomllib.loads(config_file.read_text())
-    overrides = written["pipeline-overrides"]
-    assert overrides["width"] == 1376
-    assert overrides["height"] == 2048
-    assert overrides["steps"] == 10
-    assert overrides["dit-model"] == payload["params"]["model"]
-    assert written["seed"] == "random"
+        replacement = _recipe_payload()
+        replacement["params"]["steps"] = 11
+        replacement["output"] = {"subdir": "new-default", "format": "png"}
+        assert _request(
+            base,
+            f"/v1/recipes/{selected['id']}",
+            method="PUT",
+            data=json.dumps(replacement).encode(),
+            headers={"Content-Type": "application/json"},
+        )[0] == HTTPStatus.OK
+        updated_defaults = json.loads(_request(base, "/v1/defaults")[2])
+        assert updated_defaults["prompt"] == "Independent service prompt"
+        assert updated_defaults["params"]["steps"] == 11
+        frozen = jobs.get(submitted_job["id"]).render_config(config)
+        assert frozen.steps == 10
+        assert frozen.subdir == "portraits"
+        assert frozen.extension == "webp"
+        assert server.recipes.get_original() == original
+
+    assert config_file.read_bytes() == bootstrapped_config
+    reopened = RecipeStore(tmp_path / "state")
+    default = reopened.get_default()
+    assert default.recipe_id == selected["id"]
+    assert default.name == "Portrait"
+    assert "prompt" not in default.as_json()
+    assert default.settings["params"]["width"] == 1376
+    assert default.settings["params"]["steps"] == 11
+    assert default.settings["params"]["seed"] == "random"
+    assert default.settings["output"] == {
+        "subdir": "new-default",
+        "format": "png",
+    }
+    assert reopened.get_original() == original
+    restarted_config = WorkflowConfig(
+        output_dir=str(tmp_path / "restarted-output"),
+        job_output_dir=str(tmp_path / "restarted-jobs"),
+        prompt="Restarted independent prompt",
+        steps=6,
+        width=512,
+        height=512,
+    )
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        ImageCatalog(
+            restarted_config.output_dir,
+            tmp_path / "restarted-catalog",
+            restarted_config.job_output_dir,
+        ),
+        RuntimeStatus("source"),
+        job_config=restarted_config,
+        recipes=reopened,
+    ) as restarted:
+        host, port = restarted.address
+        restored_defaults = json.loads(
+            _request(f"http://{host}:{port}", "/v1/defaults")[2]
+        )
+    assert restored_defaults["prompt"] == "Restarted independent prompt"
+    assert restored_defaults["default_recipe_id"] == selected["id"]
+    assert restored_defaults["original_recipe_id"] == "default"
+    assert restored_defaults["params"]["steps"] == 11
+    assert restarted_config.steps == 11
+    assert restarted_config.width == 1376
+
+
+def test_http_api_selects_defaults_without_a_writable_config(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        prompt="Independent service prompt",
+    )
+    payload = _recipe_payload()
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        job_config=config,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.CREATED
+        recipe_id = json.loads(body)["recipe"]["id"]
+        code, _content_type, body = _request(
+            base,
+            "/v1/defaults",
+            method="PUT",
+            data=json.dumps({"recipe_id": recipe_id}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert code == HTTPStatus.OK
+    response = json.loads(body)
+    assert response["prompt"] == "Independent service prompt"
+    assert response["default_recipe_id"] == recipe_id
+    assert response["original_recipe_id"] == "default"
+
+
+def test_http_api_rejects_incomplete_recipe_without_persisting(
+    tmp_path,
+):
+    state = tmp_path / "state"
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    payload = _recipe_payload()
+    payload["output"] = {"subdir": "incomplete"}
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        ImageCatalog(config.output_dir, state, config.job_output_dir),
+        RuntimeStatus("source"),
+        job_config=config,
+    ) as server:
+        store_path = state / "recipes.json"
+        original = store_path.read_bytes()
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert code == HTTPStatus.BAD_REQUEST
+    assert "output.format is required" in json.loads(body)["error"]["message"]
+    assert store_path.read_bytes() == original
+    reopened = RecipeStore(state)
+    reopened.get_default()
+    assert reopened.default_recipe_id == "default"
 
 
 def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
@@ -1699,12 +2628,67 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         (model_root / "diffusion_models" / name).write_bytes(b"")
     for name in ("grain.safetensors", "put_loras_here"):
         (model_root / "loras" / name).write_bytes(b"")
+    girlslike = model_root / "loras" / "characters"
+    girlslike.mkdir(parents=True)
+    (
+        girlslike / "girlslike-character__v1.0.0.safetensors"
+    ).write_bytes(b"")
+    (girlslike / ".krea2-collection.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "girlslike",
+                "label": "Characters",
+                "category": "Characters",
+                "kind": "character",
+                "selection": "single",
+                "description": "Named character adapters.",
+                "items": [
+                    {
+                        "id": "character",
+                        "label": "Character",
+                        "path": "girlslike-character__v1.0.0.safetensors",
+                        "version": "1.0.0",
+                        "description": "Named character adapter.",
+                        "default_strength": 1,
+                        "min_strength": 0,
+                        "max_strength": 1.5,
+                        "step": 0.05,
+                        "compatibility": {"base_models": ["krea2"]},
+                    }
+                ],
+            }
+        )
+    )
+    hidden = model_root / "loras" / "vendor"
+    hidden.mkdir()
+    (hidden / "vendor-hidden__v1.0.0.safetensors").write_bytes(b"")
     config = WorkflowConfig(
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
         model_root=str(model_root),
     )
-    (model_root / "loras" / config.edit_lora_name).write_bytes(b"")
+    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora.parent.mkdir(parents=True)
+    identity_lora.write_bytes(b"")
+    text_encoder = (
+        model_root / "text_encoders" / config.text_encoder_model_name
+    )
+    text_encoder.parent.mkdir(parents=True)
+    save_file(
+        {
+            "model.language_model.embed_tokens.weight": torch.zeros(
+                1,
+                dtype=torch.bfloat16,
+            ),
+        },
+        text_encoder,
+    )
+    assert http_api._composer_options(config)["identity_edit"]["available"] is False
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
+        text_encoder,
+    )
 
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -1721,18 +2705,88 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     options = json.loads(body)["options"]
     # Only real weight files are offered, in a stable order.
     assert options["models"] == ["alpha.safetensors", "beta.safetensors"]
-    # The identity-edit adapter is attached by the pipeline itself whenever
-    # edit mode runs, so offering it as a style adapter would only invite a
-    # selection ``resolve_loras`` immediately discards.
-    assert options["loras"] == ["grain.safetensors"]
-    assert config.edit_lora_name not in options["loras"]
+    assert "loras" not in options
+    assert options["lora_collections"] == [
+        {
+            "schema": 1,
+            "id": "girlslike",
+            "label": "Characters",
+            "category": "Characters",
+            "kind": "character",
+            "selection": "single",
+            "description": "Named character adapters.",
+            "items": [
+                {
+                    "id": "character",
+                    "label": "Character",
+                    "path": (
+                        "characters/girlslike-character__v1.0.0.safetensors"
+                    ),
+                    "version": "1.0.0",
+                    "description": "Named character adapter.",
+                    "default_strength": 1.0,
+                    "min_strength": 0.0,
+                    "max_strength": 1.5,
+                    "recommended_min_strength": 0.0,
+                    "recommended_max_strength": 1.5,
+                    "step": 0.05,
+                    "default_visible": True,
+                    "sensitive": False,
+                    "compatibility": {"base_models": ["krea2"]},
+                }
+            ],
+        }
+    ]
+    assert config.edit_lora_name not in {
+        item["path"]
+        for collection in options["lora_collections"]
+        for item in collection["items"]
+    }
+    assert options["identity_edit"]["available"] is True
+    assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
+    assert all(
+        preset["width"] * preset["height"] <= 2_000_000
+        for preset in options["identity_edit"]["sizes"]
+    )
+    enhancement = options["enhancement"]
+    assert [preset["id"] for preset in enhancement["presets"]] == [
+        "base-only",
+        "seedvr2",
+        "seedvr2-blend",
+        "tiled-redraw",
+        "tiled-redraw-seedvr2-blend",
+    ]
+    tiled = enhancement["presets"][-2]
+    assert tiled["revision"] == 2
+    assert tiled["settings"]["tiled_redraw"]["enabled"] is True
+    assert tiled["settings"]["color_match"]["enabled"] is True
+    assert tiled["settings"]["seedvr2"]["enabled"] is False
+    assert tiled["settings"]["blend"]["enabled"] is False
+    tiled_sizes = {preset["ratio"]: preset for preset in tiled["sizes"]}
+    assert (tiled_sizes["1:1"]["width"], tiled_sizes["1:1"]["height"]) == (
+        1_248,
+        1_248,
+    )
+    assert (tiled_sizes["9:16"]["width"], tiled_sizes["9:16"]["height"]) == (
+        928,
+        1_664,
+    )
+    maximum = enhancement["presets"][-1]["settings"]
+    assert maximum["tiled_redraw"]["enabled"] is True
+    assert maximum["tiled_redraw"]["upscale_by"] == 2
+    assert maximum["color_match"]["enabled"] is True
+    assert maximum["seedvr2"]["enabled"] is True
+    assert maximum["blend"]["enabled"] is True
+    assert maximum["blend"]["factor"] == 0.4
+    assert maximum["blend"]["refiner_model"] is None
     sizes = {preset["ratio"]: preset for preset in options["sizes"]}
     assert {"1:1", "2:3", "3:2", "16:9", "9:16", "3:5", "5:3"} <= set(sizes)
     for preset in options["sizes"]:
         assert max(preset["width"], preset["height"]) == 2_048, preset
 
 
-def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
+@pytest.mark.parametrize("strength", [-10, -0.65, 0.65, 10])
+def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config = WorkflowConfig(
@@ -1757,7 +2811,11 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
                     "prompt": "a quiet street",
                     "params": {
                         "loras": [
-                            {"name": "grain.safetensors", "strength": 0.65}
+                            {
+                                "name": "grain.safetensors",
+                                "strength": strength,
+                                "triggers": [],
+                            }
                         ]
                     },
                 }
@@ -1768,10 +2826,18 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
         assert code == HTTPStatus.ACCEPTED
         job = json.loads(body)["job"]
         assert job["request"]["params"]["loras"] == [
-            {"name": "grain.safetensors", "strength": 0.65}
+            {
+                "name": "grain.safetensors",
+                "strength": strength,
+                "triggers": [],
+            }
         ]
         assert job["effective"]["params"]["loras"] == [
-            {"name": "grain.safetensors", "strength": 0.65}
+            {
+                "name": "grain.safetensors",
+                "strength": strength,
+                "triggers": [],
+            }
         ]
 
         code, _content_type, body = _request(
@@ -1781,7 +2847,15 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path):
             data=json.dumps(
                 {
                     "prompt": "a quiet street",
-                    "params": {"loras": [{"name": "../escape", "strength": 1}]},
+                    "params": {
+                        "loras": [
+                            {
+                                "name": "../escape",
+                                "strength": 1,
+                                "triggers": [],
+                            }
+                        ]
+                    },
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},
@@ -1927,6 +3001,100 @@ def test_http_api_ignores_stale_deployment_marker(tmp_path):
 
         assert code == HTTPStatus.ACCEPTED
         assert jobs.counts()["queued"] == 1
+
+
+@pytest.mark.parametrize("phase", ["drain", "starting"])
+def test_http_api_treats_live_phased_deployment_markers_as_active(
+    tmp_path,
+    phase,
+):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"{phase} {os.getpid()}")
+
+    assert http_api._deployment_active(marker)
+
+
+@pytest.mark.parametrize("phase", ["drain", "starting"])
+def test_http_api_ignores_dead_phased_deployment_markers(tmp_path, phase):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"{phase} 999999999")
+
+    assert not http_api._deployment_active(marker)
+
+
+def test_http_api_fails_closed_for_an_out_of_range_deployment_pid(tmp_path):
+    marker = tmp_path / "deploying"
+    marker.write_text(f"starting {2**63}")
+
+    assert http_api._deployment_active(marker)
+
+
+def test_http_api_blocks_any_uncommitted_deployment_transaction(tmp_path):
+    journal = tmp_path / "transaction"
+    journal.write_text(f"transaction-active {os.getpid()}")
+
+    assert http_api._deployment_active(None, journal)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "data"),
+    [
+        ("POST", "/v1/recipes", b"{}"),
+        ("PUT", "/v1/defaults", b"{}"),
+        ("DELETE", "/v1/jobs", None),
+    ],
+)
+def test_http_api_blocks_all_mutations_during_deployment(
+    tmp_path,
+    method,
+    path,
+    data,
+):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    marker = tmp_path / "deploying"
+    marker.write_text(f"starting {os.getpid()}")
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            WorkflowConfig(),
+            marker,
+        ) as server,
+    ):
+        host, port = server.address
+        code, _content_type, body = _request(
+            f"http://{host}:{port}",
+            path,
+            method=method,
+            data=data,
+            headers=(
+                {"Content-Type": "application/json"}
+                if data is not None
+                else None
+            ),
+        )
+
+    assert code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert json.loads(body)["error"]["code"] == "service_unavailable"
+
+
+@pytest.mark.parametrize(
+    "contents",
+    ["", "drain", "starting", "unknown 123", "drain nope", "-1"],
+)
+def test_http_api_fails_closed_for_malformed_deployment_markers(
+    tmp_path,
+    contents,
+):
+    marker = tmp_path / "deploying"
+    marker.write_text(contents)
+
+    assert http_api._deployment_active(marker)
 
 
 def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
@@ -2256,8 +3424,20 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
         base = f"http://{host}:{port}"
         jobs.submit("running prompt")
         jobs.claim_next()
-        jobs.submit("waiting one")
-        jobs.submit("waiting two")
+        run_id = "0123456789abcdef0123456789abcdef"
+        jobs.submit_many(
+            [
+                {
+                    "prompt": "waiting one",
+                    "output": {
+                        "subdir": f"comparisons/{run_id}/case/result",
+                    },
+                },
+                "waiting two",
+            ],
+            WorkflowConfig(),
+            allow_reserved_output=True,
+        )
 
         for query in ("", "?state=failed", "?unknown=true"):
             code, _content_type, body = _request(
@@ -2268,11 +3448,13 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
             assert code == HTTPStatus.BAD_REQUEST
             assert json.loads(body)["error"]["code"] == "invalid_request"
 
-        code, _content_type, body = _request(
-            base,
-            "/v1/jobs?state=queued",
-            method="DELETE",
-        )
+        with server.events.subscribe() as changes:
+            code, _content_type, body = _request(
+                base,
+                "/v1/jobs?state=queued",
+                method="DELETE",
+            )
+            event = changes.drain(1)[0]
         assert code == HTTPStatus.OK
         payload = json.loads(body)
         assert payload["cleared"] == 2
@@ -2282,6 +3464,9 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
             "succeeded": 0,
             "failed": 0,
         }
+        assert event.type == "jobs"
+        assert event.data["event"] == "cleared"
+        assert event.data["comparison_ids"] == [run_id]
 
         code, _content_type, body = _request(
             base,
@@ -2513,3 +3698,25 @@ def test_favorite_store_survives_a_restart_and_a_corrupt_file(tmp_path):
     assert recovered.ids() == frozenset()
     assert recovered.add("b" * 32) is True
     assert favorites_module.FavoriteStore(tmp_path).count() == 1
+
+
+def test_favorite_store_retries_after_a_transient_read_error(
+    tmp_path,
+    monkeypatch,
+):
+    stored = favorites_module.FavoriteStore(tmp_path)
+    assert stored.add("a" * 32, "one.png") is True
+    reopened = favorites_module.FavoriteStore(tmp_path)
+    read_text = Path.read_text
+
+    def fail_once(file, *args, **kwargs):
+        if file == reopened.path:
+            raise OSError("temporary filesystem failure")
+        return read_text(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_once)
+    with pytest.raises(OSError, match="temporary filesystem failure"):
+        reopened.count()
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+    assert reopened.contains("a" * 32)

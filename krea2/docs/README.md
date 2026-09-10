@@ -10,6 +10,9 @@ from intent to implementation without reconstructing the system from code.
 | [Architecture](architecture.md) | What are the components and boundaries? | Maintainers and operators |
 | [Core flow](core-flow.md) | What happens from input to saved image? | Maintainers, operators, and integrators |
 | [Algorithms](algorithms.md) | How are the numerical stages implemented? | Model and performance engineers |
+| [LoRA metadata](lora-metadata.md) | How are trigger words, guidance, and source identity represented? | Maintainers and model-library operators |
+| [Loraholic controls](loraholic-controls.md) | Which logically grouped control files are installed, and what ranges did their authors document? | Operators and prompt authors |
+| [Loraholic probe evidence](loraholic-probes.md) | How are adapter-off, negative, and positive strengths compared and retained? | Model-library operators and reviewers |
 
 ## Suggested reading order
 
@@ -21,6 +24,10 @@ from intent to implementation without reconstructing the system from code.
    and generation lifecycles.
 4. Use [Algorithms](algorithms.md) as the detailed reference for resolution,
    conditioning, sampling, editing, quantization, upscaling, and blending.
+5. Read [LoRA metadata](lora-metadata.md) before adding or replacing an
+   adapter, then use [Loraholic controls](loraholic-controls.md) for the
+   installed control-specific ranges and [Loraholic probe evidence](loraholic-probes.md)
+   for the controlled visual validation method.
 
 ## Documentation conventions
 

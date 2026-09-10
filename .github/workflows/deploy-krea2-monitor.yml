@@ -7,7 +7,12 @@ on:
       - main
     paths:
       - .github/workflows/deploy-krea2-monitor.yml
-      - krea2-monitor/**
+      - krea2-monitor/*.py
+      - krea2-monitor/function.config.production.json
+      - krea2-monitor/hooks/**
+      - krea2-monitor/host.json
+      - krea2-monitor/infra/**
+      - krea2-monitor/requirements.txt
 
 permissions:
   contents: read

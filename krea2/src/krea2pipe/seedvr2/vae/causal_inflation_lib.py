@@ -12,8 +12,10 @@
 # // See the License for the specific language governing permissions and
 # // limitations under the License.
 
+import logging
 import math
 from contextlib import contextmanager
+from ctypes import c_float
 from typing import List, Optional, Union
 import torch
 import torch.distributed as dist
@@ -30,13 +32,10 @@ from krea2pipe.seedvr2.parallel import (
     get_sequence_parallel_rank,
     get_sequence_parallel_world_size,
 )
-from krea2pipe.seedvr2.half_precision import safe_pad_operation
 from krea2pipe.seedvr2.logger import get_logger
 from krea2pipe.seedvr2.vae.context_parallel_lib import cache_send_recv, get_cache_size
 from krea2pipe.seedvr2.vae.global_config import get_norm_limit
 from krea2pipe.seedvr2.vae.types import MemoryState, _inflation_mode_t, _memory_device_t
-from krea2pipe.conv3d_compat import conv3d_forward
-
 logger = get_logger(__name__)
 
 
@@ -72,16 +71,6 @@ class InflatedCausalConv3d(Conv3d):
     def set_memory_device(self, memory_device: _memory_device_t):
         self.memory_device = memory_device
 
-    def _conv_forward(self, input, weight, bias, *args, **kwargs):
-        """Bypass the PyTorch 2.9/2.10 + cuDNN >= 9.10.2 Conv3d dispatch bug.
-
-        See ``krea2pipe.conv3d_compat`` for the direct-dispatch rationale.
-        """
-        out = conv3d_forward(self, input, weight, bias)
-        if out is not None:
-            return out
-        return super()._conv_forward(input, weight, bias, *args, **kwargs)
-
     def memory_limit_conv(
         self,
         x,
@@ -97,24 +86,33 @@ class InflatedCausalConv3d(Conv3d):
             return super().forward(x)
 
         # Compute tensor shape after concat & padding.
-        shape = torch.tensor(x.size())
+        shape = list(x.shape)
         if prev_cache is not None:
             shape[split_dim - 1] += prev_cache.size(split_dim - 1)
-        shape[-3:] += torch.tensor(padding).view(3, 2).sum(-1).flip(0)
-        memory_occupy = shape.prod() * x.element_size() / 1024**3  # GiB
+        for axis in range(3):
+            shape[-axis - 1] += padding[2 * axis] + padding[2 * axis + 1]
+        memory_occupy = math.prod(shape) * x.element_size() / 1024**3
+        # Preserve the original scalar dtype's rounding at memory-limit boundaries.
+        if torch.get_default_dtype() == torch.float32:
+            memory_occupy = c_float(memory_occupy).value
+        elif torch.get_default_dtype() != torch.float64:
+            memory_occupy = torch.tensor(memory_occupy).item()
         logger.debug(
-            f"x:{(shape, x.dtype)} {memory_occupy:.3f}GiB "
-            f"prev_cache:{prev_cache.shape if prev_cache is not None else None}"
+            "x:%s %.3fGiB prev_cache:%s",
+            (shape, x.dtype), memory_occupy,
+            prev_cache.shape if prev_cache is not None else None,
         )
         if memory_occupy < self.memory_limit or split_dim == x.ndim:
             if prev_cache is not None:
                 x = torch.cat([prev_cache, x], dim=split_dim - 1)
-            x = safe_pad_operation(x, padding, value=0.0)
+            if any(padding) or not x.is_contiguous():
+                x = F.pad(x, padding, value=0.0)
             with ignore_padding(self):
                 return super().forward(x)
 
         logger.debug(
-            f"Exceed memory limit {memory_occupy} > {self.memory_limit}, split dim {split_dim}"
+            "Exceed memory limit %s > %s, split dim %s",
+            memory_occupy, self.memory_limit, split_dim,
         )
 
         # Split input (& prev_cache).
@@ -124,7 +122,8 @@ class InflatedCausalConv3d(Conv3d):
         split_sizes += [x.size(split_dim) - sum(split_sizes)]
 
         x = list(x.split(split_sizes, dim=split_dim))
-        logger.debug(f"Conv inputs: {[inp.size() for inp in x]} {x[0].dtype}")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug("Conv inputs: %s %s", [inp.size() for inp in x], x[0].dtype)
         if prev_cache is not None:
             prev_cache = list(prev_cache.split(split_sizes, dim=split_dim))
 
@@ -170,7 +169,8 @@ class InflatedCausalConv3d(Conv3d):
             # Update cache.
             cache = next_cache
 
-        logger.debug(f"Conv outputs, concat(dim={split_dim}): {[d.size() for d in x]}")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug("Conv outputs, concat(dim=%s): %s", split_dim, [d.size() for d in x])
         return torch.cat(x, split_dim)
 
     def forward(

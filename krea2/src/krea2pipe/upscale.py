@@ -15,6 +15,16 @@ logger = logging.getLogger(__name__)
 DEFAULT_TILE = 1024
 
 
+def _stitch_device(image: Tensor, scale: float, device: str) -> str:
+    if torch.device(device).type != "cuda":
+        return "cpu"
+    height, width = (round(size * scale) for size in image.shape[1:3])
+    required = height * width * (image.shape[0] * image.shape[3] + 1) * 4
+    free, _total = torch.cuda.mem_get_info(device)
+    reusable = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+    return device if free + reusable >= 2 * required + 512 * 1024**2 else "cpu"
+
+
 @torch.no_grad()
 def upscale_with_model(
     upscale_model,
@@ -26,6 +36,7 @@ def upscale_with_model(
     """BHWC [0,1] -> BHWC [0,1] upscaled by ``upscale_model.scale``."""
     upscale_model.to(device)
     in_img = image.movedim(-1, -3).to(device)
+    output_device = _stitch_device(image, upscale_model.scale, device)
 
     oom = True
     s = None
@@ -39,15 +50,19 @@ def upscale_with_model(
                                 a.float().contiguous(memory_format=torch.channels_last)),
                             tile_x=tile, tile_y=tile,
                             overlap=overlap, upscale_amount=upscale_model.scale,
-                            pbar=bar.update, output_device="cpu")
+                            pbar=bar.update, output_device=output_device)
             bar.close()
             oom = False
         except torch.cuda.OutOfMemoryError:
             if bar is not None:
                 bar.close()
-            tile //= 2
-            logger.warning("upscale model OOM, retrying with tile=%d", tile)
+            if output_device != "cpu":
+                output_device = "cpu"
+                logger.warning("upscale GPU stitching OOM, retrying with CPU accumulation")
+            else:
+                tile //= 2
+                logger.warning("upscale model OOM, retrying with tile=%d", tile)
             torch.cuda.empty_cache()
             if tile < 128:
                 raise
-    return torch.clamp(s.movedim(-3, -1), min=0, max=1.0)
+    return s.clamp_(min=0, max=1.0).movedim(-3, -1).cpu()

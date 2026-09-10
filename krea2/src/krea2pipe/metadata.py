@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from struct import error as StructError
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import torch
@@ -19,8 +20,8 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 3
-READABLE_SCHEMA_VERSIONS = frozenset({2, SCHEMA_VERSION})
+SCHEMA_VERSION = 4
+READABLE_SCHEMA_VERSIONS = frozenset({2, 3, SCHEMA_VERSION})
 PNG_KEY = "krea2pipe"
 
 
@@ -66,6 +67,7 @@ def build_generation_manifest(
         edit_system_prompt = IDENTITY_EDIT_SYSTEM_PROMPT
     prompt_metadata: dict[str, Any] = {
         "positive": prompt,
+        "user": cfg.resolve_user_prompt(),
         "negative": cfg.negative_prompt,
     }
     if rendered_prompt is not None and rendered_prompt != prompt:
@@ -89,6 +91,8 @@ def build_generation_manifest(
             "config_schema": cfg.config_schema,
             "name": cfg.pipeline_profile,
             "revision": cfg.profile_revision,
+            "enhancement_preset": cfg.enhancement_preset,
+            "enhancement_revision": cfg.enhancement_revision,
         },
         "software": {
             "krea2pipe": __version__,
@@ -102,8 +106,12 @@ def build_generation_manifest(
             "text_encoder": _model_id(cfg.text_encoder_model_name),
             "vae": _model_id(cfg.vae_name),
             "loras": [
-                {"name": _model_id(name), "strength": strength}
-                for name, strength in cfg.resolve_loras()
+                {
+                    "name": _model_id(name),
+                    "strength": strength,
+                    "triggers": list(triggers),
+                }
+                for name, strength, triggers in cfg.resolve_lora_entries()
             ],
             "tiled_redraw_upscaler": _model_id(cfg.upscale_model_name),
             "blend_upscaler": _model_id(cfg.blend_upscale_model_name),
@@ -298,28 +306,38 @@ def encode_manifest(manifest: Mapping[str, Any]) -> str:
     return json.dumps(manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def read_generation_manifest(path: str | os.PathLike) -> dict[str, Any] | None:
-    """Read a krea2pipe manifest from PNG, JPEG, or WebP."""
-    file = Path(path)
-    with Image.open(file) as image:
-        if image.format == "PNG":
-            raw = image.info.get(PNG_KEY)
-        else:
-            import piexif
+def manifest_from_image(image: Image.Image) -> dict[str, Any] | None:
+    """Read metadata already fetched by Pillow, without reopening the image."""
+    if image.format == "PNG":
+        raw = image.info.get(PNG_KEY)
+    else:
+        import piexif
 
-            exif = piexif.load(str(file))
-            raw = exif.get("0th", {}).get(piexif.ImageIFD.ImageDescription)
-            if isinstance(raw, bytes):
-                raw = raw.rstrip(b"\0").decode("utf-8")
+        exif_bytes = image.info.get("exif")
+        if not exif_bytes:
+            return None
+        try:
+            exif = piexif.load(exif_bytes)
+        except StructError as exc:
+            raise ValueError(f"invalid {PNG_KEY} EXIF metadata: {exc}") from exc
+        raw = exif.get("0th", {}).get(piexif.ImageIFD.ImageDescription)
+        if isinstance(raw, bytes):
+            raw = raw.rstrip(b"\0").decode("utf-8")
     if raw is None:
         return None
     if not isinstance(raw, str):
-        raise ValueError(f"invalid {PNG_KEY} metadata in {file}")
+        raise ValueError(f"invalid {PNG_KEY} metadata")
     manifest = json.loads(raw)
     if (
         not isinstance(manifest, dict)
         or manifest.get("schema") != SCHEMA
         or manifest.get("schema_version") not in READABLE_SCHEMA_VERSIONS
     ):
-        raise ValueError(f"unsupported {PNG_KEY} metadata in {file}")
+        raise ValueError(f"unsupported {PNG_KEY} metadata")
     return manifest
+
+
+def read_generation_manifest(path: str | os.PathLike) -> dict[str, Any] | None:
+    """Read a krea2pipe manifest from PNG, JPEG, or WebP."""
+    with Image.open(path) as image:
+        return manifest_from_image(image)

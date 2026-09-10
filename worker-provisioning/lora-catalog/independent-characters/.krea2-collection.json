@@ -1,0 +1,183 @@
+{
+  "schema": 1,
+  "id": "independent-characters",
+  "label": "Characters",
+  "kind": "character",
+  "selection": "single",
+  "description": "Probe-verified independent character adapters, with one active character at a time.",
+  "items": [
+    {
+      "id": "nana-ming-zhu",
+      "label": "Nana: Ming Zhu",
+      "path": "nana-ming-zhu__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Character adapter for Nana: Ming Zhu.",
+      "default_strength": 0.85,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "zixuan-golden-magnolia",
+      "label": "Zixuan: Golden Magnolia",
+      "path": "zixuan-golden-magnolia__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Character adapter for Zixuan: Golden Magnolia.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "bss-mila",
+      "label": "BSS Mila",
+      "path": "bss-mila__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Character adapter for BSS Mila.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "vivian-shanghai-noir",
+      "label": "Vivian: Shanghai Noir",
+      "path": "vivian-shanghai-noir__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Luxury-editorial Chinese character adapter for Vivian.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "xiao-xi-hangzhou-morning",
+      "label": "Xiao Xi: Hangzhou Morning",
+      "path": "xiao-xi-hangzhou-morning__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Soft-glamour Chinese character adapter for Xiao Xi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "yanxi-chinese-glamour",
+      "label": "Yanxi: Chinese Glamour",
+      "path": "yanxi-chinese-glamour__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "High-glamour Chinese character adapter for Yanxi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "linglan-dragon-grace",
+      "label": "LingLan: Dragon Grace",
+      "path": "linglan-dragon-grace__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Athletic-glamour Chinese character adapter for LingLan.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "ricks-versatile-beauty",
+      "label": "Rick's Versatile Beauty v2",
+      "path": "ricks-versatile-beauty__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Beauty and body-style adapter trained for varied faces.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "nari",
+      "label": "Nari",
+      "path": "nari__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Stylized Korean DJ character adapter for Nari.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "jungnago",
+      "label": "Jungnago v1",
+      "path": "jungnago__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Natural young-adult Asian character adapter for Jungnago.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    }
+  ],
+  "category": "Characters"
+}

@@ -1,0 +1,602 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import multiprocessing
+import struct
+import sys
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest import mock
+
+
+MODULE_PATH = Path(__file__).parents[1] / "pipeline.py"
+SPEC = importlib.util.spec_from_file_location("character_training_pipeline", MODULE_PATH)
+assert SPEC is not None and SPEC.loader is not None
+pipeline = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = pipeline
+SPEC.loader.exec_module(pipeline)
+
+
+def write_safetensors(path: Path, tensors: dict[str, tuple[str, list[int], bytes]], metadata=None):
+    offset = 0
+    header = {"__metadata__": metadata or {}}
+    payload = bytearray()
+    for name, (dtype, shape, data) in tensors.items():
+        header[name] = {
+            "dtype": dtype,
+            "shape": shape,
+            "data_offsets": [offset, offset + len(data)],
+        }
+        payload.extend(data)
+        offset += len(data)
+    encoded = json.dumps(header, separators=(",", ":")).encode()
+    path.write_bytes(struct.pack("<Q", len(encoded)) + encoded + payload)
+
+
+class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.workspace = self.root / "alice"
+        self.config_path = pipeline.initialize(
+            "alice",
+            "ohwx_alice",
+            self.workspace,
+            False,
+        )
+        self.config = pipeline.load_config(self.config_path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def add_images(self, count=12, *, manual=True):
+        if manual:
+            self.config = replace(
+                self.config,
+                preparation={"enabled": False},
+            )
+        for index in range(count):
+            image = self.config.images / f"{index:03d}.png"
+            image.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes([index]) * 32)
+            image.with_suffix(".txt").write_text(
+                f"{self.config.trigger}, adult woman, portrait {index}",
+                encoding="utf-8",
+            )
+
+    def test_init_creates_an_isolated_project(self):
+        self.assertTrue(self.config.source_images.is_dir())
+        self.assertTrue(self.config.images.is_dir())
+        self.assertTrue(self.config.cache.is_dir())
+        self.assertEqual(self.config.name, "alice")
+        self.assertEqual(self.config.trigger, "ohwx_alice")
+        self.assertEqual(self.config.tool_revision, pipeline.FIZGIG_REVISION)
+        self.assertIn(
+            "photorealistic full-body",
+            self.config.prompts_file.read_text(encoding="utf-8"),
+        )
+
+    def test_preparation_command_uses_cpu_helper_and_configured_thresholds(self):
+        raw = self.config.source_images / "one.jpg"
+        raw.write_bytes(b"source")
+        fingerprint, found = pipeline.preparation_fingerprint(
+            self.config,
+            self.config.source_images,
+        )
+        command = pipeline.preparation_command(
+            self.config,
+            self.config.source_images,
+            fingerprint,
+        )
+        self.assertEqual(found, [raw])
+        self.assertEqual(command[0], str(self.config.tool_python))
+        self.assertEqual(Path(command[1]).name, "prepare_dataset.py")
+        self.assertEqual(
+            command[command.index("--minimum-identity-similarity") + 1],
+            "0.3",
+        )
+        self.assertIn("--source-manifest", command)
+        self.assertIn("--recursive", command)
+
+    def test_prepare_rejects_a_nonpersistent_source_override(self):
+        alternate = self.root / "alternate-raw"
+        alternate.mkdir()
+        with self.assertRaisesRegex(pipeline.PipelineError, "must match"):
+            pipeline.prepare_dataset(
+                self.config,
+                source=alternate,
+                force=False,
+                dry_run=True,
+            )
+
+    def test_current_preparation_is_a_noop(self):
+        self.config = replace(self.config, minimum_images=1)
+        raw = self.config.source_images / "one.jpg"
+        raw.write_bytes(b"source")
+        output = (
+            self.config.images
+            / "prep-half-body-0000000000000000-000000000000.jpg"
+        )
+        output.write_bytes(b"prepared")
+        contact_sheet = self.config.generated / "preparation-contact-sheet.jpg"
+        contact_sheet.write_bytes(b"contact")
+        fingerprint, _ = pipeline.preparation_fingerprint(
+            self.config,
+            self.config.source_images,
+        )
+        pipeline.atomic_json(
+            self.config.generated / "preparation-report.json",
+            {
+                "status": "complete",
+                "request_fingerprint": fingerprint,
+                "contact_sheet": str(contact_sheet),
+                "contact_sheet_alias": str(contact_sheet),
+                "contact_sheet_sha256": pipeline.sha256(contact_sheet),
+                "selected": [
+                    {
+                        "output": str(output),
+                        "output_sha256": pipeline.sha256(output),
+                    }
+                ],
+            },
+        )
+        with mock.patch.object(pipeline, "run_command") as run:
+            report = pipeline.prepare_dataset(
+                self.config,
+                source=None,
+                force=False,
+                dry_run=False,
+            )
+        run.assert_not_called()
+        self.assertEqual(report["status"], "complete")
+        raw.write_bytes(b"changed source")
+        with self.assertRaisesRegex(pipeline.PipelineError, "current raw sources"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_cpu_only_preparation_does_not_run_gpu_preflight(self):
+        summary = {"selected": 12}
+        with (
+            mock.patch.object(
+                pipeline,
+                "prepare_dataset",
+                return_value={"summary": summary},
+            ) as prepare,
+            mock.patch.object(pipeline, "validate") as validate,
+        ):
+            pipeline.run_preparation(
+                self.config,
+                source=None,
+                cpu_only=True,
+                overwrite_captions=False,
+                force=False,
+                allow_busy_gpu=False,
+                dry_run=False,
+            )
+        prepare.assert_called_once()
+        validate.assert_not_called()
+
+    def test_automated_preparation_rejects_unowned_output_images(self):
+        (self.config.source_images / "one.jpg").write_bytes(b"source")
+        foreign = (
+            self.config.images
+            / "prep-half-body-1111111111111111-222222222222.jpg"
+        )
+        foreign.write_bytes(b"not produced by this pipeline")
+        with self.assertRaisesRegex(pipeline.PipelineError, "cannot be mixed"):
+            pipeline.prepare_dataset(
+                self.config,
+                source=None,
+                force=False,
+                dry_run=True,
+            )
+
+    def test_enabled_preparation_never_falls_back_when_raw_is_empty(self):
+        (self.config.images / "stale.jpg").write_bytes(b"stale")
+        with self.assertRaisesRegex(pipeline.PipelineError, "has no raw images"):
+            pipeline.automatic_preparation_required(self.config)
+
+    def test_dataset_config_rejects_files_outside_active_manifest(self):
+        selected = (
+            self.config.images
+            / "prep-half-body-1111111111111111-222222222222.jpg"
+        )
+        superseded = self.config.images / "foreign.avif"
+        selected.write_bytes(b"selected")
+        superseded.write_bytes(b"superseded")
+        pipeline.atomic_json(
+            self.config.generated / "preparation-report.json",
+            {
+                "status": "complete",
+                "selected": [{"output": str(selected)}],
+            },
+        )
+        with self.assertRaisesRegex(pipeline.PipelineError, "does not exactly match"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_enabled_preparation_without_manifest_never_uses_physical_images(self):
+        self.add_images(manual=False)
+        self.assertEqual(pipeline.images(self.config), [])
+        with self.assertRaisesRegex(pipeline.PipelineError, "no complete manifest"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_caption_overwrite_requires_success_receipts(self):
+        self.config = replace(
+            self.config,
+            preparation={"enabled": False},
+        )
+        self.add_images(1)
+        sidecar = self.config.images / "000.txt"
+        reviewed = sidecar.read_text(encoding="utf-8")
+
+        def failed_caption(*_args, **kwargs):
+            sidecar.write_text("partial replacement", encoding="utf-8")
+            kwargs["line_callback"]("FAIL: 000.png (out of memory)")
+            return False
+
+        with mock.patch.object(
+            pipeline,
+            "run_command",
+            side_effect=failed_caption,
+        ):
+            with self.assertRaisesRegex(pipeline.PipelineError, "confirmed 0/1"):
+                pipeline.caption_images(
+                    self.config,
+                    overwrite=True,
+                    dry_run=False,
+                )
+        self.assertEqual(sidecar.read_text(encoding="utf-8"), reviewed)
+
+        def interrupted_caption(*_args, **_kwargs):
+            sidecar.write_text("interrupted replacement", encoding="utf-8")
+            raise KeyboardInterrupt
+
+        with mock.patch.object(
+            pipeline,
+            "run_command",
+            side_effect=interrupted_caption,
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                pipeline.caption_images(
+                    self.config,
+                    overwrite=True,
+                    dry_run=False,
+                )
+        self.assertEqual(sidecar.read_text(encoding="utf-8"), reviewed)
+
+    def test_manual_dataset_rejects_mixed_case_and_unavailable_jxl_suffixes(self):
+        self.config = replace(
+            self.config,
+            preparation={"enabled": False},
+        )
+        for name in ("portrait.Jpg", "portrait.jxl"):
+            (self.config.images / name).write_bytes(b"image")
+            (self.config.images / Path(name).with_suffix(".txt")).write_text(
+                f"{self.config.trigger}, portrait",
+                encoding="utf-8",
+            )
+        report = pipeline.dataset_report(self.config, require_captions=True)
+        self.assertTrue(
+            any("pinned Fizgig loader will ignore" in error for error in report["errors"])
+        )
+        with self.assertRaisesRegex(pipeline.PipelineError, "not supported exactly"):
+            pipeline.write_dataset_config(self.config)
+
+    def test_disabled_preparation_does_not_constrain_manual_dataset_limits(self):
+        text = self.config_path.read_text(encoding="utf-8")
+        text = text.replace(
+            "[preparation]\nenabled = true",
+            "[preparation]\nenabled = false",
+        ).replace("maximum_images = 80", "maximum_images = 20")
+        self.config_path.write_text(text, encoding="utf-8")
+        config = pipeline.load_config(self.config_path)
+        self.assertFalse(config.preparation["enabled"])
+        self.assertEqual(config.maximum_images, 20)
+
+    def test_legacy_config_without_preparation_remains_manual(self):
+        text = self.config_path.read_text(encoding="utf-8")
+        start = text.index("[preparation]\n")
+        end = text.index("[dataset]\n", start)
+        text = text[:start] + text[end:]
+        text = text.replace("maximum_images = 80", "maximum_images = 20")
+        self.config_path.write_text(text, encoding="utf-8")
+        config = pipeline.load_config(self.config_path)
+        self.assertFalse(config.preparation["enabled"])
+        self.assertFalse(pipeline.automatic_preparation_required(config))
+
+    def test_dry_run_auto_prepares_raw_sources_without_mutating_images(self):
+        raw = self.config.source_images / "one.jpg"
+        raw.write_bytes(b"source")
+        before = list(self.config.images.iterdir())
+        with mock.patch.object(pipeline, "prepare_dataset") as prepare:
+            pipeline.run_training(
+                self.config,
+                resume_latest=False,
+                allow_busy_gpu=False,
+                dry_run=True,
+            )
+        prepare.assert_called_once_with(
+            self.config,
+            source=None,
+            force=False,
+            dry_run=True,
+        )
+        self.assertEqual(list(self.config.images.iterdir()), before)
+
+    def test_dataset_report_requires_unique_captioned_images(self):
+        self.add_images()
+        report = pipeline.dataset_report(self.config, require_captions=True)
+        self.assertEqual(report["images"], 12)
+        self.assertEqual(report["errors"], [])
+
+        (self.config.images / "000.txt").unlink()
+        report = pipeline.dataset_report(self.config, require_captions=True)
+        self.assertTrue(any("no non-empty" in item for item in report["errors"]))
+
+    def test_automatic_epochs_targets_image_presentations(self):
+        self.add_images(30)
+        self.assertEqual(pipeline.automatic_epochs(self.config, 30), 40)
+        self.assertEqual(pipeline.automatic_epochs(self.config, 12), 60)
+        self.assertEqual(pipeline.automatic_epochs(self.config, 80), 20)
+
+    def test_training_plan_uses_lokr_and_resumable_state(self):
+        self.add_images(30)
+        pipeline.write_dataset_config(self.config)
+        commands = dict(pipeline.training_commands(self.config))
+        train = commands["train"]
+        self.assertEqual(train[train.index("--network_type") + 1], "lokr")
+        self.assertEqual(train[train.index("--lokr_factor") + 1], "8")
+        self.assertEqual(train[train.index("--max_train_epochs") + 1], "40")
+        self.assertIn("--save_state", train)
+        self.assertIn("--save_state_on_train_end", train)
+        self.assertNotIn("--auto_recaption", train)
+        self.assertIn("--ema_decay", train)
+
+    def test_pause_requires_an_active_run_lock(self):
+        with self.assertRaisesRegex(pipeline.PipelineError, "no active"):
+            pipeline.request_pause(self.config)
+
+    def test_active_run_can_be_paused(self):
+        ready = multiprocessing.Event()
+        release = multiprocessing.Event()
+
+        def hold_lock():
+            with pipeline.training_lock(self.config) as lock:
+                pipeline.write_lock_state(lock, "active")
+                ready.set()
+                release.wait(5)
+
+        process = multiprocessing.Process(target=hold_lock)
+        process.start()
+        self.assertTrue(ready.wait(5))
+        try:
+            pause = pipeline.request_pause(self.config)
+            self.assertTrue(pause.is_file())
+        finally:
+            release.set()
+            process.join(5)
+        self.assertEqual(process.exitcode, 0)
+
+    def test_run_command_recognizes_a_clean_trainer_pause(self):
+        paused = pipeline.run_command(
+            [
+                sys.executable,
+                "-c",
+                "print('[pause] state saved - exiting (exit 0).')",
+            ],
+            cwd=self.workspace,
+            log_path=self.workspace / "logs" / "pause-test.log",
+        )
+        self.assertTrue(paused)
+
+    @mock.patch.object(pipeline, "production_service_state", return_value="active")
+    @mock.patch.object(
+        pipeline,
+        "gpu_report",
+        return_value={"name": "A100", "total_gib": 80.0, "free_gib": 70.0},
+    )
+    def test_accelerator_gate_blocks_active_production(self, _gpu, _service):
+        report = pipeline.accelerator_report(
+            self.config,
+            enforce_availability=True,
+        )
+        self.assertTrue(any("krea2pipe.service is active" in item for item in report["errors"]))
+
+    def test_model_verification_persists_pinned_hashes(self):
+        for path in self.config.models.values():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_safetensors(path, {})
+        specs = {
+            key: {
+                "filename": path.name,
+                "size": path.stat().st_size,
+                "sha256": pipeline.sha256(path),
+            }
+            for key, path in self.config.models.items()
+        }
+        with mock.patch.dict(pipeline.MODEL_SPECS, specs, clear=True):
+            self.assertEqual(pipeline.verify_models(self.config), [])
+            manifest = json.loads(
+                (self.config.generated / "model-verification.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(
+                manifest["models"]["raw_dit"]["sha256"],
+                specs["raw_dit"]["sha256"],
+            )
+
+    def test_caption_model_check_requires_only_text_encoder(self):
+        path = self.config.models["text_encoder"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_safetensors(path, {})
+        spec = {
+            "text_encoder": {
+                "filename": path.name,
+                "size": path.stat().st_size,
+                "sha256": pipeline.sha256(path),
+            }
+        }
+        with mock.patch.dict(pipeline.MODEL_SPECS, spec, clear=True):
+            self.assertEqual(
+                pipeline.verify_models(self.config, ("text_encoder",)),
+                [],
+            )
+
+    def test_latest_state_ignores_incomplete_newer_directory(self):
+        older = self.config.output / "alice-000003-state"
+        newer = self.config.output / "alice-000004-state"
+        for path, epoch, complete in ((older, 3, True), (newer, 4, False)):
+            path.mkdir()
+            (path / "training_state.json").write_text(
+                json.dumps({"epoch": epoch, "global_step": 20}),
+                encoding="utf-8",
+            )
+            write_safetensors(path / "lora.safetensors", {})
+            if complete:
+                for filename in ("optimizer.pt", "rng.pt", "ema.pt"):
+                    (path / filename).write_bytes(b"state")
+        self.assertEqual(pipeline.latest_state(self.config), older)
+
+    def test_changed_caption_invalidates_only_text_cache(self):
+        self.add_images()
+        for model in ("vae", "text_encoder"):
+            self.config.models[model].parent.mkdir(parents=True, exist_ok=True)
+            self.config.models[model].write_bytes(b"model")
+        latent = self.config.cache / "000_1024x1024_krea2.safetensors"
+        text = self.config.cache / "000_krea2_te.safetensors"
+        latent.write_bytes(b"latent")
+        text.write_bytes(b"text")
+        current = pipeline.cache_inputs(self.config)
+        pipeline.atomic_json(
+            self.config.generated / "cache-inputs.json",
+            current,
+        )
+        (self.config.images / "000.txt").write_text(
+            f"{self.config.trigger}, changed description",
+            encoding="utf-8",
+        )
+        changed = pipeline.cache_inputs(self.config)
+        removed = pipeline.invalidate_stale_caches(
+            self.config,
+            changed,
+            dry_run=False,
+        )
+        self.assertEqual(removed, [text])
+        self.assertTrue(latent.exists())
+        self.assertFalse(text.exists())
+
+    def test_verify_lokr_checks_comfy_names_alpha_and_base_shapes(self):
+        adapter = self.root / "adapter.safetensors"
+        base = self.root / "base.safetensors"
+        float_matrix = struct.pack("<4f", 1.0, 0.0, 0.0, 1.0)
+        alpha = struct.pack("<f", 1.0)
+        write_safetensors(
+            adapter,
+            {
+                "diffusion_model.layer.lokr_w1": ("F32", [2, 2], float_matrix),
+                "diffusion_model.layer.lokr_w2": ("F32", [2, 2], float_matrix),
+                "diffusion_model.layer.alpha": ("F32", [], alpha),
+            },
+            {
+                "ss_architecture": "krea2",
+                "ss_network_module": "fizgig.krea2 (lokr, all-Linear)",
+                "ss_lokr_factor": "2",
+            },
+        )
+        write_safetensors(
+            base,
+            {
+                "layer": (
+                    "F32",
+                    [4, 4],
+                    bytes(4 * 4 * 4),
+                )
+            },
+        )
+        report = pipeline.verify_lokr(adapter, base, expected_modules=1)
+        self.assertEqual(report["modules"], 1)
+        self.assertEqual(report["base_shape_matches"], 1)
+        self.assertEqual(report["architecture"], "krea2")
+        self.assertGreater(report["finite_weight_bytes"], 0)
+
+        with self.assertRaisesRegex(pipeline.PipelineError, "expected 8"):
+            pipeline.verify_lokr(
+                adapter,
+                base,
+                expected_modules=1,
+                expected_factor=8,
+            )
+
+    def test_verify_lokr_rejects_non_unit_alpha(self):
+        adapter = self.root / "adapter.safetensors"
+        float_matrix = struct.pack("<4f", 1.0, 0.0, 0.0, 1.0)
+        write_safetensors(
+            adapter,
+            {
+                "diffusion_model.layer.lokr_w1": ("F32", [2, 2], float_matrix),
+                "diffusion_model.layer.lokr_w2": ("F32", [2, 2], float_matrix),
+                "diffusion_model.layer.alpha": (
+                    "F32",
+                    [],
+                    struct.pack("<f", 2.0),
+                ),
+            },
+        )
+        with self.assertRaisesRegex(pipeline.PipelineError, "alpha 2"):
+            pipeline.verify_lokr(adapter, None, expected_modules=1)
+
+    def test_verify_lokr_rejects_nonfinite_weights(self):
+        adapter = self.root / "adapter.safetensors"
+        write_safetensors(
+            adapter,
+            {
+                "diffusion_model.layer.lokr_w1": (
+                    "F32",
+                    [1, 1],
+                    struct.pack("<f", float("nan")),
+                ),
+                "diffusion_model.layer.lokr_w2": (
+                    "F32",
+                    [1, 1],
+                    struct.pack("<f", 0.0),
+                ),
+                "diffusion_model.layer.alpha": (
+                    "F32",
+                    [],
+                    struct.pack("<f", 1.0),
+                ),
+            },
+            {
+                "ss_architecture": "krea2",
+                "ss_network_module": "fizgig.krea2 (lokr)",
+                "ss_lokr_factor": "8",
+            },
+        )
+        with self.assertRaisesRegex(pipeline.PipelineError, "NaN or infinity"):
+            pipeline.verify_lokr(adapter, None, expected_modules=1)
+
+    def test_verify_lokr_requires_all_264_fizgig_modules(self):
+        adapter = self.root / "complete-adapter.safetensors"
+        one = struct.pack("<f", 1.0)
+        tensors = {}
+        for index in range(264):
+            prefix = f"diffusion_model.layer_{index}"
+            tensors[f"{prefix}.lokr_w1"] = ("F32", [1, 1], one)
+            tensors[f"{prefix}.lokr_w2"] = ("F32", [1, 1], one)
+            tensors[f"{prefix}.alpha"] = ("F32", [], one)
+        write_safetensors(
+            adapter,
+            tensors,
+            {
+                "ss_architecture": "krea2",
+                "ss_network_module": "fizgig.krea2 (lokr, all-Linear)",
+                "ss_lokr_factor": "8",
+            },
+        )
+        self.assertEqual(pipeline.verify_lokr(adapter, None)["modules"], 264)
+
+
+if __name__ == "__main__":
+    unittest.main()

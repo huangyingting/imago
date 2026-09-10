@@ -4,8 +4,6 @@ import torch
 from krea2pipe import edit
 from krea2pipe.models.dit import Krea2Config, SingleStreamDiT
 from krea2pipe.models.text_encoder import (
-    _LinearPatchProjection,
-    _use_linear_patch_projection,
     ANATOMY_VERIFICATION_SYSTEM_PROMPT,
     IMAGE_PAD,
     IMAGE_ANALYSIS_SYSTEM_PROMPT,
@@ -150,14 +148,16 @@ def test_prepare_edit_assigns_reference_frame_and_attention_boost():
     assert prepared.source_length == 4
     assert prepared.target_tokens == 4
     assert prepared.frequencies.shape[2] == 3 + 4 + 4
-    assert prepared.attention_bias.shape == (1, 1, 11, 11)
+    assert prepared.attention_bias.target_start == 7
+    assert prepared.attention_bias.key_bias.shape == (1, 1, 1, 11)
     assert torch.all(
-        prepared.attention_bias[:, :, 7:, 3:7]
+        prepared.attention_bias.key_bias[..., 3:7]
         == torch.log(torch.tensor(4.0))
     )
     assert torch.count_nonzero(
-        prepared.attention_bias[:, :, :7]
+        prepared.attention_bias.key_bias[..., :3]
     ) == 0
+    assert torch.count_nonzero(prepared.attention_bias.key_bias[..., 7:]) == 0
 
 
 def test_edit_forward_returns_only_target_latent():
@@ -198,7 +198,7 @@ def test_prepare_edit_uses_bfloat16_dit_compute_dtype():
     )
 
     assert prepared.source_tokens[0].dtype == torch.bfloat16
-    assert prepared.attention_bias.dtype == torch.bfloat16
+    assert prepared.attention_bias.key_bias.dtype == torch.bfloat16
 
 
 def test_prepared_sources_support_different_cfg_text_lengths():
@@ -230,64 +230,3 @@ def test_prepared_sources_support_different_cfg_text_lengths():
     assert negative.source_tokens is projected.source_tokens
     assert positive.frequencies.shape[2] == 5 + 4 + 4
     assert negative.frequencies.shape[2] == 2 + 4 + 4
-
-
-class _FakePatchEmbed(torch.nn.Module):
-    def __init__(self, **kwargs):
-        super().__init__()
-        defaults = dict(kernel_size=[2, 4, 4], stride=[2, 4, 4], bias=True)
-        defaults.update(kwargs)
-        self.proj = torch.nn.Conv3d(3, 8, **defaults)
-
-
-class _FakeVisual(torch.nn.Module):
-    def __init__(self, **kwargs):
-        super().__init__()
-        self.patch_embed = _FakePatchEmbed(**kwargs)
-
-
-def test_linear_patch_projection_matches_conv3d():
-    visual = _FakeVisual().to(torch.float32).eval()
-    conv = visual.patch_embed.proj
-    patches = torch.randn(6, 3 * 2 * 4 * 4)
-    with torch.no_grad():
-        expected = conv(patches.view(-1, 3, 2, 4, 4)).view(6, 8)
-
-    assert _use_linear_patch_projection(visual) is True
-    assert isinstance(visual.patch_embed.proj, _LinearPatchProjection)
-    with torch.no_grad():
-        actual = visual.patch_embed.proj(patches.view(-1, 3, 2, 4, 4))
-
-    assert actual.shape == expected.shape
-    assert torch.allclose(actual, expected, atol=1e-5)
-
-
-def test_linear_patch_projection_preserves_weight_dtype_attribute():
-    """The stock forward reads ``self.proj.weight.dtype``, so it must survive."""
-    visual = _FakeVisual().to(torch.bfloat16)
-    assert _use_linear_patch_projection(visual) is True
-    assert visual.patch_embed.proj.weight.dtype is torch.bfloat16
-
-
-def test_linear_patch_projection_is_idempotent():
-    visual = _FakeVisual()
-    assert _use_linear_patch_projection(visual) is True
-    assert _use_linear_patch_projection(visual) is False
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"stride": [1, 1, 1]},
-        {"padding": 1},
-        {"dilation": 2, "padding": 0},
-    ],
-)
-def test_linear_patch_projection_skips_non_degenerate_conv(kwargs):
-    visual = _FakeVisual(**kwargs)
-    assert _use_linear_patch_projection(visual) is False
-    assert isinstance(visual.patch_embed.proj, torch.nn.Conv3d)
-
-
-def test_linear_patch_projection_skips_missing_patch_embed():
-    assert _use_linear_patch_projection(torch.nn.Module()) is False

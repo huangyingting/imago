@@ -21,6 +21,7 @@
 #   - Source queue: STATE_DIR/.krea2pipe-source-queue.sqlite3.
 #   - Submitted-job queue: STATE_DIR/.krea2pipe-submitted-job-queue.sqlite3.
 #   - Theme progress: STATE_DIR/.krea2pipe-theme-progress.json.
+#   - Recipes: STATE_DIR/recipes.json.
 #   - Process lock: STATE_DIR/.krea2pipe.lock.
 #   - Thumbnail cache: STATE_DIR/thumbnails/.
 #   - WAL NORMAL avoids per-image fsync; abrupt power loss may replay work.
@@ -36,7 +37,7 @@
 # Configuration schema version; must be 3
 config-schema = 3
 # Versioned packaged profile controlling pixel-affecting settings
-pipeline-profile = "seedvr2-blend"
+pipeline-profile = "balanced"
 # Pinned packaged profile revision
 profile-revision = 1
 # Enable the Identity Edit layer; requires edit-subject-image
@@ -156,6 +157,8 @@ seedvr2-seed = "random"
 # parameters.
 # Source/theme images use output-dir; submitted jobs use job-output-dir.
 # The two output roots must be separate and neither may contain the other.
+# Probe and benchmark tools write to /data/krea2/probe-output, which is kept
+# outside both catalogued roots so their evidence never appears in Studio.
 # Relative state and output paths resolve from the process working directory, not
 # from the TOML file location.
 #
@@ -163,6 +166,10 @@ seedvr2-seed = "random"
 # progress, and process lock; keep it separate from disposable image output; relative
 # paths resolve from the working directory
 state-dir = "state"
+# Stable id of the immutable Original recipe. On first initialization, the service
+# seeds it from the base settings in this file; the selected default recipe and all
+# recipe-owned values then live in state-dir rather than TOML.
+default-recipe-id = "default"
 # Source and theme image output root; it must not equal, contain, or be contained by
 # job-output-dir; relative paths resolve from the working directory
 output-dir = "output"
@@ -170,7 +177,7 @@ output-dir = "output"
 # subdirectories are contained below it, and relative paths resolve from the working
 # directory
 job-output-dir = "job-output"
-# Filename template supporting %time, %date, %width, %height, and %counter; collisions
+# Filename recipe supporting %time, %date, %width, %height, and %counter; collisions
 # are resolved safely
 filename = "%time"
 # Subdirectory below output-dir; supports %hostname; an empty string writes directly
@@ -244,7 +251,7 @@ log-level = "INFO"
 verbose = false
 
 # --- Pipeline overrides ---
-# Effective packaged profile: seedvr2-blend@1.
+# Effective packaged profile: balanced@1.
 # 2048-class base generation, no tiled redraw, SeedVR2 to 4096, then Nomos plus skin-refiner blend.
 # Uncomment only settings that should intentionally differ from the profile.
 # Run `krea2pipe --config FILE --show-effective-config` to inspect the merge.

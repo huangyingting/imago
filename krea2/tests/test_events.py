@@ -171,6 +171,7 @@ def test_events_endpoint_streams_runtime_and_job_transitions(tmp_path):
             greeting = json.loads(hello["data"])
             assert int(hello["id"]) == greeting["last_event_id"]
             assert greeting["status"]["mode"] == "service"
+            assert greeting["status"]["instance_id"]
             assert greeting["counts"] == queue.counts()
             assert greeting["resumed"] is False
             assert greeting["replay_complete"] is True
@@ -257,7 +258,8 @@ def test_events_endpoint_refuses_more_streams_than_the_ceiling(tmp_path):
         host, port = server.address
         first = HTTPConnection(host, port, timeout=5)
         first.request("GET", "/v1/events")
-        assert first.getresponse().status == HTTPStatus.OK
+        first_response = first.getresponse()
+        assert first_response.status == HTTPStatus.OK
 
         second = HTTPConnection(host, port, timeout=5)
         second.request("GET", "/v1/events")

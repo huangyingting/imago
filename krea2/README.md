@@ -124,18 +124,18 @@ Every verdict is recorded in the saved image's generation manifest under
 one written to the manifest and the A1111 parameter string.
 
 Jobs submitted over the HTTP API can override the switch per job with the
-`anatomy_review` parameter, and Krea2 Studio exposes it under **Advanced** in
-the composer.
+`anatomy_review` parameter, and Krea2 Studio exposes it under **Delivery &
+safety** in the configuration inspector.
 
 #### Labelled defect set
 
 Tuning a detector against renders nobody has adjudicated cannot work: an
 unlabelled control set makes a false flag and a real catch look identical, so
-every measured "detection rate" is unfalsifiable. The **Label** view in Krea2
-Studio exists to produce the missing ground truth. It draws 64 images at a
-time and stores what you flag. Click a tile to inspect it in a large dialog;
-the dialog can load the full-resolution original. Use the separate warning
-button on the tile or the **Flag defect** button in the dialog to mark it.
+every measured "detection rate" is unfalsifiable. The labelling implementation
+and `/v1/labels` API remain available for this work, but the **Label** page is
+temporarily hidden from Krea2 Studio navigation while its workflow is being
+reconsidered. The retained page draws 64 images at a time and stores what is
+flagged; its tests and server contract remain intact for later re-enablement.
 
 Two decisions are deliberate:
 
@@ -212,7 +212,7 @@ python -m krea2pipe.anatomy_score report.jsonl \
   --labels /data/krea2/state/anatomy-labels.json
 ```
 
-grades that report against the labels collected in the Label view, reporting
+grades that report against the labels collected by the retained labelling workflow, reporting
 the detection rate, the false-flag rate, and how many report entries nobody has
 labelled yet. Any change to a prompt or threshold should be justified by this
 number rather than by how the reply reads.
@@ -241,7 +241,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 
 ### Requirements
 
-* Python ≥ 3.12 and < 3.13, CUDA 13 GPU runtime. PyTorch and `sgl-kernel`
+* Python ≥ 3.12 and < 3.13, CUDA 13 GPU runtime. PyTorch 2.11 and torchvision
   are locked to their official cu130 distributions. Developed and
   tested on an **NVIDIA A100 80 GB** (the full 4096² run peaks at **55 GB**; override
   `seedvr2-resolution = 2048` or `run-seedvr2 = false` under
@@ -258,13 +258,100 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | Optional scaled-E4M3 Qwen3-VL-4B encoder |
 | `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
-| `loras/atmospheric photography.safetensors` | Default LoRA (strength 0.5) |
-| `loras/krea2_identity_edit_v1_2.safetensors` | Optional identity-edit adapter |
+| `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
+| `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
 | `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
+
+LoRA files use
+`<publisher>-<adapter>__vMAJOR.MINOR.PATCH.safetensors`: lowercase ASCII
+kebab-case identifies the publisher and adapter, and a complete semantic
+version makes upgrades explicit and sortable. Studio discovers LoRAs only
+through valid `.krea2-collection.json` manifests in non-reserved directories
+exactly one level below `loras/`; root files and nested directories are never
+published. The installed layout uses
+`characters/`, `human-controls/`, `image-controls/`, and `styles/`, while
+`_internal/` holds service-owned adapters. The two-level display taxonomy is
+declared by collection and item categories in the sibling manifest rather
+than additional folders. Publisher identity stays in the filename (`girlslike-*`,
+`loraholic-*`) rather than creating another directory layer. Moving a file into
+a public directory does not make its tensor layout compatible. The runtime
+accepts both native `diffusion_model.*` Krea 2 LoRA keys and the equivalent
+official diffusers/MuseAI `transformer.*` module names.
+
+A collection manifest uses schema 1 to identify the collection as
+`style`, `character`, or `control`, fixes its selection behavior, and gives
+each versioned local file a stable id, human label, description, compatible
+base-model metadata, strength range, and optional subcategory. The
+collection-level `category` defines the top category; each item's `category`
+defines its subcategory. Control
+items additionally define the labels at both ends of their slider, optional
+recommended bounds within the full range, and whether they are visible by
+default. Missing recommended bounds use the full range, and missing
+`default_visible` uses `true` for compatibility. Disabled items remain
+documented in the manifest but are omitted from the API. The service validates
+each manifest against the files on disk and publishes valid entries through
+`options.lora_collections`.
+
+```json
+{
+  "schema": 1,
+  "id": "portrait-controls",
+  "label": "Human controls",
+  "category": "Human controls",
+  "kind": "control",
+  "selection": "sliders",
+  "description": "Optional portrait controls.",
+  "items": [{
+    "id": "hair-length",
+    "label": "Hair length",
+    "path": "publisher-hair-length__v1.0.0.safetensors",
+    "version": "1.0.0",
+    "description": "Adjust apparent hair length.",
+    "category": "Global",
+    "default_strength": 0,
+    "min_strength": -2.5,
+    "max_strength": 2.5,
+    "recommended_min_strength": -1.5,
+    "recommended_max_strength": 1.5,
+    "step": 0.1,
+    "default_visible": true,
+    "low_label": "Shorter",
+    "high_label": "Longer",
+    "compatibility": { "base_models": ["krea2"] }
+  }]
+}
+```
+
+Optional prompt metadata lives in a separate `.krea2-metadata.json` sidecar,
+not in application code or the operational manifest. Its item ids must exactly
+match the enabled manifest items. The service validates and merges trigger
+words, UI guidance, and source identity into `options.lora_collections`.
+
+```json
+{
+  "schema": 1,
+  "collection": "portrait-controls",
+  "guidance": "Optional guidance inherited by every item.",
+  "items": [{
+    "id": "hair-length",
+    "trigger_words": [],
+    "guidance": "Negative values: Shorter; positive values: Longer; 0: off.",
+    "source": {
+      "url": "https://example.test/model-version",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "original_filename": "publisher-hair-length.safetensors"
+    }
+  }]
+}
+```
+
+The format and current public collection audit are documented in
+[LoRA metadata](docs/lora-metadata.md). Detailed Loraholic provenance remains
+in [Loraholic controls](docs/loraholic-controls.md).
 
 ---
 
@@ -295,21 +382,34 @@ pipeline orchestration. Compute-dtype LoRA side adapters use the shared
 reuse them. DiT and Qwen loaders consume the same normalized checkpoint
 classification, prefix projection, conversion estimate, and memory-reservation
 policy. Backend constants drive both CLI choices and validation, and the model
-cache is keyed by the complete immutable `Krea2Models` configuration. SeedVR2
-keeps a separate mixed-FP8 policy because it also supports native FP8, while
-reusing the shared Marlin linear implementation. Kernel capability checks also
+cache is keyed by the complete immutable `Krea2Models` configuration. An
+unchanged Qwen encoder and VAE stay resident across DiT/LoRA switches; replacing
+a DiT releases the old one rather than retaining several large checkpoints.
+Prompt and prepared-context caches are bounded by entry count and tensor
+bytes, and reference-image features are reused by content identity. Interactive
+description and theme expansion do not evict the active DiT.
+
+Native FP8 sibling projections share activation quantization while their LoRA
+branches retain compute-dtype inputs. Boosted edits use a broadcast key bias
+and split attention instead of a quadratic dense mask, and only edit target
+tokens reach the final projection. Plain generation retains its established
+output-head layout and explicit Qwen attention mask.
+
+SeedVR2
+keeps a separate mixed-FP8 policy while reusing the shared Marlin linear
+implementation. Kernel capability checks also
 verify that the installed binary can load, so automatic selection falls
 back safely instead of failing after model allocation.
 
 ### Krea2 and Qwen FP8
 
 `fp8-backend = "auto"` detects FP8 independently in the primary Krea2 DiT and
-Qwen3-VL-4B encoder. It chooses the faster compute-dtype conversion when the
-converted weights plus 12 GiB of runtime headroom fit in currently available
-GPU memory. Otherwise, a supported CUDA GPU preserves E4M3 weights and replaces
-aligned linear layers with `sgl-kernel` Marlin W8A16; unsupported devices use
-conversion because they have no packed-kernel alternative. `marlin` and
-`convert` force either behavior. Concurrent DiT/Qwen loading reserves projected
+Qwen3-VL-4B encoder. On Ada/Hopper/Blackwell it preserves E4M3 weights and uses
+native scaled FP8 tensor-core GEMMs with dynamically quantized activations.
+Otherwise it uses compute-dtype conversion; the supported A100/H100 deployment
+has enough memory for that fallback. `native` and `convert` force either
+behavior. The legacy `marlin` choice remains available only when a compatible
+`sgl-kernel` is installed separately. Concurrent DiT/Qwen loading reserves projected
 conversion storage atomically so both decisions cannot overcommit the same free
 VRAM. Raw unit-scale tensors and scaled FP8 checkpoint conventions are supported:
 legacy scale markers, per-layer `.comfy_quant`, and standalone `weight_scale`
@@ -332,7 +432,7 @@ preserves that activation-precision boundary while consuming the scaled FP8
 weights directly. Scaled Qwen converts all 252 transformer linears; its tied
 token embedding remains BF16 as stored by the checkpoint.
 
-LoRAs do not need FP8 variants. With a Marlin base, their standard BF16/FP16
+LoRAs do not need FP8 variants. With a native or Marlin base, their standard BF16/FP16
 low-rank matrices remain side adapters and are evaluated after the packed base
 linear, avoiding lossy requantization of the LoRA delta. The tested
 `atmospheric photography` LoRA patched 168 FP8 linears. There is no public FP8
@@ -355,10 +455,9 @@ Prompt encoding remains negligible after model loading, while a
 64-token theme expansion improves from 3.25 to 2.48 seconds because
 autoregressive decoding is memory-bound. The eight-step decoded images versus
 BF16 conversion measured 2.36/255 mean absolute difference and 0.99860 cosine
-similarity. Use `convert` when A100 memory is plentiful and steady-state speed
-matters; use `marlin` when capacity or cold-start latency matters. `auto`
-selects conversion on an otherwise free A100 80 GB and falls back to Marlin
-when other allocations leave insufficient headroom.
+similarity. `auto` selects conversion on A100 and native FP8 on H100. The
+legacy `marlin` option is available only with a separately installed,
+ABI-compatible kernel build.
 
 ### Krea2 and Qwen INT8 ConvRot
 
@@ -427,13 +526,23 @@ upstream, all documented in `seedvr2/__init__.py`:
 * apex `FusedLayerNorm`/`FusedRMSNorm` → torch equivalents (`FusedRMSNormCompat`
   keeps the checkpoint key names).
 * `.safetensors` checkpoints are loadable. For mixed-FP8 weights, `auto` uses
-  native FP8 on CUDA compute capability 8.9+, Marlin W8A16 on supported older
-  GPUs, and compute-dtype conversion elsewhere.
+  native FP8 on CUDA compute capability 8.9+, an available Marlin W8A16 kernel
+  on supported older GPUs, and compute-dtype conversion elsewhere.
 * `color_fix.py` provides selectable correction, and `max_resolution` caps the
   long edge.
 * `vae/tiling.py` adds spatial VAE tiling (`encode_tiled`/`decode_tiled`, on by
   default with a 1024/128 tile). The official repo always runs
   the VAE on the whole frame, which costs ~10 s and 35 GB more at 4096².
+
+Unequal-window attention caches its grouping/index plans and scatters each
+group together without changing SDPA group sizes or ordering. Single-image
+modulation broadcasts its vectors instead of repeating full token tables;
+LAB correction scatters histogram matches instead of sorting inverse
+permutations, and reference wavelet processing computes only the low-pass
+result it uses. Model residency is separate from per-request seeds, output
+resolution, and correction settings, while fixed prompt embeddings and
+same-device positional caches survive repeated requests. These paths retain
+the existing compute dtype, spatial VAE tiles, and stock PyTorch convolutions.
 
 ---
 
@@ -466,9 +575,11 @@ tests do not.
 
 Frontend sources live under `frontend/`; Vite writes the production bundle to
 `src/krea2pipe/web/`. Commit both source changes and the rebuilt bundle so the
-Python wheel and systemd installer do not require Node.js. Webfont subsets are
-vendored under `frontend/src/fonts/` and emitted into `assets/`; no CDN or
-external font request is ever made.
+Python wheel and systemd installer do not require Node.js. Inter and Space Mono
+subsets are vendored under `frontend/src/fonts/`; a compact Noto Sans SC subset
+covers the interface and catalog labels, with native platform fonts handling
+uncommon CJK glyphs. Vite emits every bundled webfont into `assets/`, so no CDN
+or external font request is ever made.
 
 ---
 
@@ -476,19 +587,40 @@ external font request is ever made.
 
 | Stage | Output | Warm time |
 | --- | --- | ---: |
-| text encode (resident Qwen) | — | 0.05 s |
-| Krea 2 sampling + VAE decode | 2048² | ~35 s |
+| text encode (resident Qwen) | — | cached for repeated prompts |
+| Krea 2 sampling + VAE decode | 2048² | ~24.0 s |
 | Tiled redraw | skipped | — |
 | ColorMatch | skipped | — |
-| SeedVR2 (7B) | 4096² | ~9.5 s |
-| 4× model upscale + Lanczos + blend 0.4 | 4096² | ~3 s |
-| JPEG save (quality 100) | 4096² | ~0.3 s |
-| **resident total** | **4096²** | **~47–48 s**, ~55 GB |
+| SeedVR2 (7B) | 4096² | ~16.1 s |
+| 4× model upscale + Lanczos + blend 0.4 | 4096² | ~4.3 s |
+| JPEG save (quality 100) | 4096² | ~0.4 s |
+| **resident total, including orchestration** | **4096²** | **~45.0 s**, ~55.1 GiB |
 
-The first image after service startup is about **69 s** because checkpoints and
-compiled kernels must be loaded. Resident runs are approximately **47–48 s**.
-The one-time compile from source takes longer on the very first run, but
-Inductor's disk cache is persistent in the supplied service.
+Measured on A100 80 GB with PyTorch 2.11, an eight-step 2048² BF16 base,
+`er_sde`/`simple`, the default photography LoRA, and the 7B SeedVR2/LAB/blend
+4096² recipe. Two controlled warm replays took 44.87 and 45.26 seconds. The
+preceding service baseline averaged 45.96 seconds; an installed-code direct
+replay took 46.36 seconds. After deployment, real API jobs took 44.78 and
+45.20 seconds, averaging 44.99 seconds. The default render improvement is
+modest, about 2.1%, rather than a major sampling speedup. SeedVR2's warm stage
+peak allocation
+fell from 56.10 to 53.86 GiB.
+
+The controlled pixel comparison preserves the entire recipe, including the
+SeedVR2 seed.
+Against the installed-code replay, the base tensors are identical and final
+float-image mean absolute difference is 0.00034/255. First-image timing depends
+heavily on checkpoint loading, CUDA warmup, and compilation; it is not
+interchangeable with resident timing. Inductor's disk cache persists in the
+supplied service. H100 native-FP8 improvements are not included in these A100
+measurements.
+
+Model-upscale stitching uses GPU accumulation when memory headroom permits,
+with CPU accumulation tried before reducing tile size after a stitching OOM.
+CPU image decoding and saving do not hold the inference coordinator; a
+separate save lock preserves unique filenames while the next inference runs.
+JPEG/WebP metadata is included in the initial encode rather than inserted by
+rereading and rewriting the completed image.
 
 `batch-size=N` creates one independent latent per requested image: one prompt
 produces N different deterministic images. Krea2 samples the latent batch
@@ -589,7 +721,7 @@ use RoPE frame 1 (and optional frame 2), while the noisy target remains frame 0.
 
 ```toml
 config-schema = 3
-pipeline-profile = "identity-seedvr2-blend"
+pipeline-profile = "balanced"
 profile-revision = 1
 identity-edit = true
 edit-subject-image = "/data/krea2/faces/subject.jpg"
@@ -597,22 +729,21 @@ edit-subject-image = "/data/krea2/faces/subject.jpg"
 # edit-subject-boost-mask = "/data/krea2/faces/subject-mask.png"
 ```
 
-The first-class Identity Edit profile composes the enhancement path without tiled redraw
-with an internal Identity Edit layer. It selects Euler/simple, disables
+Identity Edit is an independent conditioning layer over a compatible service
+bundle. It selects Euler/simple, disables
 unrelated style LoRAs, and applies the v1.2 adapter with fit geometry, 512 px
 grounding, and neutral reference boost. Apply it atomically with:
 
 ```bash
 krea2pipe --config FILE \
-  --apply-profile identity-seedvr2-blend \
+  --apply-profile balanced \
   --identity-reference /data/krea2/faces/reference.jpg
 ```
 
 `--identity-reference`, `--enable-identity-edit`, and
-`--disable-identity-edit` are profile-management shortcuts: they switch between
-`seedvr2-blend` and `identity-seedvr2-blend` while retaining the configured
-reference path when disabling. Schema 3 and the canonical `edit-subject-*` and
-`edit-scene-*` controls are required; retired configuration names are rejected.
+`--disable-identity-edit` are profile-management shortcuts. Identity can be
+enabled on `fast` or `balanced` while retaining the configured reference path
+when disabled; tiled-redraw bundles are rejected.
 
 In two-reference mode, `edit-scene-image` is optional and
 `edit-subject-image` remains required. The runtime orders the scene first and
@@ -670,26 +801,20 @@ listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Baseline official SeedVR inference took **88 s / 62.8 GB**. Six optimizations
 reduced that cost:
 
-1. **cuDNN `Conv3d` workaround** (`conv3d_compat.py`, ~9 s). PyTorch 2.9/2.10
-   built against cuDNN ≥ 9.10.2 dispatch fp16/bf16 `Conv3d` through a path that
-   uses ~3× the memory and is much slower. Calling `torch.cudnn_convolution`
-   directly avoids it. Both VAEs are `Conv3d`-based, so the optimization also
-   helps the Krea 2 VAE.
-   SeedVR2 VAE encode 5.9 → 3.6 s, decode 12.8 → 7.8 s.
-2. **Spatial VAE tiling** (`seedvr2/vae/tiling.py`, ~10 s and 35 GB). The
+1. **Spatial VAE tiling** (`seedvr2/vae/tiling.py`, ~10 s and 35 GB). The
    official repo only has whole-frame VAE. The default uses 1024 px tiles with
    128 px overlap and is numerically stable.
-3. **numpy pin** (~1.5 s). `color-matcher`'s `hm-mkl-hm` transfer is ~1.7×
+2. **numpy pin** (~1.5 s). `color-matcher`'s `hm-mkl-hm` transfer is ~1.7×
    slower on numpy ≥ 2.4 (5.9 s vs 3.5 s on a 2496² image), so `pyproject.toml`
    caps it at `<2.4`.
-4. **Regional `torch.compile`** (~7 s warm). The 28 repeated Krea2 blocks share
+3. **Regional `torch.compile`** (~7 s warm). The 28 repeated Krea2 blocks share
    one dynamic compiled graph across base and tiled redraw resolutions. The RealPLKSR
    4× model runs channels-last and compiled. The final blend path defaults to
    1024 px tiles on the target A100/H100 GPUs, with automatic 512 px retry after
    a CUDA OOM. Tiled redraw keeps 512 px for its smaller 1248 px input: a production-shape
    H100 benchmark found 1024 px was about 2% slower and used 3.7× the isolated
    upscaler VRAM there. Its separate diffusion tile geometry is unchanged.
-5. **Cross-image batching**. RealPLKSR and tiled redraw submit corresponding tiles
+4. **Cross-image batching**. RealPLKSR and tiled redraw submit corresponding tiles
    together. Independent `ColorMatch` transfers run on four CPU workers; at
    batch 4 this reduced that stage from 8.0 s to 2.6 s. Tiled model upscaling
    now caches one broadcast feather mask per tile shape and uses a single-channel
@@ -697,13 +822,13 @@ reduced that cost:
    input size this reduced the H100 upscale from 2.32 s to 2.07 s with bit-exact
    output. Batched PIL/Lanczos and tiled redraw image operations use up to four workers;
    a four-image 4096→2048 Lanczos resize fell from 2.13 s to 1.10 s, also exactly.
-6. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
+5. **Native GQA and static-input reuse**. Krea2 passes its 48 query heads and
    12 KV heads directly to SDPA instead of materialising four copies of K/V.
    Prompt fusion, resolution-dependent RoPE, and sigma schedules are cached
    across identical tiled redraw tile calls, and the ancestral sampler no longer
    evaluates CUDA sigma scalars as Python booleans. On H100, four repeated
    tile-setup calls fell from 11.21 ms to 2.74 ms.
-7. **Native SeedVR2 layout operations**. Hot-path channel and video-axis
+6. **Native SeedVR2 layout operations**. Hot-path channel and video-axis
    rearrangements use PyTorch `movedim`/`permute` directly without changing
    tensor values.
 
@@ -716,9 +841,8 @@ kernel is available. BF16 Marlin requires Ampere or newer; FP16 Marlin supports
 CUDA capability 7.5+. The setting can also force `native`, `marlin`, or
 `convert`; unsupported forced modes fail explicitly. Marlin keeps 285 aligned
 linear weights in FP8, while the one unaligned input projection and the mixed
-FP16 block use ordinary compute-dtype linear layers. The official
-cu130 build of `sgl-kernel==0.3.21` provides the Marlin kernels and is pinned
-to its verified CUDA 13 release artifact.
+FP16 block use ordinary compute-dtype linear layers. Marlin now requires a
+separately installed `sgl-kernel` build matching PyTorch's C++ ABI.
 
 Measured on the A100 80 GB at the real 4096² SeedVR2 stage:
 
@@ -761,14 +885,14 @@ The public CLI has generation, inspection, and profile-management forms:
 | `krea2pipe --config FILE` | Run the `source` or `theme` mode configured in TOML |
 | `krea2pipe --config FILE --prompt TEXT` | Generate `TEXT` once; configured source/theme queue settings are ignored |
 | `krea2pipe --config FILE --reset-status` | Clear completion state for the selected mode and exit |
-| `krea2pipe --generate-config [FILE]` | Write a complete documented TOML template and exit |
+| `krea2pipe --generate-config [FILE]` | Write a complete documented TOML recipe and exit |
 | `krea2pipe --list-profiles` | List packaged profiles and revisions |
 | `krea2pipe --show-profile NAME` | Inspect a packaged profile and its Identity Edit layer |
 | `krea2pipe --config FILE --show-effective-config` | Print the fully resolved TOML |
 | `krea2pipe --config FILE --apply-profile NAME` | Apply or switch to the latest named profile |
 | `krea2pipe --config FILE --upgrade-profile` | Upgrade the pinned profile revision |
 
-Generation always requires `--config FILE`; only template generation does not.
+Generation always requires `--config FILE`; only recipe generation does not.
 All model, sampling, resolution, stage, output, batch, queue, and logging
 settings live in TOML. Configuration switches such as `--source`, `--theme`,
 `--batch-size`, and `--device` are intentionally not accepted by the CLI.
@@ -812,6 +936,12 @@ reconciliation runs every five minutes by default to recover from missed events
 or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
 consumes the current files and exits.
 
+The source index uses schema 4. A transactional migration preserves existing
+completion records while adding a partial index of pending prompts and an
+occurrence lookup index. Dispatch walks files in path order without repeatedly
+scanning completed prompt history; completion and reset transactions maintain
+the pending index across source views.
+
 Each indexed file receives a persistent random identity. Same-filesystem
 renames retain it through device/inode matching; Git-style moves that recreate
 the file use exact content or unique prompt-similarity matching. Prompt IDs use
@@ -823,10 +953,10 @@ outside the configured `sources` patterns are inactive until they return.
 
 SQLite uses WAL with `synchronous=NORMAL`, so status commits do not fsync every
 image. Process crashes remain transactional; an abrupt power loss may replay a
-recent prompt rather than incorrectly skipping unfinished work. Keep
-`state-dir` persistent. `output-dir` and `job-output-dir` contain images only
-and may be removed while the service is idle without losing queue completion
-state.
+recent prompt rather than incorrectly skipping unfinished work. Keep `state-dir` persistent. `output-dir` and `job-output-dir` contain
+catalogued images only, while `/data/krea2/probe-output` contains uncatalogued
+probe evidence. Any image root may be removed while the service is idle
+without losing queue completion state.
 
 Normal `sources` entries include files and leading-`!` entries exclude them.
 Patterns support Git-style `*`, `**`, `?`, and character classes such as
@@ -869,10 +999,12 @@ theme-system-prompt = "请将主题扩写成一个详细的中文图像生成提
 
 Theme progress, the resolved base/tiled redraw/SeedVR2 seeds, and the next prompt index
 are atomically persisted in
-`STATE_DIR/.krea2pipe-theme-progress.json`. Restarting resumes the same
-sequence; increasing a finite `prompt-count` continues it. The expanded prompt,
-original theme, index, prompt seed, and expansion-system source are also stored
-inside every image's reproducibility manifest.
+`STATE_DIR/.krea2pipe-theme-progress.json`. Each active recipe revision has an
+independent sequence, so switching the default recipe starts or resumes that
+revision with its own seeds. Restarting resumes the same sequence; increasing a
+finite `prompt-count` continues it. The expanded prompt, original theme, index,
+prompt seed, and expansion-system source are also stored inside every image's
+reproducibility manifest.
 
 Completion advances only after every output image is durably saved. Source mode
 then commits the prompt ID transactionally to SQLite; theme mode atomically
@@ -884,7 +1016,8 @@ source or theme again, clear only its completion state:
 krea2pipe --config krea2pipe.toml --reset-status
 ```
 
-Resetting status does not delete existing images.
+Resetting theme status clears every saved recipe revision for that theme and
+expansion system prompt. It does not delete existing images.
 
 The recommended service configuration is TOML:
 
@@ -893,9 +1026,13 @@ sudo deploy/install-krea2pipe-service.sh
 journalctl -u krea2pipe -f
 ```
 
-The installer runs the service as `azureuser`, installs the locked environment and
-application under `/data/krea2`, configures `/data/ComfyUI/models` as the model
-root, and enables the systemd service. Prompt files placed under
+The installer runs the service as `azureuser`, configures
+`/data/ComfyUI/models` as the model root, and enables the systemd service.
+Application code and its locked environment occupy alternating
+`/data/krea2/releases/release-a` and `release-b` slots; the
+`/data/krea2/current` symlink selects the active release. Configuration,
+state, prompts, outputs, caches, and the application-local `uv` binary stay
+outside those replaceable slots. Prompt files placed under
 `/data/krea2/prompts` are consumed recursively and images are written under
 `/data/krea2/output/<hostname>`; submitted jobs default to the separate
 `/data/krea2/job-output` root. The portable `%hostname` subdirectory token is
@@ -909,18 +1046,44 @@ Deployment does not change the selected pipeline unless requested. To switch
 profiles after installing the new code:
 
 ```bash
-sudo deploy/install-krea2pipe-service.sh --pipeline seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh --pipeline balanced
 sudo deploy/install-krea2pipe-service.sh \
-  --pipeline identity-seedvr2-blend \
+  --pipeline balanced \
   --identity-reference /data/krea2/faces/reference.jpg
-sudo deploy/install-krea2pipe-service.sh --pipeline tiled-redraw-seedvr2-blend
+sudo deploy/install-krea2pipe-service.sh --pipeline maximum-detail
 sudo deploy/install-krea2pipe-service.sh --upgrade-profile
 ```
+
+If the configured profile is no longer packaged, pass `--pipeline` with one of
+the current profile names. Explicit profile application replaces invalid
+profile metadata before validating the resulting configuration.
 
 Profile application is atomic, creates a timestamped TOML backup, preserves
 operational settings, validates the effective configuration, and only then
 starts the service. Existing source, state, output, API, service-mode, and
 logging values are never rewritten by deployment.
+
+The installer serializes deployments with a host lock and builds the inactive
+release completely at its final path before touching the running service.
+`uv sync --frozen` installs exactly the dependency graph in the new
+`uv.lock`, so PyTorch and torchvision switch with the release only when their
+reviewed lock entries change; deployment never follows an unpinned latest
+version. Once the release layout is installed, the old worker drains its
+current render without claiming another item, the `current` symlink changes
+atomically, and the new process must pass its health check before deployment
+is accepted. A startup or health failure atomically restores the previous
+release, service assets, configuration, and queue checkpoints. The one-time
+migration from a legacy in-place installation cannot add drain support to its
+already-running process, so an interrupted active item may be retried once.
+The installer leaves that legacy source and environment untouched rather than
+risk deleting custom state or output paths stored beneath them; the service
+uses only the release selected by `current` after migration.
+The previous web assets are retained in the staged release long enough for an
+already-open Studio tab to load its hashed bundle; the process instance change
+then makes the tab reload.
+The rollback snapshot and transaction phase are flushed before cutover; if the
+installer or host is interrupted, its next invocation restores that snapshot
+before attempting another deployment.
 
 The installer is also the service launcher, so deployment, readiness handling,
 and runtime paths stay in one versioned file. Its privileged preflight retries
@@ -948,16 +1111,19 @@ journalctl -b -u data.mount -u krea2pipe
 
 The installer does not require uv to be installed beforehand. It first reuses,
 in order, an explicit `UV_BIN`, `/data/krea2/bin/uv`, uv from root's `PATH`, or
-the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads
-Astral's official standalone installer over HTTPS and runs it as `azureuser` with
-`UV_UNMANAGED_INSTALL=/data/krea2/bin` and `UV_NO_MODIFY_PATH=1`. This avoids
-root-owned uv state and does not alter shell profiles. Clean bootstrap requires
-`curl` or `wget`; later redeployments reuse the application-local binary and can
-run without downloading uv again. The bootstrap defaults to uv 0.12.3; override
-only the version when necessary:
+the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads and
+SHA-256 verifies Astral's versioned standalone installer, then runs it as
+`azureuser` with `UV_UNMANAGED_INSTALL=/data/krea2/bin` and
+`UV_NO_MODIFY_PATH=1`. This avoids root-owned uv state and does not alter shell
+profiles. Clean bootstrap requires `curl` or `wget`; later redeployments reuse
+the application-local binary and can run without downloading uv again. The
+bootstrap defaults to uv 0.12.3. A version override must include the reviewed
+installer checksum:
 
 ```bash
-sudo UV_VERSION=0.12.3 deploy/install-krea2pipe-service.sh
+sudo UV_VERSION=0.12.3 \
+  UV_INSTALLER_SHA256=d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba \
+  deploy/install-krea2pipe-service.sh
 # Or force a trusted existing executable:
 sudo UV_BIN=/path/to/uv deploy/install-krea2pipe-service.sh
 ```
@@ -989,7 +1155,12 @@ service-mode = true
 api-host = "127.0.0.1"
 api-port = 8787
 job-output-dir = "/data/krea2/job-output"
+default-recipe-id = "default"
 ```
+
+Probe and benchmark tools write their evidence below
+`/data/krea2/probe-output`. This third root is intentionally not a configured
+catalog root, so probe images never appear in Gallery or the labelling API.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -997,6 +1168,7 @@ job-output-dir = "/data/krea2/job-output"
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
 | `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
+| `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `recipes.json`. |
 
 There is intentionally no authentication or TLS. Loopback-only binding is
 therefore mandatory; use operating-system access controls or an authenticated
@@ -1005,17 +1177,162 @@ local proxy if another trust boundary is needed. Source service mode requires
 `prompt-count`, generation becomes idle but the API continues running.
 
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
-provides a responsive Studio workspace and Gallery over the same-origin API,
+provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
-jobs, generation metadata, downloads, guarded image deletion, and a Label view
-for building the anatomy defect set described above. Studio reads
+jobs, generation metadata, downloads, guarded image deletion, and persistent
+paired model and LoRA evaluations. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
-have applied, so the form shows real numbers instead of "Default" placeholders,
-and a reset link restores the published defaults after an edit. The same
-response carries an `options` block describing what this deployment can
+have applied, so the form shows real numbers instead of "Default" placeholders.
+Recipe-aware discard actions restore the selected recipe, while temporary
+settings can be discarded back to the active default. The workspace
+organizes its right-side inspector as Framing & upscale, Model, Sampling,
+Style, Image, Character, Human controls, Negative prompt, and Delivery &
+safety. Base steps and CFG are part of Sampling, while negative text and its
+negative-guidance strength and lead steps have their own section immediately
+before Delivery & safety. Framing & upscale
+contains only the ratio, versioned pipeline preset, calculated final size, and
+conditional blend status. Stage parameters, precision, memory, and fallback
+choices remain service-managed. The workspace
+retains unsaved prompt and configuration edits through navigation
+and reloads within the browser tab; this draft is kept in session storage,
+not on the server or shared across tabs. Edits stay local to the composer and
+storage writes are debounced for 400 ms, with pending changes flushed on
+navigation, unmount, and page hide. Only explicit edits override newly
+loaded service defaults. The collapsed Negative prompt summary reports whether
+text and negative guidance are active without exposing the prompt itself, and
+job remixes restore both.
+The defaults response also carries an `options` block describing what this deployment can
 actually offer, so the composer only presents choices the service can honour:
-the framing chips, the installed diffusion checkpoints, and the installed
-LoRAs are all read from the running service rather than hard-coded. Composing and watching share one
+framings, diffusion checkpoints, semantic LoRA collections, enhancement presets, conventional
+upscalers, and SeedVR2 checkpoints are all read from the running service rather
+than hard-coded. Studio compiles one named GirlsLike character, optional
+Loraholic character-control sliders, and an ordered visual-style stack into the
+existing `params.loras` job field. Character adapters start at their manifest
+default of strength 1. Human controls are separate from named Character
+selection. A control at zero is absent from the job rather than a no-op
+adapter. Studio groups controls by their manifest category, shows common
+Human and Image controls by default, and provides per-category switches to
+reveal all controls or unlock full extreme ranges. Suggested slider segments
+are green and unlocked outer segments are amber. Active uncommon controls
+remain visible. All visual styles, including entries marked sensitive in
+metadata, share the same Style picker. Each enabled LoRA owns an ordered
+trigger bucket shown above the prompt: required alternatives select exactly
+one, optional triggers are explicit toggles, and removing a LoRA removes only
+its bucket. The user's prompt is never rewritten; validated buckets are
+prepended only when the render is encoded.
+Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
+The configured job output root and subfolder remain service-managed and are not
+shown in Studio. Saving Studio defaults also persists the selected image format.
+
+The **Compare** workspace exposes separate **Models** and **LoRA** planner
+modes so every run has one clear experimental variable. A model run pairs a
+base and target checkpoint without LoRAs. A LoRA run fixes one checkpoint and
+evaluates an ordered stack of up to four LoRAs: a single-LoRA run compares its
+published strength schedule against an adapter-off baseline, while a stack run
+fixes one strength per member and renders cumulative prefixes in the chosen
+order. The API rejects requests that mix a target checkpoint with LoRAs.
+Every variant in one case uses the same effective prompt, browser-safe stable
+seed, dimensions, step count, sampler, and scheduler. Required trigger words stay
+prompt-equivalent across the adapter-off and cumulative variants. The planner
+explicitly selects `base-only@1`, clears unrelated LoRAs and negative guidance,
+and submits the complete run through one atomic
+`SubmittedJobQueue.submit_many()` transaction, including the persistent run
+plan.
+
+Every LoRA can own an independent `.krea2-evaluation.json` contract that
+selects a versioned profile, effect mode, strength schedule, trigger strategy,
+target axis, required ordinary concepts, applicability, and optional canonical
+sampling overrides. Invalid evaluation metadata never hides the adapter from
+Studio. Compare instead reports it as invalid; an unprofiled adapter supports
+only a generic Quick loadability check.
+
+The shared evaluation catalog compiles typed semantic components into exact
+English and Chinese prompts deterministically. A constrained coverage planner
+selects profile-appropriate scenarios across framing, people count, era,
+setting, light, pose, and declared semantic pairs without constructing a
+Cartesian product. Quick is a strict prefix of Standard, which is a strict
+prefix of Deep where the profile supports those protocols. Canonical sampling
+isolates the target effect. Sampling robustness rotates Euler/beta,
+ER-SDE/simple, Euler ancestral/normal, and Heun++/SGM uniform while preserving
+the paired invariant inside every case.
+
+For a LoRA stack, the planner forms a deterministic composite profile and
+round-robins the member profiles' nested selections. Every purpose-specific
+member therefore contributes relevant cases instead of being judged only by
+the primary LoRA's suite. Member contracts, source hashes, fixed strengths,
+order, trigger choices, and applicable required concepts all enter the plan
+fingerprint. Required concepts are injected only into scenarios supported by
+that member's profile, avoiding female-, male-, or equipment-specific
+instructions in unrelated cases.
+
+The planner previews semantic coverage, compiled prompts, strength and sampling
+schedules, render count, pixel budget, and a stable fingerprint before
+submission. The submitted fingerprint must still match the resolved plan, so
+metadata changes cannot silently queue work different from the preview. Results
+form an edge-to-edge case-by-variant matrix with no card gaps; purpose, target,
+strength, sampler, scheduler, seed, and fixed comparison invariants are
+shown in compact captions below each image so evaluation pixels remain
+unobstructed.
+
+Adult evaluation is an explicit opt-in. Its bilingual scenarios state
+unambiguous adult ages and cover clothed, lingerie, partially clothed, nude, and
+bondage states; aesthetic, erotic, and explicit intensity; female and male
+sexual-organ detail; front, side, rear, low, and overhead viewpoints; dawn
+through night; ancient, early-modern, and contemporary settings; and solo,
+couple, and group compositions. Partnered and group scenarios explicitly state
+consent. Quick uses four fixed diagnostic anchors, Standard broadens the
+coverage without queueing the whole catalog, and Deep exhausts all adult
+scenarios. Female-genital, male-genital, breast, anal, bondage, adult-style, and
+adult-detail profiles keep purpose-specific prompts and checks. Sensitive LoRAs
+and profiles containing only adult scenarios require `include_sensitive=true`.
+Results are always WebP under
+`job-output-dir/comparisons/<run-id>/<case-id>/<variant>/`. Compare resolves
+them through the image catalog so thumbnails and generation metadata remain
+available, but this dedicated evaluation tree is excluded from Gallery search,
+browsing, labelling samples, and Gallery thumbnail prewarming. The
+`comparisons/` top-level job subdirectory is reserved for this purpose and is
+rejected in ordinary jobs and recipes. Comparison notifications reconcile
+aggregate run progress, so one variant cannot report the entire run as complete
+or failed. Run definitions and durable job IDs live beside their jobs in the
+submitted-job SQLite database. The result toolbar keeps management behind one
+compact action: rename changes only the display name, **Use settings** opens a
+fresh planner without mutating the retained run, and guarded deletion removes
+one terminal plan with its exact WebP result tree. Retention keeps active runs
+and prunes the oldest terminal plan and output tree above 200 runs. `GET
+/v1/comparisons/{id}` reconciles current queue state and resolves completed
+images dynamically, so restarts do not require a second result database.
+
+Identity Edit remains available through the service API and profile tooling,
+but it is not exposed as a separate top-level web workspace. Historical
+Identity Edit job remixes return to Studio with their compatible generation
+settings and omit the identity references. The API accepts one required subject
+image and an optional scene image. PNG, JPEG, and WebP uploads are validated,
+EXIF-oriented, alpha-composited over white, converted to metadata-free RGB PNG,
+and reduced to a 2048 px maximum side before being content-addressed under
+`state-dir/identity-references`. The prepared preview is returned to API
+clients. The 24 most recently uploaded references are available through the API
+as cached 128 px WebP thumbnails.
+Only the opaque reference id enters the public job request;
+the immutable queue snapshot resolves it into the existing `WorkflowConfig`, so a
+queued edit survives a browser close or service restart without accepting a raw
+server path. Duplicate prepared images share one stored file.
+
+Identity framing choices use a 1408 px maximum side and stay below the edit
+model's 2 MP base limit. The same queue, worker, model cache, sampler, output
+writer, SeedVR2, and blend pipeline are used; enabling the option only composes
+the packaged v1.2 Identity Edit layer into that configuration. It selects
+Euler/simple, neutral reference strength, no style LoRAs, and a pipeline preset
+without tiled redraw automatically. The normal checkpoint, prompt guidance,
+SeedVR2, Blend, and delivery behavior
+remain available. Retry preserves the original
+reference ids; recipes intentionally store creative settings rather than
+personal reference images.
+
+The optional scene is a composition and environment reference, not a second
+identity input. It can compete with an incompatible generation prompt, so omit
+it when the prompt defines a different setting or layout.
+
+Composing and watching share one
 page: a single sticky top bar carries navigation together with service state,
 the current stage, and background lane progress drawn as a hairline along its
 bottom edge, and its Queue button opens a right-side drawer with the source or
@@ -1030,20 +1347,35 @@ can send its prompt and settings back to the composer, retry a failed render wit
 its exact original request, or cancel a job that has not started yet, and a
 banner above the list clears the entire backlog behind one confirmation while
 leaving running work to finish. The composer
-fills exactly one screen: a prompt canvas that grows to the available height
-sits beside a settings rail that scrolls on its own, so the page itself never
-gains a scrollbar on the desktop layout. Size is chosen as a framing rather
+uses a flat, paper-and-graphite workspace with a deep-green accent, shared
+with Gallery and Compare in both light and dark themes. The workspace starts
+with its recipe controls, without promotional headings or introductory copy.
+On a desktop, the prompt canvas and configuration inspector scroll
+independently. **Describe image** and **Generate** sit directly below the prompt
+editor; image description opens as a focused dialog instead of expanding the
+canvas. Narrow viewports use a single document flow: prompt, actions, then
+configuration, without a floating action bar. Short desktop windows keep both
+columns and allow the page to scroll when needed. Text editors use a single
+border that changes color on focus, without an additional outline.
+Size is chosen as a framing rather
 than as pixels: a **Framing** dropdown lists every aspect ratio the service
-publishes with its exact pixel size. Each entry leads with a rectangle drawn to
-that ratio, so the shape of the render reads before the numbers do; the
-descriptive name ("Widescreen", "Portrait Photo") is dropped entirely because
-the glyph already says it, leaving an option that is a glyph, a ratio and a
-pixel size in three aligned columns. Because a dropdown mounted in the narrow
+publishes without exposing its internal base dimensions. Each entry leads with
+a rectangle drawn to that ratio, so the shape of the render reads before any
+technical settings do; descriptive names ("Widescreen", "Portrait Photo") are
+dropped because the glyph already communicates the shape. Because a dropdown mounted in the narrow
 settings rail would otherwise truncate its own options, every menu measures its
 content and grows past its trigger, hanging from the trigger's right edge when
-it would otherwise run off screen. Every framing keeps its longest side
-at exactly 2048 px with the short side snapped to a multiple of 32, so
-switching framing changes the composition without changing the render budget.
+it would otherwise run off screen. The selected pipeline preset owns the base
+render budget. **Tiled redraw** and **Maximum detail** both use the source
+workflow's 1.5 MP base, 2× tiled redraw, and ColorMatch front half. **Maximum
+detail** continues through SeedVR2 with a 4096 long-edge cap and the active
+Nomos blend at factor 0.4; the bypassed SkinContrast branch from the source
+workflow is not reproduced. Studio shows the calculated final output dimensions
+directly below the ratio and preset while keeping base pixels, stage toggles,
+models, factors, and other enhancement parameters internal.
+When the selected preset includes the final blend, a compact read-only blend
+row appears in the same **Framing & upscale** section; presets without that
+stage omit the row entirely.
 There are no manual width and height fields; a remix carrying a size this
 deployment no longer offers gets its own **Custom** entry rather than leaving
 the control looking unset. **Steps** is a
@@ -1051,11 +1383,26 @@ slider over the 6-12 band this pipeline is tuned for, defaulting to 8. There is
 no seed field at all, because a fresh random seed is what an interactive
 composer almost always wants; a remix that carries an exact seed says so in a
 small status strip with a **Randomize** action, so reproducibility stays
-available without occupying the rail. Under **Advanced**, the model is a
+available without occupying the rail. Independently collapsible, framed sections separate **Framing & upscale**,
+**Model**, **Sampling**, **Style**, **Image**, **Character**,
+**Human controls**, **Negative prompt**, and **Delivery & safety**.
+Each section shows its current values in a compact summary; **Expand all** and
+**Collapse all** support detailed editing.
+Closing a section never discards its settings, and validation reopens the
+affected section and focuses its invalid control. The model is a
 dropdown of the checkpoints actually present under `diffusion_models`, the
 **LoRA stack** blends any number of installed adapters together with an
-independent strength slider each, and the negative prompt is grouped with the
-CFG and guidance settings that only matter alongside it. The identity-edit
+independent strength slider each, spanning **-10 to 10** in 0.05 increments.
+Negative strengths reverse the adapter contribution; recipes, defaults, and
+image or job remixes preserve the signed values. CFG stays with Sampling,
+while the negative prompt and negative-guidance controls share their own
+section. Its editor is a
+single-line text box with no resize handle; existing or pasted line-separated
+concepts appear with comma separators. An untouched empty field shows
+`Artifacts, text, blur` in full and fills it as editable text on first focus,
+after service defaults have loaded. Existing prompts and explicitly cleared
+values are preserved; the suggestion is not submitted unless accepted by
+focusing the field. The identity-edit
 adapter is deliberately absent from that list: the pipeline attaches it itself
 whenever edit mode runs and discards any manual copy, so offering it would only
 invite a selection the renderer overrides. The rail earns its width rather than
@@ -1066,8 +1413,9 @@ prompt fields, and the LoRA stack take the full width. Per-field guidance lives
 in the label's info affordance instead of a standing line of prose under every
 control, so the settings that matter stay on screen together; the hint text is
 still attached with `aria-describedby`, so assistive technology reads it
-whether or not the bubble is open. Together these roughly halve the rail's
-scroll height. Dropdown menus are rendered in a
+whether or not the bubble is open. Configuration controls and their portalled
+menus share a compact type scale; touch devices keep larger targets and readable
+input text. Dropdown menus are rendered in a
 portal, so no panel can clip them. Every overlay is portalled to the document
 body for a second reason as well: the view wrapper animates a transform, and a
 transformed ancestor becomes the containing block for `position: fixed`, which
@@ -1076,20 +1424,51 @@ stretched it to the full height of the gallery.
 
 The Studio treats reusable generation setups as **recipes**, not as another
 advanced-settings subsection. A compact recipe bar spans the prompt canvas and
-settings inspector: selecting one restores its prompt, framing, step count,
-checkpoint, LoRA stack, guidance, sampler, scheduler, anatomy review, and job
-output folder. **Save as** captures the current canvas under a new name;
-**Update** appears only after a selected recipe has changed; delete and
-**Make default** both use inline confirmation rather than surprise actions.
-The latter atomically writes the validated generation parameters to
-`[pipeline-overrides]` in the active TOML, creates a timestamped sibling
-backup, and updates the live `WorkflowConfig`, so the next submitted job or
-source render uses the new settings without a restart. Prompts and submitted
-job output folders remain recipe-level: a prompt is deliberately CLI-only in
-the service config, and rewriting the source/theme output layout would be an
-unrelated side effect. Recipes themselves live in
-`state-dir/generation-templates.json`, written via a sibling temporary file,
+settings inspector: selecting one restores framing, step count, checkpoint,
+LoRA stack and trigger choices, guidance, sampler, scheduler, anatomy review,
+enhancement, and output settings. The positive prompt remains independent on
+the canvas, never marks a recipe as modified, is never saved in a recipe, and
+survives recipe switches. The negative prompt remains recipe data because it is
+part of negative-guidance sampling. Recipe save buttons appear only when
+settings require a decision. Editable recipes expose **Discard changes** and
+**Save changes**; modified Original and temporary settings expose **Save as new
+recipe** instead. Clean recipes show no save action. Low-frequency duplication,
+default selection, and deletion live in a compact More menu. Naming or
+duplicating opens a focused dialog with name and optional description; failed
+saves retain both fields for correction. Choosing another recipe while settings
+are modified opens a blocking dialog with Save and switch, Discard and switch,
+and Cancel; Original and temporary settings can be named and saved as a copy
+without leaving that dialog. Delete and **Set as default** use focused
+confirmation dialogs rather than surprise actions or expanding the recipe bar.
+Deleting preserves the current canvas settings as temporary work unless they
+exactly match another saved recipe. The
+built-in **Original** recipe is an immutable recovery point seeded during first
+initialization: it cannot be updated, renamed, or deleted. Setting another saved
+recipe as default changes only the persisted default pointer, so Original and
+the selected recipe both remain intact. New submitted jobs and source/theme
+renders immediately use the selected default without rewriting TOML or
+restarting the service. TOML retains operational settings and the stable
+internal `default-recipe-id` used to identify Original; source paths, state,
+device/API settings, and source/theme output layout never become recipe data.
+Recipes and the active default pointer live in
+`state-dir/recipes.json`, written via a sibling temporary file,
 because they are user data rather than service topology.
+The recipe store and `/v1/recipes` contract use Recipe terminology
+consistently. Development upgrades may replace this non-queue state rather than
+carrying compatibility aliases or migrations; durable submitted-job queues keep
+their independent migration guarantees.
+
+Gallery and Compare start with compact task controls instead of introductory
+headings. Gallery keeps thumbnail density in a compact picker alongside search
+and filters. Compare groups the base model, target model, one ordered LoRA list,
+Quick/Standard/Deep choices, advanced settings, and run history in a
+collapsible left sidebar. The only LoRA entry action appends to that list. New
+and recent work share the sidebar through tabs. The left sidebar and right
+result surface are independent scroll regions, including while the sidebar is
+collapsed, and the result surface uses four edge-to-edge images per desktop
+row. Result annotations use a compact caption below each image rather than
+covering evaluation pixels; selecting an image opens the original image in a
+full-screen viewer containing only the image and its close button.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
@@ -1103,10 +1482,10 @@ desktop rail — the segmented filters, the flag and favourite badges, the small
 buttons — grow to a 36 px minimum wherever the pointer is coarse, and the
 label info affordance keeps its glyph size while its pressable area extends
 past it, so the inspector rows keep their alignment. Nothing floats over the canvas, so the
-workspace below the bar is entirely content. Legacy `#create` and `#queue` links still
-resolve, with `#queue` opening the drawer. Every hint uses an in-app tooltip
+workspace below the bar is entirely content. Every hint uses an in-app tooltip
 instead of the platform `title` bubble, so hints appear instantly and share the
-interface typography. **Describe image** beside the main prompt accepts a PNG,
+interface typography. **Describe image** opens an inline panel within the
+prompt workspace, without a modal, focus trap, or page scroll lock. It accepts a PNG,
 JPEG, or WebP from the file picker, drag and drop, or an image pasted directly
 into the prompt field. The service passes it in memory to the resident
 Qwen3-VL-4B vision model and returns an editable, generation-ready description;
@@ -1118,7 +1497,9 @@ the active render to finish, then runs before the next background source/theme
 item so a continuous queue cannot starve the interactive action. The
 interface subscribes to `GET /v1/events`, so worker progress, queue
 transitions, and new images are pushed rather than polled; job outcomes surface
-as keyed notifications. Polling resumes
+as keyed notifications. A normal job replaces its queued notification through
+generation and completion, while every image in one comparison run updates one
+shared comparison notification. Polling resumes
 automatically only when the stream is unavailable. Gallery tiles stream 256/512
 px WebP thumbnails through `srcset`, opening an image loads a 1024 px WebP
 preview, and the original file is fetched only when the full resolution or a
@@ -1129,12 +1510,15 @@ without a single round trip; replacing a file changes the token and URL. Every
 image response also carries an `ETag`, the server speaks HTTP/1.1 with
 keep-alive and disables Nagle delays so small responses do not stall on a
 reused connection. Thumbnail encoding runs outside the catalog lock behind a
-per-file gate, so concurrent tiles are encoded in parallel and a duplicate
+per-file gate and a shared four-encode limit, so concurrent tiles are encoded
+in bounded parallel work and a duplicate
 request waits for the in-flight encode
 instead of repeating it. Tiles are also encoded ahead of demand rather than on
 first sight: publishing a rendered image queues its gallery sizes on a small
 pool of daemon workers, and the service warms whatever the existing library is
-still missing once at startup. Generating a tile costs roughly 90 ms, almost
+still missing once at startup. Visible requests take priority over newly
+published images, which take priority over background library warming.
+Generating a tile costs roughly 90 ms, almost
 all of it decoding the 4096 px original, which a gallery page would otherwise
 pay for every visible image at once — measured on this catalog it moved the
 median tile from 622 ms to 29 ms. When a larger tile is already cached the
@@ -1146,8 +1530,25 @@ client's SYN retransmission for a full second.
 Completed output paths are inserted into the catalog
 directly before the image event is published; periodic directory scans still
 recover external filesystem changes without putting a full walk on every
-render's critical path. Memoized workspaces and image cards also keep worker
+render's critical path. Scans run outside the record lock and merge concurrent
+publications and deletions before replacing the snapshot. Sorted catalog
+views, revision-keyed metadata, and search documents are reused; a bulk action
+reconciles missing IDs once and removes cached thumbnails in one directory
+pass rather than once per image. On the roughly 700-image local catalog,
+requests separated by the reconciliation interval fell from 149-173 ms to
+43-71 ms.
+
+Memoized workspaces and image cards also keep worker
 status updates and unchanged catalog records from rerendering the gallery. The
+grid mounts only viewport rows plus a small overscan and any focused row;
+loaded image records remain available for range selection and viewer paging.
+Row geometry follows the measured responsive CSS grid, with scroll anchors and
+keyboard focus preserved when rows are retired.
+The production build emits gzip sidecars for hashed JavaScript and CSS assets;
+the service negotiates them with representation-specific ETags and `Vary:
+Accept-Encoding`. The original files remain available for clients that do not
+accept gzip. Generation-data responses also support conditional ETag requests.
+
 Gallery search runs against the complete server catalog — including unloaded
 pages — and matches prompts, negative prompts, filenames, folders, and model
 names, with separate Studio and Source filters. Metadata search documents are
@@ -1217,12 +1618,12 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
 | `model` | Existing model ID under `diffusion_models`, not a path |
-| `loras` | Array of at most 8 `{"name", "strength"}` objects; each name an existing model ID under `loras` and not a path, no duplicates, strength finite with magnitude at most 4; an empty array disables every inherited adapter |
+| `loras` | Ordered array of at most 16 `{"name", "strength", "triggers"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger; `optional` accepts an explicit subset. An empty array disables every inherited adapter. |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
-| `sampler` | `er_sde`, `euler`, or `euler_ancestral` |
+| `sampler` | `er_sde`, `euler`, `euler_ancestral`, or `heunpp2` |
 | `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
 | `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
 
@@ -1235,6 +1636,9 @@ continue to use `output-dir`. `output.subdir` is optional, relative, limited to
 1,024 characters, and cannot contain hidden components, `..`, or escape the
 configured job root. The two configured roots must be distinct and
 non-overlapping; neither may contain the other.
+
+Probe and benchmark scripts use `/data/krea2/probe-output`, outside both
+configured roots, so their evidence is never indexed as user output.
 
 Submitted prompts and state are stored in
 `state-dir/.krea2pipe-submitted-job-queue.sqlite3`. On restart, a job that was
@@ -1255,25 +1659,36 @@ It preserves a configured API port and changes an explicit finite
 `reconcile-interval = 0` to 300 seconds so the deployed
 source watcher remains persistent.
 
-Deployment stops the old service and checkpoints the submitted-job SQLite
-queue before replacing code. While the new service is undergoing its health
-check, `POST /v1/jobs` returns HTTP 503 so rollback cannot discard a newly
-accepted schema-2 request. A failed health check restores the queue together
-with the previous code and configuration before restarting the old service.
+Deployment validates an inactive release before stopping the old service.
+During release-to-release upgrades, the drain phase lets the worker finish and
+commit its active render without claiming new source, theme, or submitted
+work. During drain and new-process startup, every mutating API request returns
+HTTP 503 so rollback cannot discard a newly accepted job, recipe update, or
+other state change. The active-release symlink changes atomically; a failed
+health check selects the previous release and restores both queue checkpoints
+before restarting it. Installation sets ownership only on installed files and
+required directories; it does not recursively traverse the output library,
+thumbnail cache, legacy runtime, or release environments.
 
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /` | Serve the bundled local Krea2 Studio interface |
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
-| `GET /v1/status` | Active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
+| `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Effective generation parameters the service applies when a request omits them, plus an `options` block listing the aspect-ratio framings, installed diffusion checkpoints, and installed LoRAs this deployment can offer; HTTP 404 when no job config is loaded |
-| `PUT /v1/defaults` | Atomically replace the UI-managed generation settings in the active TOML, create a timestamped backup, and update the live defaults for subsequent renders |
-| `GET /v1/templates` | List named generation recipes stored under the state directory |
-| `POST /v1/templates` | Save a named recipe containing an optional prompt and a complete validated generation setup |
-| `PUT /v1/templates/{id}` | Replace a recipe while retaining its stable id and creation timestamp |
-| `DELETE /v1/templates/{id}` | Delete a named recipe |
-| `POST /v1/jobs` | Queue a prompt with optional `params` and `output.subdir`; return HTTP 202 with requested and effective settings |
+| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
+| `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
+| `GET /v1/recipes` | List prompt-free recipes plus the active `default_recipe_id` and immutable `original_recipe_id` under the state directory |
+| `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
+| `PUT /v1/recipes/{id}` | Replace a saved recipe while retaining its stable id and creation timestamp; Original is immutable |
+| `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
+| `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
+| `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
+| `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled evaluation; model runs compare two checkpoints and LoRA runs evaluate an ordered stack on one fixed checkpoint, an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
+| `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
+| `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
+| `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
+| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |
@@ -1281,6 +1696,10 @@ with the previous code and configuration before restarting the old service.
 | `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=job&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `job` or `source`, and `favorite=true` narrows to saved images |
 | `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
 | `POST /v1/images/describe` | Describe one raw PNG, JPEG, or WebP upload with resident Qwen3-VL-4B; returns an editable generation prompt and image dimensions |
+| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP Identity Edit input; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
+| `GET /v1/identity-references` | Return up to 24 most recently uploaded prepared references for Studio's inline subject/scene picker |
+| `GET /v1/identity-references/{id}` | Return one prepared local Identity Edit reference by opaque id |
+| `GET /v1/identity-references/{id}/thumbnail` | Return a cached 128 px WebP picker thumbnail for one prepared reference |
 | `POST /v1/images/delete` | Delete up to 500 catalog images by id; returns `deleted`, `missing`, and `failed` identifiers |
 | `POST /v1/images/archive` | Stream up to 500 catalog images back as one ZIP grouped by origin; HTTP 413 above 1 GiB |
 | `GET /v1/images/{id}?rev=REVISION` | Download the original image; catalog responses supply the current versioned URL |
@@ -1294,6 +1713,10 @@ with the previous code and configuration before restarting the old service.
 | `GET /v1/labels` | Every stored label plus per-verdict counts |
 | `POST /v1/labels` | Store a batch of `{"path":…,"verdict":…}` records and capture stable 1024px WebP training thumbnails; verdicts are `defect`, `clean`, or `skip` |
 
+The status instance ID changes on every service start. Studio watches it through
+the event stream and fallback status polling, then reloads itself after a
+deployment so an older tab cannot keep stale models, recipes, or API behavior.
+
 ```bash
 curl http://127.0.0.1:8787/health
 curl http://127.0.0.1:8787/v1/status
@@ -1301,6 +1724,18 @@ curl http://127.0.0.1:8787/v1/defaults
 curl -N http://127.0.0.1:8787/v1/events
 curl -H 'Content-Type: image/png' --data-binary @reference.png \
   http://127.0.0.1:8787/v1/images/describe
+IDENTITY_ID="$(
+  curl -sS -H 'Content-Type: image/jpeg' --data-binary @subject.jpg \
+    http://127.0.0.1:8787/v1/identity-references |
+  python -c 'import json,sys; print(json.load(sys.stdin)["reference"]["id"])'
+)"
+curl -X POST http://127.0.0.1:8787/v1/jobs \
+  -H 'Content-Type: application/json' \
+  --data "{
+    \"prompt\":\"Create a photo of this person at a night market\",
+    \"identity\":{\"subject\":\"$IDENTITY_ID\"},
+    \"params\":{\"width\":1408,\"height\":1408}
+  }"
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
@@ -1401,21 +1836,33 @@ from the file.
 Configuration schema 3 and all three profile header fields are mandatory;
 implicit schema-1 flat files are rejected.
 
-Krea2Pipe provides three profiles:
+Krea2Pipe composes versioned base profiles with five enhancement presets:
 
-| Profile | Pipeline |
+| Enhancement preset | Fixed pipeline |
 | --- | --- |
-| `seedvr2-blend@1` (default) | 2048-class base, SeedVR2 4096, blend 0.4 |
-| `identity-seedvr2-blend@1` | Identity Edit base, SeedVR2 4096, blend 0.4 |
-| `tiled-redraw-seedvr2-blend@1` | 2048-class base, 2x tiled redraw, SeedVR2 4096, blend 0.4 |
+| `base-only@1` | Base render only |
+| `seedvr2@1` | Base → SeedVR2 |
+| `seedvr2-blend@1` | Base → SeedVR2 → Blend |
+| `tiled-redraw@2` | 1.5 MP base → 2× tiled redraw → ColorMatch |
+| `tiled-redraw-seedvr2-blend@2` | 1.5 MP base → 2× tiled redraw → ColorMatch → SeedVR2 4096 → Blend 0.4 |
 
-Identity edit and tiled redraw are not currently composable, so there is no
-combined profile. The default profile avoids the slower tiled-redraw and
-ColorMatch stages:
+Three small service bundles select a base profile and a default enhancement
+preset:
+
+| Service profile | Enhancement |
+| --- | --- |
+| `fast@1` | `base-only@1` |
+| `balanced@1` | `seedvr2-blend@1` |
+| `maximum-detail@3` | `tiled-redraw-seedvr2-blend@2` |
+
+Historical revisions remain addressable for exact replay; new interactive jobs
+use the 1.5 MP source-workflow path in `maximum-detail@3`.
+Identity Edit is a separate overlay and cannot be combined with tiled redraw.
+The deployed default is:
 
 ```toml
 config-schema = 3
-pipeline-profile = "seedvr2-blend"
+pipeline-profile = "balanced"
 profile-revision = 1
 identity-edit = false
 ```
@@ -1425,14 +1872,14 @@ existing file. `--upgrade-profile` prints the packaged-setting diff, explicitly
 moves the pin to the newest revision, and retains `[pipeline-overrides]`;
 applying a named profile uses its latest revision and clears old overrides unless
 `--keep-pipeline-overrides` is supplied. Effective precedence is packaged
-profile (including the composed Identity Edit layer), then
+service bundle, then the optional Identity Edit layer, then
 `[pipeline-overrides]`, then operational settings. Inspect before generation
 with:
 
 ```bash
 krea2pipe --list-profiles
-krea2pipe --show-profile seedvr2-blend
-krea2pipe --show-profile identity-seedvr2-blend
+krea2pipe --show-profile balanced
+krea2pipe --show-profile maximum-detail
 krea2pipe --config krea2pipe.toml --show-effective-config
 ```
 
@@ -1462,10 +1909,13 @@ the result into SeedVR2. Set `blend-refiner-model = ""` to skip refinement or
 The saver supports PNG, JPG/JPEG, and WebP. Every final image and optional
 intermediate contains two forms of metadata:
 
-- An A1111-compatible `parameters` record with the prompt, negative prompt,
+- An A1111-compatible `parameters` record with the effective rendered prompt,
+  negative prompt,
   steps, sampler, CFG, seed, base size, and diffusion model.
 - A versioned `krea2pipe.generation` JSON manifest with all pixel-affecting
-  settings and profile provenance: model identifiers and LoRAs, resolved seeds, base dimensions,
+  settings and profile provenance: `prompt.user` retains the user-authored
+  prompt, `prompt.positive` records the effective trigger-prefixed prompt, each
+  LoRA records its owned trigger bucket, plus model identifiers, resolved seeds, base dimensions,
   sampler and scheduler, tiled redraw, ColorMatch, SeedVR2, blend, dtype, batch index,
   image stage, output dimensions, and software versions.
 
@@ -1515,10 +1965,12 @@ Color-transfer failures and output errors are also fatal rather than producing
 a success-shaped fallback.
 
 Console logging defaults to `INFO` and is available through `journalctl` under
-systemd. Set `log-level = "DEBUG"` for diagnostics or configure
+systemd. The first service stop signal finishes the active render, persists
+its completion, and exits without claiming another item; a second signal
+forces interruption. Set `log-level = "DEBUG"` for diagnostics or configure
 `log-file = "/data/krea2/logs/krea2pipe.log"` for an additional rotating log
-(10 MiB per file, five backups). A clean interruption exits with status 130
-without marking the active prompt complete.
+(10 MiB per file, five backups). A forced or non-service interruption exits
+with status 130 without marking the active prompt complete.
 
 ---
 
@@ -1547,7 +1999,6 @@ src/krea2pipe/
   image_ops.py     tensor/PIL conversion, resizing, and tiled scaling
   upscale.py       spandrel model upscaling with tiled inference
   tiled_redraw.py  whole-image upscale and ordered diffusion redraw
-  conv3d_compat.py cuDNN Conv3d fast path (see "Where the time went")
   seedvr2/         embedded official SeedVR2 implementation (Apache-2.0)
     vae/tiling.py  spatial tiled VAE encode/decode
 tests/               pytest suite (CPU + opt-in GPU)

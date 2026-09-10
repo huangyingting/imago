@@ -1,0 +1,146 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const styles = readFileSync(resolve("frontend/src/styles.css"), "utf8");
+const foundationMarker =
+  "/* -------------------------------------------------------------- foundation */";
+
+describe("shared theme styles", () => {
+  it("keeps literal colors in the shared token palette", () => {
+    const foundationIndex = styles.indexOf(foundationMarker);
+    expect(foundationIndex).toBeGreaterThan(0);
+    const componentStyles = styles.slice(foundationIndex);
+
+    expect(componentStyles).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(componentStyles).not.toMatch(/\brgba?\(/i);
+  });
+
+  it("animates overlay content without fading stable full-screen roots", () => {
+    expect(styles).toMatch(
+      /\.modal\s*\{[^}]*animation:\s*dialog-in\s+0\.22s/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__stage\s*\{[^}]*animation:\s*browser-media-in/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__drawer\s*\{[^}]*animation:\s*browser-panel-in/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer\s*>\s*section\s*\{[^}]*animation:\s*browser-media-in/s,
+    );
+    expect(styles).toMatch(
+      /\.labelling-preview\s*\{[^}]*animation:\s*dialog-in/s,
+    );
+    expect(
+      styles.match(/\.lightbox\s*\{([^}]+)\}/)?.[1],
+    ).not.toContain("animation:");
+    expect(
+      styles.match(/\.comparison-image-viewer\s*\{([^}]+)\}/)?.[1],
+    ).not.toContain("animation:");
+    expect(styles).not.toMatch(
+      /@keyframes browser-(?:media|panel)-(?:in|up)\s*\{\s*from\s*\{[^}]*opacity/s,
+    );
+    expect(styles).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*animation-duration:\s*0\.001ms\s*!important/,
+    );
+  });
+
+  it("centers every comparison viewer information component", () => {
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__content\s*\{[^}]*justify-items:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__content header\s*\{[^}]*justify-items:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__mode-switch\s*\{[^}]*justify-self:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__meta\s*\{[^}]*justify-content:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__prompt\s*\{[^}]*text-align:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__content footer\s*\{[^}]*justify-content:\s*center/s,
+    );
+    expect(styles).not.toMatch(
+      /@container comparison-viewer-info \(max-height: 190px\) and \(min-width: 720px\)/,
+    );
+  });
+
+  it("keeps notifications in the lower-left away from right-side panels", () => {
+    expect(styles).toMatch(
+      /\.notification-stack\s*\{[^}]*position:\s*fixed;[^}]*left:[^;]+;[^}]*bottom:[^;]+;[^}]*width:\s*min\(370px,\s*calc\(100vw - 24px\)\)/s,
+    );
+    expect(
+      styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1],
+    ).not.toMatch(/\bright:/);
+    expect(styles).toMatch(
+      /\.notification\s*\{[^}]*border-radius:\s*999px;[^}]*animation:\s*notification-pop/s,
+    );
+    expect(styles).toMatch(
+      /\.notification__message\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/s,
+    );
+    expect(styles).toMatch(
+      /@keyframes notification-pop\s*\{\s*0%\s*\{[^}]*translate3d\(0,\s*16px,\s*0\)[^}]*scale\(0\.78\)[\s\S]*?52%\s*\{[^}]*translate3d\(0,\s*-5px,\s*0\)[^}]*scale\(1\.04\)/,
+    );
+    expect(styles).toMatch(
+      /@keyframes notification-collapse\s*\{[\s\S]*?--notification-dot-size/,
+    );
+    expect(styles).not.toContain(".toast-region");
+  });
+
+  it("uses one width for every desktop right-side panel", () => {
+    expect(styles).toMatch(
+      /:root\s*\{[^}]*--side-panel-width:\s*clamp\(340px,\s*25vw,\s*400px\)/s,
+    );
+    expect(styles).toMatch(
+      /\.drawer\s*\{[^}]*width:\s*min\(var\(--side-panel-width\),\s*100vw\)/s,
+    );
+    expect(styles).toMatch(
+      /\.composer\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison__workspace\[data-sidebar-open\]\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--side-panel-width\)/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-sidebar\s*\{[^}]*grid-column:\s*2;[^}]*border-left:\s*1px solid var\(--line\)/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\s*\{[^}]*grid-template-columns:[^}]*var\(--side-panel-width\)/s,
+    );
+  });
+
+  it("keeps comparison history rows readable inside a scrolling list", () => {
+    expect(styles).toMatch(
+      /\.comparison-history__list\s*\{[^}]*display:\s*grid;[^}]*grid-auto-rows:\s*max-content;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*scrollbar-gutter:\s*stable/s,
+    );
+  });
+
+  it("gives each Gallery detail section its own scroll area", () => {
+    expect(styles).toMatch(
+      /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow:\s*hidden/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__section\.is-open\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\);[^}]*flex:\s*1 1 0/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__section-content\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/s,
+    );
+    expect(styles).toMatch(
+      /\.image-information__facts\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s,
+    );
+    expect(styles).toMatch(
+      /\.prompt-panel__bar\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto/s,
+    );
+    expect(styles).not.toContain(".image-detail__stage-info");
+    expect(styles).toMatch(
+      /@media \(max-width: 820px\) and \(orientation: portrait\),[\s\S]*\.image-detail__scroll\s*\{[^}]*display:\s*none/s,
+    );
+  });
+});

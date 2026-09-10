@@ -56,6 +56,43 @@ def resolve_dimensions(
     return width, height
 
 
+def expected_output_dimensions(
+    width: int,
+    height: int,
+    *,
+    tiled_redraw_enabled: bool,
+    tiled_redraw_upscale_by: float,
+    seedvr2_enabled: bool,
+    seedvr2_resolution: int,
+    seedvr2_max_resolution: int,
+) -> tuple[int, int]:
+    """Resolve the final pixel dimensions of the configured image pipeline."""
+    if width <= 0 or height <= 0:
+        raise ValueError("base dimensions must be positive")
+    if tiled_redraw_enabled:
+        if tiled_redraw_upscale_by <= 0:
+            raise ValueError("tiled redraw scale must be positive")
+        width = round(width * tiled_redraw_upscale_by / 8) * 8
+        height = round(height * tiled_redraw_upscale_by / 8) * 8
+    if not seedvr2_enabled:
+        return width, height
+    if seedvr2_resolution <= 0 or seedvr2_max_resolution <= 0:
+        raise ValueError("SeedVR2 dimensions must be positive")
+
+    scale = seedvr2_resolution / min(width, height)
+    if max(width, height) * scale > seedvr2_max_resolution:
+        scale = seedvr2_max_resolution / max(width, height)
+        width = round(width * scale)
+        height = round(height * scale)
+    elif width <= height:
+        height = int(seedvr2_resolution * height / width)
+        width = seedvr2_resolution
+    else:
+        width = int(seedvr2_resolution * width / height)
+        height = seedvr2_resolution
+    return width - width % 16, height - height % 16
+
+
 def preset_dimensions(
     aspect_ratio: str,
     long_side: int = PRESET_LONG_SIDE,

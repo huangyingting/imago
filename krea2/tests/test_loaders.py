@@ -34,9 +34,387 @@ def test_model_root_expands_home(monkeypatch):
     )
 
 
+def test_queued_lora_path_alias_resolves_to_its_current_location():
+    old = "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
+    assert loaders.resolve_model("loras", old, "/srv/models") == (
+        "/srv/models/loras/image-controls/"
+        "loraholic-nsfw-helper-slider__v1.0.0.safetensors"
+    )
+
+
 def test_model_root_must_be_absolute():
     with pytest.raises(ValueError, match="must be an absolute path"):
         loaders.resolve_model("vae", "image.safetensors", "relative/models")
+
+
+def test_available_models_recursively_returns_relative_posix_ids(tmp_path):
+    directory = tmp_path / "loras"
+    nested = directory / "girlslike"
+    hidden = directory / ".hidden"
+    nested.mkdir(parents=True)
+    hidden.mkdir()
+    (directory / "top.safetensors").write_bytes(b"")
+    (nested / "character.safetensors").write_bytes(b"")
+    (nested / "notes.txt").write_bytes(b"")
+    (hidden / "secret.safetensors").write_bytes(b"")
+
+    assert loaders.available_models("loras", str(tmp_path)) == [
+        "top.safetensors"
+    ]
+    assert loaders.available_models(
+        "loras",
+        str(tmp_path),
+        recursive=True,
+    ) == [
+        "girlslike/character.safetensors",
+        "top.safetensors",
+    ]
+
+
+def test_available_lora_collections_loads_semantic_items(tmp_path):
+    collection = tmp_path / "loras" / "characters"
+    collection.mkdir(parents=True)
+    filename = "girlslike-iu__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "girlslike",
+                "label": "Characters",
+                "category": "Characters",
+                "kind": "character",
+                "selection": "single",
+                "description": "Named character adapters.",
+                "items": [
+                    {
+                        "id": "iu",
+                        "label": "IU",
+                        "native_label": "아이유",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "IU character adapter.",
+                        "category": "Named characters",
+                        "default_strength": 1,
+                        "min_strength": -4,
+                        "max_strength": 6,
+                        "step": 0.05,
+                        "compatibility": {"base_models": ["krea2"]},
+                    }
+                ],
+            }
+        )
+    )
+    (collection / loaders.LORA_COLLECTION_METADATA).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "girlslike",
+                "guidance": "Use the character name in the prompt.",
+                "translations": {
+                    "zh-CN": {
+                        "label": "角色",
+                        "category": "角色",
+                        "description": "具名角色适配器。",
+                        "guidance": "系统会自动加入角色触发词。",
+                    }
+                },
+                "items": [
+                    {
+                        "id": "iu",
+                        "trigger_policy": "required_one",
+                        "trigger_words": ["Leejieun"],
+                        "translations": {
+                            "zh-CN": {
+                                "label": "李知恩",
+                                "description": "GirlsLike 角色适配器：李知恩。",
+                                "category": "GirlsLike 角色",
+                            }
+                        },
+                        "source": {
+                            "url": "https://example.test/model",
+                            "sha256": "a" * 64,
+                            "original_filename": "girlslike_iu.safetensors",
+                        },
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == [
+        {
+            "schema": 1,
+            "id": "girlslike",
+            "label": "Characters",
+            "category": "Characters",
+            "kind": "character",
+            "selection": "single",
+            "description": "Named character adapters.",
+            "translations": {
+                "zh-CN": {
+                    "label": "角色",
+                    "category": "角色",
+                    "description": "具名角色适配器。",
+                    "guidance": "系统会自动加入角色触发词。",
+                }
+            },
+            "items": [
+                {
+                    "id": "iu",
+                    "label": "IU",
+                    "native_label": "아이유",
+                    "path": (
+                        "characters/girlslike-iu__v1.0.0.safetensors"
+                    ),
+                    "version": "1.0.0",
+                    "description": "IU character adapter.",
+                    "category": "Named characters",
+                    "default_strength": 1.0,
+                    "min_strength": -4.0,
+                    "max_strength": 6.0,
+                    "recommended_min_strength": -4.0,
+                    "recommended_max_strength": 6.0,
+                    "step": 0.05,
+                    "default_visible": True,
+                    "trigger_policy": "required_one",
+                    "trigger_words": ["Leejieun"],
+                    "guidance": "Use the character name in the prompt.",
+                    "translations": {
+                        "zh-CN": {
+                            "label": "李知恩",
+                            "description": "GirlsLike 角色适配器：李知恩。",
+                            "category": "GirlsLike 角色",
+                        }
+                    },
+                    "source": {
+                        "url": "https://example.test/model",
+                        "sha256": "a" * 64,
+                        "original_filename": "girlslike_iu.safetensors",
+                    },
+                    "sensitive": False,
+                    "compatibility": {"base_models": ["krea2"]},
+                }
+            ],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        (
+            {"default_visible": "yes"},
+            "default_visible must be a boolean",
+        ),
+        (
+            {
+                "recommended_min_strength": -5,
+                "recommended_max_strength": 2,
+            },
+            "invalid recommended strength range",
+        ),
+    ],
+)
+def test_available_lora_collections_rejects_invalid_control_presentation(
+    tmp_path,
+    caplog,
+    updates,
+    message,
+):
+    collection = tmp_path / "loras" / "controls"
+    collection.mkdir(parents=True)
+    filename = "publisher-control__v1.0.0.safetensors"
+    (collection / filename).touch()
+    item = {
+        "id": "control",
+        "label": "Control",
+        "path": filename,
+        "version": "1.0.0",
+        "description": "A control.",
+        "default_strength": 0,
+        "min_strength": -4,
+        "max_strength": 4,
+        "low_label": "Less",
+        "high_label": "More",
+        **updates,
+    }
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "controls",
+                "label": "Controls",
+                "kind": "control",
+                "selection": "sliders",
+                "description": "Controls.",
+                "items": [item],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert message in caplog.text
+
+
+def test_available_lora_collections_rejects_incomplete_metadata(
+    tmp_path,
+    caplog,
+):
+    collection = tmp_path / "loras" / "styles"
+    collection.mkdir(parents=True)
+    filename = "publisher-style__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "styles",
+                "label": "Styles",
+                "kind": "style",
+                "selection": "multiple",
+                "description": "Styles.",
+                "items": [
+                    {
+                        "id": "style",
+                        "label": "Style",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Style.",
+                        "default_strength": 1,
+                    }
+                ],
+            }
+        )
+    )
+    (collection / loaders.LORA_COLLECTION_METADATA).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "styles",
+                "items": [],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert "metadata is missing manifest items" in caplog.text
+
+
+def test_available_lora_collections_rejects_trigger_policy_without_words(
+    tmp_path,
+    caplog,
+):
+    collection = tmp_path / "loras" / "styles"
+    collection.mkdir(parents=True)
+    filename = "publisher-style__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "styles",
+                "label": "Styles",
+                "kind": "style",
+                "selection": "multiple",
+                "description": "Styles.",
+                "items": [
+                    {
+                        "id": "style",
+                        "label": "Style",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Style.",
+                        "default_strength": 1,
+                    }
+                ],
+            }
+        )
+    )
+    (collection / loaders.LORA_COLLECTION_METADATA).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "collection": "styles",
+                "items": [
+                    {
+                        "id": "style",
+                        "trigger_policy": "required_one",
+                        "trigger_words": [],
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert "trigger_policy requires trigger_words" in caplog.text
+
+
+def test_available_lora_collections_rejects_invalid_slider_manifest(
+    tmp_path,
+    caplog,
+):
+    collection = tmp_path / "loras" / "controls"
+    collection.mkdir(parents=True)
+    filename = "loraholic-detail__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "controls",
+                "label": "Controls",
+                "kind": "control",
+                "selection": "sliders",
+                "description": "Character controls.",
+                "items": [
+                    {
+                        "id": "detail",
+                        "label": "Detail",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Detail control.",
+                        "default_strength": 0,
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
+    assert "control sliders require low_label and high_label" in caplog.text
+
+
+def test_available_lora_collections_ignores_nested_manifests(tmp_path):
+    collection = tmp_path / "loras" / "characters" / "vendor"
+    collection.mkdir(parents=True)
+    filename = "vendor-character__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / loaders.LORA_COLLECTION_MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "nested",
+                "label": "Nested",
+                "kind": "character",
+                "selection": "single",
+                "description": "Nested collection.",
+                "items": [
+                    {
+                        "id": "character",
+                        "label": "Character",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Nested character.",
+                        "default_strength": 1,
+                    }
+                ],
+            }
+        )
+    )
+
+    assert loaders.available_lora_collections(str(tmp_path)) == []
 
 
 def test_load_state_dict_strips_matching_prefix(tmp_path, monkeypatch):
@@ -78,9 +456,15 @@ def test_load_state_dict_preserves_unprefixed_checkpoint(tmp_path, monkeypatch):
     assert state == {"first.weight": expected}
 
 
-def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
+def test_weight_only_fp8_auto_converts_when_native_is_unavailable(monkeypatch):
     import krea2pipe.marlin as marlin
+    import krea2pipe.native_fp8 as native_fp8
 
+    monkeypatch.setattr(
+        native_fp8,
+        "device_supports_native_fp8",
+        lambda _device, _dtype=None: False,
+    )
     monkeypatch.setattr(
         marlin,
         "device_supports_marlin",
@@ -99,7 +483,7 @@ def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
         torch.bfloat16,
         16 * 1024**3,
         available_bytes=20 * 1024**3,
-    ) == "marlin"
+    ) == "convert"
 
     monkeypatch.setattr(
         marlin,
@@ -117,6 +501,62 @@ def test_weight_only_fp8_auto_selects_fastest_backend_that_fits(monkeypatch):
         loaders._resolve_weight_only_fp8_backend(
             "marlin", "cuda", torch.bfloat16, 16 * 1024**3
         )
+
+
+def test_weight_only_fp8_auto_prefers_native(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+
+    monkeypatch.setattr(
+        native_fp8,
+        "device_supports_native_fp8",
+        lambda _device, _dtype=None: True,
+    )
+
+    assert loaders._resolve_weight_only_fp8_backend(
+        "auto",
+        "cuda",
+        torch.bfloat16,
+        16 * 1024**3,
+        available_bytes=40 * 1024**3,
+    ) == "native"
+    assert loaders._resolve_weight_only_fp8_backend(
+        "native",
+        "cuda",
+        torch.bfloat16,
+        16 * 1024**3,
+    ) == "native"
+
+
+def test_native_fp8_requires_supported_device(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+
+    monkeypatch.setattr(
+        native_fp8,
+        "device_supports_native_fp8",
+        lambda _device, _dtype=None: False,
+    )
+
+    with pytest.raises(RuntimeError, match="native FP8 is not supported"):
+        loaders._resolve_weight_only_fp8_backend(
+            "native",
+            "cuda",
+            torch.bfloat16,
+            16 * 1024**3,
+        )
+
+
+def test_native_fp8_ada_requires_bfloat16(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_capability",
+        lambda _device: (8, 9),
+    )
+
+    assert native_fp8.device_supports_native_fp8("cuda", torch.bfloat16)
+    assert not native_fp8.device_supports_native_fp8("cuda", torch.float16)
 
 
 def test_marlin_support_requires_loadable_binary_kernels(monkeypatch):
@@ -555,3 +995,118 @@ def test_unaligned_fp8_linear_merges_lora_before_fallback():
     assert conversion.skipped_unaligned == ("0",)
     assert torch.equal(model[0].weight, expected)
     assert not hasattr(model[0], "_quant_lora_adapters")
+
+
+def test_native_fp8_linear_applies_scales_bias_and_adapter(monkeypatch):
+    from krea2pipe.native_fp8 import NativeFP8Linear
+    from krea2pipe.quantization import LowRankAdapter
+
+    weight = torch.randn(16, 16).to(torch.float8_e4m3fn)
+    scale = torch.linspace(0.02, 0.04, 16).reshape(1, -1)
+    bias = torch.randn(16, dtype=torch.bfloat16)
+    adapter = LowRankAdapter(
+        torch.randn(2, 16),
+        torch.randn(16, 2),
+        0.25,
+        torch.bfloat16,
+        torch.device("cpu"),
+    )
+    layer = NativeFP8Linear(
+        weight,
+        scale,
+        torch.bfloat16,
+        bias,
+        torch.nn.ModuleList([adapter]),
+    )
+    inputs = torch.randn(2, 3, 16, dtype=torch.bfloat16)
+
+    def fake_scaled_mm(a, b, scale_a, scale_b, **kwargs):
+        output = (
+            (a.float() * scale_a)
+            @ (b.float() * scale_b)
+        ).to(kwargs["out_dtype"])
+        if kwargs["bias"] is not None:
+            output += kwargs["bias"]
+        return output
+
+    monkeypatch.setattr(torch, "_scaled_mm", fake_scaled_mm)
+    output = layer(inputs)
+    expected = (
+        torch.nn.functional.linear(
+            inputs.float(),
+            weight.float() * scale.reshape(-1, 1),
+            bias.float(),
+        ).to(torch.bfloat16)
+        + adapter(inputs)
+    )
+
+    assert output.shape == (2, 3, 16)
+    assert torch.allclose(output.float(), expected.float(), atol=0.2, rtol=0.03)
+
+
+def test_native_fp8_scalar_scale_expands_for_rowwise_kernel():
+    from krea2pipe.native_fp8 import _linear_weight_scale
+
+    scale = _linear_weight_scale(
+        torch.tensor(0.125),
+        16,
+        torch.float32,
+        torch.device("cpu"),
+    )
+
+    assert scale is not None
+    assert scale.shape == (1, 16)
+    assert scale.is_contiguous()
+    assert torch.equal(scale, torch.full((1, 16), 0.125))
+
+
+def test_native_fp8_conversion_falls_back_for_block_scales():
+    from krea2pipe.native_fp8 import convert_native_fp8_linears
+
+    linear = torch.nn.Linear(32, 16, bias=False)
+    linear.weight = torch.nn.Parameter(
+        linear.weight.detach().to(torch.float8_e4m3fn),
+        requires_grad=False,
+    )
+    model = torch.nn.Sequential(linear)
+    scale = torch.full((2, 2), 0.25)
+
+    conversion = convert_native_fp8_linears(
+        model,
+        torch.bfloat16,
+        {"0.weight": scale},
+    )
+
+    assert conversion.converted == 0
+    assert conversion.skipped == ("0",)
+    assert model[0].weight.dtype == torch.bfloat16
+
+
+def test_native_fp8_finalization_preserves_packed_buffer_dtypes(monkeypatch):
+    import krea2pipe.native_fp8 as native_fp8
+    from krea2pipe.native_fp8 import NativeFP8Conversion, NativeFP8Linear
+
+    model = torch.nn.Module()
+    model.layer = NativeFP8Linear(
+        torch.ones(16, 16, dtype=torch.float8_e4m3fn),
+        torch.ones(1, 16, dtype=torch.float32),
+        torch.bfloat16,
+        None,
+    )
+    model._fp8_load_plan = loaders.FP8LoadPlan(
+        "native",
+        torch.bfloat16,
+        {},
+        True,
+    )
+    monkeypatch.setattr(
+        native_fp8,
+        "convert_native_fp8_linears",
+        lambda *_args: NativeFP8Conversion(1, ()),
+    )
+
+    loaders.finalize_dit_quantization(model)
+
+    assert model.layer.weight.dtype == torch.float8_e4m3fn
+    assert model.layer.weight_scale.dtype == torch.float32
+    assert model._uses_native_fp8

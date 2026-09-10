@@ -5,7 +5,9 @@
       - model_manifest_version | int == 1
       - comfyui_model_assets is sequence
       - comfyui_lora_assets is sequence
+      - comfyui_lora_catalog_files is sequence
       - (comfyui_model_assets + comfyui_lora_assets) | length > 0
+      - comfyui_lora_catalog_files | length > 0
     fail_msg: >-
       worker-provisioning/models.yml must contain a supported, non-empty model
       manifest.
@@ -27,6 +29,27 @@
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name | default('unnamed') }}"
+
+- name: Validate LoRA catalog file entries
+  ansible.builtin.assert:
+    that:
+      - lora_catalog_file.name | length > 0
+      - >-
+        lora_catalog_file.source
+        is match('^lora-catalog/[A-Za-z0-9._/-]+$')
+      - >-
+        lora_catalog_file.destination
+        is match('^loras/[A-Za-z0-9._/-]+$')
+      - "'..' not in lora_catalog_file.source.split('/')"
+      - "'..' not in lora_catalog_file.destination.split('/')"
+    fail_msg: >-
+      Invalid LoRA catalog file entry:
+      {{ lora_catalog_file.name | default('unnamed') }}
+    quiet: true
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name | default('unnamed') }}"
 
 - name: Require a controller-side Civitai token file
   ansible.builtin.assert:
@@ -86,4 +109,35 @@
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name }}"
+
+- name: Create LoRA catalog directories
+  ansible.builtin.file:
+    path: >-
+      {{ comfyui_path }}/models/{{ lora_catalog_file.destination | dirname }}
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0755'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    != '.krea2-evaluation.json'
+
+- name: Install verified LoRA catalog files
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../{{ lora_catalog_file.source }}"
+    dest: "{{ comfyui_path }}/models/{{ lora_catalog_file.destination }}"
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0644'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    != '.krea2-evaluation.json'
 ...

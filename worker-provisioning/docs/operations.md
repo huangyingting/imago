@@ -33,7 +33,7 @@ Confirm before deployment:
 ### Storage sizing
 
 The default four 128 GiB disks provide about 512 GiB raw RAID 0 capacity. The
-current pinned model manifest is about 85.8 GiB before applications, virtual
+current pinned model manifest is about 88.1 GiB before applications, virtual
 environments, caches, partial downloads, and generated output.
 
 Four 16 GiB smoke-test disks cannot hold the production model bundle. Pair that
@@ -95,7 +95,7 @@ Before use, review every fixed value, especially:
 - target subscription and region;
 - H100 Spot capacity/quota;
 - `C:\path\to\worker-key.pub` and `.pem` ownership;
-- Internet-wide SSH (`0.0.0.0/0`); and
+- the required trusted SSH source CIDR; and
 - cost/security exception tags.
 
 Narrow SSH to a trusted CIDR whenever practical. Treat the profile as a named

@@ -3,7 +3,6 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
-  Download,
   FileJson2,
   Heart,
   ImageIcon,
@@ -26,6 +25,12 @@ import { createPortal } from "react-dom";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
+import {
+  type MessageKey,
+  type Translate,
+  translate,
+  useI18n,
+} from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
   generationRemixFromMetadata,
@@ -46,13 +51,16 @@ import type {
   GenerationData,
   ImageRecord,
 } from "../types/api";
+import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
 
 interface ImageDetailDrawerProps {
   image: ImageRecord;
   onClose: () => void;
+  onRestoreFocus?: () => void;
   onDeleted: (image: ImageRecord) => void;
   onToggleFavorite?: (image: ImageRecord) => void;
+  favoritePending?: boolean;
   onRemix?: (remix: GenerationRemix) => void;
   onNotify: (input: NotificationInput) => void;
   onPrevious?: (() => void) | null;
@@ -72,15 +80,15 @@ function stringValue(value: unknown): string | null {
   return null;
 }
 
-function displayValue(value: unknown): string {
+function displayValue(value: unknown, locale: string, t: Translate): string {
   if (value === null || value === undefined || value === "") {
     return "—";
   }
   if (typeof value === "boolean") {
-    return value ? "On" : "Off";
+    return value ? t("On") : t("Off");
   }
   if (typeof value === "number") {
-    return value.toLocaleString("en-US");
+    return value.toLocaleString(locale);
   }
   if (typeof value === "string") {
     return value;
@@ -89,8 +97,9 @@ function displayValue(value: unknown): string {
 }
 
 type PromptTab = "recorded" | "described";
+type DetailSection = "information" | "prompt" | "raw";
 
-const PROMPT_TABS: Array<{ id: PromptTab; label: string }> = [
+const PROMPT_TABS: Array<{ id: PromptTab; label: MessageKey }> = [
   { id: "recorded", label: "Recorded" },
   { id: "described", label: "Described" },
 ];
@@ -100,14 +109,18 @@ interface MetadataSummary {
   negativePrompt: string | null;
   negativeApplied: boolean;
   negativeDetail: string;
-  rows: Array<{ label: string; value: string }>;
+  renderedSize: string | null;
+  rows: Array<{ label: string; value: string; wide?: boolean }>;
 }
 
 function numberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function describeNegativeUse(base: Record<string, unknown> | null): {
+export function describeNegativeUse(
+  base: Record<string, unknown> | null,
+  t: Translate = (key, params) => translate("en-US", key, params),
+): {
   applied: boolean;
   detail: string;
 } {
@@ -121,24 +134,33 @@ export function describeNegativeUse(base: Record<string, unknown> | null): {
   if (guidance?.enabled === true && strength > 0 && steps > 0) {
     return {
       applied: true,
-      detail: `Negative guidance ${strength} for the first ${steps} ${
-        steps === 1 ? "step" : "steps"
-      }`,
+      detail: t(
+        steps === 1
+          ? "Negative guidance {strength} for the first {steps} step"
+          : "Negative guidance {strength} for the first {steps} steps",
+        { strength, steps },
+      ),
     };
   }
   if (cfg !== null && cfg > 1) {
-    return { applied: true, detail: `Classifier-free guidance at CFG ${cfg}` };
+    return {
+      applied: true,
+      detail: t("Classifier-free guidance at CFG {cfg}", { cfg }),
+    };
   }
   return {
     applied: false,
-    detail:
+    detail: t(
       "Stored with the image but not applied: CFG is 1 and negative guidance is off.",
+    ),
   };
 }
 
 function summarizeMetadata(
   data: GenerationData | null,
   image: ImageRecord,
+  locale: string,
+  t: Translate,
 ): MetadataSummary {
   const prompt = data && isRecord(data.prompt) ? data.prompt : null;
   const base = data && isRecord(data.base) ? data.base : null;
@@ -147,32 +169,34 @@ function summarizeMetadata(
   const seed = base?.seed;
   const width = imageData?.width ?? base?.width ?? image.width;
   const height = imageData?.height ?? base?.height ?? image.height;
-  const negative = describeNegativeUse(base);
+  const negative = describeNegativeUse(base, t);
 
   return {
     positivePrompt: stringValue(prompt?.positive),
     negativePrompt: stringValue(prompt?.negative),
     negativeApplied: negative.applied,
     negativeDetail: negative.detail,
+    renderedSize:
+      width !== image.width || height !== image.height
+        ? `${width} × ${height}`
+        : null,
     rows: [
-      // The header already carries the file's own dimensions, so only surface
-      // the recorded render size when the two disagree (upscales, crops).
-      ...(width !== image.width || height !== image.height
-        ? [{ label: "Rendered at", value: `${width} × ${height}` }]
-        : []),
       {
-        label: "Seed",
+        label: t("Seed"),
         value:
           typeof seed === "number" || typeof seed === "string"
             ? formatSeed(seed)
             : "—",
       },
-      { label: "Steps", value: displayValue(base?.steps) },
-      { label: "CFG", value: displayValue(base?.cfg) },
-      { label: "Sampler", value: displayValue(base?.sampler) },
-      { label: "Scheduler", value: displayValue(base?.scheduler) },
-      { label: "Model", value: displayValue(models?.diffusion) },
-      { label: "Stage", value: displayValue(imageData?.stage) },
+      { label: t("Steps"), value: displayValue(base?.steps, locale, t) },
+      { label: t("CFG"), value: displayValue(base?.cfg, locale, t) },
+      { label: t("Sampler"), value: displayValue(base?.sampler, locale, t) },
+      { label: t("Scheduler"), value: displayValue(base?.scheduler, locale, t) },
+      {
+        label: t("Model"),
+        value: displayValue(models?.diffusion, locale, t),
+        wide: true,
+      },
     ],
   };
 }
@@ -180,8 +204,10 @@ function summarizeMetadata(
 export function ImageDetailDrawer({
   image,
   onClose,
+  onRestoreFocus,
   onDeleted,
   onToggleFavorite,
+  favoritePending = false,
   onRemix,
   onNotify,
   onPrevious = null,
@@ -189,6 +215,7 @@ export function ImageDetailDrawer({
   position,
   total,
 }: ImageDetailDrawerProps) {
+  const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataMissing, setMetadataMissing] = useState(false);
@@ -203,22 +230,27 @@ export function ImageDetailDrawer({
   const [description, setDescription] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [promptTab, setPromptTab] = useState<PromptTab>("recorded");
+  const [openSection, setOpenSection] =
+    useState<DetailSection | null>("information");
   const closeRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
-  const drawerRef = useRef<HTMLElement>(null);
+  const descriptionControllerRef = useRef<AbortController | null>(null);
+  const descriptionRequestRef = useRef(0);
   const deletingRef = useRef(false);
-  const handlersRef = useRef({ onClose, onPrevious, onNext });
-  handlersRef.current = { onClose, onPrevious, onNext };
+  const confirmingDeleteRef = useRef(false);
+  const handlersRef = useRef({ onClose, onPrevious, onNext, onRestoreFocus });
+  handlersRef.current = { onClose, onPrevious, onNext, onRestoreFocus };
+  confirmingDeleteRef.current = confirmingDelete;
   // Touch users get the same paging the arrow keys give the desktop.
   const swipe = useSwipe({
     onSwipeLeft: onNext,
     onSwipeRight: onPrevious,
-    disabled: deleting,
+    disabled: deleting || confirmingDelete,
   });
   const summary = useMemo(
-    () => summarizeMetadata(metadata, image),
-    [image, metadata],
+    () => summarizeMetadata(metadata, image, locale, t),
+    [image, locale, metadata, t],
   );
   const remix = useMemo(
     () =>
@@ -237,39 +269,81 @@ export function ImageDetailDrawer({
   const hasDescription =
     describing || description !== null || descriptionError !== null;
   const activePromptTab: PromptTab = hasDescription ? promptTab : "recorded";
+  const promptCopyValue =
+    activePromptTab === "described"
+      ? !describing && !descriptionError && description?.trim()
+        ? description
+        : null
+      : !metadataLoading
+        ? summary.positivePrompt
+        : null;
 
   useEffect(() => {
+    descriptionRequestRef.current += 1;
+    descriptionControllerRef.current?.abort();
+    descriptionControllerRef.current = null;
+    setDescribing(false);
     setConfirmingDelete(false);
     setDeleteError(null);
     setDescription(null);
     setDescriptionError(null);
     setPromptTab("recorded");
-    drawerRef.current?.scrollTo({ top: 0 });
+    setOpenSection("information");
+    return () => {
+      descriptionRequestRef.current += 1;
+      descriptionControllerRef.current?.abort();
+      descriptionControllerRef.current = null;
+    };
   }, [imageRevision]);
 
   const copyText = (value: string, label: string) => {
     void navigator.clipboard
       ?.writeText(value)
-      .then(() => onNotify({ tone: "success", title: `${label} copied` }))
+      .then(() =>
+        onNotify({
+          tone: "success",
+          title: t("{label} copied", { label }),
+        }),
+      )
       .catch(() =>
-        onNotify({ tone: "error", title: `Could not copy the ${label.toLowerCase()}` }),
+        onNotify({
+          tone: "error",
+          title: t("Could not copy {label}", { label }),
+        }),
       );
   };
 
   const handleDescribe = async () => {
+    descriptionControllerRef.current?.abort();
+    const controller = new AbortController();
+    const request = descriptionRequestRef.current + 1;
+    descriptionRequestRef.current = request;
+    descriptionControllerRef.current = controller;
     setDescribing(true);
     setDescriptionError(null);
-    // The prompt panel sits at the top of the side column; scroll it into view
-    // so the result is never hidden below the fold.
+    // Keep progress and the result visible when Describe is launched elsewhere.
     setPromptTab("described");
-    drawerRef.current?.scrollTo({ top: 0 });
+    setOpenSection("prompt");
     try {
-      const response = await api.describeCatalogImage(image.id);
+      const response = await api.describeCatalogImage(
+        image.id,
+        controller.signal,
+      );
+      if (descriptionRequestRef.current !== request) return;
       setDescription(response.description);
     } catch (error) {
-      setDescriptionError(errorMessage(error));
+      if (
+        descriptionRequestRef.current !== request
+        || (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return;
+      }
+      setDescriptionError(errorMessage(error, locale));
     } finally {
-      setDescribing(false);
+      if (descriptionRequestRef.current === request) {
+        descriptionControllerRef.current = null;
+        setDescribing(false);
+      }
     }
   };
 
@@ -293,7 +367,7 @@ export function ImageDetailDrawer({
           setMetadataMissing(true);
           return;
         }
-        setMetadataError(errorMessage(error));
+        setMetadataError(errorMessage(error, locale));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -318,6 +392,11 @@ export function ImageDetailDrawer({
       const { onClose: close, onPrevious: previous, onNext: next } =
         handlersRef.current;
       if (deletingRef.current) {
+        return;
+      }
+      // The nested confirmation modal owns Escape, arrows, and its own focus
+      // trap while it is open.
+      if (confirmingDeleteRef.current) {
         return;
       }
       if (event.key === "Escape") {
@@ -368,38 +447,47 @@ export function ImageDetailDrawer({
     return () => {
       unlockScroll();
       document.removeEventListener("keydown", handleKeyDown);
-      previousFocus?.focus({ preventScroll: true });
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      } else {
+        handlersRef.current.onRestoreFocus?.();
+      }
     };
   }, []);
 
-  useEffect(() => {
-    if (confirmingDelete) {
-      confirmRef.current?.focus();
-    }
-  }, [confirmingDelete]);
+  const cancelDelete = () => {
+    setConfirmingDelete(false);
+    setDeleteError(null);
+  };
 
   const deleteImage = async () => {
     setDeleting(true);
     setDeleteError(null);
     try {
       await api.deleteImage(image.id);
+      setConfirmingDelete(false);
       onNotify({
         tone: "success",
-        title: "Image deleted",
-        description: "The file was removed from local storage.",
+        title: t("Image deleted"),
       });
       onDeleted(image);
     } catch (error) {
-      const message = errorMessage(error);
+      const message = errorMessage(error, locale);
       setDeleteError(message);
       onNotify({
         tone: "error",
-        title: "Could not delete that image",
-        description: message,
+        title: t("Could not delete that image"),
       });
     } finally {
       setDeleting(false);
     }
+  };
+
+  const setSectionOpen = (section: DetailSection, open: boolean) => {
+    setOpenSection((current) => {
+      if (open) return section;
+      return current === section ? null : current;
+    });
   };
 
   /* Portalled to the body because the view wrapper animates a transform, and a
@@ -409,6 +497,8 @@ export function ImageDetailDrawer({
   return createPortal(
     <div
       className="lightbox"
+      aria-hidden={confirmingDelete || undefined}
+      inert={confirmingDelete || undefined}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !deleting) {
           onClose();
@@ -422,228 +512,56 @@ export function ImageDetailDrawer({
         aria-labelledby="image-detail-title"
         ref={dialogRef}
       >
-        <header className="image-detail__bar">
-          {position !== undefined && total !== undefined && total > 0 && (
-            <span className="image-detail__count">
-              {position} / {total}
-            </span>
-          )}
-
-          <div className="image-detail__title">
-            <h2 id="image-detail-title">
-              <Tooltip label={`${image.path} · click to copy`} placement="bottom">
-                <button
-                  type="button"
-                  className="image-detail__path"
-                  onClick={() => copyText(image.path, "Path")}
-                >
-                  {fileName(image.path)}
-                </button>
-              </Tooltip>
-            </h2>
-            {/* One identity line: the side panel no longer repeats any of it. */}
-            <p>
-              <span className={`origin-badge origin-badge--${image.origin}`}>
-                {image.origin === "job" ? "Studio" : "Source"}
-              </span>
-              <span className="image-detail__facts">
-                {image.width} × {image.height} · {image.format.toUpperCase()} ·{" "}
-                {formatBytes(image.size)} · {formatDate(image.modified_at)}
-              </span>
-              <Tooltip
-                label={
-                  fullLoaded
-                    ? "Showing the original file"
-                    : `Showing a ${preview.width} × ${preview.height} WebP preview`
-                }
-                placement="bottom"
-              >
-                <span
-                  className={`image-detail__layer ${
-                    fullLoaded ? "is-full" : ""
-                  }`.trim()}
-                >
-                  {fullLoaded ? "Full" : "Preview"}
-                </span>
-              </Tooltip>
-            </p>
-          </div>
-
-          <div className="image-detail__tools">
-            {remix && onRemix && (
-              <button
-                type="button"
-                className="button button--primary button--small image-detail__remix"
-                onClick={() => onRemix(remix)}
-                aria-label="Remix in Studio"
-              >
-                <Sparkles size={15} aria-hidden="true" />
-                <span>Remix</span>
-              </button>
-            )}
-            {onToggleFavorite && (
-              <Tooltip
-                label={
-                  image.favorite ? "Remove from saved" : "Save this image"
-                }
-                placement="bottom"
-              >
-                <button
-                  type="button"
-                  className={`icon-button icon-button--quiet ${
-                    image.favorite ? "is-favorite" : ""
-                  }`.trim()}
-                  onClick={() => onToggleFavorite(image)}
-                  aria-pressed={image.favorite === true}
-                  aria-label={
-                    image.favorite ? "Remove from saved" : "Save this image"
-                  }
-                >
-                  <Heart size={17} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip
-              label="Describe this image with Qwen"
-              placement="bottom"
-            >
-              <button
-                type="button"
-                className="icon-button icon-button--quiet"
-                onClick={handleDescribe}
-                disabled={describing}
-                aria-label="Describe this image"
-              >
-                {describing ? (
-                  <LoaderCircle size={17} className="spin" aria-hidden="true" />
-                ) : (
-                  <MessageSquareText size={17} aria-hidden="true" />
-                )}
-              </button>
-            </Tooltip>
-            <span className="image-detail__tool-divider" aria-hidden="true" />
-            {offersFullResolution && !fullLoaded && (
-              <Tooltip
-                label={`Load full resolution · ${formatBytes(image.size)}`}
-                placement="bottom"
-              >
-                <button
-                  type="button"
-                  className="icon-button icon-button--quiet"
-                  onClick={() => setFullRequestedFor(imageRevision)}
-                  disabled={fullRequested}
-                  aria-label={`Load full resolution, ${formatBytes(image.size)}`}
-                >
-                  {fullRequested ? (
-                    <LoaderCircle size={17} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Maximize2 size={17} aria-hidden="true" />
-                  )}
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip label="Download original" placement="bottom">
-              <a
-                className="icon-button icon-button--quiet"
-                href={image.urls.image}
-                download={fileName(image.path)}
-                aria-label="Download original"
-              >
-                <Download size={17} aria-hidden="true" />
-              </a>
-            </Tooltip>
-            <Tooltip label="Delete image" placement="bottom">
-              <button
-                type="button"
-                className="icon-button icon-button--quiet icon-button--danger"
-                onClick={() => setConfirmingDelete(true)}
-                disabled={deleting}
-                aria-label="Delete image"
-              >
-                <Trash2 size={17} aria-hidden="true" />
-              </button>
-            </Tooltip>
-            <span className="image-detail__tool-divider" aria-hidden="true" />
-            <Tooltip label="Close (Esc)" placement="bottom">
-              <button
-                type="button"
-                className="icon-button"
-                onClick={onClose}
-                aria-label="Close image detail"
-                ref={closeRef}
-                disabled={deleting}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          </div>
-        </header>
-
         {confirmingDelete && (
-          <div className="delete-confirmation" role="alert">
-            <CircleAlert size={18} aria-hidden="true" />
-            <div>
-              <strong>Delete this image permanently?</strong>
-              <p>This removes the local file and cannot be undone.</p>
+          <Modal
+            title={t("Delete this image permanently?")}
+            onClose={cancelDelete}
+            closeLabel={t("Cancel")}
+            closeDisabled={deleting}
+            className="image-delete-modal"
+            initialFocusRef={cancelDeleteRef}
+          >
+            <div className="image-delete-dialog">
+              <div className="image-delete-dialog__message">
+                <span className="image-delete-dialog__icon" aria-hidden="true">
+                  <CircleAlert size={20} />
+                </span>
+                <p>{t("This removes the local file and cannot be undone.")}</p>
+              </div>
               {deleteError && <p className="field__error">{deleteError}</p>}
+              <div className="image-delete-dialog__actions">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={cancelDelete}
+                  disabled={deleting}
+                  ref={cancelDeleteRef}
+                >
+                  {t("Cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="button button--danger"
+                  onClick={() => void deleteImage()}
+                  disabled={deleting}
+                  aria-busy={deleting}
+                >
+                  {deleting ? (
+                    <LoaderCircle
+                      size={16}
+                      className="spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Trash2 size={16} aria-hidden="true" />
+                  )}
+                  {t("Delete permanently")}
+                </button>
+              </div>
             </div>
-            <div className="delete-confirmation__actions">
-              <button
-                type="button"
-                className="button button--secondary button--small"
-                onClick={() => {
-                  setConfirmingDelete(false);
-                  setDeleteError(null);
-                }}
-                disabled={deleting}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="button button--danger button--small"
-                onClick={() => void deleteImage()}
-                disabled={deleting}
-                ref={confirmRef}
-              >
-                {deleting ? (
-                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                ) : (
-                  <Trash2 size={15} aria-hidden="true" />
-                )}
-                {deleting ? "Deleting…" : "Delete permanently"}
-              </button>
-            </div>
-          </div>
+          </Modal>
         )}
-
         <div className="image-detail__stage" {...swipe}>
-          {(onPrevious || onNext) && (
-            <>
-              <Tooltip label="Previous image (←)" placement="right">
-                <button
-                  type="button"
-                  className="image-detail__step image-detail__step--prev"
-                  onClick={() => onPrevious?.()}
-                  disabled={!onPrevious || deleting}
-                  aria-label="Previous image"
-                >
-                  <ChevronLeft size={22} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip label="Next image (→)" placement="left">
-                <button
-                  type="button"
-                  className="image-detail__step image-detail__step--next"
-                  onClick={() => onNext?.()}
-                  disabled={!onNext || deleting}
-                  aria-label="Next image"
-                >
-                  <ChevronRight size={22} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </>
-          )}
           <div
             className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
               fullLoaded ? "is-full-ready" : ""
@@ -687,205 +605,502 @@ export function ImageDetailDrawer({
           </div>
         </div>
 
-        <aside className="image-detail__drawer" ref={drawerRef}>
-          {/* One prompt surface with two sources, rather than two lookalike
-              sections stacked on top of each other. */}
-          <section className="prompt-panel" aria-label="Prompt">
-            <div className="prompt-panel__head">
-              <p className="eyebrow">Prompt</p>
-              {hasDescription && (
-                <div
-                  className="segmented segmented--tight"
-                  role="group"
-                  aria-label="Prompt source"
-                >
-                  {PROMPT_TABS.map((tab) => (
-                    <button
-                      type="button"
-                      key={tab.id}
-                      className={`segmented__option ${
-                        activePromptTab === tab.id ? "is-active" : ""
-                      }`}
-                      onClick={() => setPromptTab(tab.id)}
-                      aria-pressed={activePromptTab === tab.id}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+        <aside className="image-detail__drawer">
+          <header className="image-detail__head">
+            <div className="image-detail__tools">
+              {remix && onRemix && (
+                <Tooltip label={t("Remix in Studio")} placement="bottom">
+                  <button
+                    type="button"
+                    className="button button--primary button--small image-detail__remix"
+                    onClick={() => onRemix(remix)}
+                    aria-label={t("Remix in Studio")}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{t("Remix")}</span>
+                  </button>
+                </Tooltip>
               )}
-            </div>
-
-            {activePromptTab === "described" ? (
-              describing ? (
-                <p className="prompt-panel__status">
-                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                  Qwen is reading this image. It takes about a minute.
-                </p>
-              ) : descriptionError ? (
-                <>
-                  <p className="field__error">{descriptionError}</p>
-                  <div className="prompt-panel__actions">
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={handleDescribe}
-                    >
-                      Try again
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <textarea
-                    className="prompt-panel__text"
-                    value={description ?? ""}
-                    onChange={(event) => setDescription(event.target.value)}
-                    rows={7}
-                    aria-label="Described prompt"
-                  />
-                  <div className="prompt-panel__actions">
-                    {onRemix && (
-                      <button
-                        type="button"
-                        className="button button--primary button--small"
-                        onClick={() =>
-                          onRemix({
-                            source: image.path,
-                            values: {
-                              prompt: description ?? "",
-                              anatomyReview: false,
-                            },
-                          })
-                        }
-                        disabled={!description?.trim()}
-                      >
-                        <Sparkles size={15} aria-hidden="true" />
-                        Use as prompt
-                      </button>
+              {onToggleFavorite && (
+                <Tooltip
+                  label={
+                    image.favorite ? t("Remove from saved") : t("Save this image")
+                  }
+                  placement="bottom"
+                >
+                  <button
+                    type="button"
+                    className={`icon-button icon-button--quiet ${
+                      image.favorite ? "is-favorite" : ""
+                    }`.trim()}
+                    onClick={() => onToggleFavorite(image)}
+                    disabled={favoritePending}
+                    aria-busy={favoritePending}
+                    aria-pressed={image.favorite === true}
+                    aria-label={
+                      image.favorite
+                        ? t("Remove from saved")
+                        : t("Save this image")
+                    }
+                  >
+                    <Heart size={17} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip
+                label={t("Describe this image with Qwen")}
+                placement="bottom"
+              >
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet"
+                  onClick={handleDescribe}
+                  disabled={describing}
+                  aria-busy={describing}
+                  aria-label={t("Describe this image")}
+                >
+                  {describing ? (
+                    <LoaderCircle
+                      size={17}
+                      className="spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <MessageSquareText size={17} aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
+              {offersFullResolution && !fullLoaded && (
+                <Tooltip
+                  label={t("Load full resolution · {size}", {
+                    size: formatBytes(image.size),
+                  })}
+                  placement="bottom"
+                >
+                  <button
+                    type="button"
+                    className="icon-button icon-button--quiet"
+                    onClick={() => setFullRequestedFor(imageRevision)}
+                    disabled={fullRequested}
+                    aria-busy={fullRequested}
+                    aria-label={t("Load full resolution, {size}", {
+                      size: formatBytes(image.size),
+                    })}
+                  >
+                    {fullRequested ? (
+                      <LoaderCircle
+                        size={17}
+                        className="spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Maximize2 size={17} aria-hidden="true" />
                     )}
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip label={t("Delete image")} placement="bottom">
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet icon-button--danger"
+                  onClick={() => setConfirmingDelete(true)}
+                  disabled={deleting}
+                  aria-label={t("Delete image")}
+                >
+                  <Trash2 size={17} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
+            <button
+              type="button"
+              className="icon-button icon-button--quiet image-detail__close"
+              onClick={onClose}
+              aria-label={t("Close image detail")}
+              ref={closeRef}
+              disabled={deleting}
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          </header>
+
+          <div className="image-detail__scroll">
+            <section
+              key={`information-${imageRevision}`}
+              className={`image-detail__section image-information ${
+                openSection === "information" ? "is-open" : ""
+              }`.trim()}
+            >
+              <button
+                type="button"
+                className="image-detail__section-head"
+                aria-expanded={openSection === "information"}
+                aria-controls="image-detail-information-content"
+                onClick={() =>
+                  setSectionOpen(
+                    "information",
+                    openSection !== "information",
+                  )
+                }
+              >
+                <ImageIcon size={15} aria-hidden="true" />
+                <span>{t("Image information")}</span>
+                <ChevronRight
+                  size={15}
+                  className="image-detail__section-chevron"
+                  aria-hidden="true"
+                />
+              </button>
+              <div
+                id="image-detail-information-content"
+                className="image-detail__section-content image-information__content"
+                hidden={openSection !== "information"}
+              >
+                <div className="image-information__identity">
+                  <div className="image-detail__headline">
+                    <h2 id="image-detail-title">
+                      <Tooltip
+                        label={t("{path} · click to copy", { path: image.path })}
+                        placement="left"
+                      >
+                        <button
+                          type="button"
+                          className="image-detail__path"
+                          onClick={() => copyText(image.path, t("Path"))}
+                        >
+                          {fileName(image.path)}
+                        </button>
+                      </Tooltip>
+                    </h2>
+                  </div>
+                  <div className="image-information__badges">
+                    <span
+                      className={`origin-badge origin-badge--${image.origin}`}
+                    >
+                      {image.origin === "job" ? t("Studio") : t("Source")}
+                    </span>
+                    <Tooltip
+                      label={
+                        fullLoaded
+                          ? t("Showing the original file")
+                          : t("Showing a {width} × {height} WebP preview", {
+                              width: preview.width,
+                              height: preview.height,
+                            })
+                      }
+                      placement="left"
+                    >
+                      <span
+                        className={`image-detail__layer ${
+                          fullLoaded ? "is-full" : ""
+                        }`.trim()}
+                      >
+                        {fullLoaded ? t("Full") : t("Preview")}
+                      </span>
+                    </Tooltip>
+                  </div>
+                </div>
+
+                <dl
+                  className="image-information__facts"
+                  aria-label={t("Image information")}
+                >
+                  <div className="image-information__fact">
+                    <dt>{t("Dimensions")}</dt>
+                    <dd>{image.width} × {image.height}</dd>
+                  </div>
+                  <div className="image-information__fact">
+                    <dt>{t("Format")}</dt>
+                    <dd>{image.format.toUpperCase()}</dd>
+                  </div>
+                  <div className="image-information__fact">
+                    <dt>{t("File size")}</dt>
+                    <dd>{formatBytes(image.size)}</dd>
+                  </div>
+                  <div className="image-information__fact">
+                    <dt>{t("Modified")}</dt>
+                    <dd>{formatDate(image.modified_at, {}, locale)}</dd>
+                  </div>
+                  {summary.renderedSize && (
+                    <div className="image-information__fact image-information__fact--wide">
+                      <dt>{t("Rendered at")}</dt>
+                      <dd>{summary.renderedSize}</dd>
+                    </div>
+                  )}
+                </dl>
+
+                <section
+                  className={`image-information__group ${
+                    metadataError ? "is-error" : ""
+                  }`.trim()}
+                  aria-label={t("Generation settings")}
+                >
+                  <h3>{t("Generation settings")}</h3>
+                  {metadataLoading ? (
+                    <span className="skeleton skeleton--line image-information__loading" />
+                  ) : metadataMissing ? (
+                    <p className="image-information__status">
+                      {t("No embedded generation data")}
+                    </p>
+                  ) : metadataError ? (
+                    <p className="image-information__status">{metadataError}</p>
+                  ) : (
+                    <dl className="image-information__facts image-information__facts--generation">
+                      {summary.rows
+                        .filter((row) => row.value !== "—")
+                        .map((row) => (
+                          <div
+                            key={row.label}
+                            className={`image-information__fact ${
+                              row.wide ? "image-information__fact--wide" : ""
+                            }`.trim()}
+                          >
+                            <dt>{row.label}</dt>
+                            <dd>{row.value}</dd>
+                          </div>
+                        ))}
+                    </dl>
+                  )}
+                </section>
+              </div>
+            </section>
+
+            <section
+              key={`prompt-${imageRevision}`}
+              className={`image-detail__section prompt-panel ${
+                openSection === "prompt" ? "is-open" : ""
+              }`.trim()}
+              aria-label={t("Prompt")}
+            >
+              <div className="prompt-panel__bar">
+                <button
+                  type="button"
+                  className="prompt-panel__head"
+                  aria-expanded={openSection === "prompt"}
+                  aria-controls="image-detail-prompt-content"
+                  onClick={() =>
+                    setSectionOpen("prompt", openSection !== "prompt")
+                  }
+                >
+                  <MessageSquareText size={15} aria-hidden="true" />
+                  <span>{t("Prompt")}</span>
+                  <ChevronRight
+                    size={15}
+                    className="prompt-panel__chevron"
+                    aria-hidden="true"
+                  />
+                </button>
+                {promptCopyValue && (
+                  <Tooltip label={t("Copy")} placement="left">
                     <button
                       type="button"
-                      className="button button--secondary button--small"
-                      onClick={() => copyText(description ?? "", "Prompt")}
-                      disabled={!description?.trim()}
+                      className="icon-button prompt-panel__copy"
+                      onClick={() => copyText(promptCopyValue, t("Prompt"))}
+                      aria-label={t("Copy")}
                     >
                       <Copy size={15} aria-hidden="true" />
-                      Copy
                     </button>
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={handleDescribe}
-                    >
-                      Describe again
-                    </button>
-                  </div>
-                </>
-              )
-            ) : metadataLoading ? (
-              <div className="skeleton skeleton--block" />
-            ) : (
-              <>
-                <p className="prompt-panel__body">
-                  {summary.positivePrompt ?? "No prompt recorded with this image."}
-                </p>
-                {summary.negativePrompt && (
-                  <div>
-                    <div className="prompt-panel__label">
-                      <small>Negative prompt</small>
-                      <span
-                        className={`prompt-tag ${
-                          summary.negativeApplied
-                            ? "prompt-tag--active"
-                            : "prompt-tag--idle"
+                  </Tooltip>
+                )}
+              </div>
+              <div
+                id="image-detail-prompt-content"
+                className="image-detail__section-content prompt-panel__content"
+                hidden={openSection !== "prompt"}
+              >
+                {hasDescription && (
+                  <div
+                    className="segmented segmented--tight"
+                    role="group"
+                    aria-label={t("Prompt source")}
+                  >
+                    {PROMPT_TABS.map((tab) => (
+                      <button
+                        type="button"
+                        key={tab.id}
+                        className={`segmented__option ${
+                          activePromptTab === tab.id ? "is-active" : ""
                         }`}
+                        onClick={() => setPromptTab(tab.id)}
+                        aria-pressed={activePromptTab === tab.id}
                       >
-                        {summary.negativeApplied ? "Applied" : "Not applied"}
-                      </span>
-                    </div>
-                    <p className="prompt-panel__note">
-                      {summary.negativeDetail}
-                    </p>
-                    <p
-                      className={
-                        summary.negativeApplied ? undefined : "is-inactive"
-                      }
-                    >
-                      {summary.negativePrompt}
-                    </p>
+                        {t(tab.label)}
+                      </button>
+                    ))}
                   </div>
                 )}
-                <div className="prompt-panel__actions">
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    onClick={() =>
-                      copyText(summary.positivePrompt ?? "", "Prompt")
-                    }
-                    disabled={!summary.positivePrompt}
-                  >
-                    <Copy size={15} aria-hidden="true" />
-                    Copy
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--secondary button--small"
-                    onClick={handleDescribe}
-                    disabled={describing}
-                  >
-                    <MessageSquareText size={15} aria-hidden="true" />
-                    Describe
-                  </button>
-                </div>
-              </>
-            )}
-          </section>
 
-          {metadataLoading ? (
-            <div className="metadata-loading" aria-label="Loading metadata">
-              <div className="skeleton skeleton--line skeleton--short" />
-              <div className="skeleton skeleton--block" />
-              <div className="skeleton skeleton--line" />
-            </div>
-          ) : metadataMissing ? (
-            <div className="metadata-empty">
-              <ImageIcon size={20} aria-hidden="true" />
-              <div>
-                <strong>No embedded generation data</strong>
-                <p>The image is still available to view and download.</p>
+                {activePromptTab === "described" ? (
+                  describing ? (
+                    <p className="prompt-panel__status">
+                      <LoaderCircle
+                        size={15}
+                        className="spin"
+                        aria-hidden="true"
+                      />
+                      {t("Qwen is reading this image. It takes about a minute.")}
+                    </p>
+                  ) : descriptionError ? (
+                    <>
+                      <p className="field__error">{descriptionError}</p>
+                      <div className="prompt-panel__actions">
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={handleDescribe}
+                        >
+                          {t("Try again")}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <textarea
+                        className="prompt-panel__text"
+                        value={description ?? ""}
+                        onChange={(event) => setDescription(event.target.value)}
+                        rows={7}
+                        aria-label={t("Described prompt")}
+                      />
+                      <div className="prompt-panel__actions">
+                        {onRemix && (
+                          <button
+                            type="button"
+                            className="button button--primary button--small"
+                            onClick={() =>
+                              onRemix({
+                                source: image.path,
+                                values: {
+                                  prompt: description ?? "",
+                                  anatomyReview: false,
+                                },
+                              })
+                            }
+                            disabled={!description?.trim()}
+                          >
+                            <Sparkles size={15} aria-hidden="true" />
+                            {t("Use as prompt")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={handleDescribe}
+                        >
+                          {t("Describe again")}
+                        </button>
+                      </div>
+                    </>
+                  )
+                ) : metadataLoading ? (
+                  <div className="skeleton skeleton--block" />
+                ) : (
+                  <>
+                    <p className="prompt-panel__body">
+                      {summary.positivePrompt ??
+                        t("No prompt recorded with this image.")}
+                    </p>
+                    {summary.negativePrompt && (
+                      <div className="prompt-panel__negative">
+                        <div className="prompt-panel__label">
+                          <small>{t("Negative prompt")}</small>
+                          <span
+                            className={`prompt-tag ${
+                              summary.negativeApplied
+                                ? "prompt-tag--active"
+                                : "prompt-tag--idle"
+                            }`}
+                          >
+                            {summary.negativeApplied
+                              ? t("Applied")
+                              : t("Not applied")}
+                          </span>
+                        </div>
+                        <p className="prompt-panel__note">
+                          {summary.negativeDetail}
+                        </p>
+                        <p
+                          className={
+                            summary.negativeApplied ? undefined : "is-inactive"
+                          }
+                        >
+                          {summary.negativePrompt}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
-            </div>
-          ) : metadataError ? (
-            <div className="metadata-empty metadata-empty--error">
-              <CircleAlert size={20} aria-hidden="true" />
-              <div>
-                <strong>Metadata unavailable</strong>
-                <p>{metadataError}</p>
-              </div>
-            </div>
-          ) : (
-            <>
-              <dl className="metadata-grid">
-                {summary.rows.map((row) => (
-                  <div key={row.label}>
-                    <dt>{row.label}</dt>
-                    <dd>{row.value}</dd>
-                  </div>
-                ))}
-              </dl>
+            </section>
 
-              {metadata && (
-                <details className="raw-metadata">
-                  <summary>
-                    <FileJson2 size={16} aria-hidden="true" />
-                    Raw generation data
-                  </summary>
+            <section
+              key={`raw-metadata-${imageRevision}`}
+              className={`image-detail__section raw-metadata ${
+                openSection === "raw" ? "is-open" : ""
+              }`.trim()}
+            >
+              <button
+                type="button"
+                className="image-detail__section-head"
+                aria-expanded={openSection === "raw"}
+                aria-controls="image-detail-raw-content"
+                onClick={() => setSectionOpen("raw", openSection !== "raw")}
+              >
+                <FileJson2 size={15} aria-hidden="true" />
+                <span>{t("Raw generation data")}</span>
+                <ChevronRight
+                  size={15}
+                  className="raw-metadata__chevron"
+                  aria-hidden="true"
+                />
+              </button>
+              <div
+                id="image-detail-raw-content"
+                className="image-detail__section-content raw-metadata__content"
+                hidden={openSection !== "raw"}
+              >
+                {metadataLoading ? (
+                  <div className="skeleton skeleton--block" />
+                ) : metadataMissing ? (
+                  <p>{t("No embedded generation data")}</p>
+                ) : metadataError ? (
+                  <p className="field__error">{metadataError}</p>
+                ) : (
                   <pre>{JSON.stringify(metadata, null, 2)}</pre>
-                </details>
-              )}
-            </>
-          )}
+                )}
+              </div>
+            </section>
+          </div>
+
+          <footer className="image-detail__controls">
+            <nav
+              className="image-detail__navigation"
+              aria-label={t("Image navigation")}
+            >
+              <button
+                type="button"
+                className="image-detail__nav-button"
+                onClick={() => onPrevious?.()}
+                disabled={!onPrevious || deleting}
+                aria-label={t("Previous image")}
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
+              <span className="image-detail__count">
+                {position !== undefined && total !== undefined && total > 0
+                  ? `${position} / ${total}`
+                  : null}
+              </span>
+              <button
+                type="button"
+                className="image-detail__nav-button"
+                onClick={() => onNext?.()}
+                disabled={!onNext || deleting}
+                aria-label={t("Next image")}
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            </nav>
+          </footer>
         </aside>
       </section>
     </div>,

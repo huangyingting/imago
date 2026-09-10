@@ -15,6 +15,7 @@ import os
 import re
 import math
 import threading
+from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -218,10 +219,11 @@ class _MultimodalPrompt:
     tokens: list[int]
     input_ids: torch.Tensor
     inputs_embeds: torch.Tensor
-    attention_mask: torch.Tensor
+    attention_mask: torch.Tensor | None
     position_ids: torch.Tensor
     visual_positions: torch.Tensor
     deepstack_visual_embeds: list[torch.Tensor]
+    next_position: int
 
 
 def prepare_grounding_image(
@@ -277,7 +279,7 @@ def prepare_grounding_image(
     grid = torch.tensor(
         [[1, grid_height, grid_width]],
         dtype=torch.long,
-        device=samples.device,
+        device="cpu",
     )
 
     patches = samples.unsqueeze(0).repeat(temporal_patch_size, 1, 1, 1)
@@ -382,49 +384,6 @@ def multimodal_position_ids(
     return positions.unsqueeze(1)
 
 
-class _LinearPatchProjection(torch.nn.Module):
-    """Drop-in replacement for ``Qwen3VLVisionPatchEmbed.proj``.
-
-    The original ``Conv3d`` uses a kernel and stride equal to the full patch
-    extent, so it is mathematically a per-patch linear projection. PyTorch's
-    half-precision 3D convolution kernels are pathologically slow for this shape
-    (~9s versus ~0.3ms for the equivalent matmul), which dominated every vision
-    tower forward pass. This is the same dispatch bug ``krea2pipe.conv3d_compat``
-    works around for the VAEs; here the convolution degenerates to a matmul, so
-    running it as one is both faster and slightly more accurate.
-    """
-
-    def __init__(self, conv: torch.nn.Conv3d):
-        super().__init__()
-        weight = conv.weight.detach().reshape(conv.weight.shape[0], -1)
-        self.weight = torch.nn.Parameter(weight, requires_grad=False)
-        bias = None
-        if conv.bias is not None:
-            bias = torch.nn.Parameter(conv.bias.detach(), requires_grad=False)
-        self.bias = bias
-
-    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        return F.linear(hidden_states.flatten(1), self.weight, self.bias)
-
-
-def _use_linear_patch_projection(visual) -> bool:
-    """Swap the vision tower's Conv3d patch embedding for a matmul."""
-    patch_embed = getattr(visual, "patch_embed", None)
-    conv = getattr(patch_embed, "proj", None)
-    if not isinstance(conv, torch.nn.Conv3d):
-        return False
-    if conv.weight.is_meta:
-        return False
-    if tuple(conv.kernel_size) != tuple(conv.stride):
-        return False
-    if conv.groups != 1 or any(p != 0 for p in conv.padding):
-        return False
-    if any(d != 1 for d in conv.dilation):
-        return False
-    patch_embed.proj = _LinearPatchProjection(conv)
-    return True
-
-
 class Krea2TextEncoder(torch.nn.Module):
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
                  tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
@@ -443,6 +402,8 @@ class Krea2TextEncoder(torch.nn.Module):
         self._visual = None
         self._visual_on_device = False
         self._visual_lock = threading.Lock()
+        self._visual_features: OrderedDict[tuple, tuple] = OrderedDict()
+        self._visual_features_lock = threading.Lock()
 
         with torch.device("meta"):
             model = Qwen3VLTextModel(self.config.text_config)
@@ -455,6 +416,7 @@ class Krea2TextEncoder(torch.nn.Module):
             convert_fp8_linears,
             dequantize_fp8_weight,
         )
+        from ..native_fp8 import NativeFP8Linear, convert_native_fp8_linears
         from ..quantization import (
             FLOAT8_DTYPES,
             parse_quantized_checkpoint,
@@ -490,11 +452,27 @@ class Krea2TextEncoder(torch.nn.Module):
         text_scales = checkpoint_state.fp8_scales
         uses_float8 = checkpoint_state.kind == "fp8"
         converted_bytes = checkpoint_state.converted_nbytes(dtype)
+        native_auto = (
+            uses_float8
+            and fp8_backend == "auto"
+            and loaders._resolve_weight_only_fp8_backend(
+                fp8_backend,
+                self.device,
+                dtype,
+                converted_bytes,
+                available_bytes=0,
+            )
+            == "native"
+        )
         reservation = (
             try_reserve_conversion(self.device, converted_bytes)
             if (
                 (checkpoint_state.kind == "int8" and int8_backend == "auto")
-                or (uses_float8 and fp8_backend == "auto")
+                or (
+                    uses_float8
+                    and fp8_backend == "auto"
+                    and not native_auto
+                )
             )
             else None
         )
@@ -534,7 +512,10 @@ class Krea2TextEncoder(torch.nn.Module):
                 )
             elif key in text_int8_specs:
                 converted[key] = value.to(self.device)
-            elif value.dtype in FLOAT8_DTYPES and backend == "marlin":
+            elif (
+                value.dtype in FLOAT8_DTYPES
+                and backend in {"native", "marlin"}
+            ):
                 converted[key] = value.to(self.device)
             elif value.dtype in FLOAT8_DTYPES:
                 converted[key] = dequantize_fp8_weight(
@@ -546,7 +527,7 @@ class Krea2TextEncoder(torch.nn.Module):
                 converted[key] = value.to(
                     device=(
                         self.device
-                        if backend == "marlin" or text_int8_specs
+                        if backend in {"native", "marlin"} or text_int8_specs
                         else "cpu"
                     ),
                     dtype=dtype,
@@ -574,11 +555,14 @@ class Krea2TextEncoder(torch.nn.Module):
                     "layers were found"
                 )
             self._on_device = True
-        elif backend == "marlin":
+        elif backend in {"native", "marlin"}:
             embedding = model.embed_tokens
             embedding_scale = text_scales.get("embed_tokens.weight")
             if embedding.weight.dtype in FLOAT8_DTYPES:
-                self.lm_head = MarlinFP8Linear.from_weight(
+                linear_type = (
+                    NativeFP8Linear if backend == "native" else MarlinFP8Linear
+                )
+                self.lm_head = linear_type.from_weight(
                     embedding.weight,
                     dtype,
                     weight_scale=embedding_scale,
@@ -588,10 +572,23 @@ class Krea2TextEncoder(torch.nn.Module):
                     embedding_scale,
                     dtype,
                 )
-            conversion = convert_fp8_linears(model, dtype, text_scales)
-            if conversion.converted == 0:
+            conversion = (
+                convert_native_fp8_linears(model, dtype, text_scales)
+                if backend == "native"
+                else convert_fp8_linears(model, dtype, text_scales)
+            )
+            if (
+                conversion.converted == 0
+                and not (
+                    backend == "native"
+                    and (
+                        conversion.skipped
+                        or isinstance(self.lm_head, NativeFP8Linear)
+                    )
+                )
+            ):
                 raise RuntimeError(
-                    "Marlin FP8 selected but no compatible Qwen linear "
+                    f"{backend} FP8 selected but no compatible Qwen linear "
                     "layers were found"
                 )
             self._on_device = True
@@ -600,7 +597,7 @@ class Krea2TextEncoder(torch.nn.Module):
             self._on_device = bool(text_int8_specs)
         # Non-persistent RoPE buffers stay on meta after assign loading.
         model.rotary_emb = type(model.rotary_emb)(self.config.text_config)
-        if backend == "marlin" or text_int8_specs:
+        if backend in {"native", "marlin"} or text_int8_specs:
             model.rotary_emb.to(self.device)
         meta = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
         if meta:
@@ -675,7 +672,6 @@ class Krea2TextEncoder(torch.nn.Module):
                 raise RuntimeError(
                     f"Qwen vision tensors left on meta device: {meta[:5]}"
                 )
-            _use_linear_patch_projection(visual)
             self._visual = visual.eval().requires_grad_(False)
             return self._visual
 
@@ -718,6 +714,9 @@ class Krea2TextEncoder(torch.nn.Module):
         ):
             self._visual.to("cpu")
             self._visual_on_device = False
+        if not self.keep_loaded:
+            with self._visual_features_lock:
+                self._visual_features.clear()
 
     def tokenize(self, prompt: str) -> list[int]:
         return self.tokenizer(KREA2_TEMPLATE.format(prompt), add_special_tokens=False)["input_ids"]
@@ -787,10 +786,12 @@ class Krea2TextEncoder(torch.nn.Module):
         self.to_device()
         try:
             stacked = self._encode_text_tokens(tokens)
-            pad = self.tokenizer.pad_token_id
-            if pad is None:
-                pad = self.config.text_config.bos_token_id
-            neutral = self._encode_text_tokens([pad] * len(tokens))
+            neutral = None
+            if any(not math.isclose(abs(item.weight), 1.0) for item in token_weights):
+                pad = self.tokenizer.pad_token_id
+                if pad is None:
+                    pad = self.config.text_config.bos_token_id
+                neutral = self._encode_text_tokens([pad] * len(tokens))
             stacked = self._apply_token_magnitudes(
                 stacked,
                 neutral,
@@ -802,10 +803,10 @@ class Krea2TextEncoder(torch.nn.Module):
 
     def _encode_text_tokens(self, tokens: list[int]) -> torch.Tensor:
         input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
-        attention_mask = torch.ones_like(input_ids)
         out = self.model(
             input_ids=input_ids,
-            attention_mask=attention_mask,
+            # Omitting this mask changes real BF16 Qwen conditioning.
+            attention_mask=torch.ones_like(input_ids),
             output_hidden_states=True,
             use_cache=False,
         )
@@ -880,11 +881,49 @@ class Krea2TextEncoder(torch.nn.Module):
             prompt_start,
         )
 
+    def _reference_features(
+        self,
+        visual,
+        image: torch.Tensor,
+        grounding_px: int,
+        reference_key: str | None,
+    ):
+        key = (reference_key, grounding_px, str(self.device), self.dtype)
+        if reference_key is not None:
+            with self._visual_features_lock:
+                cached = self._visual_features.get(key)
+                if cached is not None:
+                    self._visual_features.move_to_end(key)
+                    return cached
+        patches, grid = prepare_grounding_image(image, grounding_px)
+        patches = patches.to(self.device, dtype=next(visual.parameters()).dtype)
+        merged, deepstack = visual(patches, grid_thw=grid.to(self.device))
+        features = (merged, deepstack, grid)
+        if reference_key is not None:
+            def nbytes(entry):
+                merged, deepstack, grid = entry
+                return sum(
+                    tensor.numel() * tensor.element_size()
+                    for tensor in (merged, *deepstack, grid)
+                )
+            with self._visual_features_lock:
+                self._visual_features[key] = features
+                self._visual_features.move_to_end(key)
+                size = sum(nbytes(entry) for entry in self._visual_features.values())
+                while self._visual_features and (
+                    len(self._visual_features) > 8 or size > 128 * 1024**2
+                ):
+                    _, removed = self._visual_features.popitem(last=False)
+                    size -= nbytes(removed)
+        return features
+
     def _prepare_multimodal_prompt(
         self,
         conversation: str,
         images: Sequence[torch.Tensor],
         grounding_px: int,
+        *,
+        reference_keys: tuple[str, ...] | None = None,
     ) -> _MultimodalPrompt:
         if not images:
             raise ValueError("multimodal prompting requires at least one image")
@@ -892,6 +931,8 @@ class Krea2TextEncoder(torch.nn.Module):
             raise ValueError(
                 "multimodal prompt must contain exactly one image slot per image"
             )
+        if reference_keys is not None and len(reference_keys) != len(images):
+            raise ValueError("reference keys must match the reference image count")
 
         visual = self._load_visual()
         self.to_device()
@@ -899,14 +940,11 @@ class Krea2TextEncoder(torch.nn.Module):
         image_grids: list[torch.Tensor] = []
         deepstack_features: list[list[torch.Tensor]] = []
         image_lengths: list[int] = []
-        for image in images:
-            patches, grid = prepare_grounding_image(image, grounding_px)
-            grid = grid.to(self.device)
-            patches = patches.to(
-                self.device,
-                dtype=next(visual.parameters()).dtype,
+        for index, image in enumerate(images):
+            merged, deepstack, grid = self._reference_features(
+                visual, image, grounding_px,
+                reference_keys[index] if reference_keys is not None else None,
             )
-            merged, deepstack = visual(patches, grid_thw=grid)
             image_features.append(merged)
             image_grids.append(grid)
             deepstack_features.append(deepstack)
@@ -927,17 +965,21 @@ class Krea2TextEncoder(torch.nn.Module):
             conversation,
             add_special_tokens=False,
         )["input_ids"]
-        input_ids = torch.tensor(
-            [tokens],
-            dtype=torch.long,
-            device=self.device,
+        cpu_ids = torch.tensor([tokens], dtype=torch.long, device="cpu")
+        position_ids = multimodal_position_ids(
+            cpu_ids,
+            image_grids,
+            self.config.image_token_id,
+            self.config.vision_config.spatial_merge_size,
         )
+        next_position = int(position_ids.max()) + 1
+        input_ids = cpu_ids.to(self.device)
         image_mask = input_ids == self.config.image_token_id
         merged_features = torch.cat(image_features, dim=0).to(
             self.device,
             self.dtype,
         )
-        if int(image_mask.sum()) != merged_features.shape[0]:
+        if tokens.count(self.config.image_token_id) != merged_features.shape[0]:
             raise ValueError(
                 "Qwen image features and image-token placeholders do not match"
             )
@@ -954,21 +996,17 @@ class Krea2TextEncoder(torch.nn.Module):
             ).to(self.device, self.dtype)
             for index in range(len(deepstack_features[0]))
         ]
-        position_ids = multimodal_position_ids(
-            input_ids,
-            image_grids,
-            self.config.image_token_id,
-            self.config.vision_config.spatial_merge_size,
-        )
+        # Without a mask Qwen treats repeated MRoPE positions as packed sequences.
         return _MultimodalPrompt(
             conversation=conversation,
             tokens=tokens,
             input_ids=input_ids,
             inputs_embeds=inputs_embeds,
             attention_mask=torch.ones_like(input_ids),
-            position_ids=position_ids,
+            position_ids=position_ids.to(self.device),
             visual_positions=image_mask,
             deepstack_visual_embeds=deepstack,
+            next_position=next_position,
         )
 
     def _encode_multimodal_tokens(
@@ -1004,6 +1042,8 @@ class Krea2TextEncoder(torch.nn.Module):
         images: Sequence[torch.Tensor],
         grounding_px: int = 768,
         system_prompt: str = "",
+        *,
+        reference_keys: tuple[str, ...] | None = None,
     ) -> torch.Tensor:
         """Encode an edit instruction together with one or two source images."""
         if not images:
@@ -1016,6 +1056,7 @@ class Krea2TextEncoder(torch.nn.Module):
             template.format(prompt),
             images,
             grounding_px,
+            reference_keys=reference_keys,
         )
         try:
             stacked = self._encode_multimodal_tokens(prepared)
@@ -1033,6 +1074,8 @@ class Krea2TextEncoder(torch.nn.Module):
         images: Sequence[torch.Tensor],
         grounding_px: int = 768,
         system_prompt: str = "",
+        *,
+        reference_keys: tuple[str, ...] | None = None,
     ) -> torch.Tensor:
         """Encode grounded CFG text with positive token magnitudes."""
         if not images:
@@ -1046,6 +1089,7 @@ class Krea2TextEncoder(torch.nn.Module):
                 images,
                 grounding_px,
                 system_prompt,
+                reference_keys=reference_keys,
             )
 
         template = krea2_edit_template(len(images), system_prompt)
@@ -1057,6 +1101,7 @@ class Krea2TextEncoder(torch.nn.Module):
             conversation,
             images,
             grounding_px,
+            reference_keys=reference_keys,
         )
         template_end = self._template_end(prepared.tokens)
         token_weights = self._token_weights(
@@ -1072,20 +1117,19 @@ class Krea2TextEncoder(torch.nn.Module):
 
         try:
             stacked = self._encode_multimodal_tokens(prepared)
-            pad = self.tokenizer.pad_token_id
-            if pad is None:
-                pad = self.config.text_config.bos_token_id
-            neutral_ids = torch.full_like(prepared.input_ids, pad)
-            neutral_embeds = self.model.embed_tokens(neutral_ids)
-            neutral_embeds = torch.where(
-                prepared.visual_positions.unsqueeze(-1),
-                prepared.inputs_embeds,
-                neutral_embeds,
-            )
-            neutral = self._encode_multimodal_tokens(
-                prepared,
-                neutral_embeds,
-            )
+            neutral = None
+            if any(not math.isclose(abs(item.weight), 1.0) for item in token_weights):
+                pad = self.tokenizer.pad_token_id
+                if pad is None:
+                    pad = self.config.text_config.bos_token_id
+                neutral_ids = torch.full_like(prepared.input_ids, pad)
+                neutral_embeds = self.model.embed_tokens(neutral_ids)
+                neutral_embeds = torch.where(
+                    prepared.visual_positions.unsqueeze(-1),
+                    prepared.inputs_embeds,
+                    neutral_embeds,
+                )
+                neutral = self._encode_multimodal_tokens(prepared, neutral_embeds)
             stacked = self._apply_token_magnitudes(
                 stacked,
                 neutral,
@@ -1201,7 +1245,7 @@ class Krea2TextEncoder(torch.nn.Module):
             deepstack_visual_embeds=prepared.deepstack_visual_embeds,
             use_cache=True,
         )
-        next_position = int(prepared.position_ids.max()) + 1
+        next_position = prepared.next_position
 
         try:
             for _ in range(max_new_tokens):
@@ -1315,8 +1359,3 @@ class Krea2TextEncoder(torch.nn.Module):
         if not text:
             raise RuntimeError("Qwen returned an empty expanded prompt")
         return text
-
-
-def conditioning_zero_out(cond: torch.Tensor) -> torch.Tensor:
-    """Zero a conditioning tensor while preserving its shape."""
-    return torch.zeros_like(cond)

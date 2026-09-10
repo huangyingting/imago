@@ -1,5 +1,6 @@
 """Regression checks for the Azure worker RAID contract."""
 
+import json
 from pathlib import Path
 import unittest
 
@@ -44,6 +45,28 @@ MODEL_DOWNLOAD_TASKS = (
     ROOT / "ansible" / "tasks" / "download-model.yml"
 ).read_text()
 MODEL_MANIFEST = (ROOT / "models.yml").read_text()
+INDEPENDENT_CHARACTER_COLLECTION_PATH = (
+    ROOT
+    / "lora-catalog"
+    / "independent-characters"
+    / ".krea2-collection.json"
+)
+INDEPENDENT_CHARACTER_METADATA_PATH = (
+    ROOT
+    / "lora-catalog"
+    / "independent-characters"
+    / ".krea2-metadata.json"
+)
+LORA_EVALUATION_PATHS = tuple(
+    ROOT / "lora-catalog" / directory / ".krea2-evaluation.json"
+    for directory in (
+        "characters",
+        "human-controls",
+        "image-controls",
+        "independent-characters",
+        "styles",
+    )
+)
 BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 VM01_DEPLOY = (ROOT / "infra" / "deploy-vm01.ps1").read_text()
@@ -99,7 +122,8 @@ class RaidContractTests(unittest.TestCase):
             "AdminUsername = 'azureuser'",
             "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
             "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
+            "[string]$SshSourceAddressPrefix",
+            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
         )
         for expected_value in expected_values:
             self.assertIn(expected_value, VM01_DEPLOY)
@@ -121,7 +145,8 @@ class RaidContractTests(unittest.TestCase):
             "AdminUsername = 'azureuser'",
             "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
             "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
+            "[string]$SshSourceAddressPrefix",
+            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
         )
         for expected_value in expected_values:
             self.assertIn(expected_value, VM03_DEPLOY)
@@ -130,7 +155,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Region = 'SoutheastAsia'", VM03_DEPLOY)
         self.assertIn("Workload = 'Krea2'", VM03_DEPLOY)
         self.assertNotIn("AvailabilityZone", VM03_DEPLOY)
-        self.assertIn("SshSourceAddressPrefix = '0.0.0.0/0'", VM03_DEPLOY)
+        self.assertNotIn("0.0.0.0/0", VM03_DEPLOY)
+        self.assertNotIn("0.0.0.0/0", VM01_DEPLOY)
 
     def test_vm02_deployment_profile_pins_requested_infrastructure(self):
         expected_values = (
@@ -188,6 +214,11 @@ class RaidContractTests(unittest.TestCase):
             "applyStandardSecurityType = @{ value = $applyStandardSecurityType }",
             DEPLOY,
         )
+        self.assertIn("function Get-AzureVmDataDiskSizes", DEPLOY)
+        self.assertIn(
+            "Changing DataDiskSizeGB on an existing worker is unsupported",
+            DEPLOY,
+        )
 
     def test_cloud_init_is_applied_only_at_vm_creation_without_extensions(self):
         self.assertIn("param applyBootstrapCustomData bool = true", BICEP)
@@ -204,6 +235,18 @@ class RaidContractTests(unittest.TestCase):
     def test_deployment_accepts_rfc4716_public_keys(self):
         self.assertIn("BEGIN SSH2 PUBLIC KEY", DEPLOY)
         self.assertIn("-i -m RFC4716", DEPLOY)
+
+    def test_deployment_validates_cidr_octets_and_propagates_cli_failures(self):
+        self.assertIn("[System.Net.IPAddress]::TryParse", DEPLOY)
+        self.assertIn(
+            "[System.Net.Sockets.AddressFamily]::InterNetwork",
+            DEPLOY,
+        )
+        self.assertIn("'vm', 'list'", DEPLOY)
+        self.assertIn(
+            "Azure CLI failed while checking VM existence",
+            DEPLOY,
+        )
 
     def test_windows_paths_are_converted_without_shell_backslash_loss(self):
         self.assertIn(
@@ -376,6 +419,11 @@ class RaidContractTests(unittest.TestCase):
 
     def test_nvidia_uses_the_cuda_repository_without_an_extension(self):
         self.assertIn("cuda-keyring_1.1-1_all.deb", PLAYBOOK)
+        self.assertIn("nvidia_cuda_keyring_sha256:", PLAYBOOK)
+        self.assertIn(
+            'checksum: "sha256:{{ nvidia_cuda_keyring_sha256 }}"',
+            NVIDIA_TASKS,
+        )
         self.assertIn("- '10de:'", NVIDIA_TASKS)
         self.assertIn("      - cuda", NVIDIA_TASKS)
         self.assertIn("      - nvidia-open", NVIDIA_TASKS)
@@ -405,6 +453,20 @@ class RaidContractTests(unittest.TestCase):
             DEVELOPER_TASKS.index("Extract Go under the official installation root"),
         )
         self.assertIn("nvm_version: v0.40.6", PLAYBOOK)
+        self.assertIn("nvm_installer_sha256:", PLAYBOOK)
+        self.assertIn(
+            "nvm_revision: b6cf55f6adf3b953d0e5e00a4049444e300e3af8",
+            PLAYBOOK,
+        )
+        self.assertIn(
+            'checksum: "sha256:{{ nvm_installer_sha256 }}"',
+            DEVELOPER_TASKS,
+        )
+        self.assertNotIn("curl -o-", DEVELOPER_TASKS)
+        self.assertIn(
+            "(nvm_revision_verify.stdout | trim) != nvm_revision",
+            DEVELOPER_TASKS,
+        )
         self.assertIn("node_major_version: '24'", PLAYBOOK)
         self.assertIn("nvm install", DEVELOPER_TASKS)
         self.assertIn("nvm version {{ node_major_version | quote }} || true", DEVELOPER_TASKS)
@@ -579,7 +641,26 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/4xNomosWebPhoto_RealPLKSR.pth",
             "upscale_models/1xSkinContrast-High-SuperUltraCompact.pth",
             "upscale_models/4x-ClearRealityV1.pth",
-            "loras/atmospheric photography.safetensors",
+            "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+            "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
+            (
+                "loras/independent-characters/"
+                "zixuan-golden-magnolia__v1.0.0.safetensors"
+            ),
+            "loras/independent-characters/bss-mila__v1.0.0.safetensors",
+            "loras/independent-characters/vivian-shanghai-noir__v1.0.0.safetensors",
+            (
+                "loras/independent-characters/"
+                "xiao-xi-hangzhou-morning__v1.0.0.safetensors"
+            ),
+            "loras/independent-characters/yanxi-chinese-glamour__v1.0.0.safetensors",
+            "loras/independent-characters/linglan-dragon-grace__v1.0.0.safetensors",
+            (
+                "loras/independent-characters/"
+                "ricks-versatile-beauty__v2.0.0.safetensors"
+            ),
+            "loras/independent-characters/nari__v1.0.0.safetensors",
+            "loras/independent-characters/jungnago__v1.0.0.safetensors",
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
@@ -590,13 +671,148 @@ class RaidContractTests(unittest.TestCase):
             "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 12)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 12)
+        self.assertIn("models/3207721?fileId=3089269", MODEL_MANIFEST)
+        self.assertIn("models/3204122?fileId=3085557", MODEL_MANIFEST)
+        self.assertIn("models/3087625?fileId=2967472", MODEL_MANIFEST)
+        self.assertIn("models/3197938?fileId=3079007", MODEL_MANIFEST)
+        self.assertIn("models/3277742?fileId=3161824", MODEL_MANIFEST)
+        self.assertIn("models/3249019?fileId=3131921", MODEL_MANIFEST)
+        self.assertIn("models/3269507?fileId=3153289", MODEL_MANIFEST)
+        self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
+        self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
+        self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 22)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 22)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
             'loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"',
             MODEL_TASKS,
+        )
+
+    def test_independent_character_catalog_is_installed_after_weights(self):
+        collection = json.loads(INDEPENDENT_CHARACTER_COLLECTION_PATH.read_text())
+        metadata = json.loads(INDEPENDENT_CHARACTER_METADATA_PATH.read_text())
+        expected_ids = {
+            "nana-ming-zhu",
+            "zixuan-golden-magnolia",
+            "bss-mila",
+            "vivian-shanghai-noir",
+            "xiao-xi-hangzhou-morning",
+            "yanxi-chinese-glamour",
+            "linglan-dragon-grace",
+            "ricks-versatile-beauty",
+            "nari",
+            "jungnago",
+        }
+
+        self.assertEqual(collection["id"], "independent-characters")
+        self.assertEqual(metadata["collection"], "independent-characters")
+        self.assertEqual(collection["kind"], "character")
+        self.assertEqual(collection["selection"], "single")
+        self.assertEqual(
+            {item["id"] for item in collection["items"]},
+            expected_ids,
+        )
+        self.assertEqual(
+            {item["id"] for item in metadata["items"]},
+            expected_ids,
+        )
+        for item in collection["items"]:
+            destination = f"loras/independent-characters/{item['path']}"
+            self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
+            source = next(
+                source
+                for source in metadata["items"]
+                if source["id"] == item["id"]
+            )
+            self.assertIn(source["source"]["sha256"], MODEL_MANIFEST)
+
+        mila = next(item for item in metadata["items"] if item["id"] == "bss-mila")
+        self.assertIn("Non-commercial use only", mila["guidance"])
+        self.assertIn("credit is required", mila["guidance"])
+        self.assertIn("derivatives are not allowed", mila["guidance"])
+        nari = next(item for item in metadata["items"] if item["id"] == "nari")
+        self.assertIn("Civitai rental use only", nari["guidance"])
+        self.assertIn("forbids derivatives", nari["guidance"])
+        sensitive = {
+            item["id"]
+            for item in collection["items"]
+            if item.get("sensitive")
+        }
+        self.assertEqual(
+            sensitive,
+            {
+                "xiao-xi-hangzhou-morning",
+                "yanxi-chinese-glamour",
+            },
+        )
+        self.assertIn("comfyui_lora_catalog_files is sequence", MODEL_TASKS)
+        self.assertIn(
+            "Install verified LoRA catalog files",
+            MODEL_TASKS,
+        )
+        self.assertIn(
+            "!= '.krea2-evaluation.json'",
+            MODEL_TASKS,
+        )
+        self.assertLess(
+            MODEL_TASKS.index("Install pinned ComfyUI model assets"),
+            MODEL_TASKS.index("Install verified LoRA catalog files"),
+        )
+        self.assertIn(
+            "lora-catalog/independent-characters/.krea2-collection.json",
+            MODEL_MANIFEST,
+        )
+        self.assertIn(
+            "lora-catalog/independent-characters/.krea2-metadata.json",
+            MODEL_MANIFEST,
+        )
+
+    def test_lora_evaluation_contracts_are_complete_and_installed(self):
+        expected = {
+            "characters": ("girlslike", 0),
+            "human-controls": ("human-controls", 27),
+            "image-controls": ("image-controls", 7),
+            "independent-characters": ("independent-characters", 0),
+            "styles": ("styles", 9),
+        }
+
+        for path in LORA_EVALUATION_PATHS:
+            payload = json.loads(path.read_text())
+            directory = path.parent.name
+            collection, count = expected[directory]
+            self.assertEqual(payload["schema"], 1)
+            self.assertEqual(payload["collection"], collection)
+            self.assertEqual(len(payload["items"]), count)
+            self.assertEqual(
+                len({item["id"] for item in payload["items"]}),
+                count,
+            )
+            if not payload["items"]:
+                self.assertIn("profile", payload["defaults"])
+            source = (
+                f"lora-catalog/{directory}/.krea2-evaluation.json"
+            )
+            destination = f"loras/{directory}/.krea2-evaluation.json"
+            self.assertIn(f"source: {source}", MODEL_MANIFEST)
+            self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
+        self.assertIn(
+            "Install application-compatible LoRA evaluation contracts",
+            KREA2PIPE_TASKS,
+        )
+        self.assertIn(
+            "== '.krea2-evaluation.json'",
+            KREA2PIPE_TASKS,
+        )
+        self.assertIn("remote_src: true", KREA2PIPE_TASKS)
+        self.assertLess(
+            KREA2PIPE_TASKS.index(
+                "Install and start krea2pipe with its application-owned installer"
+            ),
+            KREA2PIPE_TASKS.index(
+                "Install application-compatible LoRA evaluation contracts"
+            ),
         )
 
     def test_model_downloads_are_resumable_verified_and_atomic(self):
@@ -605,6 +821,10 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("--continue-at -", MODEL_DOWNLOAD_TASKS)
         self.assertIn("checksum_algorithm: sha256", MODEL_DOWNLOAD_TASKS)
         self.assertIn("Publish verified model atomically", MODEL_DOWNLOAD_TASKS)
+        self.assertNotIn(
+            "Remove an invalid installed model",
+            MODEL_DOWNLOAD_TASKS,
+        )
         self.assertIn("no_log: true", MODEL_DOWNLOAD_TASKS)
 
     def test_deployment_stages_civitai_token_outside_inventory(self):
@@ -643,6 +863,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=true", CADDY_SERVICE)
         self.assertIn("ProtectSystem=full", CADDY_SERVICE)
         self.assertIn("CAP_NET_BIND_SERVICE", CADDY_SERVICE)
+        self.assertNotIn("CAP_NET_ADMIN", CADDY_SERVICE)
         self.assertNotIn("--environ", CADDY_SERVICE)
         self.assertIn("enabled: true", CADDY_TASKS)
         self.assertIn("systemctl\n      - is-enabled", CADDY_TASKS)
@@ -661,7 +882,58 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertIn("name: comfy.service", COMFY_SERVICE_TASKS)
         self.assertIn("enabled: true", COMFY_SERVICE_TASKS)
-        self.assertIn("state: restarted", COMFY_SERVICE_TASKS)
+        self.assertIn("state: started", COMFY_SERVICE_TASKS)
+        self.assertIn("notify: Restart ComfyUI", COMFY_SERVICE_TASKS)
+        self.assertIn("ansible.builtin.meta: flush_handlers", COMFY_SERVICE_TASKS)
+        self.assertNotIn("Stop ComfyUI", COMFYUI_TASKS)
+        self.assertIn("comfyui_restart_marker_path", COMFYUI_TASKS)
+        self.assertIn("comfyui_restart_marker_path", CUSTOM_NODE_TASKS)
+        self.assertIn("comfyui_restart_marker_path", COMFY_SERVICE_TASKS)
+        self.assertIn(
+            ".comfyui-provisioning-restart-required", PLAYBOOK
+        )
+        self.assertIn("comfyui_restart_required: true", COMFYUI_TASKS)
+        self.assertLess(
+            COMFYUI_TASKS.index("Verify ComfyUI can use CUDA"),
+            COMFYUI_TASKS.index("Record a validated ComfyUI runtime change"),
+        )
+        self.assertLess(
+            COMFYUI_TASKS.index(
+                "Protect ComfyUI restart intent before runtime updates"
+            ),
+            COMFYUI_TASKS.index("Update ComfyUI from its remote default branch"),
+        )
+        self.assertLess(
+            CUSTOM_NODE_TASKS.index(
+                "Protect ComfyUI restart intent before custom-node updates"
+            ),
+            CUSTOM_NODE_TASKS.index(
+                "Update ComfyUI custom-node repositories"
+            ),
+        )
+        self.assertLess(
+            CUSTOM_NODE_TASKS.index(
+                "Update ComfyUI custom-node repositories"
+            ),
+            CUSTOM_NODE_TASKS.index(
+                "Verify the combined ComfyUI Python environment"
+            ),
+        )
+        self.assertLess(
+            COMFY_SERVICE_TASKS.index(
+                "Protect ComfyUI restart intent before unit updates"
+            ),
+            COMFY_SERVICE_TASKS.index(
+                "Install the ComfyUI systemd service"
+            ),
+        )
+        self.assertIn(
+            "comfyui_restart_required: true", CUSTOM_NODE_INSTALL_TASKS
+        )
+        self.assertIn("notify: Restart ComfyUI", CUSTOM_NODE_TASKS)
+        self.assertIn("name: Restart ComfyUI", PLAYBOOK)
+        self.assertIn("notify: Clear ComfyUI restart request", PLAYBOOK)
+        self.assertIn("name: Clear ComfyUI restart request", PLAYBOOK)
         self.assertIn("host: 127.0.0.1", COMFY_SERVICE_TASKS)
         self.assertIn("port: 8080", COMFY_SERVICE_TASKS)
         self.assertIn("User={{ worker_admin_user }}", COMFY_SERVICE)

@@ -98,7 +98,104 @@ def test_upscale_model_is_4x(model_root):
     assert out.shape == (1, 256, 256, 3)
 
 
+def test_gpu_upscale_stitching_matches_cpu():
+    from krea2pipe.image_ops import tiled_upscale
+
+    torch.manual_seed(17)
+    image = torch.rand(2, 3, 70, 66, device="cuda")
+
+    def predict(tile):
+        return torch.nn.functional.interpolate(tile, scale_factor=2, mode="bilinear")
+
+    arguments = dict(tile_x=32, tile_y=32, overlap=8, upscale_amount=2)
+    cpu = tiled_upscale(image, predict, output_device="cpu", **arguments)
+    gpu = tiled_upscale(image, predict, output_device="cuda", **arguments).cpu()
+    torch.testing.assert_close(gpu, cpu, atol=1e-6, rtol=1e-6)
+
+
+@pytest.mark.parametrize("batch,kvheads", [(1, 1), (2, 1), (2, 2), (1, 4)])
+@pytest.mark.parametrize("mask_value", [None, 0.0, 1.0])
+def test_gpu_factored_edit_attention_matches_dense_bias(batch, kvheads, mask_value):
+    from test_core_performance import test_factored_edit_attention_matches_dense_bias
+
+    test_factored_edit_attention_matches_dense_bias(
+        batch, kvheads, torch.bfloat16, mask_value, device="cuda"
+    )
+
+
+def test_gpu_factored_edit_attention_stays_fused_at_generation_resolution():
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    from krea2pipe import edit
+    from krea2pipe.models.dit import reference_attention
+
+    bias = edit._reference_attention_bias(
+        [1.25], None, 53, [4096], 16384, [(64, 64)], "cuda", torch.bfloat16,
+    )
+    length = bias.key_bias.shape[-1]
+    torch.manual_seed(31)
+    q = torch.randn(1, 48, length, 128, device="cuda", dtype=torch.bfloat16)
+    k = torch.randn(1, 12, length, 128, device="cuda", dtype=torch.bfloat16)
+    v = torch.randn_like(k)
+    with sdpa_kernel([
+        SDPBackend.FLASH_ATTENTION,
+        SDPBackend.EFFICIENT_ATTENTION,
+        SDPBackend.CUDNN_ATTENTION,
+    ]):
+        actual = reference_attention(q, k, v, bias)
+    indices = torch.tensor([0, bias.target_start, length - 1], device="cuda")
+    selected_bias = bias.key_bias.expand(1, 1, len(indices), length).clone()
+    selected_bias[:, :, 0].zero_()
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        q.index_select(2, indices), k, v,
+        attn_mask=selected_bias, enable_gqa=True,
+    )
+    torch.testing.assert_close(
+        actual.index_select(2, indices), expected, atol=0.016, rtol=0.016,
+    )
+
+
 # --- SeedVR2 ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+@pytest.mark.parametrize("cross", [False, True])
+@pytest.mark.parametrize("causal", [False, True])
+def test_seedvr2_gpu_attention_preserves_grouped_numerics(
+    monkeypatch, dtype, cross, causal
+):
+    from test_seedvr2_performance import (
+        test_attention_batched_scatter_preserves_grouped_numerics,
+    )
+
+    test_attention_batched_scatter_preserves_grouped_numerics(
+        monkeypatch, dtype, cross, causal, device="cuda"
+    )
+
+
+def test_seedvr2_gpu_dit_preserves_full_forward(monkeypatch):
+    from test_seedvr2_performance import (
+        test_tiny_dit_preserves_full_forward_with_broadcast_and_grouped_scatter,
+    )
+
+    test_tiny_dit_preserves_full_forward_with_broadcast_and_grouped_scatter(
+        monkeypatch, device="cuda"
+    )
+
+
+def test_seedvr2_gpu_color_correction_preserves_numerics(monkeypatch):
+    from test_seedvr2_performance import (
+        test_histogram_scatter_exactly_preserves_sort_order_and_reference_dtype,
+        test_wavelet_reference_lowpass_is_exact,
+    )
+
+    for source_size, reference_size in ((4096, 4096), (4096, 1024), (1024, 4096)):
+        test_histogram_scatter_exactly_preserves_sort_order_and_reference_dtype(
+            source_size, reference_size, torch.float32, device="cuda"
+        )
+    test_wavelet_reference_lowpass_is_exact(
+        torch.bfloat16, monkeypatch, device="cuda"
+    )
+
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
 def test_marlin_fp8_linear_matches_compute_dtype(dtype):
@@ -138,7 +235,10 @@ def test_marlin_fp8_linear_matches_compute_dtype(dtype):
 
 
 def test_marlin_fp8_linear_applies_channel_scales():
-    from krea2pipe.marlin import MarlinFP8Linear
+    from krea2pipe.marlin import MarlinFP8Linear, device_supports_marlin
+
+    if not device_supports_marlin("cuda", torch.bfloat16):
+        pytest.skip("optional Marlin kernels are not installed")
 
     torch.manual_seed(8)
     weight = (torch.randn(128, 128, device="cuda") * 0.1).to(
@@ -163,7 +263,10 @@ def test_marlin_fp8_linear_applies_channel_scales():
 
 
 def test_marlin_fp8_linear_applies_group_scales():
-    from krea2pipe.marlin import MarlinFP8Linear
+    from krea2pipe.marlin import MarlinFP8Linear, device_supports_marlin
+
+    if not device_supports_marlin("cuda", torch.bfloat16):
+        pytest.skip("optional Marlin kernels are not installed")
 
     torch.manual_seed(9)
     weight = (torch.randn(128, 256, device="cuda") * 0.1).to(
@@ -250,7 +353,12 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
         / "diffusion_models"
         / "krea2_turbo_fp8_scaled.safetensors"
     )
-    lora_path = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    lora_path = (
+        Path(model_root)
+        / "loras"
+        / "styles"
+        / "krea2-atmospheric-photography__v1.0.0.safetensors"
+    )
     if not checkpoint.is_file() or not lora_path.is_file():
         pytest.skip("public scaled Krea2 FP8 checkpoint or test LoRA is not installed")
 
@@ -297,6 +405,46 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
     assert float(cosine) > 0.999
 
 
+@pytest.mark.skipif(
+    not torch.cuda.is_available()
+    or torch.cuda.get_device_capability() < (8, 9),
+    reason="native FP8 requires CUDA capability 8.9+",
+)
+def test_native_fp8_linear_matches_dequantized_reference():
+    from krea2pipe.native_fp8 import NativeFP8Linear
+
+    torch.manual_seed(18)
+    source = torch.randn(128, 256, device="cuda", dtype=torch.bfloat16)
+    row_scale = (
+        source.float().abs().amax(dim=1)
+        / torch.finfo(torch.float8_e4m3fn).max
+    ).clamp_min(torch.finfo(torch.float32).tiny)
+    weight = (source.float() / row_scale[:, None]).clamp(
+        -torch.finfo(torch.float8_e4m3fn).max,
+        torch.finfo(torch.float8_e4m3fn).max,
+    ).to(torch.float8_e4m3fn)
+    layer = NativeFP8Linear.from_weight(
+        weight,
+        torch.bfloat16,
+        weight_scale=row_scale,
+    )
+    inputs = torch.randn(4, 7, 256, device="cuda", dtype=torch.bfloat16)
+
+    output = layer(inputs)
+    reference = torch.nn.functional.linear(
+        inputs,
+        weight.to(torch.bfloat16) * row_scale[:, None],
+    )
+    cosine = torch.nn.functional.cosine_similarity(
+        output.float().flatten(),
+        reference.float().flatten(),
+        dim=0,
+    )
+
+    assert torch.isfinite(output).all()
+    assert float(cosine) > 0.999
+
+
 def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
     from krea2pipe.marlin import MarlinFP8Linear
     from krea2pipe.models.text_encoder import Krea2TextEncoder
@@ -338,7 +486,12 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
         / "diffusion_models"
         / "Krea2-Turbo-int8-ConvRot.safetensors"
     )
-    lora_path = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    lora_path = (
+        Path(model_root)
+        / "loras"
+        / "styles"
+        / "krea2-atmospheric-photography__v1.0.0.safetensors"
+    )
     if not checkpoint.is_file() or not lora_path.is_file():
         pytest.skip("public INT8 ConvRot Krea2 checkpoint or test LoRA is not installed")
 
@@ -430,7 +583,12 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
         / "text_encoders"
         / "qwen3-vl-4b-heretic_int8.safetensors"
     )
-    lora = Path(model_root) / "loras" / "atmospheric photography.safetensors"
+    lora = (
+        Path(model_root)
+        / "loras"
+        / "styles"
+        / "krea2-atmospheric-photography__v1.0.0.safetensors"
+    )
     if not dit.is_file() or not qwen.is_file() or not lora.is_file():
         pytest.skip(
             "public INT8 ConvRot checkpoints or test LoRA are not installed"
@@ -553,23 +711,6 @@ def test_seedvr2_tiling_is_enabled_by_default():
     cfg = SeedVR2Config()
     assert cfg.vae_tile == 1024
     assert cfg.vae_tile_overlap == 128
-
-
-def test_conv3d_workaround_matches_the_reference_kernel():
-    """The cuDNN fast path must be numerically identical to ``F.conv3d``."""
-    from krea2pipe.conv3d_compat import CONV3D_CUDNN_WORKAROUND, conv3d_forward
-
-    conv = torch.nn.Conv3d(8, 8, 3, padding=1).cuda().to(torch.bfloat16)
-    x = torch.randn(1, 8, 1, 32, 32, device="cuda", dtype=torch.bfloat16)
-    fast = conv3d_forward(conv, x, conv.weight, conv.bias)
-    if not CONV3D_CUDNN_WORKAROUND:
-        assert fast is None
-        pytest.skip("this torch/cuDNN build is not affected by the Conv3d bug")
-    reference = torch.nn.functional.conv3d(x, conv.weight, conv.bias, conv.stride,
-                                           conv.padding, conv.dilation, conv.groups)
-    assert torch.allclose(fast.float(), reference.float(), atol=2e-2, rtol=2e-2)
-
-
 # --- whole workflow ----------------------------------------------------------------
 
 def test_workflow_without_seedvr2(tmp_path, model_root):

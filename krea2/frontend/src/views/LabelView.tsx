@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Check,
   ExternalLink,
+  Info,
   Loader2,
   Maximize2,
   RefreshCw,
@@ -17,8 +18,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { Tooltip } from "../components/Tooltip";
 import { useNotifications } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
+import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import {
   GRID_THUMBNAIL_SIDES,
@@ -45,18 +48,23 @@ interface LabelViewProps {
  * so the unflagged tiles are the more valuable half of the dataset.
  */
 function LabelViewComponent({ onNotify }: LabelViewProps) {
+  const { locale, t } = useI18n();
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const [batch, setBatch] = useState<LabelBatchResponse | null>(null);
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LabelCandidate | null>(null);
+  const [confirmNewBatch, setConfirmNewBatch] = useState(false);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
       setSelected(null);
+      setConfirmNewBatch(false);
       try {
         const next = await api.labelBatch(BATCH_SIZE, false, signal);
         setBatch(next);
@@ -73,7 +81,7 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
         if (signal?.aborted) {
           return;
         }
-        setError(errorMessage(cause));
+        setError(errorMessage(cause, localeRef.current));
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -106,6 +114,9 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
     () => images.filter((image) => flagged.has(image.path)).length,
     [images, flagged],
   );
+  const dirty = images.some(
+    (image) => flagged.has(image.path) !== (image.verdict === "defect"),
+  );
 
   const save = useCallback(async () => {
     if (!images.length) {
@@ -121,71 +132,124 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
       onNotify({
         key: "labels:saved",
         tone: "success",
-        title: `Saved ${result.saved} labels`,
-        description:
-          `${result.summary.defect} defect / ${result.summary.clean} clean ` +
-          `across ${result.summary.total} images · ` +
-          `${result.captured} training thumbnails captured`,
+        title: t("Saved {count} labels", {
+          count: result.saved.toLocaleString(locale),
+        }),
       });
       await load();
     } catch (cause) {
       onNotify({
         key: "labels:error",
         tone: "error",
-        title: "Could not save labels",
-        description: errorMessage(cause),
+        title: t("Could not save labels"),
+        description: errorMessage(cause, locale),
       });
     } finally {
       setSaving(false);
     }
-  }, [images, flagged, onNotify, load]);
+  }, [images, flagged, locale, onNotify, load, t]);
 
   return (
     <section className="labelling" aria-labelledby="labelling-title">
+      <h1 id="labelling-title" className="sr-only">{t("Label")}</h1>
       <header className="labelling__head">
-        <div>
-          <p className="labelling__eyebrow">Dataset</p>
-          <h1 id="labelling-title">Anatomy labelling</h1>
-          <p className="labelling__hint">
-            Flag every image with a real anatomical defect — a limb attached in
-            the wrong place, a missing arm or leg, or a body part that belongs
-            to nobody. Everything left unflagged is saved as clean.
-          </p>
+        <div className="labelling__summary">
+          {batch && (
+            <div className="labelling__stats" role="status">
+              <strong>
+                {t("{flagged} flagged · {clean} clean", {
+                  flagged: defects.toLocaleString(locale),
+                  clean: (images.length - defects).toLocaleString(locale),
+                })}
+              </strong>
+              <span>
+                {t("{labelled} labelled · {remaining} remaining", {
+                  labelled: batch.summary.total.toLocaleString(locale),
+                  remaining: batch.remaining.toLocaleString(locale),
+                })}
+              </span>
+            </div>
+          )}
+          <Tooltip
+            label={t(
+              "Flag anatomical defects. Unflagged images are saved as clean.",
+            )}
+            placement="bottom"
+          >
+            <button
+              type="button"
+              className="field__info"
+              aria-label={t("About labelling")}
+            >
+              <Info size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
         <div className="labelling__actions">
+          {confirmNewBatch ? (
+            <div
+              className="labelling__confirm"
+              role="group"
+              aria-label={t("Discard unsaved labels")}
+            >
+              <span>{t("Discard changes?")}</span>
+              <button
+                type="button"
+                className="button button--danger button--small"
+                onClick={() => void load()}
+                disabled={loading || saving}
+              >
+                {t("Discard")}
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setConfirmNewBatch(false)}
+                disabled={loading || saving}
+              >
+                {t("Cancel")}
+              </button>
+            </div>
+          ) : (
           <button
             type="button"
             className="button button--secondary"
-            onClick={() => void load()}
+            onClick={() => dirty ? setConfirmNewBatch(true) : void load()}
             disabled={loading || saving}
+            aria-busy={loading}
           >
-            <RefreshCw size={16} aria-hidden={true} />
-            <span>New batch</span>
+            <RefreshCw
+              size={16}
+              className={loading ? "spin" : undefined}
+              aria-hidden={true}
+            />
+            <span>{t("New batch")}</span>
           </button>
+          )}
           <button
             type="button"
             className="button button--primary"
             onClick={() => void save()}
             disabled={loading || saving || !images.length}
+            aria-describedby="labelling-save-hint"
+            aria-busy={saving}
           >
             {saving ? (
               <Loader2 size={16} aria-hidden={true} className="spin" />
             ) : (
               <Check size={16} aria-hidden={true} />
             )}
-            <span>{saving ? "Saving…" : `Save ${images.length} labels`}</span>
+            <span>
+              {t("Save {count} labels", {
+                count: images.length.toLocaleString(locale),
+              })}
+            </span>
           </button>
         </div>
       </header>
-
-      {batch && (
-        <p className="labelling__stats" role="status">
-          <strong>{defects}</strong> flagged in this batch ·{" "}
-          <strong>{batch.summary.total}</strong> labelled overall (
-          {batch.summary.defect} defect, {batch.summary.clean} clean) ·{" "}
-          <strong>{batch.remaining}</strong> still unlabelled
-        </p>
-      )}
+      <p id="labelling-save-hint" className="sr-only">
+        {t("Unflagged images are saved as clean.")}
+      </p>
 
       {error && (
         <p className="labelling__error" role="alert">
@@ -194,12 +258,14 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
       )}
 
       {loading && !images.length ? (
-        <p className="labelling__empty">Loading a batch…</p>
+        <p className="labelling__empty">{t("Loading a batch…")}</p>
       ) : null}
 
       {!loading && !images.length && !error ? (
         <p className="labelling__empty">
-          Every image has been labelled. Generate more, or reload to revisit.
+          {t(
+            "Every image has been labelled. Generate more, or reload to revisit.",
+          )}
         </p>
       ) : null}
 
@@ -212,6 +278,7 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
             flagged={flagged.has(image.path)}
             onToggle={toggle}
             onPreview={setSelected}
+            disabled={loading || saving}
           />
         ))}
       </ul>
@@ -222,6 +289,7 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
           flagged={flagged.has(selected.path)}
           onToggle={toggle}
           onClose={() => setSelected(null)}
+          disabled={loading || saving}
         />
       )}
     </section>
@@ -234,6 +302,7 @@ interface LabelTileProps {
   image: LabelCandidate;
   index: number;
   flagged: boolean;
+  disabled: boolean;
   onToggle: (path: string) => void;
   onPreview: (image: LabelCandidate) => void;
 }
@@ -242,15 +311,17 @@ const LabelTile = memo(function LabelTile({
   image,
   index,
   flagged,
+  disabled,
   onToggle,
   onPreview,
 }: LabelTileProps) {
+  const { t } = useI18n();
   return (
     <li className="labelling__cell">
       <button
         type="button"
         className={`labelling__tile ${flagged ? "is-flagged" : ""}`}
-        aria-label={`Preview ${image.path}`}
+        aria-label={t("Preview {path}", { path: image.path })}
         onClick={() => onPreview(image)}
       >
         <img
@@ -266,7 +337,10 @@ const LabelTile = memo(function LabelTile({
         type="button"
         className={`labelling__flag ${flagged ? "is-flagged" : ""}`}
         aria-pressed={flagged}
-        aria-label={`${flagged ? "Unflag" : "Flag"} ${image.path}`}
+        disabled={disabled}
+        aria-label={t(flagged ? "Unflag {path}" : "Flag {path}", {
+          path: image.path,
+        })}
         onClick={() => onToggle(image.path)}
       >
         <AlertTriangle size={14} aria-hidden="true" />
@@ -278,6 +352,7 @@ const LabelTile = memo(function LabelTile({
 interface LabelPreviewProps {
   image: LabelCandidate;
   flagged: boolean;
+  disabled: boolean;
   onToggle: (path: string) => void;
   onClose: () => void;
 }
@@ -285,9 +360,11 @@ interface LabelPreviewProps {
 function LabelPreview({
   image,
   flagged,
+  disabled,
   onToggle,
   onClose,
 }: LabelPreviewProps) {
+  const { t } = useI18n();
   const [fullResolution, setFullResolution] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
   const preview = previewSource(image);
@@ -317,8 +394,14 @@ function LabelPreview({
             <h2 id="labelling-preview-title">{image.path}</h2>
             <p>
               {fullResolution
-                ? `Full ${image.width} × ${image.height}`
-                : `Preview ${preview.width} × ${preview.height}`}
+                ? t("Full {width} × {height}", {
+                    width: image.width,
+                    height: image.height,
+                  })
+                : t("Preview {width} × {height}", {
+                    width: preview.width,
+                    height: preview.height,
+                  })}
             </p>
           </div>
           <div className="labelling-preview__tools">
@@ -328,6 +411,7 @@ function LabelPreview({
                 flagged ? "button--secondary" : "button--danger"
               }`}
               aria-pressed={flagged}
+              disabled={disabled}
               onClick={() => onToggle(image.path)}
             >
               {flagged ? (
@@ -335,33 +419,44 @@ function LabelPreview({
               ) : (
                 <AlertTriangle size={16} aria-hidden="true" />
               )}
-              <span>{flagged ? "Flagged defect" : "Flag defect"}</span>
+              <span>
+                {flagged ? t("Flagged defect") : t("Flag defect")}
+              </span>
             </button>
             {hasFullResolution(image) && !fullResolution && (
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => setFullResolution(true)}
-                aria-label="Load full resolution"
+              <Tooltip
+                label={t("Load full resolution")}
+                placement="bottom"
               >
-                <Maximize2 size={16} aria-hidden="true" />
-                <span>Load full resolution</span>
-              </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setFullResolution(true)}
+                  aria-label={t("Load full resolution")}
+                >
+                  <Maximize2 size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
-            <a
-              className="icon-button"
-              href={image.urls.image}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Open original in new tab"
+            <Tooltip
+              label={t("Open original in new tab")}
+              placement="bottom"
             >
-              <ExternalLink size={17} aria-hidden="true" />
-            </a>
+              <a
+                className="icon-button"
+                href={image.urls.image}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("Open original in new tab")}
+              >
+                <ExternalLink size={17} aria-hidden="true" />
+              </a>
+            </Tooltip>
             <button
               type="button"
               className="icon-button"
               onClick={onClose}
-              aria-label="Close image preview"
+              aria-label={t("Close image preview")}
             >
               <X size={18} aria-hidden="true" />
             </button>

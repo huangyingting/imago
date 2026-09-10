@@ -2,7 +2,7 @@ import { renderToString } from "react-dom/server";
 import type { ComponentProps } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import App from "../src/App";
+import App, { serviceInstanceChanged } from "../src/App";
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { GalleryView } from "../src/views/GalleryView";
 import type { ImageRecord } from "../src/types/api";
@@ -26,32 +26,115 @@ const image: ImageRecord = {
 };
 
 describe("App", () => {
-  it("renders the Create workspace as the default view", () => {
-    window.history.replaceState(null, "", "#create");
+  it("detects a backend restart across a deployment", () => {
+    const previous = {
+      mode: "source",
+      state: "idle",
+      ready: true,
+      uptime_seconds: 120,
+      stage: null,
+      current: null,
+      queue: null,
+      last_error: null,
+      last_outputs: [],
+      instance_id: "old",
+    };
 
-    const html = renderToString(<App />);
-
-    expect(html).toContain("Turn an idea into");
-    expect(html).toContain("Describe your image");
-    expect(html).toContain('aria-controls="advanced-controls"');
-    expect(html).toContain('class="view-swap"');
+    expect(serviceInstanceChanged(previous, {
+      ...previous,
+      uptime_seconds: 1,
+      instance_id: "new",
+    })).toBe(true);
+    expect(serviceInstanceChanged(previous, {
+      ...previous,
+      uptime_seconds: 125,
+    })).toBe(false);
+    expect(serviceInstanceChanged(
+      { ...previous, instance_id: undefined },
+      { ...previous, uptime_seconds: 1, instance_id: "new" },
+    )).toBe(true);
+    expect(serviceInstanceChanged(
+      previous,
+      { ...previous, uptime_seconds: 1, instance_id: undefined },
+    )).toBe(true);
+    expect(serviceInstanceChanged(
+      { ...previous, instance_id: undefined },
+      { ...previous, instance_id: undefined, uptime_seconds: 1 },
+    )).toBe(true);
   });
 
-  it("splits the composer into a prompt canvas and a settings rail", () => {
-    window.history.replaceState(null, "", "#create");
+  it("renders the Create workspace as the default view", () => {
+    window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
-    // The composer owns one screen: only the rail scrolls, so the canvas and
-    // the rail have to be siblings inside a single form.
-    expect(html).toContain('class="composer__canvas panel"');
-    expect(html).toContain('class="composer__rail panel"');
+    expect(html).toContain('<h1 class="sr-only">Studio</h1>');
+    expect(html).toContain(">Prompt</label>");
+    expect(html).toContain('aria-controls="advanced-controls"');
+    expect(html).toContain('class="view-swap"');
+    expect(html).toContain(
+      'class="main-content main-content--studio"',
+    );
+  });
+
+  it("falls back from the retired Label hash to Studio", () => {
+    window.history.replaceState(null, "", "#label");
+
+    const html = renderToString(<App />);
+
+    expect(html).toContain('<h1 class="sr-only">Studio</h1>');
+    expect(html).not.toContain('<h1 class="sr-only">Label</h1>');
+  });
+
+  it("unifies the prompt canvas and settings rail in one workspace", () => {
+    window.history.replaceState(null, "", "#studio");
+
+    const html = renderToString(<App />);
+
+    // The workspace stays flat, with independent editor and inspector areas.
+    expect(html).toContain('class="composer"');
+    expect(html).not.toContain('class="composer panel"');
+    expect(html).toContain('class="composer__canvas"');
+    expect(html).toContain('class="composer__rail"');
+    expect(html).toContain(
+      'class="composer__canvas"><section class="recipe-bar"',
+    );
+    expect(html).not.toContain('class="composer__canvas panel"');
+    expect(html).not.toContain('class="composer__rail panel"');
     expect(html).toContain('class="composer__rail-scroll"');
+    expect(html).toContain('class="composer__primary-actions"');
+    expect(html).toContain('class="button button--secondary button--describe"');
+    expect(html).not.toContain('class="workspace-heading"');
+    expect(html).not.toContain('class="run-summary"');
+    for (const heading of [
+      "Model",
+      "Style",
+      "Sampling",
+      "Delivery &amp; safety",
+      "Framing &amp; upscale",
+    ]) {
+      expect(html).toContain(`>${heading}<`);
+    }
     expect(html).not.toContain("create-hero");
   });
 
+  it("leads with controls rather than promotional headings or prompt instructions", () => {
+    window.history.replaceState(null, "", "#studio");
+
+    const html = renderToString(<App />);
+
+    expect(html).not.toContain("Create an image");
+    expect(html).not.toContain("Your ideas. Your models. Your machine.");
+    expect(html).not.toContain("Creative direction");
+    expect(html).not.toContain("Private by design");
+    expect(html).not.toContain("A clear direction goes a long way.");
+    expect(html).not.toContain("Frame &amp; detail");
+    expect(html).toContain(">Prompt</label>");
+    expect(html).toContain(">Generation setup</h2>");
+  });
+
   it("keeps service health in the shell instead of the compose page", () => {
-    window.history.replaceState(null, "", "#create");
+    window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
@@ -61,11 +144,21 @@ describe("App", () => {
   });
 
   it("no longer sweeps a progress beam across the header", () => {
-    window.history.replaceState(null, "", "#create");
+    window.history.replaceState(null, "", "#studio");
 
     const html = renderToString(<App />);
 
     expect(html).not.toContain("app-shell__beam");
+  });
+
+  it("constrains Compare to a viewport shell with two scroll regions", () => {
+    window.history.replaceState(null, "", "#compare");
+
+    const html = renderToString(<App />);
+
+    expect(html).toContain('class="app-shell app-shell--compare"');
+    expect(html).toContain('data-scroll-region="sidebar-panel"');
+    expect(html).toContain('data-scroll-region="results"');
   });
 });
 
@@ -136,31 +229,87 @@ describe("ImageDetailDrawer", () => {
 
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=512");
     expect(html).toContain("/v1/images/abc123/thumbnail?max_side=1024");
-    // The header states the file's own size; a badge says which layer loaded.
+    // The information panel states file size and which image layer loaded.
     expect(html).toContain('class="image-detail__layer">Preview');
     expect(html).toContain("2048");
     expect(html).not.toContain('class="viewer__layer viewer__layer--full');
-    expect(html).toContain("/v1/images/abc123/file");
+    expect(html).not.toContain("/v1/images/abc123/file");
   });
 
-  it("omits browsing controls when no neighbours exist", () => {
+  it("keeps Close with disabled browsing controls when no neighbours exist", () => {
     const html = drawerHtml();
 
+    expect(html).toContain("image-detail__navigation");
+    expect(html).toContain("image-detail__nav-button");
+    expect(html).toContain('aria-label="Close image detail"');
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("viewer__count");
+
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const navigation = host.querySelector(".image-detail__navigation");
+    expect(
+      navigation?.querySelector<HTMLButtonElement>(
+        '[aria-label="Previous image"]',
+      )?.disabled,
+    ).toBe(true);
+    expect(
+      navigation?.querySelector<HTMLButtonElement>(
+        '[aria-label="Next image"]',
+      )?.disabled,
+    ).toBe(true);
+    expect(
+      navigation?.querySelector('[aria-label="Close image detail"]'),
+    ).toBeNull();
+    expect(
+      host.querySelector(".image-detail__head")
+        ?.querySelector('[aria-label="Close image detail"]'),
+    ).not.toBeNull();
   });
 
-  it("keeps every control on a bar instead of over the image", () => {
+  it("keeps identity in the first of three compact panel sections", () => {
     const html = drawerHtml();
 
-    expect(html).toContain('class="image-detail__bar"');
-    expect(html).toContain('aria-label="Download original"');
+    expect(html).not.toContain('class="image-detail__bar"');
+    expect(html).toContain('class="image-detail__head"');
+    expect(html).not.toContain('aria-label="Download original"');
     expect(html).toContain('aria-label="Delete image"');
     expect(html).toContain('aria-label="Close image detail"');
-    // Nothing may float above the artwork any more.
     expect(html).not.toContain("viewer__bar");
     expect(html).not.toContain("viewer-nav");
     expect(html).not.toContain("image-detail__visual-meta");
+    const drawer = html.slice(html.indexOf('class="image-detail__drawer"'));
+    const stage = html.slice(
+      html.indexOf('class="image-detail__stage"'),
+      html.indexOf('class="image-detail__drawer"'),
+    );
+    expect(stage).not.toContain("image-detail__stage-info");
+    expect(stage).not.toContain("image-detail__path");
+    expect(drawer).toContain('class="image-detail__head"');
+    expect(drawer).toContain('class="image-detail__scroll"');
+    expect(drawer).toContain('class="image-detail__controls"');
+    expect(drawer).toContain('class="image-detail__tools"');
+    expect(drawer).toContain("image-information");
+    expect(drawer).toContain("image-detail__path");
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const head = host.querySelector(".image-detail__head");
+    const sections = host.querySelectorAll<HTMLElement>(
+      ".image-detail__section",
+    );
+    expect(sections).toHaveLength(3);
+    expect(sections[0]?.classList).toContain("image-information");
+    expect(sections[0]?.classList).toContain("is-open");
+    expect(sections[1]?.classList).not.toContain("is-open");
+    expect(sections[2]?.classList).not.toContain("is-open");
+    expect(head?.querySelector(".image-detail__path")).toBeNull();
+    expect(head?.contains(host.querySelector(".image-detail__tools"))).toBe(true);
+    expect(
+      head?.contains(host.querySelector('[aria-label="Close image detail"]')),
+    ).toBe(true);
+    expect(drawer.indexOf('class="image-detail__scroll"')).toBeLessThan(
+      drawer.indexOf('class="image-detail__controls"'),
+    );
   });
 
   it("offers previous and next browsing with a position readout", () => {
@@ -176,19 +325,37 @@ describe("ImageDetailDrawer", () => {
     const nextIndex = html.indexOf('aria-label="Next image"');
     expect(html.slice(nextIndex - 200, nextIndex)).toContain("disabled");
 
-    // Browsing sits on the left and right edges of the image, not on the bar,
-    // so the pointer never has to leave the artwork to step through a set.
-    const stage = html.slice(html.indexOf('class="image-detail__stage"'));
-    expect(stage).toContain("image-detail__step--prev");
-    expect(stage).toContain("image-detail__step--next");
-    expect(stage.indexOf("image-detail__step--prev")).toBeLessThan(
-      stage.indexOf('class="viewer'),
+    const stageStart = html.indexOf('class="image-detail__stage"');
+    const drawerStart = html.indexOf('class="image-detail__drawer"');
+    const stage = html.slice(stageStart, drawerStart);
+    expect(stage).not.toContain('aria-label="Previous image"');
+    expect(stage).not.toContain('aria-label="Next image"');
+    expect(stage).not.toContain("image-detail__step");
+    const drawer = html.slice(drawerStart);
+    expect(drawer).toContain('class="image-detail__navigation"');
+    expect(drawer).toContain('aria-label="Previous image"');
+    expect(drawer).toContain('aria-label="Next image"');
+    const controls = drawer.slice(
+      drawer.indexOf('class="image-detail__controls"'),
     );
-    const bar = html.slice(
-      html.indexOf('class="image-detail__bar"'),
-      html.indexOf('class="image-detail__stage"'),
+    expect(controls).toContain('aria-label="Previous image"');
+    expect(controls).toContain('aria-label="Next image"');
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const footer = host.querySelector(".image-detail__controls");
+    const navigation = footer?.querySelector(".image-detail__navigation");
+    expect(
+      footer?.querySelector('[aria-label="Close image detail"]'),
+    ).toBeNull();
+    expect(navigation?.children).toHaveLength(3);
+    expect(navigation?.firstElementChild?.getAttribute("aria-label")).toBe(
+      "Previous image",
     );
-    expect(bar).not.toContain('aria-label="Previous image"');
-    expect(bar).not.toContain('aria-label="Next image"');
+    expect(navigation?.lastElementChild?.getAttribute("aria-label")).toBe(
+      "Next image",
+    );
+    expect(footer?.lastElementChild).toBe(
+      navigation,
+    );
   });
 });

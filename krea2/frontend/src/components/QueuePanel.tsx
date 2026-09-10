@@ -14,15 +14,18 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { SourceLane } from "./SourceLane";
 import { StateBadge } from "./StateBadge";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { ApiError, api, errorMessage } from "../lib/api";
+import { type MessageKey, useI18n } from "../i18n";
+import { api, errorMessage } from "../lib/api";
+import { mergeRecentJobs } from "../lib/jobs";
 import {
+  expectedOutputSize,
   generationRemixFromJob,
   jobResubmission,
   type GenerationRemix,
@@ -33,12 +36,10 @@ import {
   formatDuration,
   formatRelativeTime,
   formatSeed,
-  sentenceCase,
 } from "../lib/format";
 import type {
   Job,
   JobCounts,
-  JobsResponse,
   ServiceStatus,
 } from "../types/api";
 
@@ -48,6 +49,8 @@ interface QueuePanelProps {
   revision: number;
   live: boolean;
   status: ServiceStatus | null;
+  liveCounts?: JobCounts | null;
+  onJobsLoaded?: (jobs: Job[]) => void;
   onOpenGallery: (outputPath: string) => void;
   onRemix?: (remix: GenerationRemix) => void;
   onNotify?: (input: NotificationInput) => void;
@@ -66,7 +69,7 @@ const EMPTY_COUNTS: JobCounts = {
   failed: 0,
 };
 
-const FILTERS: Array<{ id: Filter; label: string }> = [
+const FILTERS: Array<{ id: Filter; label: MessageKey }> = [
   { id: "all", label: "All" },
   { id: "active", label: "Active" },
   { id: "succeeded", label: "Done" },
@@ -103,36 +106,6 @@ function matches(job: Job, filter: Filter): boolean {
   return job.state === filter;
 }
 
-function mergeJobs(remote: Job[], accepted: Job[]): Job[] {
-  const jobs = new Map<string, Job>();
-  accepted.forEach((job) => jobs.set(job.id, job));
-  remote.forEach((job) => jobs.set(job.id, job));
-  return [...jobs.values()].sort(
-    (left, right) =>
-      new Date(right.created_at).getTime() -
-      new Date(left.created_at).getTime(),
-  );
-}
-
-async function recentAcceptedFallback(
-  acceptedJobs: Job[],
-  signal: AbortSignal,
-): Promise<JobsResponse> {
-  const results = await Promise.allSettled(
-    acceptedJobs.map((job) => api.job(job.id, signal)),
-  );
-  const jobs = results.map((result, index) =>
-    result.status === "fulfilled"
-      ? result.value.job
-      : acceptedJobs[index],
-  ).filter((job): job is Job => Boolean(job));
-  return {
-    jobs,
-    counts: countsFor(jobs),
-    next_cursor: null,
-  };
-}
-
 const STATE_ICONS = {
   queued: Clock3,
   running: LoaderCircle,
@@ -140,15 +113,7 @@ const STATE_ICONS = {
   failed: CircleAlert,
 } as const;
 
-function jobSummary(job: Job): string {
-  const prompt = job.request.prompt.trim();
-  if (!prompt) {
-    return job.id.slice(0, 8);
-  }
-  return prompt.length > 72 ? `${prompt.slice(0, 71)}…` : prompt;
-}
-
-function runtime(job: Job): string | null {
+function runtime(job: Job, locale: string): string | null {
   if (!job.started_at || !job.finished_at) {
     return null;
   }
@@ -156,10 +121,10 @@ function runtime(job: Job): string | null {
     (new Date(job.finished_at).getTime() -
       new Date(job.started_at).getTime()) /
     1_000;
-  return seconds >= 0 ? formatDuration(seconds) : null;
+  return seconds >= 0 ? formatDuration(seconds, locale) : null;
 }
 
-function JobRow({
+const JobRow = memo(function JobRow({
   job,
   expanded,
   onToggle,
@@ -171,39 +136,73 @@ function JobRow({
 }: {
   job: Job;
   expanded: boolean;
-  onToggle: () => void;
+  onToggle: (id: string) => void;
   onOpenGallery: (outputPath: string) => void;
   onCancel: ((job: Job) => void) | null;
   onRetry: ((job: Job) => void) | null;
   onReuse: ((job: Job) => void) | null;
   busy: boolean;
 }) {
+  const { locale, t } = useI18n();
   const effective = job.effective?.params;
-  const requested = job.request.params;
-  const width = effective?.width ?? requested?.width;
-  const height = effective?.height ?? requested?.height;
-  const steps = effective?.steps ?? requested?.steps;
-  const seed = effective?.seed ?? requested?.seed;
-  const model = effective?.model ?? requested?.model;
-  const subdir =
-    job.effective?.output.subdir ?? job.request.output?.subdir ?? "";
+  const baseWidth = effective?.width;
+  const baseHeight = effective?.height;
+  const enhancement =
+    job.effective?.enhancement ?? job.request.enhancement;
+  const calculatedOutput =
+    baseWidth !== undefined && baseHeight !== undefined
+      ? expectedOutputSize({
+          width: baseWidth,
+          height: baseHeight,
+          tiledRedrawEnabled: enhancement?.tiled_redraw.enabled ?? false,
+          tiledRedrawUpscaleBy: enhancement?.tiled_redraw.upscale_by ?? 1,
+          seedvr2Enabled: enhancement?.seedvr2.enabled ?? false,
+          seedvr2Resolution: enhancement?.seedvr2.resolution ?? 1,
+          seedvr2MaxResolution: enhancement?.seedvr2.max_resolution ?? 1,
+        })
+      : null;
+  const outputWidth =
+    job.effective?.output.width ?? calculatedOutput?.width ?? baseWidth;
+  const outputHeight =
+    job.effective?.output.height ?? calculatedOutput?.height ?? baseHeight;
+  const outputDiffersFromBase =
+    outputWidth !== undefined &&
+    outputHeight !== undefined &&
+    baseWidth !== undefined &&
+    baseHeight !== undefined &&
+    (outputWidth !== baseWidth || outputHeight !== baseHeight);
+  const steps = effective?.steps;
+  const seed = effective?.seed;
+  const model = effective?.model;
+  const pipeline = enhancement
+    ? [
+        enhancement.tiled_redraw.enabled ? t("Tiled redraw") : null,
+        enhancement.seedvr2.enabled ? "SeedVR2" : null,
+        enhancement.blend.enabled ? t("Blend") : null,
+      ].filter(Boolean).join(" → ") || t("Base only")
+    : null;
+  const subdir = job.effective?.output.subdir ?? "";
   const outputs = job.result?.paths ?? [];
-  const duration = runtime(job);
+  const duration = runtime(job, locale);
   const StateIcon = STATE_ICONS[job.state] ?? Clock3;
 
   // The row leads with what came out of the job; the prompt is detail, so it
   // only appears once the row is expanded.
   const facts = [
-    width && height ? `${width}×${height}` : null,
-    steps ? `${steps} steps` : null,
-    seed === undefined ? null : `seed ${formatSeed(seed)}`,
+    job.request.identity ? t("Identity Edit") : null,
+    outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
+    pipeline,
+    steps ? t("{count} steps", { count: steps }) : null,
+    seed === undefined
+      ? null
+      : t("seed {seed}", { seed: formatSeed(seed) }),
     duration,
   ].filter(Boolean) as string[];
 
   const outputLabel = outputs.length
     ? outputs.length === 1
       ? fileName(outputs[0])
-      : `${outputs.length} images · ${outputs.map(fileName).join(", ")}`
+      : `${t("{count} images", { count: outputs.length })} · ${outputs.map(fileName).join(", ")}`
     : null;
 
   const sub =
@@ -211,17 +210,17 @@ function JobRow({
       ? job.error
       : outputLabel ??
         (job.state === "running"
-          ? "Rendering…"
+          ? t("Rendering…")
           : job.state === "queued"
-            ? "Waiting for a slot"
-            : "No output recorded");
+            ? t("Waiting for a slot")
+            : t("No output recorded"));
 
   return (
     <li className={`job-row job-row--${job.state}`}>
       <button
         type="button"
         className="job-row__summary"
-        onClick={onToggle}
+        onClick={() => onToggle(job.id)}
         aria-expanded={expanded}
       >
         <span className="job-row__state">
@@ -230,7 +229,15 @@ function JobRow({
             className={job.state === "running" ? "spin" : undefined}
             aria-hidden="true"
           />
-          <span className="sr-only">{sentenceCase(job.state)}</span>
+          <span className="sr-only">
+            {job.state === "succeeded"
+              ? t("Succeeded")
+              : job.state === "failed"
+                ? t("Failed")
+                : job.state === "running"
+                  ? t("Generating")
+                  : t("queued")}
+          </span>
         </span>
         <span className="job-row__lead">
           <span className="job-row__facts-line">
@@ -244,7 +251,7 @@ function JobRow({
                 </span>
               ))
             ) : (
-              <span className="job-row__fact">Inherited settings</span>
+              <span className="job-row__fact">{t("Details unavailable")}</span>
             )}
           </span>
           <span
@@ -258,9 +265,9 @@ function JobRow({
             {sub}
           </span>
         </span>
-        <Tooltip label={formatDate(job.created_at)} placement="left">
+        <Tooltip label={formatDate(job.created_at, {}, locale)} placement="left">
           <time dateTime={job.created_at}>
-            {formatRelativeTime(job.created_at)}
+            {formatRelativeTime(job.created_at, locale)}
           </time>
         </Tooltip>
         <ChevronDown size={15} className="job-row__chevron" aria-hidden="true" />
@@ -268,33 +275,47 @@ function JobRow({
 
       {expanded && (
         <div className="job-row__detail">
-          <p className="job-row__label">Prompt</p>
+          <p className="job-row__label">{t("Prompt")}</p>
           <p className="job-row__full">{job.request.prompt}</p>
 
           <dl className="job-specs">
             <div>
-              <dt>Size</dt>
-              <dd>{width && height ? `${width} × ${height}` : "Inherited"}</dd>
+              <dt>{t("Output size")}</dt>
+              <dd>
+                {outputWidth && outputHeight
+                  ? `${outputWidth} × ${outputHeight}`
+                  : t("Unavailable")}
+              </dd>
+            </div>
+            {outputDiffersFromBase && (
+              <div>
+                <dt>{t("Base render")}</dt>
+                <dd>{`${baseWidth} × ${baseHeight}`}</dd>
+              </div>
+            )}
+            <div>
+              <dt>{t("Steps")}</dt>
+              <dd>{steps ?? t("Unavailable")}</dd>
             </div>
             <div>
-              <dt>Steps</dt>
-              <dd>{steps ?? "Inherited"}</dd>
+              <dt>{t("Seed")}</dt>
+              <dd>{seed === undefined ? t("Unavailable") : formatSeed(seed)}</dd>
             </div>
             <div>
-              <dt>Seed</dt>
-              <dd>{seed === undefined ? "Inherited" : formatSeed(seed)}</dd>
-            </div>
-            <div>
-              <dt>Model</dt>
+              <dt>{t("Model")}</dt>
               <dd>
                 {model ? (
                   <Tooltip label={model}>
                     <span>{fileName(model)}</span>
                   </Tooltip>
                 ) : (
-                  "Inherited"
+                  t("Unavailable")
                 )}
               </dd>
+            </div>
+            <div>
+              <dt>{t("Pipeline")}</dt>
+              <dd>{pipeline ?? t("Unavailable")}</dd>
             </div>
           </dl>
 
@@ -305,10 +326,24 @@ function JobRow({
                 <code>{job.id.slice(0, 8)}</code>
               </span>
             </Tooltip>
-            <span>Queued {formatDate(job.created_at)}</span>
-            {job.started_at && <span>Started {formatDate(job.started_at)}</span>}
+            <span>
+              {t("Queued {date}", {
+                date: formatDate(job.created_at, {}, locale),
+              })}
+            </span>
+            {job.started_at && (
+              <span>
+                {t("Started {date}", {
+                  date: formatDate(job.started_at, {}, locale),
+                })}
+              </span>
+            )}
             {job.finished_at && (
-              <span>Finished {formatDate(job.finished_at)}</span>
+              <span>
+                {t("Finished {date}", {
+                  date: formatDate(job.finished_at, {}, locale),
+                })}
+              </span>
             )}
             {subdir && (
               <Tooltip label={subdir}>
@@ -321,7 +356,7 @@ function JobRow({
             {job.attempts > 1 && (
               <span>
                 <RotateCcw size={12} aria-hidden="true" />
-                {job.attempts} attempts
+                {t("{count} attempts", { count: job.attempts })}
               </span>
             )}
           </div>
@@ -346,7 +381,7 @@ function JobRow({
                 className="text-button"
                 onClick={() => onOpenGallery(outputs[0])}
               >
-                Open image
+                {t("Open image")}
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>
@@ -361,7 +396,7 @@ function JobRow({
                   onClick={() => onReuse(job)}
                 >
                   <Wand2 size={14} aria-hidden="true" />
-                  Reuse prompt
+                  {t("Reuse prompt")}
                 </button>
               )}
               {onRetry && (
@@ -372,7 +407,7 @@ function JobRow({
                   disabled={busy}
                 >
                   <RotateCcw size={14} aria-hidden="true" />
-                  Retry
+                  {t("Retry")}
                 </button>
               )}
               {onCancel && (
@@ -383,7 +418,7 @@ function JobRow({
                   disabled={busy}
                 >
                   <X size={14} aria-hidden="true" />
-                  Cancel
+                  {t("Cancel")}
                 </button>
               )}
             </div>
@@ -392,7 +427,7 @@ function JobRow({
       )}
     </li>
   );
-}
+});
 
 /**
  * Job history for the studio drawer: filters, the background lane, and the
@@ -403,34 +438,30 @@ export function QueuePanel({
   revision,
   live,
   status,
+  liveCounts,
+  onJobsLoaded,
   onOpenGallery,
   onRemix,
   onNotify,
   onAccepted,
 }: QueuePanelProps) {
+  const { locale, t } = useI18n();
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busyJob, setBusyJob] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cancelled, setCancelled] = useState<string[]>([]);
+  const lastRevision = useRef(revision);
+  const liveCountsRef = useRef(liveCounts);
+  liveCountsRef.current = liveCounts;
 
   const load = useCallback(
     async (signal: AbortSignal) => {
-      try {
-        return await api.jobs(50, null, signal);
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          error.status === 404 &&
-          acceptedJobs.length > 0
-        ) {
-          return recentAcceptedFallback(acceptedJobs, signal);
-        }
-        throw error;
-      }
+      const observedCounts = liveCountsRef.current;
+      return { ...await api.jobs(50, null, signal), observedCounts };
     },
-    [acceptedJobs],
+    [],
   );
   const polling = usePolling({
     load,
@@ -439,20 +470,22 @@ export function QueuePanel({
   const { refresh } = polling;
 
   useEffect(() => {
-    if (revision > 0) {
+    if (revision !== lastRevision.current) {
+      lastRevision.current = revision;
       refresh();
     }
   }, [refresh, revision]);
 
   const jobs = useMemo(() => {
     const dropped = new Set(cancelled);
-    return mergeJobs(polling.data?.jobs ?? [], acceptedJobs).filter(
+    return mergeRecentJobs(polling.data?.jobs ?? [], acceptedJobs).filter(
       (job) => !dropped.has(job.id),
     );
   }, [acceptedJobs, cancelled, polling.data]);
   const counts = useMemo(
-    () => polling.data?.counts ?? countsFor(jobs),
-    [jobs, polling.data],
+    () => (live && liveCounts !== polling.data?.observedCounts ? liveCounts : null) ??
+      polling.data?.counts ?? countsFor(jobs),
+    [jobs, live, liveCounts, polling.data],
   );
   const visible = useMemo(
     () => jobs.filter((job) => matches(job, filter)),
@@ -465,6 +498,18 @@ export function QueuePanel({
     }
   }, [counts.queued]);
 
+  useEffect(() => {
+    if (!polling.data) return;
+    onJobsLoaded?.(polling.data.jobs);
+    const listed = new Set([...polling.data.jobs, ...acceptedJobs].map((job) => job.id));
+    setCancelled((current) => current.some((id) => !listed.has(id))
+      ? current.filter((id) => listed.has(id)) : current);
+  }, [acceptedJobs, onJobsLoaded, polling.data]);
+
+  const toggleExpanded = useCallback((id: string) => {
+    setExpanded((current) => current === id ? null : id);
+  }, []);
+
   const handleCancel = useCallback(
     async (job: Job) => {
       setBusyJob(job.id);
@@ -476,21 +521,20 @@ export function QueuePanel({
         onNotify?.({
           key: `job:${job.id}`,
           tone: "info",
-          title: "Job cancelled",
-          description: jobSummary(job),
+          title: t("Job cancelled"),
         });
       } catch (error) {
         onNotify?.({
           tone: "error",
-          title: "Could not cancel the job",
-          description: errorMessage(error),
+          title: t("Could not cancel the job"),
+          description: errorMessage(error, locale),
         });
       } finally {
         setBusyJob(null);
         refresh();
       }
     },
-    [onNotify, refresh],
+    [locale, onNotify, refresh, t],
   );
 
   const handleRetry = useCallback(
@@ -499,8 +543,7 @@ export function QueuePanel({
       if (!submission) {
         onNotify?.({
           tone: "error",
-          title: "Could not retry the job",
-          description: "This job's request can no longer be resubmitted.",
+          title: t("Job can no longer be retried"),
         });
         return;
       }
@@ -510,21 +553,20 @@ export function QueuePanel({
         onAccepted?.(response.job);
         onNotify?.({
           tone: "success",
-          title: "Job resubmitted",
-          description: jobSummary(job),
+          title: t("Job resubmitted"),
         });
       } catch (error) {
         onNotify?.({
           tone: "error",
-          title: "Could not retry the job",
-          description: errorMessage(error),
+          title: t("Could not retry the job"),
+          description: errorMessage(error, locale),
         });
       } finally {
         setBusyJob(null);
         refresh();
       }
     },
-    [onAccepted, onNotify, refresh],
+    [locale, onAccepted, onNotify, refresh, t],
   );
 
   const handleReuse = useCallback(
@@ -533,14 +575,13 @@ export function QueuePanel({
       if (!remix) {
         onNotify?.({
           tone: "error",
-          title: "Could not reuse the prompt",
-          description: "This job has no prompt the composer can load.",
+          title: t("No reusable prompt"),
         });
         return;
       }
       onRemix?.(remix);
     },
-    [onNotify, onRemix],
+    [onNotify, onRemix, t],
   );
 
   const handleClearQueued = useCallback(async () => {
@@ -552,28 +593,30 @@ export function QueuePanel({
         tone: response.cleared > 0 ? "success" : "info",
         title:
           response.cleared > 0
-            ? `Cleared ${response.cleared.toLocaleString()} queued ${
-                response.cleared === 1 ? "job" : "jobs"
-              }`
-            : "The queue was already empty",
-        description: "Work already running was left to finish.",
+            ? t(
+                response.cleared === 1
+                  ? "Cleared {count} queued job"
+                  : "Cleared {count} queued jobs",
+                { count: response.cleared.toLocaleString(locale) },
+              )
+            : t("The queue was already empty"),
       });
     } catch (error) {
       onNotify?.({
         tone: "error",
-        title: "Could not clear the queue",
-        description: errorMessage(error),
+        title: t("Could not clear the queue"),
+        description: errorMessage(error, locale),
       });
     } finally {
       setClearing(false);
       refresh();
     }
-  }, [onNotify, refresh]);
+  }, [locale, onNotify, refresh, t]);
 
   return (
     <div className="queue-panel">
       <div className="queue-panel__toolbar">
-        <div className="segmented" role="group" aria-label="Filter jobs">
+        <div className="segmented" role="group" aria-label={t("Filter jobs")}>
           {FILTERS.map((option) => (
             <button
               type="button"
@@ -584,18 +627,21 @@ export function QueuePanel({
               onClick={() => setFilter(option.id)}
               aria-pressed={filter === option.id}
             >
-              {option.label}
-              <small>{filterTotal(counts, option.id).toLocaleString()}</small>
+              {t(option.label)}
+              <small>
+                {filterTotal(counts, option.id).toLocaleString(locale)}
+              </small>
             </button>
           ))}
         </div>
-        <Tooltip label="Refresh queue" placement="left">
+        <Tooltip label={t("Refresh queue")} placement="left">
           <button
             type="button"
             className="icon-button icon-button--quiet"
             onClick={polling.refresh}
             disabled={polling.refreshing}
-            aria-label="Refresh queue"
+            aria-busy={polling.refreshing}
+            aria-label={t("Refresh queue")}
           >
             <RefreshCw
               size={16}
@@ -611,8 +657,12 @@ export function QueuePanel({
           {confirmClear ? (
             <>
               <span className="queue-panel__backlog-text">
-                Drop {counts.queued.toLocaleString()} queued{" "}
-                {counts.queued === 1 ? "job" : "jobs"}? Running work finishes.
+                {t(
+                  counts.queued === 1
+                    ? "Drop {count} queued job? Running work finishes."
+                    : "Drop {count} queued jobs? Running work finishes.",
+                  { count: counts.queued.toLocaleString(locale) },
+                )}
               </span>
               <button
                 type="button"
@@ -620,27 +670,32 @@ export function QueuePanel({
                 onClick={() => setConfirmClear(false)}
                 disabled={clearing}
               >
-                Keep
+                {t("Keep")}
               </button>
               <button
                 type="button"
                 className="button button--danger button--small"
                 onClick={handleClearQueued}
                 disabled={clearing}
+                aria-busy={clearing}
               >
                 {clearing ? (
                   <LoaderCircle size={14} className="spin" aria-hidden="true" />
                 ) : (
                   <Trash2 size={14} aria-hidden="true" />
                 )}
-                Clear queue
+                {t("Clear queue")}
               </button>
             </>
           ) : (
             <>
               <span className="queue-panel__backlog-text">
-                {counts.queued.toLocaleString()}{" "}
-                {counts.queued === 1 ? "job is" : "jobs are"} waiting to render.
+                {t(
+                  counts.queued === 1
+                    ? "{count} job is waiting to render."
+                    : "{count} jobs are waiting to render.",
+                  { count: counts.queued.toLocaleString(locale) },
+                )}
               </span>
               <button
                 type="button"
@@ -648,7 +703,7 @@ export function QueuePanel({
                 onClick={() => setConfirmClear(true)}
               >
                 <Trash2 size={14} aria-hidden="true" />
-                Clear queue
+                {t("Clear queue")}
               </button>
             </>
           )}
@@ -661,16 +716,18 @@ export function QueuePanel({
         <div className="notice notice--warning">
           <CircleAlert size={17} aria-hidden="true" />
           <span>
-            Showing the latest available job data. {errorMessage(polling.error)}
+            {t("Showing the latest available job data. {error}", {
+              error: errorMessage(polling.error, locale),
+            })}
           </span>
           <button type="button" className="text-button" onClick={polling.refresh}>
-            Retry
+            {t("Retry")}
           </button>
         </div>
       )}
 
       {polling.loading && jobs.length === 0 ? (
-        <ul className="job-rows" aria-label="Loading jobs">
+        <ul className="job-rows" aria-label={t("Loading jobs")}>
           {Array.from({ length: 4 }, (_, index) => (
             <li className="job-row job-row--skeleton" key={index}>
               <div className="skeleton skeleton--line" />
@@ -678,15 +735,13 @@ export function QueuePanel({
           ))}
         </ul>
       ) : visible.length > 0 ? (
-        <ul className="job-rows" aria-label="Submitted jobs">
+        <ul className="job-rows" aria-label={t("Submitted jobs")}>
           {visible.map((job) => (
             <JobRow
               job={job}
               key={job.id}
               expanded={expanded === job.id}
-              onToggle={() =>
-                setExpanded((current) => (current === job.id ? null : job.id))
-              }
+              onToggle={toggleExpanded}
               onOpenGallery={onOpenGallery}
               onCancel={job.state === "queued" ? handleCancel : null}
               onRetry={job.state === "failed" ? handleRetry : null}
@@ -700,29 +755,39 @@ export function QueuePanel({
           <span className="empty-state__icon">
             <CircleAlert size={24} aria-hidden="true" />
           </span>
-          <h2>Job history is unavailable</h2>
-          <p>{errorMessage(polling.error)}</p>
+          <h2>{t("Job history is unavailable")}</h2>
+          <p>{errorMessage(polling.error, locale)}</p>
           <button
             type="button"
             className="button button--secondary"
             onClick={polling.refresh}
           >
             <RefreshCw size={16} aria-hidden="true" />
-            Try again
+            {t("Try again")}
           </button>
         </section>
       ) : jobs.length > 0 ? (
         <p className="job-rows__empty">
-          No {filter === "active" ? "active" : filter} jobs among the latest{" "}
-          {jobs.length}.
+          {t("No {filter} jobs among the latest {count}.", {
+            filter: t(
+              filter === "active"
+                ? "active"
+                : filter === "succeeded"
+                  ? "succeeded"
+                  : filter === "failed"
+                    ? "failed"
+                    : "All",
+            ),
+            count: jobs.length.toLocaleString(locale),
+          })}
         </p>
       ) : (
         <section className="empty-state">
           <span className="empty-state__icon">
             <ListTodo size={24} aria-hidden="true" />
           </span>
-          <h2>No submitted jobs yet</h2>
-          <p>Generate a prompt and its progress lands here.</p>
+          <h2>{t("No submitted jobs yet")}</h2>
+          <p>{t("Generate a prompt and its progress lands here.")}</p>
         </section>
       )}
     </div>
