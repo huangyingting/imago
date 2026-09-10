@@ -92,6 +92,7 @@
         {{ krea2pipe_source_path }}/krea2/deploy/install-krea2pipe-service.sh
   environment:
     UV_VERSION: "{{ krea2pipe_uv_version }}"
+    UV_INSTALLER_SHA256: "{{ krea2pipe_uv_installer_sha256 }}"
   changed_when: true
 
 - name: Verify the krea2pipe service is enabled

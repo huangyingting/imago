@@ -48,6 +48,7 @@ BICEP = (ROOT / "infra" / "main.bicep").read_text()
 DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 AIID_DEPLOY = (ROOT / "infra" / "deploy-aiid.ps1").read_text()
 AISEA2_DEPLOY = (ROOT / "infra" / "deploy-aisea2.ps1").read_text()
+AIMY_DEPLOY = (ROOT / "infra" / "deploy-aimy.ps1").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
@@ -131,6 +132,29 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotIn("AvailabilityZone", AISEA2_DEPLOY)
         self.assertIn("SshSourceAddressPrefix = '0.0.0.0/0'", AISEA2_DEPLOY)
 
+    def test_aimy_deployment_profile_pins_requested_infrastructure(self):
+        expected_values = (
+            "SubscriptionId = '53ef29a8-a5e0-477c-81ca-e182a227f5fa'",
+            "ResourceGroup = 'AIMY'",
+            "Location = 'malaysiawest'",
+            "VmName = 'AIMY'",
+            "VmSize = 'Standard_NC40ads_H100_v5'",
+            "VmPriority = 'Spot'",
+            "DataDiskSizeGB = 128",
+            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
+            "AdminUsername = 'azadmin'",
+            "SshPublicKeyFile = 'C:\\Tools\\aiml.pub'",
+            "SshPrivateKeyFile = 'C:\\Tools\\aiml.pem'",
+            "SshSourceAddressPrefix = '0.0.0.0/0'",
+        )
+        for expected_value in expected_values:
+            self.assertIn(expected_value, AIMY_DEPLOY)
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", AIMY_DEPLOY)
+        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", AIMY_DEPLOY)
+        self.assertIn("Region = 'MalaysiaWest'", AIMY_DEPLOY)
+        self.assertIn("Workload = 'Krea2'", AIMY_DEPLOY)
+        self.assertNotIn("AvailabilityZone", AIMY_DEPLOY)
+
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
         self.assertIn("tags: vmTags", BICEP)
@@ -143,6 +167,18 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("$deploymentParameters | ConvertTo-Json -Depth 10", DEPLOY)
         self.assertIn("[System.Text.UTF8Encoding]::new($false)", DEPLOY)
         self.assertIn("Remove-Item -LiteralPath $deploymentParameterFile", DEPLOY)
+
+    def test_deployment_prefers_bundled_python_azure_cli(self):
+        bundled_python = (
+            "$bundledPython = "
+            "'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\python.exe'"
+        )
+        self.assertIn(bundled_python, DEPLOY)
+        self.assertIn("Prefix = @('-IBm', 'azure.cli')", DEPLOY)
+        self.assertLess(
+            DEPLOY.index(bundled_python),
+            DEPLOY.index("foreach ($name in @('az.cmd', 'az'))"),
+        )
 
     def test_standard_security_type_is_applied_only_at_vm_creation(self):
         self.assertIn("param applyStandardSecurityType bool = true", BICEP)
@@ -341,7 +377,8 @@ class RaidContractTests(unittest.TestCase):
     def test_nvidia_uses_the_cuda_repository_without_an_extension(self):
         self.assertIn("cuda-keyring_1.1-1_all.deb", PLAYBOOK)
         self.assertIn("- '10de:'", NVIDIA_TASKS)
-        self.assertIn("name: cuda", NVIDIA_TASKS)
+        self.assertIn("      - cuda", NVIDIA_TASKS)
+        self.assertIn("      - nvidia-open", NVIDIA_TASKS)
         self.assertIn("nvidia-smi", NVIDIA_TASKS)
         self.assertIn("ansible.builtin.reboot", NVIDIA_TASKS)
         self.assertIn("nvidia_manage_reboot | default(true) | bool", NVIDIA_TASKS)
@@ -657,6 +694,14 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotIn(b"\r", KREA2PIPE_INSTALLER_PATH.read_bytes())
         self.assertIn(
             'UV_VERSION: "{{ krea2pipe_uv_version }}"', KREA2PIPE_TASKS
+        )
+        self.assertIn(
+            'UV_INSTALLER_SHA256: "{{ krea2pipe_uv_installer_sha256 }}"',
+            KREA2PIPE_TASKS,
+        )
+        self.assertIn(
+            "a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17",
+            PLAYBOOK,
         )
         self.assertIn("krea2pipe.service", KREA2PIPE_TASKS)
         self.assertIn('SERVICE_NAME="krea2pipe"', KREA2PIPE_INSTALLER)

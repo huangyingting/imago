@@ -55,9 +55,9 @@ all interfaces or add an NSG 8080 rule as a shortcut.
 The generic deployment requires an explicit IPv4 CIDR. Prefer the operator's
 current public `/32` or a controlled VPN/egress range.
 
-The checked-in AIID and AISEA2 profiles use `0.0.0.0/0`. That permits
+The checked-in AIID, AISEA2, and AIMY profiles use `0.0.0.0/0`. That permits
 Internet-wide SSH connection attempts and should be narrowed whenever
-operationally possible. Both profiles disable password authentication and
+operationally possible. All three profiles disable password authentication and
 require the configured public key, but changing the port and requiring a key
 do not replace network access control. Review SSH logs and rotate the key if
 its confidentiality is uncertain.
@@ -216,6 +216,13 @@ and regional capacity are separate availability risks: `Deallocate` preserves
 the VM and detached data disks but does not guarantee that Spot capacity will
 be available for restart. Review the SSH exception, key ownership, current
 capacity/quota, and recovery plan before every use.
+
+`infra/deploy-aimy.ps1` encodes the same operational pattern for an H100 Spot
+worker in Malaysia West: fixed local key paths, regional non-zonal placement,
+SSH source `0.0.0.0/0`, and `Region=MalaysiaWest`/`Workload=Krea2` tags. Its
+all-address SSH rule is also an explicit exception. Confirm H100 Spot quota and
+live allocation capacity, key ownership, and the recovery plan before use;
+successful ARM validation does not reserve capacity.
 
 ## Logging and sensitive output
 

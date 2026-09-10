@@ -59,6 +59,14 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Resolve-AzureCli {
+    $bundledPython = 'C:\Program Files\Microsoft SDKs\Azure\CLI2\python.exe'
+    if (Test-Path -LiteralPath $bundledPython -PathType Leaf) {
+        return [pscustomobject]@{
+            Executable = $bundledPython
+            Prefix = @('-IBm', 'azure.cli')
+        }
+    }
+
     foreach ($name in @('az.cmd', 'az')) {
         $command = Get-Command $name -ErrorAction SilentlyContinue
         if ($null -ne $command) {
@@ -66,14 +74,6 @@ function Resolve-AzureCli {
                 Executable = $command.Source
                 Prefix = @()
             }
-        }
-    }
-
-    $bundledPython = 'C:\Program Files\Microsoft SDKs\Azure\CLI2\python.exe'
-    if (Test-Path -LiteralPath $bundledPython -PathType Leaf) {
-        return [pscustomobject]@{
-            Executable = $bundledPython
-            Prefix = @('-IBm', 'azure.cli')
         }
     }
 

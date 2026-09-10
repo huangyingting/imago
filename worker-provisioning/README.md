@@ -41,7 +41,7 @@ The focused engineering guides complement this deployment-oriented README:
 - [Manifests](docs/manifests.md) — custom-node and model schemas, validation,
   integrity checks, and update workflow.
 - [Security](docs/security.md) — exposed surfaces, secret lifecycle,
-  supply-chain posture, and the exceptional AIID profile.
+  supply-chain posture, and exceptional named deployment profiles.
 - [Operations](docs/operations.md) — deployment verification, maintenance,
   incident response, rebuild, and retirement.
 
@@ -171,6 +171,35 @@ authentication. Narrow it to a trusted public CIDR in `deploy-aisea2.ps1` when
 practical. The profile securely prompts for the Civitai token unless
 `-SkipModelDownloads` or `-SkipGuestConfiguration` is selected.
 
+### AIMY deployment profile
+
+`infra/deploy-aimy.ps1` contains the fixed Malaysia West H100 worker values:
+
+- Subscription `53ef29a8-a5e0-477c-81ca-e182a227f5fa`
+- Resource group and VM name `AIMY`
+- Malaysia West (`malaysiawest`)
+- `Standard_NC40ads_H100_v5`
+- Spot priority with `Deallocate` eviction behavior
+- Regional, non-zonal deployment with no infrastructure redundancy
+- Four 128 GiB `StandardSSD_LRS` disks
+- Administrator `azadmin`
+- RFC4716 public key `C:\Tools\aiml.pub` and matching private key
+  `C:\Tools\aiml.pem`
+- SSH TCP 22222 allowed from all IPv4 addresses (`0.0.0.0/0`)
+- VM tags `Region=MalaysiaWest` and `Workload=Krea2`
+
+Run the profile after confirming current H100 Spot quota and capacity:
+
+```powershell
+.\worker-provisioning\infra\deploy-aimy.ps1
+```
+
+The all-address SSH rule is an intentional operational exception and relies on
+public-key authentication. Narrow it to a trusted public CIDR when practical.
+The profile securely prompts for the Civitai token unless model downloads or
+all guest configuration are explicitly skipped. ARM validation cannot reserve
+Spot capacity; allocation can still fail if regional capacity changes.
+
 For historical context only, the smoke profile validated on August 12, 2026
 used Korea Central,
 `Standard_NC4as_T4_v3`, Spot priority, and four 16 GiB `Standard_LRS` HDDs.
@@ -202,7 +231,8 @@ The playbook also installs:
 
 - Essential build tools, the active kernel headers, `python3-dev`, Python venv
   support, Git, GitHub CLI (`gh`), curl, wget, and related runtime packages.
-- The NVIDIA CUDA repository keyring for Ubuntu 24.04 and the `cuda` package.
+- The NVIDIA CUDA repository keyring for Ubuntu 24.04, the `cuda` toolkit, and
+  the `nvidia-open` driver package.
   This is the repeatable equivalent of the proven manual `cuda-keyring` plus
   `apt install cuda` procedure. It intentionally does not run a broad
   `apt upgrade` or `apt autoremove`.
