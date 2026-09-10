@@ -9,7 +9,7 @@ testable and deployable:
 | `krea2/` | GPU application, Python environment, runtime configuration, guest systemd unit, and guest deployment |
 | `krea2-monitor/` | Azure Function monitor, durable incident state, Azure infrastructure, VM recovery lockout, and deallocation |
 | `worker-provisioning/` | Worker VM infrastructure and repeatable guest setup: CUDA, RAID, Go/Node/Zsh tooling, ComfyUI, custom nodes, and pinned models |
-| `character-training/` | Isolated Krea 2 character LoKR dataset, caption, cache, training, resume, and artifact-verification automation |
+| `character-training/` | Immutable raw-image preparation, identity/quality selection, and isolated Krea 2 character LoKR training automation |
 
 The recovery contract has one owner at each layer:
 
