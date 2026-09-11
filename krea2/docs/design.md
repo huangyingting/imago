@@ -155,12 +155,17 @@ flowchart LR
     U -- disabled --> C
     C --> S{SeedVR2}
     S --> L{Final blend}
-    L --> O[Image output]
+    L --> F{Final cleanup}
+    F --> T{Tonal balance}
+    T --> O[Image output]
 ```
 
 The workflow stores every produced intermediate by semantic stage name. The
 final result always points at the most recent enabled stage. This keeps
 inspection and intermediate saving independent from a specific profile.
+Final cleanup is an output-level option rather than an enhancement-preset
+member: it runs after whichever enhancement path produced the image and before
+optional tonal balancing, and remains disabled unless explicitly requested.
 
 ## Input-mode design
 

@@ -240,19 +240,44 @@ describe("validateGenerationForm", () => {
       ...COMPLETE_FORM,
       prompt: "test",
       anatomyReview: false,
+      finalCleanup: false,
       tonalBalance: false,
     });
     const on = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
       anatomyReview: true,
+      finalCleanup: true,
       tonalBalance: true,
     });
 
     expect(off.payload?.params?.anatomy_review).toBe(false);
+    expect(off.payload?.params?.final_cleanup).toBe(false);
+    expect(off.payload?.params?.final_cleanup_strength).toBe(0.4);
     expect(off.payload?.params?.tonal_balance).toBe(false);
     expect(on.payload?.params?.anatomy_review).toBe(true);
+    expect(on.payload?.params?.final_cleanup).toBe(true);
     expect(on.payload?.params?.tonal_balance).toBe(true);
+  });
+
+  it("validates final cleanup strength", () => {
+    const invalid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      finalCleanup: true,
+      finalCleanupStrength: "1.1",
+    });
+    const valid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      finalCleanup: true,
+      finalCleanupStrength: "0.4",
+    });
+
+    expect(invalid.errors.finalCleanupStrength).toMatch(/between 0 and 1/i);
+    expect(valid.errors.finalCleanupStrength).toBeUndefined();
+    expect(valid.payload?.params?.final_cleanup).toBe(true);
+    expect(valid.payload?.params?.final_cleanup_strength).toBe(0.4);
   });
 
   it("builds the complete supported job payload", () => {
@@ -291,6 +316,8 @@ describe("validateGenerationForm", () => {
         negative_guidance_strength: 0.35,
         negative_guidance_steps: 5,
         anatomy_review: true,
+        final_cleanup: false,
+        final_cleanup_strength: 0.4,
         tonal_balance: false,
         loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
       },
@@ -539,6 +566,7 @@ describe("generationRemixFromMetadata", () => {
           anatomy_review: { enabled: true },
         },
         stages: {
+          final_cleanup: { enabled: true, strength: 0.55 },
           tonal_balance: { enabled: true },
         },
       },
@@ -563,6 +591,8 @@ describe("generationRemixFromMetadata", () => {
         negativeGuidanceStrength: "0.35",
         negativeGuidanceSteps: "5",
         anatomyReview: false,
+        finalCleanup: true,
+        finalCleanupStrength: "0.55",
         tonalBalance: true,
       },
     });
@@ -596,6 +626,8 @@ describe("generationRemixFromMetadata", () => {
     expect(remix?.values).toEqual({
       prompt: "safe prompt",
       anatomyReview: false,
+      finalCleanup: false,
+      finalCleanupStrength: "0.4",
       tonalBalance: false,
     });
   });
@@ -663,6 +695,7 @@ describe("generationRemixFromJob", () => {
         model: "base.safetensors", negative_prompt: "Effective negative text",
         negative_guidance_strength: 0.2, negative_guidance_steps: 5,
         cfg: 1, sampler: "euler", scheduler: "simple", anatomy_review: false,
+        final_cleanup: false, final_cleanup_strength: 0.4,
         tonal_balance: false,
         loras: [],
       },
@@ -719,6 +752,8 @@ describe("validateGenerationSettings", () => {
         sampler: "er_sde",
         scheduler: "simple",
         anatomy_review: false,
+        final_cleanup: false,
+        final_cleanup_strength: 0.4,
         tonal_balance: false,
         loras: [],
       },

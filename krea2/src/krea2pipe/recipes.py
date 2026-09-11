@@ -168,6 +168,13 @@ def normalize_settings(
     if parsed.tonal_balance is None:
         parsed = replace(parsed, tonal_balance=False)
         normalized["tonal_balance"] = False
+    if parsed.final_cleanup is None:
+        parsed = replace(parsed, final_cleanup=False)
+        normalized["final_cleanup"] = False
+    if parsed.final_cleanup_strength is None:
+        strength = WorkflowConfig().final_cleanup_strength
+        parsed = replace(parsed, final_cleanup_strength=strength)
+        normalized["final_cleanup_strength"] = strength
     if preserved_random:
         normalized["seed"] = "random"
         runtime = JobParameters.from_json({**normalized, "seed": "random"})

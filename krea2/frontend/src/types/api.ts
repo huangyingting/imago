@@ -158,6 +158,8 @@ export interface JobSubmitParams {
   sampler?: Sampler;
   scheduler?: Scheduler;
   anatomy_review?: boolean;
+  final_cleanup?: boolean;
+  final_cleanup_strength?: number;
   tonal_balance?: boolean;
   loras?: LoraSelection[];
 }
@@ -209,6 +211,8 @@ export interface EffectiveJob {
     sampler: Sampler;
     scheduler: Scheduler;
     anatomy_review: boolean;
+    final_cleanup?: boolean;
+    final_cleanup_strength?: number;
     tonal_balance: boolean;
     loras: LoraSelection[];
   };
@@ -317,6 +321,8 @@ export interface GenerationDefaults {
     sampler: Sampler;
     scheduler: Scheduler;
     anatomy_review: boolean;
+    final_cleanup?: boolean;
+    final_cleanup_strength?: number;
     tonal_balance: boolean;
     loras: LoraSelection[];
   };
@@ -343,6 +349,8 @@ export interface RecipeSettings {
     sampler: Sampler;
     scheduler: Scheduler;
     anatomy_review: boolean;
+    final_cleanup?: boolean;
+    final_cleanup_strength?: number;
     tonal_balance: boolean;
     loras: LoraSelection[];
   };

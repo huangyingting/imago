@@ -74,6 +74,8 @@ export interface GenerationFormValues {
   negativeGuidanceStrength: string;
   negativeGuidanceSteps: string;
   anatomyReview: boolean;
+  finalCleanup: boolean;
+  finalCleanupStrength: string;
   tonalBalance: boolean;
   outputSubdir: string;
   outputFormat: OutputFormat;
@@ -222,6 +224,8 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   negativeGuidanceStrength: "",
   negativeGuidanceSteps: "",
   anatomyReview: false,
+  finalCleanup: false,
+  finalCleanupStrength: "0.4",
   tonalBalance: false,
   outputSubdir: "",
   outputFormat: "jpg",
@@ -409,6 +413,8 @@ export function generationRemixFromMetadata(
     // Experimental anatomy screening must never be re-enabled implicitly by
     // historical metadata.
     anatomyReview: false,
+    finalCleanup: false,
+    finalCleanupStrength: "0.4",
     tonalBalance: false,
   };
   if (
@@ -468,6 +474,20 @@ export function generationRemixFromMetadata(
     : null;
   if (typeof tonalBalance?.enabled === "boolean") {
     values.tonalBalance = tonalBalance.enabled;
+  }
+  const finalCleanup = isRecord(stages?.final_cleanup)
+    ? stages.final_cleanup
+    : null;
+  if (typeof finalCleanup?.enabled === "boolean") {
+    values.finalCleanup = finalCleanup.enabled;
+  }
+  if (
+    typeof finalCleanup?.strength === "number" &&
+    Number.isFinite(finalCleanup.strength) &&
+    finalCleanup.strength >= 0 &&
+    finalCleanup.strength <= 1
+  ) {
+    values.finalCleanupStrength = String(finalCleanup.strength);
   }
   const profile = isRecord(data.profile) ? data.profile : null;
   const tiled = isRecord(stages?.tiled_redraw)
@@ -650,12 +670,29 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     prompt,
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
+    finalCleanup: false,
+    finalCleanupStrength: "0.4",
     tonalBalance: false,
   };
   const tonalBalance =
     requested?.tonal_balance ?? effective?.tonal_balance;
   if (typeof tonalBalance === "boolean") {
     values.tonalBalance = tonalBalance;
+  }
+  const finalCleanup =
+    requested?.final_cleanup ?? effective?.final_cleanup;
+  if (typeof finalCleanup === "boolean") {
+    values.finalCleanup = finalCleanup;
+  }
+  const finalCleanupStrength =
+    requested?.final_cleanup_strength ?? effective?.final_cleanup_strength;
+  if (
+    typeof finalCleanupStrength === "number" &&
+    Number.isFinite(finalCleanupStrength) &&
+    finalCleanupStrength >= 0 &&
+    finalCleanupStrength <= 1
+  ) {
+    values.finalCleanupStrength = String(finalCleanupStrength);
   }
   const enhancement = job.request.enhancement ?? job.effective?.enhancement;
   if (enhancement) {
@@ -1388,7 +1425,22 @@ export function validateGenerationForm(
   }
 
   params.anatomy_review = values.anatomyReview;
+  params.final_cleanup = values.finalCleanup;
   params.tonal_balance = values.tonalBalance;
+  const finalCleanupStrength = parseFiniteNumber(
+    values.finalCleanupStrength.trim(),
+    "finalCleanupStrength",
+    "Final cleanup strength",
+    errors,
+  );
+  if (finalCleanupStrength !== null) {
+    if (finalCleanupStrength < 0 || finalCleanupStrength > 1) {
+      errors.finalCleanupStrength =
+        "Final cleanup strength must be between 0 and 1.";
+    } else {
+      params.final_cleanup_strength = finalCleanupStrength;
+    }
+  }
   if (!values.sampler) errors.sampler = "Select a sampler.";
   else params.sampler = values.sampler;
   if (!values.scheduler) errors.scheduler = "Select a scheduler.";
@@ -1543,6 +1595,8 @@ export function validateGenerationSettings(
         sampler: values.sampler as Sampler,
         scheduler: values.scheduler as Scheduler,
         anatomy_review: values.anatomyReview,
+        final_cleanup: values.finalCleanup,
+        final_cleanup_strength: Number(values.finalCleanupStrength),
         tonal_balance: values.tonalBalance,
         loras: params.loras ?? [],
       },

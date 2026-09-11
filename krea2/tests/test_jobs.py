@@ -205,6 +205,17 @@ def test_current_snapshotless_job_inherits_tonal_balance_default(tmp_path):
     )
 
 
+def test_current_snapshotless_job_inherits_final_cleanup_default(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit("current request")
+
+    rendered = submitted.render_config(
+        WorkflowConfig(run_final_cleanup=True, final_cleanup_strength=0.55)
+    )
+    assert rendered.run_final_cleanup is True
+    assert rendered.final_cleanup_strength == 0.55
+
+
 def test_submitted_job_queue_migrates_legacy_database_name(tmp_path):
     state = tmp_path / "state"
     with SubmittedJobQueue(state) as queue:
@@ -550,6 +561,37 @@ def test_job_rejects_non_boolean_tonal_balance_setting():
         JobParameters.from_json({"tonal_balance": 1})
 
 
+def test_job_can_enable_final_cleanup_and_override_strength():
+    parameters = JobParameters.from_json(
+        {"final_cleanup": True, "final_cleanup_strength": 0.55}
+    )
+
+    rendered = parameters.apply_recipe(
+        WorkflowConfig(run_final_cleanup=False),
+        "clean portrait",
+    )
+
+    assert rendered.run_final_cleanup is True
+    assert rendered.final_cleanup_strength == 0.55
+    assert JobParameters.effective_json(rendered)["final_cleanup"] is True
+    assert parameters.as_json()["final_cleanup_strength"] == 0.55
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ({"final_cleanup": 1}, "params.final_cleanup must be a boolean"),
+        (
+            {"final_cleanup_strength": 1.1},
+            "params.final_cleanup_strength must be between 0 and 1",
+        ),
+    ],
+)
+def test_job_rejects_invalid_final_cleanup_setting(value, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobParameters.from_json(value)
+
+
 def test_schema3_enhancement_preset_remains_loadable_for_queued_jobs():
     enhancement = JobEnhancement.from_json(
         {
@@ -660,7 +702,7 @@ def test_submitted_job_normalizes_legacy_skipped_enhancements(tmp_path):
     assert render.run_blend is False
 
 
-@pytest.mark.parametrize("schema_version", [2, 3, 4])
+@pytest.mark.parametrize("schema_version", [2, 3, 4, 5])
 def test_submitted_job_restores_legacy_loras_without_triggers(
     tmp_path,
     schema_version,
@@ -1651,7 +1693,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 5
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 6
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

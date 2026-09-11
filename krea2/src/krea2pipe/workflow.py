@@ -24,6 +24,7 @@ from . import (
     blend,
     color_match,
     enhancers,
+    final_cleanup,
     image_description,
     image_ops,
     image_output,
@@ -212,6 +213,10 @@ class WorkflowConfig:
     # --- final blend ---
     blend_factor: float = 0.4
     blend_mode: str = "normal"
+
+    # --- edge-aware final cleanup ---
+    run_final_cleanup: bool = False
+    final_cleanup_strength: float = final_cleanup.DEFAULT_STRENGTH
 
     # --- final tonal balance ---
     run_tonal_balance: bool = False
@@ -836,7 +841,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     prompt = cfg.resolve_effective_prompt()
     say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
-    say("[1/7] encoding prompt")
+    say("[1/8] encoding prompt")
     with _stage(timings, "text_encode", cfg, width, height):
         negative_branch_required = bool(
             cfg.cfg != 1.0
@@ -968,7 +973,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
         seed = anatomy.retry_seed(cfg.seed, attempt - 1)
         suffix = f" (retry {attempt}/{attempts})" if attempt > 1 else ""
         say(
-            f"[2/7] sampling {cfg.steps} steps @ {width}x{height} "
+            f"[2/8] sampling {cfg.steps} steps @ {width}x{height} "
             f"(seed {seed}){suffix}"
         )
         with _stage(timings, "base_sample", cfg, width, height):
@@ -982,10 +987,10 @@ def _run_workflow(config: WorkflowConfig | None = None,
             )
         verdicts.append(verdict)
         if not verdict.flagged:
-            say(f"[2/7] anatomy review passed on attempt {attempt}/{attempts}")
+            say(f"[2/8] anatomy review passed on attempt {attempt}/{attempts}")
             break
         say(
-            f"[2/7] anatomy review flagged attempt {attempt}/{attempts}: "
+            f"[2/8] anatomy review flagged attempt {attempt}/{attempts}: "
             f"{verdict.analysis.splitlines()[-1]}"
         )
     else:
@@ -993,7 +998,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
         # gate: the stages below cost far more than the base sample they follow.
         if review.on_reject == "abort":
             raise AnatomyReviewRejected(verdicts)
-        say(f"[2/7] anatomy review kept the last of {attempts} flagged attempts")
+        say(f"[2/8] anatomy review kept the last of {attempts} flagged attempts")
 
     cfg = replace(cfg, seed=seed)
     stages["base"] = base
@@ -1011,7 +1016,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             cfg.tiled_redraw_tile_padding,
         )
         say(
-            f"[3/7] Tiled redraw x{cfg.tiled_redraw_upscale_by} "
+            f"[3/8] Tiled redraw x{cfg.tiled_redraw_upscale_by} "
             f"(tiles {tile_w}x{tile_h}, {cfg.tiled_redraw_traversal}, "
             f"seed {cfg.tiled_redraw_seed})"
         )
@@ -1049,18 +1054,18 @@ def _run_workflow(config: WorkflowConfig | None = None,
             gc.collect()
             torch.cuda.empty_cache()
     else:
-        say("[3/7] Tiled redraw skipped")
+        say("[3/8] Tiled redraw skipped")
         upscaled = base
     stages["tiled_redraw"] = upscaled
 
     if cfg.run_color_match:
-        say(f"[4/7] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
+        say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
         with _stage(timings, "color_match", cfg, width, height):
             matched = color_match.color_match(
                 base, upscaled, cfg.color_match_method, cfg.color_match_strength
             )
     else:
-        say("[4/7] ColorMatch skipped")
+        say("[4/8] ColorMatch skipped")
         matched = upscaled
     stages["color_match"] = matched
 
@@ -1070,21 +1075,21 @@ def _run_workflow(config: WorkflowConfig | None = None,
     torch.cuda.empty_cache()
 
     if cfg.run_seedvr2:
-        say(f"[5/7] SeedVR2 -> {cfg.seedvr2.resolution}px")
+        say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
         with _stage(timings, "seedvr2", cfg, width, height):
             from .seedvr2 import seedvr2_upscale
 
             seed_out = seedvr2_upscale(matched, cfg.resolve_seedvr2())
         stages["seedvr2"] = seed_out
     else:
-        say("[5/7] SeedVR2 skipped")
+        say("[5/8] SeedVR2 skipped")
         seed_out = matched
 
     if cfg.run_blend and cfg.run_seedvr2 and cfg.blend_factor != 0:
         target_w, target_h, _ = image_dimensions(seed_out)
         refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
         say(
-            f"[6/7] model upscale + lanczos to {target_w}x{target_h}"
+            f"[6/8] model upscale + lanczos to {target_w}x{target_h}"
             f"{refinement} + blend {cfg.blend_factor}"
         )
         with _stage(timings, "blend", cfg, width, height):
@@ -1106,12 +1111,23 @@ def _run_workflow(config: WorkflowConfig | None = None,
             )
         stages["blend"] = final
     else:
-        say("[6/7] blend skipped")
+        say("[6/8] blend skipped")
         final = seed_out
+
+    if cfg.run_final_cleanup:
+        say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
+        with _stage(timings, "final_cleanup", cfg, width, height):
+            final = final_cleanup.finish(
+                final.to(cfg.device),
+                cfg.final_cleanup_strength,
+            )
+        stages["final_cleanup"] = final
+    else:
+        say("[7/8] edge-aware final cleanup skipped")
 
     if cfg.run_tonal_balance:
         say(
-            "[7/7] neutral tonal balance "
+            "[8/8] neutral tonal balance "
             f"{cfg.tonal_balance_black_percentile:g}–"
             f"{cfg.tonal_balance_white_percentile:g} percentiles"
         )
@@ -1124,7 +1140,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             )
         stages["tonal_balance"] = final
     else:
-        say("[7/7] neutral tonal balance skipped")
+        say("[8/8] neutral tonal balance skipped")
 
     cpu_images = {}
     for img in (final, base, *stages.values()):

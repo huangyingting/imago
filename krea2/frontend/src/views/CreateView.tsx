@@ -148,6 +148,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "No negative prompt": "无负向提示词",
   "Review on": "审查已开启",
   "Review off": "审查已关闭",
+  "Cleanup on": "清理已开启",
+  "Cleanup off": "清理已关闭",
   "Tonal balance on": "中性色阶已开启",
   "Tonal balance off": "中性色阶已关闭",
   "Base only": "仅基础生成",
@@ -268,6 +270,12 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Anatomy review": "人体结构审查",
   "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
     "使用视觉模型检查基础渲染；发现明显人体结构错误时会更换种子重试或中止。",
+  "Final cleanup": "最终画面清理",
+  "Cleanup strength": "清理强度",
+  "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.":
+    "抑制平坦区域中的低对比度杂纹，同时保护发丝、五官、衣料和结构边缘。",
+  "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.":
+    "0.4 已通过 4096 像素输出验证；更高数值可能软化细微纹理。",
   "Storage format": "存储格式",
   "Neutral tonal range": "中性色阶",
   "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.":
@@ -455,6 +463,8 @@ function formFromDefaults(
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
     anatomyReview: params.anatomy_review,
+    finalCleanup: params.final_cleanup ?? false,
+    finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
     tonalBalance: params.tonal_balance ?? false,
     outputSubdir: defaults.output.subdir,
     outputFormat: defaults.output.format,
@@ -484,6 +494,8 @@ function formFromRecipe(
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
     anatomyReview: params.anatomy_review,
+    finalCleanup: params.final_cleanup ?? false,
+    finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
     tonalBalance: params.tonal_balance ?? false,
     outputSubdir: recipe.output.subdir,
     outputFormat: recipe.output.format ?? current.outputFormat,
@@ -524,7 +536,14 @@ const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
     "negativeGuidanceSteps",
   ],
   sampling: ["steps", "sampler", "scheduler", "cfg"],
-  delivery: ["anatomyReview", "tonalBalance", "outputSubdir", "outputFormat"],
+  delivery: [
+    "anatomyReview",
+    "finalCleanup",
+    "finalCleanupStrength",
+    "tonalBalance",
+    "outputSubdir",
+    "outputFormat",
+  ],
   upscale: [
     "dimensions",
     "width",
@@ -3306,7 +3325,7 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-delivery"
                 title={c("Delivery & safety")}
-                summary={`${c(values.anatomyReview ? "Review on" : "Review off")} · ${c(values.tonalBalance ? "Tonal balance on" : "Tonal balance off")} · ${outputFormatLabel}`}
+                summary={`${c(values.anatomyReview ? "Review on" : "Review off")} · ${c(values.finalCleanup ? "Cleanup on" : "Cleanup off")} · ${c(values.tonalBalance ? "Tonal balance on" : "Tonal balance off")} · ${outputFormatLabel}`}
                 open={openSettings.has("delivery")}
                 onToggle={() => toggleSettings("delivery")}
               >
@@ -3339,6 +3358,71 @@ function CreateViewComponent({
                       />
                       <span>{c(values.anatomyReview ? "On" : "Off")}</span>
                     </label>
+                  </Field>
+
+                  <Field
+                    id="final-cleanup"
+                    label={c("Final cleanup")}
+                    inline
+                    optional
+                    hint={c(
+                      "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.",
+                    )}
+                    className="field--wide"
+                  >
+                    <label className="field__switch" htmlFor="final-cleanup">
+                      <input
+                        id="final-cleanup"
+                        type="checkbox"
+                        checked={values.finalCleanup}
+                        onChange={(event) =>
+                          setField("finalCleanup", event.target.checked)
+                        }
+                        aria-describedby={controlDescription(
+                          "final-cleanup",
+                          undefined,
+                          c(
+                            "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.",
+                          ),
+                        )}
+                      />
+                      <span>{c(values.finalCleanup ? "On" : "Off")}</span>
+                    </label>
+                  </Field>
+
+                  <Field
+                    id="final-cleanup-strength"
+                    label={c("Cleanup strength")}
+                    inline
+                    error={displayedError("finalCleanupStrength")}
+                    hint={c(
+                      "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.",
+                    )}
+                    className="field--wide"
+                  >
+                    <input
+                      id="final-cleanup-strength"
+                      type="number"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={values.finalCleanupStrength}
+                      disabled={!values.finalCleanup}
+                      onChange={(event) =>
+                        setField("finalCleanupStrength", event.target.value)
+                      }
+                      onBlur={() => touch("finalCleanupStrength")}
+                      aria-invalid={Boolean(
+                        displayedError("finalCleanupStrength"),
+                      )}
+                      aria-describedby={controlDescription(
+                        "final-cleanup-strength",
+                        displayedError("finalCleanupStrength"),
+                        c(
+                          "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.",
+                        ),
+                      )}
+                    />
                   </Field>
 
                   <Field

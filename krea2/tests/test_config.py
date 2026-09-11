@@ -756,6 +756,20 @@ def test_toml_configures_neutral_tonal_balancing(tmp_path):
     assert cfg.tonal_balance_neutral_strength == 0.8
 
 
+def test_toml_configures_edge_aware_final_cleanup(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "final-cleanup = true\n"
+        "final-cleanup-strength = 0.55\n",
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.run_final_cleanup is True
+    assert cfg.final_cleanup_strength == 0.55
+
+
 def test_toml_configures_loopback_http_service(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
@@ -1855,6 +1869,8 @@ def test_canonical_config_exposes_every_optional_stage():
     assert not cfg.run_color_match
     assert cfg.run_seedvr2
     assert cfg.run_blend
+    assert not cfg.run_final_cleanup
+    assert cfg.final_cleanup_strength == 0.4
     assert not cfg.run_tonal_balance
     assert cfg.tonal_balance_black_percentile == 0.5
     assert cfg.tonal_balance_white_percentile == 99.5
