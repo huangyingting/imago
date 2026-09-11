@@ -1,12 +1,11 @@
 # Manifests
 
 Worker provisioning keeps large binaries out of Git and keeps third-party
-checkout inventory separate from task logic. Three versioned YAML manifests are
+checkout inventory separate from task logic. Two versioned YAML manifests are
 loaded by `ansible/worker.yml`:
 
-- [`custom-nodes.yml`](../custom-nodes.yml);
-- [`models.yml`](../models.yml); and
-- [`model-blueprint.yml`](../model-blueprint.yml).
+- [`custom-nodes.yml`](../custom-nodes.yml); and
+- [`models.yml`](../models.yml).
 
 Manifest version changes require corresponding validation and installer changes
 before the version is accepted.
@@ -100,13 +99,6 @@ comfyui_lora_catalog_files:
     destination: loras/collection/.krea2-collection.json
 ```
 
-`model-blueprint.yml` uses the same entry schemas under
-`comfyui_blueprint_model_assets`, `comfyui_blueprint_lora_assets`, and
-`comfyui_blueprint_lora_catalog_files`. It records assets discovered on the
-VM02 reference worker that were not already in the curated base manifest.
-Provisioning merges both version-1 manifests and rejects duplicate binary or
-catalog destinations before any download.
-
 Every asset requires:
 
 - non-empty name;
@@ -121,11 +113,11 @@ Every asset requires:
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-The combined inventory contains 13 model assets and 121 LoRAs. Together they
+The VM02-derived inventory contains 13 model assets and 121 LoRAs. Together they
 require 130,080,322,454 bytes (about 121.1 GiB), excluding `.part` files, Git
 checkouts, virtual environments, caches, and application output. This includes
-all non-placeholder model and LoRA binaries observed on VM02 plus the newer
-approved KreaKult V2 style from the base manifest.
+all non-placeholder model and LoRA binaries observed on VM02 plus KreaKult V2,
+which is published into the styles collection.
 
 LoRA catalog files are small, versioned deployment assets. Their source and
 destination must remain relative, traversal-free paths under `lora-catalog/`
@@ -194,8 +186,7 @@ way to claim a production worker is complete.
 3. Download through a trusted test path and calculate exact byte size and
    SHA-256 independently.
 4. Choose a destination under the correct ComfyUI model category.
-5. Add the manifest entry to the curated base manifest or the reference-worker
-   blueprint without credentials in URL or Git.
+5. Add the manifest entry without credentials in URL or Git.
 6. Update expected entries/counts and total storage documentation.
 7. Test a fresh download and an interrupted `.part` resume.
 8. Test existing-valid reuse and existing-invalid replacement.
