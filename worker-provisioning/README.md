@@ -275,15 +275,18 @@ The playbook also installs:
   repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-- Fifteen pinned model assets under `/data/ComfyUI/models`: Moody Krea 2 Mix and
+- Twenty-three pinned model and LoRA assets under `/data/ComfyUI/models`:
+  Moody Krea 2 Mix and
   Krea 2 Turbo BF16 in `diffusion_models`, the Qwen image VAE in `vae`, Qwen3-VL
   4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
   image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
   and FP16 VAE files in `SEEDVR2`. Atmospheric Photography is installed under
-  `loras/styles`; ten probe-verified independent character adapters are
-  installed with their versioned collection sidecars under
-  `loras/independent-characters`. Together they require 94,577,845,668 bytes
-  (about 88.1 GiB), excluding temporary and application files. The SeedVR2
+  `loras/styles`; the permission-confirmed KreaKult V2 adapter is installed as
+  a sensitive style under `loras/authorized-styles`; ten probe-verified
+  independent character adapters are installed with their versioned collection
+  sidecars under
+  `loras/independent-characters`. Together they require 94,806,434,628 bytes
+  (about 88.3 GiB), excluding temporary and application files. The SeedVR2
   files are ready for the current `ComfyUI-SeedVR2_VideoUpscaler` checkout.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
@@ -300,7 +303,7 @@ Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`. Existing final
 files are revalidated and retained until a verified replacement is ready, and
-secrets are suppressed from Ansible output. Twelve assets require Civitai
+secrets are suppressed from Ansible output. Thirteen assets require Civitai
 authentication; the ten other assets are public downloads pinned to
 source revisions.
 
