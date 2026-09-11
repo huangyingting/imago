@@ -35,6 +35,8 @@ DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/ComfyUI/models")
 _QUEUED_LORA_PATH_ALIASES = {
     "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
         "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
+    "authorized-styles/kreakult__v2.0.0.safetensors":
+        "styles/kreakult__v2.0.0.safetensors",
 }
 
 

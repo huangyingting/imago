@@ -4,6 +4,9 @@ model_manifest_version: 1
 # Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
 # immutable revision where the source supports one, and every download is
 # accepted only after its exact byte size and SHA-256 have been verified.
+comfyui_obsolete_lora_directories:
+  - loras/authorized-styles
+
 comfyui_model_assets:
   - name: Moody Krea 2 Mix V5.0 BF16
     source: civitai
@@ -111,7 +114,7 @@ comfyui_lora_assets:
     model_version_id: 3298760
     file_id: 3183633
     url: https://civitai.com/api/download/models/3298760?fileId=3183633
-    destination: loras/authorized-styles/kreakult__v2.0.0.safetensors
+    destination: loras/styles/kreakult__v2.0.0.safetensors
     size_bytes: 228588960
     sha256: f70af86243ea89911ce3687d5a2ce072f3dab376efcf5d1b52b35b83e0800884
     authentication: civitai
@@ -217,17 +220,13 @@ comfyui_lora_assets:
     authentication: civitai
 
 comfyui_lora_catalog_files:
-  - name: Authorized style collection manifest
-    source: lora-catalog/authorized-styles/.krea2-collection.json
-    destination: loras/authorized-styles/.krea2-collection.json
+  - name: Style collection manifest
+    source: lora-catalog/styles/.krea2-collection.json
+    destination: loras/styles/.krea2-collection.json
 
-  - name: Authorized style metadata
-    source: lora-catalog/authorized-styles/.krea2-metadata.json
-    destination: loras/authorized-styles/.krea2-metadata.json
-
-  - name: Authorized style evaluation contracts
-    source: lora-catalog/authorized-styles/.krea2-evaluation.json
-    destination: loras/authorized-styles/.krea2-evaluation.json
+  - name: Style metadata
+    source: lora-catalog/styles/.krea2-metadata.json
+    destination: loras/styles/.krea2-metadata.json
 
   - name: Independent character collection manifest
     source: lora-catalog/independent-characters/.krea2-collection.json

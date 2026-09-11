@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "id": "styles",
+  "label": "Styles",
+  "kind": "style",
+  "selection": "multiple",
+  "description": "Visual style adapters that can be combined in order.",
+  "items": [
+    {
+      "id": "atmospheric-photography",
+      "label": "Atmospheric photography",
+      "path": "krea2-atmospheric-photography__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Atmospheric photography visual style.",
+      "category": "Photography",
+      "default_strength": 0.5,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "commercial-photography",
+      "label": "Commercial Photography",
+      "path": "krea2-commercial-photography__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Commercial Photography visual style.",
+      "category": "Photography",
+      "default_strength": 0.75,
+      "min_strength": 0.6,
+      "max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "illustrator",
+      "label": "Illustrator",
+      "path": "krea2-illustrator__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Illustrator visual style.",
+      "category": "Illustration",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "mysticxxx",
+      "label": "Mystic XXX",
+      "path": "krea2-mysticxxx__v3.0.0.safetensors",
+      "version": "3.0.0",
+      "description": "Mystic XXX visual style.",
+      "category": "Adult concepts",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "voyespy-epoch-16",
+      "label": "Voyespy",
+      "path": "krea2-voyespy-epoch-16__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Voyespy visual style.",
+      "category": "Adult concepts",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "snofs-krea",
+      "label": "SNOFS",
+      "path": "snofs-krea__v1.4.0.safetensors",
+      "version": "1.4.0",
+      "description": "SNOFS natural-language adult concept and texture adapter for Krea2.",
+      "category": "Adult concepts",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "bondage-gags-megapack",
+      "label": "Bondage & gags megapack",
+      "path": "bondage-gags-megapack-krea__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "General Krea2 adapter for bondage poses, restraints, and gag concepts.",
+      "category": "Adult concepts",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "wetness",
+      "label": "Wetness",
+      "path": "loraholic-wetness__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 wetness visual effect.",
+      "category": "Effects",
+      "default_strength": 1,
+      "min_strength": -2,
+      "max_strength": 2,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "candid",
+      "label": "Candid",
+      "path": "loraholic-candid__v0.1.0.safetensors",
+      "version": "0.1.0",
+      "description": "Loraholic's Krea2 candid beta style.",
+      "category": "Photography",
+      "default_strength": 3,
+      "min_strength": 0,
+      "max_strength": 9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "kreakult",
+      "label": "KreaKult V2",
+      "path": "kreakult__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Painterly atmospheric illustration style with a strong adult-clothing bias on people.",
+      "category": "Sensitive illustration",
+      "default_strength": 0.3,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.3,
+      "recommended_max_strength": 0.3,
+      "step": 0.05,
+      "default_visible": true,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    }
+  ],
+  "category": "Styles"
+}
