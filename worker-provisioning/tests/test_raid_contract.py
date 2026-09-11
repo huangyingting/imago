@@ -57,9 +57,22 @@ INDEPENDENT_CHARACTER_METADATA_PATH = (
     / "independent-characters"
     / ".krea2-metadata.json"
 )
+AUTHORIZED_STYLE_COLLECTION_PATH = (
+    ROOT
+    / "lora-catalog"
+    / "authorized-styles"
+    / ".krea2-collection.json"
+)
+AUTHORIZED_STYLE_METADATA_PATH = (
+    ROOT
+    / "lora-catalog"
+    / "authorized-styles"
+    / ".krea2-metadata.json"
+)
 LORA_EVALUATION_PATHS = tuple(
     ROOT / "lora-catalog" / directory / ".krea2-evaluation.json"
     for directory in (
+        "authorized-styles",
         "characters",
         "human-controls",
         "image-controls",
@@ -642,6 +655,7 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/1xSkinContrast-High-SuperUltraCompact.pth",
             "upscale_models/4x-ClearRealityV1.pth",
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+            "loras/authorized-styles/kreakult__v2.0.0.safetensors",
             "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
             (
                 "loras/independent-characters/"
@@ -666,6 +680,7 @@ class RaidContractTests(unittest.TestCase):
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
         self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
         self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
+        self.assertIn("models/3298760?fileId=3183633", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
         self.assertIn(
             "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591",
@@ -681,8 +696,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
         self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
         self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 22)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 22)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 23)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 23)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -773,8 +788,40 @@ class RaidContractTests(unittest.TestCase):
             MODEL_MANIFEST,
         )
 
+    def test_authorized_style_catalog_is_sensitive_and_probe_bounded(self):
+        collection = json.loads(
+            AUTHORIZED_STYLE_COLLECTION_PATH.read_text(encoding="utf-8")
+        )
+        metadata = json.loads(
+            AUTHORIZED_STYLE_METADATA_PATH.read_text(encoding="utf-8")
+        )
+        self.assertEqual(collection["id"], "authorized-styles")
+        self.assertEqual(collection["kind"], "style")
+        self.assertEqual(collection["selection"], "multiple")
+        self.assertEqual(len(collection["items"]), 1)
+        item = collection["items"][0]
+        self.assertEqual(item["id"], "kreakult")
+        self.assertTrue(item["sensitive"])
+        self.assertEqual(item["default_strength"], 0.3)
+        self.assertEqual(item["recommended_max_strength"], 0.3)
+        source = metadata["items"][0]
+        self.assertEqual(source["id"], "kreakult")
+        self.assertEqual(source["trigger_policy"], "required_one")
+        self.assertEqual(source["trigger_words"], ["Bradhamel art style"])
+        self.assertIn(source["source"]["sha256"], MODEL_MANIFEST)
+        self.assertIn("permission separately confirmed", source["guidance"])
+        self.assertIn(
+            "lora-catalog/authorized-styles/.krea2-collection.json",
+            MODEL_MANIFEST,
+        )
+        self.assertIn(
+            "lora-catalog/authorized-styles/.krea2-metadata.json",
+            MODEL_MANIFEST,
+        )
+
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {
+            "authorized-styles": ("authorized-styles", 1),
             "characters": ("girlslike", 0),
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
