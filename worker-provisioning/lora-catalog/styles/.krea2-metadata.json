@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "collection": "styles",
+  "items": [
+    {
+      "id": "atmospheric-photography",
+      "trigger_words": [],
+      "guidance": "Default 0.5 adds dramatic light, shadow, and strong color contrast.",
+      "source": {
+        "url": "https://civitai.com/models/2775666?modelVersionId=3125499",
+        "sha256": "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591",
+        "original_filename": "atmospheric photography.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "氛围摄影",
+          "description": "氛围摄影视觉风格。",
+          "category": "摄影",
+          "guidance": "默认 0.5；增强戏剧性明暗和色彩对比。"
+        }
+      }
+    },
+    {
+      "id": "commercial-photography",
+      "trigger_words": [
+        "Styles of commercial advertising photography"
+      ],
+      "guidance": "Recommended strength: 0.6 to 0.9.",
+      "source": {
+        "url": "https://civitai.com/models/2749510?modelVersionId=3092999",
+        "sha256": "6d7cd1f7effa6372cf623a21ad5b1bb229e18ce0ae448135c707a2d21b395dbd",
+        "original_filename": "Styles of commercial advertising photography.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "商业摄影",
+          "description": "商业摄影视觉风格。",
+          "category": "摄影",
+          "guidance": "建议强度：0.6 至 0.9。"
+        }
+      }
+    },
+    {
+      "id": "illustrator",
+      "trigger_words": [
+        "Bradhamel art style"
+      ],
+      "guidance": "Use strength 1.0, 8 to 10 steps, and heunpp2 / sgm_uniform; disable enhancement.",
+      "source": {
+        "url": "https://civitai.com/models/2759107?modelVersionId=3283617",
+        "sha256": "3d614a7032c3f904e3182a793a97e656825a387487c565e90d4f66e2f9c4c0a9",
+        "original_filename": "KreaIllustrator_v2.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "插画风格",
+          "description": "插画风格视觉风格。",
+          "category": "插画",
+          "guidance": "使用强度 1.0、8 至 10 步和 heunpp2 / sgm_uniform；关闭增强。"
+        }
+      }
+    },
+    {
+      "id": "mysticxxx",
+      "trigger_words": [],
+      "guidance": "With Krea Turbo, use Euler / beta and 12 steps.",
+      "source": {
+        "url": "https://civitai.com/models/2728644?modelVersionId=3116175",
+        "sha256": "3437fb03a86c0a3be180b3da67f6a042a13d928d79d46b8835c3d04be6ec4382",
+        "original_filename": "MysticXXX_KREA2_v3.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Mystic XXX",
+          "description": "Mystic XXX视觉风格。",
+          "category": "成人概念",
+          "guidance": "搭配 Krea Turbo 时使用 Euler / beta 和 12 步。"
+        }
+      }
+    },
+    {
+      "id": "voyespy-epoch-16",
+      "trigger_words": [
+        "downblouse, long hair, cleavage, breasts, ultra high angle, distracted",
+        "upskirt, low angle, extreme low angle, floor pov, pleated skirt",
+        "asspy, ass focus, thighs, big ass",
+        "bathspy, showering, solo, breasts, medium low angle, wet, shower",
+        "asslean, back shot, wide ass, big ass",
+        "innersit, inner thighs, thick thighs, groin, underwear",
+        "beachspy, feet, underwear, barefoot, panties, from behind, bikini, laying on stomach",
+        "windowspy, spy shot, a woman undressing, window frame, at night/day",
+        "underboob, low angle, breasts"
+      ],
+      "guidance": "Use strength 1.0 and select one concept trigger.",
+      "source": {
+        "url": "https://civitai.com/models/2821995?modelVersionId=3183316",
+        "sha256": "e91061cda3143391c246bb9c67dd5fe79ce52ed0bf76da4b9ada15603800cf7a",
+        "original_filename": "voyespy_krea_V1_e16.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Voyespy 概念摄影",
+          "description": "Voyespy 概念摄影视觉风格。",
+          "category": "成人概念",
+          "guidance": "使用强度 1.0，并选择一个概念触发短语。"
+        }
+      }
+    },
+    {
+      "id": "snofs-krea",
+      "trigger_words": [],
+      "guidance": "Use strength 1.0 and natural-language sentences; mention photo or photograph for photographic output, and test it alone before stacking broad adult LoRAs.",
+      "source": {
+        "url": "https://civitai.com/models/1972981?modelVersionId=3290120",
+        "sha256": "767888edde83003f14cf930f13f174fe2a7431e252a515ddf04bd93d382a8932",
+        "original_filename": "snofs_krea_v1_4.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "SNOFS",
+          "description": "面向自然语言提示的成人场景与纹理增强。",
+          "category": "成人概念",
+          "guidance": "使用强度 1.0 和自然语言完整句；摄影输出请明确写 photo 或 photograph，并优先单独测试后再叠加其他通用成人 LoRA。"
+        }
+      }
+    },
+    {
+      "id": "bondage-gags-megapack",
+      "trigger_words": [],
+      "guidance": "Use strength 1.0 to 1.2 with precise natural-language descriptions; the creator tested Krea Turbo at CFG 1 and 8 to 12 steps.",
+      "source": {
+        "url": "https://civitai.com/models/2767605?modelVersionId=3115420",
+        "sha256": "695b0b690437153dc5b17671da017d939d3493aa75d9bbd0cc2cd9fb6e479c3c",
+        "original_filename": "Bondage_AIO_-_Krea_2_epoch_10 (1).safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "捆绑与口塞合集",
+          "description": "覆盖多种捆绑姿势、束缚材料与口塞类型的成人概念合集。",
+          "category": "成人概念",
+          "guidance": "使用强度 1.0 至 1.2，并用自然语言精确描述姿势、束缚位置、材料和颜色；作者测试配置为 Krea Turbo、CFG 1、8 至 12 步。"
+        }
+      }
+    },
+    {
+      "id": "wetness",
+      "trigger_words": [],
+      "guidance": "Use -1 to +1; compare both signs for the desired wetness.",
+      "source": {
+        "url": "https://civitai.com/models/2738333?modelVersionId=3079282",
+        "sha256": "6cde29e21668aa10a60bcc1ed44b3f92ca2c07026b3fa6715200a670bee11880",
+        "original_filename": "wetness_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "湿润效果",
+          "description": "湿润效果视觉风格。",
+          "category": "效果",
+          "guidance": "使用 -1 至 +1；对比正负方向以选择所需湿润效果。"
+        }
+      }
+    },
+    {
+      "id": "candid",
+      "trigger_words": [],
+      "guidance": "Use +3 for a subtle candid effect.",
+      "source": {
+        "url": "https://civitai.com/models/2774295?modelVersionId=3123867",
+        "sha256": "4537a669dea7d6cb316e453684f1e84e9b5c6e5f19b14f588e8b73086d7c848b",
+        "original_filename": "candid_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "抓拍感",
+          "description": "抓拍感视觉风格。",
+          "category": "摄影",
+          "guidance": "使用 +3 获得轻微抓拍感。"
+        }
+      }
+    },
+    {
+      "id": "kreakult",
+      "trigger_words": [
+        "Bradhamel art style"
+      ],
+      "guidance": "Use strength 0.3 for prompts with people; the local probe found that 0.7 to 1.0 can override clothing and introduce unintended adult presentation. For non-human environments, strength 1.0 with 10 steps and er_sde / simple was stable. Disable enhancement while evaluating the base style. External-service publication is covered by permission separately confirmed by the operator.",
+      "source": {
+        "url": "https://civitai.com/models/2758431?modelVersionId=3298760",
+        "sha256": "f70af86243ea89911ce3687d5a2ce072f3dab376efcf5d1b52b35b83e0800884",
+        "original_filename": "KreaKult_v2.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "KreaKult V2",
+          "description": "具有明显人物成人服装偏向的氛围感绘画插画风格。",
+          "category": "敏感插画",
+          "guidance": "人物提示建议使用强度 0.3；本地测试发现 0.7 至 1.0 可能覆盖服装并产生意外成人化表现。非人物环境可使用强度 1.0、10 步和 er_sde / simple。评估基础风格时请关闭增强。外部生成服务发布已由操作方另行确认获得授权。"
+        }
+      }
+    }
+  ],
+  "translations": {
+    "zh-CN": {
+      "label": "风格",
+      "category": "风格",
+      "description": "可按顺序组合的视觉风格适配器。"
+    }
+  }
+}

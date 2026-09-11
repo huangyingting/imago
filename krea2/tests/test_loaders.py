@@ -34,11 +34,22 @@ def test_model_root_expands_home(monkeypatch):
     )
 
 
-def test_queued_lora_path_alias_resolves_to_its_current_location():
-    old = "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
+            "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
+        ),
+        (
+            "authorized-styles/kreakult__v2.0.0.safetensors",
+            "styles/kreakult__v2.0.0.safetensors",
+        ),
+    ],
+)
+def test_queued_lora_path_alias_resolves_to_its_current_location(old, new):
     assert loaders.resolve_model("loras", old, "/srv/models") == (
-        "/srv/models/loras/image-controls/"
-        "loraholic-nsfw-helper-slider__v1.0.0.safetensors"
+        f"/srv/models/loras/{new}"
     )
 
 

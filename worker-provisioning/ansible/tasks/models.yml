@@ -6,6 +6,7 @@
       - comfyui_model_assets is sequence
       - comfyui_lora_assets is sequence
       - comfyui_lora_catalog_files is sequence
+      - comfyui_obsolete_lora_directories is sequence
       - (comfyui_model_assets + comfyui_lora_assets) | length > 0
       - comfyui_lora_catalog_files | length > 0
     fail_msg: >-
@@ -50,6 +51,20 @@
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name | default('unnamed') }}"
+
+- name: Validate obsolete LoRA directory entries
+  ansible.builtin.assert:
+    that:
+      - obsolete_lora_directory is string
+      - obsolete_lora_directory is match('^loras/[A-Za-z0-9._-]+$')
+      - "'..' not in obsolete_lora_directory.split('/')"
+    fail_msg: >-
+      Invalid obsolete LoRA directory: {{ obsolete_lora_directory }}
+    quiet: true
+  loop: "{{ comfyui_obsolete_lora_directories }}"
+  loop_control:
+    loop_var: obsolete_lora_directory
+    label: "{{ obsolete_lora_directory }}"
 
 - name: Require a controller-side Civitai token file
   ansible.builtin.assert:
