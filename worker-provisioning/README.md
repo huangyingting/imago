@@ -10,10 +10,9 @@ It stays separate from the application and monitor so each has one owner:
   rolling custom-node sources, and pinned model assets. The krea2 service
   installer runs as the final provisioning step.
 - `custom-nodes.yml` records custom-node repository URLs and destination names.
-- `models.yml` and `model-blueprint.yml` record model URLs, destinations, exact
-  sizes, and SHA-256 checksums. The latter captures the additional inventory
-  from the AIMY reference worker. Versioned LoRA sidecars live under
-  `lora-catalog/`; model binaries do not belong in Git.
+- `models.yml` records the AIMY-derived model URLs, destinations, exact sizes,
+  and SHA-256 checksums. Versioned LoRA sidecars live under `lora-catalog/`;
+  model binaries do not belong in Git.
 
 Bicep creates only Azure resources and the minimum first-boot SSH bootstrap.
 All normal guest packages and applications belong in Ansible. The template
@@ -301,7 +300,7 @@ automatically, while extra models and repository-specific setup outside
 
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
-only after its exact byte size and SHA-256 match the combined manifest.
+only after its exact byte size and SHA-256 match `models.yml`.
 Existing final files are revalidated and retained until a verified replacement
 is ready, and secrets are suppressed from Ansible output. Fifty-five assets
 require Civitai authentication; the other 79 are public downloads pinned to

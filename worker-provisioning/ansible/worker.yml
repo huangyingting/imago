@@ -6,7 +6,6 @@
   force_handlers: true
   vars_files:
     - ../models.yml
-    - ../model-blueprint.yml
     - ../custom-nodes.yml
   vars:
     raid_device: /dev/md/krea2-data
