@@ -221,6 +221,9 @@ class RaidContractTests(unittest.TestCase):
             DEPLOY,
         )
         self.assertIn("function Get-AzureVmDataDiskSizes", DEPLOY)
+        self.assertIn("storageProfile.dataDisks[].managedDisk.id", DEPLOY)
+        self.assertIn("'disk', 'show'", DEPLOY)
+        self.assertIn("'--query', 'diskSizeGB'", DEPLOY)
         self.assertIn(
             "Changing DataDiskSizeGB on an existing worker is unsupported",
             DEPLOY,

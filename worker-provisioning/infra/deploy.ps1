@@ -153,7 +153,7 @@ function Get-AzureVmDataDiskSizes {
         'vm', 'show',
         '--resource-group', $ResourceGroupName,
         '--name', $Name,
-        '--query', 'storageProfile.dataDisks[].diskSizeGb',
+        '--query', 'storageProfile.dataDisks[].managedDisk.id',
         '--output', 'tsv',
         '--only-show-errors'
     )
@@ -161,11 +161,23 @@ function Get-AzureVmDataDiskSizes {
     if ($LASTEXITCODE -ne 0) {
         throw "Azure CLI failed while reading VM data disks: $ResourceGroupName/$Name"
     }
-    return @(
-        $result -split '\s+' |
-            Where-Object { $_ } |
-            ForEach-Object { [int]$_ }
-    )
+    $diskIds = @($result -split '\s+' | Where-Object { $_ })
+    return @($diskIds | ForEach-Object {
+        $diskArguments = @($script:AzureCli.Prefix) + @(
+            'disk', 'show',
+            '--ids', $_,
+            '--query', 'diskSizeGB',
+            '--output', 'tsv',
+            '--only-show-errors'
+        )
+        $diskSize = (
+            & $script:AzureCli.Executable @diskArguments | Out-String
+        ).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $diskSize) {
+            throw "Azure CLI failed while reading managed disk: $_"
+        }
+        [int]$diskSize
+    })
 }
 
 function ConvertFrom-ProtectedString {
