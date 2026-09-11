@@ -281,13 +281,16 @@ The playbook also installs:
   4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
   image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
   and FP16 VAE files in `SEEDVR2`. Atmospheric Photography is installed under
-  `loras/styles`; the permission-confirmed KreaKult V2 adapter is installed as
-  a sensitive style under `loras/authorized-styles`; ten probe-verified
+  `loras/styles`; the permission-confirmed KreaKult V2 adapter is centralized
+  in the same collection as a sensitive style; ten probe-verified
   independent character adapters are installed with their versioned collection
   sidecars under
   `loras/independent-characters`. Together they require 94,806,434,628 bytes
   (about 88.3 GiB), excluding temporary and application files. The SeedVR2
   files are ready for the current `ComfyUI-SeedVR2_VideoUpscaler` checkout.
+  Provisioning removes the superseded `loras/authorized-styles` collection
+  only after the replacement weight, catalog, and compatible service are
+  installed.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
 Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
