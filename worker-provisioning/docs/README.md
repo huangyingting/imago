@@ -60,7 +60,7 @@ recovery belongs to the
 | Deployment orchestration and ephemeral credentials | PowerShell wrapper | [`infra/deploy.ps1`](../infra/deploy.ps1) |
 | Guest operating system and tools | Ansible | [`ansible/worker.yml`](../ansible/worker.yml) and `ansible/tasks/` |
 | Custom-node inventory | Custom-node manifest | [`custom-nodes.yml`](../custom-nodes.yml) |
-| Model and LoRA inventory | Model manifest | [`models.yml`](../models.yml) |
+| Model and LoRA inventory | Base manifest and VM blueprint | [`models.yml`](../models.yml), [`model-blueprint.yml`](../model-blueprint.yml) |
 | ComfyUI service | Worker provisioning | [`ansible/templates/comfy.service.j2`](../ansible/templates/comfy.service.j2) |
 | Caddy binary and unit | Worker provisioning | [`ansible/templates/caddy.service.j2`](../ansible/templates/caddy.service.j2) |
 | Caddyfile, DNS, TLS, and access policy | Operator | `/etc/caddy/Caddyfile` and optional `caddy.env` |

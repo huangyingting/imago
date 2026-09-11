@@ -1,0 +1,659 @@
+{
+  "schema": 1,
+  "id": "human-controls",
+  "label": "Human controls",
+  "kind": "control",
+  "selection": "sliders",
+  "description": "Semantic controls for human appearance, proportions, and anatomy; zero removes an adapter from the render stack.",
+  "items": [
+    {
+      "id": "age",
+      "label": "Age",
+      "path": "loraholic-age__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 perceived-age slider.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -3,
+      "max_strength": 8,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 4.0,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Younger",
+      "high_label": "Older",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "anal-helper",
+      "label": "Anal helper",
+      "path": "loraholic-anal-helper__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 anal-placement control.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": 0,
+      "max_strength": 2,
+      "recommended_min_strength": 0,
+      "recommended_max_strength": 1.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Off",
+      "high_label": "Stronger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "areola-size",
+      "label": "Areola size",
+      "path": "loraholic-areola-size__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 areola-size slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -10,
+      "max_strength": 10,
+      "recommended_min_strength": -4.0,
+      "recommended_max_strength": 4.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Smaller",
+      "high_label": "Larger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "ethnicity",
+      "label": "Asian / Caucasian",
+      "path": "loraholic-ethnicity__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 ethnicity-direction slider.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -5,
+      "max_strength": 4,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 2.5,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Asian",
+      "high_label": "Caucasian",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "weight",
+      "label": "Body weight",
+      "path": "loraholic-weight__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Loraholic's Krea2 v2 apparent-weight slider.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -10,
+      "max_strength": 10,
+      "recommended_min_strength": -5.0,
+      "recommended_max_strength": 5.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Slimmer",
+      "high_label": "Heavier",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "chest-volume",
+      "label": "Breast size",
+      "path": "loraholic-breast-size__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Loraholic's Krea2 v2 breast-size slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -5,
+      "max_strength": 8,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 4.0,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Less",
+      "high_label": "More",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "eyebrow",
+      "label": "Eyebrow",
+      "path": "loraholic-eyebrow__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 eyebrow slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -2,
+      "max_strength": 3,
+      "recommended_min_strength": -1.5,
+      "recommended_max_strength": 2.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Thinner",
+      "high_label": "Fuller",
+      "sensitive": false,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "gaping-anus",
+      "label": "Gaping anus",
+      "path": "loraholic-gaping-anus__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 gaping-anus anatomy control.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": 0,
+      "max_strength": 1.8,
+      "recommended_min_strength": 0,
+      "recommended_max_strength": 1.5,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Off",
+      "high_label": "Stronger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "genital-color",
+      "label": "Genital color",
+      "path": "loraholic-genital-color__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 genital-color slider.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -5,
+      "max_strength": 6,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Less color",
+      "high_label": "More color",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "hair-length",
+      "label": "Hair length",
+      "path": "loraholic-hair-length__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 hair-length slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -2.5,
+      "max_strength": 2.5,
+      "recommended_min_strength": -1.5,
+      "recommended_max_strength": 1.5,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Shorter",
+      "high_label": "Longer",
+      "sensitive": false,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "hair-volume",
+      "label": "Hair volume",
+      "path": "loraholic-hair-volume__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 hair-volume slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -5,
+      "max_strength": 5,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Flatter",
+      "high_label": "Fuller",
+      "sensitive": false,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "head-size",
+      "label": "Head size",
+      "path": "loraholic-head-size__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 head-size slider.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -6,
+      "max_strength": 6,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Smaller",
+      "high_label": "Larger",
+      "sensitive": false,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "height",
+      "label": "Height",
+      "path": "loraholic-height__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 apparent-height slider.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -4,
+      "max_strength": 3,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 2.0,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Shorter",
+      "high_label": "Taller",
+      "sensitive": false,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "hip-volume",
+      "label": "Hip / ass volume",
+      "path": "loraholic-ass__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Loraholic's Krea2 v2 ass-volume slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -4,
+      "max_strength": 6,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Less",
+      "high_label": "More",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "labia-minora",
+      "label": "Labia minora",
+      "path": "loraholic-labia-minora__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 labia-minora slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -4,
+      "max_strength": 6,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Less",
+      "high_label": "More",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "monolid",
+      "label": "Monolid",
+      "path": "loraholic-monolid__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 monolid slider.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -4,
+      "max_strength": 4,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 2.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Less",
+      "high_label": "More",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "mons-pubis",
+      "label": "Mons pubis",
+      "path": "loraholic-mons-pubis__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 mons-pubis slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -5,
+      "max_strength": 6,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Less",
+      "high_label": "More",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "real-fake-breast",
+      "label": "Natural / augmented breast",
+      "path": "loraholic-real-fake-breast__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 real/fake-breast slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -5,
+      "max_strength": 5,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Natural",
+      "high_label": "Augmented",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "protruding-nipples",
+      "label": "Nipple protrusion",
+      "path": "loraholic-protruding-nipples__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 protruding-nipples slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -5,
+      "max_strength": 5,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Less",
+      "high_label": "More",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "pubic-hair",
+      "label": "Pubic hair",
+      "path": "loraholic-pubes__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 pubic-hair and body-hair slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -2,
+      "max_strength": 5,
+      "recommended_min_strength": -1.5,
+      "recommended_max_strength": 2.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Less",
+      "high_label": "More",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "skin-detail",
+      "label": "Skin detail",
+      "path": "loraholic-skin-detail__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 natural-skin-detail control.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": 0,
+      "max_strength": 3.5,
+      "recommended_min_strength": 0,
+      "recommended_max_strength": 1.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Off",
+      "high_label": "More detail",
+      "sensitive": false,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "skin-tone",
+      "label": "Skin tone",
+      "path": "loraholic-skin-tone__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Loraholic's Krea2 v2 skin-tone slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -3,
+      "max_strength": 5,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Lighter",
+      "high_label": "Darker",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "thigh-gap",
+      "label": "Thigh gap",
+      "path": "loraholic-thigh-gap__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 thigh-gap slider.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -2,
+      "max_strength": 5,
+      "recommended_min_strength": -1.5,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Smaller",
+      "high_label": "Larger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "flaccid-erection",
+      "label": "Flaccid / erection",
+      "path": "loraholic-flaccid-erection__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 flaccid/erect slider.",
+      "category": "Men",
+      "default_strength": 0,
+      "min_strength": -6,
+      "max_strength": 6,
+      "recommended_min_strength": -3.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Flaccid",
+      "high_label": "Erect",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "penis-girth",
+      "label": "Penis girth",
+      "path": "loraholic-penis-girth__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 penis-girth slider.",
+      "category": "Men",
+      "default_strength": 0,
+      "min_strength": -4,
+      "max_strength": 6,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 3.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Thinner",
+      "high_label": "Thicker",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "penis-length",
+      "label": "Penis length",
+      "path": "loraholic-penis-length__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 penis-length slider.",
+      "category": "Men",
+      "default_strength": 0,
+      "min_strength": -2,
+      "max_strength": 10,
+      "recommended_min_strength": -1.5,
+      "recommended_max_strength": 5.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Shorter",
+      "high_label": "Longer",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "penis-size",
+      "label": "Penis size",
+      "path": "loraholic-penis-size__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Loraholic's Krea2 v2 penis-size slider.",
+      "category": "Men",
+      "default_strength": 0,
+      "min_strength": -4,
+      "max_strength": 8,
+      "recommended_min_strength": -2.0,
+      "recommended_max_strength": 4.0,
+      "step": 0.1,
+      "default_visible": false,
+      "low_label": "Smaller",
+      "high_label": "Larger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    }
+  ],
+  "category": "Human controls"
+}

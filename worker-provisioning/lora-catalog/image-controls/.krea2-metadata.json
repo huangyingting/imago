@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "collection": "image-controls",
+  "items": [
+    {
+      "id": "adult-detail",
+      "trigger_words": [],
+      "guidance": "Negative values: More covered; positive values: More explicit; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2779347?modelVersionId=3130045",
+        "sha256": "0278852130a587a6001a904a890474e3b5c04fcd715c0be62870d2eb2b2279c9",
+        "original_filename": "nsfw_helper_slider_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "成人细节",
+          "description": "成人细节控制。",
+          "category": "全局",
+          "guidance": "负值：更遮蔽；正值：更明确；0：关闭。",
+          "low_label": "更遮蔽",
+          "high_label": "更明确"
+        }
+      }
+    },
+    {
+      "id": "size-difference",
+      "trigger_words": [],
+      "guidance": "Negative values: Man smaller; positive values: Man larger; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2764837?modelVersionId=3111923",
+        "sha256": "9b238c96da977b6f9c44e164d2a57c108858ef3a6e21003742ff59a68e6a11cc",
+        "original_filename": "size_diff_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "主体大小差异",
+          "description": "主体大小差异控制。",
+          "category": "取景与构图",
+          "guidance": "负值：男性更小；正值：男性更大；0：关闭。",
+          "low_label": "男性更小",
+          "high_label": "男性更大"
+        }
+      }
+    },
+    {
+      "id": "zoom",
+      "trigger_words": [],
+      "guidance": "Negative values: Closer; positive values: Wider; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2717832?modelVersionId=3153611",
+        "sha256": "65404882e6c41d23219bac2894a0916d4b02fd61d6a16ff25174258ca1f6f1dc",
+        "original_filename": "zoom_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "镜头远近",
+          "description": "镜头远近控制。",
+          "category": "取景与构图",
+          "guidance": "负值：更近；正值：更远；0：关闭。",
+          "low_label": "更近",
+          "high_label": "更远"
+        }
+      }
+    },
+    {
+      "id": "brightness",
+      "trigger_words": [],
+      "guidance": "Negative values: Brighter; positive values: Darker; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2764196?modelVersionId=3111088",
+        "sha256": "87d7bfd546db8b040f39d50fbcc13c1cd6e2431a0ef2312c00673404a7bfab17",
+        "original_filename": "brightness_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "亮度",
+          "description": "亮度控制。",
+          "category": "光线与色彩",
+          "guidance": "负值：更亮；正值：更暗；0：关闭。",
+          "low_label": "更亮",
+          "high_label": "更暗"
+        }
+      }
+    },
+    {
+      "id": "color-temperature",
+      "trigger_words": [],
+      "guidance": "Negative values: Cooler; positive values: Warmer; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2760910?modelVersionId=3107144",
+        "sha256": "f3e652386c4bd22ba4f91012854a110c204e8729f34ec0f1dab409a4a78eaf34",
+        "original_filename": "color_temp_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "色温",
+          "description": "色温控制。",
+          "category": "光线与色彩",
+          "guidance": "负值：更冷；正值：更暖；0：关闭。",
+          "low_label": "更冷",
+          "high_label": "更暖"
+        }
+      }
+    },
+    {
+      "id": "light",
+      "trigger_words": [],
+      "guidance": "Negative values: Brighter; positive values: Darker; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2764018?modelVersionId=3110877",
+        "sha256": "06b87c2c7d5a42edf76af64e646145a88efd611c262f41220fbbed9a96dc5e97",
+        "original_filename": "light_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "光线",
+          "description": "光线控制。",
+          "category": "光线与色彩",
+          "guidance": "负值：更亮；正值：更暗；0：关闭。",
+          "low_label": "更亮",
+          "high_label": "更暗"
+        }
+      }
+    },
+    {
+      "id": "detail",
+      "trigger_words": [],
+      "guidance": "Negative values: Softer; positive values: Sharper; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2772451?modelVersionId=3121642",
+        "sha256": "0a2f68b45d4eba11b47e6381bf44446d561e70510cbdd6454365304c0881aa3b",
+        "original_filename": "detail_slider_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "细节",
+          "description": "细节控制。",
+          "category": "细节",
+          "guidance": "负值：更柔和；正值：更锐利；0：关闭。",
+          "low_label": "更柔和",
+          "high_label": "更锐利"
+        }
+      }
+    }
+  ],
+  "translations": {
+    "zh-CN": {
+      "label": "图像控制",
+      "category": "图像控制",
+      "description": "调整全局成人细节、构图、光线、颜色和图像细节；数值为零时不加载适配器。"
+    }
+  }
+}
