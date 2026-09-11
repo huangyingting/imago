@@ -44,9 +44,7 @@ MODEL_TASKS = (ROOT / "ansible" / "tasks" / "models.yml").read_text()
 MODEL_DOWNLOAD_TASKS = (
     ROOT / "ansible" / "tasks" / "download-model.yml"
 ).read_text()
-BASE_MODEL_MANIFEST = (ROOT / "models.yml").read_text()
-MODEL_BLUEPRINT = (ROOT / "model-blueprint.yml").read_text()
-MODEL_MANIFEST = BASE_MODEL_MANIFEST + "\n" + MODEL_BLUEPRINT
+MODEL_MANIFEST = (ROOT / "models.yml").read_text()
 INDEPENDENT_CHARACTER_COLLECTION_PATH = (
     ROOT
     / "lora-catalog"
@@ -722,11 +720,10 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
-            "{{ comfyui_provision_model_assets + comfyui_provision_lora_assets }}",
+            'loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"',
             MODEL_TASKS,
         )
-        self.assertIn("model_blueprint_version | int == 1", MODEL_TASKS)
-        self.assertIn("- ../model-blueprint.yml", PLAYBOOK)
+        self.assertNotIn("model-blueprint.yml", PLAYBOOK)
         self.assertIn("| unique", MODEL_TASKS)
         self.assertIn(
             "comfyui_obsolete_lora_directories is sequence",
@@ -964,8 +961,7 @@ class RaidContractTests(unittest.TestCase):
             KREA2PIPE_TASKS,
         )
         self.assertIn(
-            "comfyui_lora_catalog_files\n"
-            "      + comfyui_blueprint_lora_catalog_files",
+            'loop: "{{ comfyui_lora_catalog_files }}"',
             KREA2PIPE_TASKS,
         )
         self.assertIn(
