@@ -1,17 +1,58 @@
 ---
+- name: Assemble the complete model blueprint
+  ansible.builtin.set_fact:
+    comfyui_provision_model_assets: >-
+      {{ comfyui_model_assets + comfyui_blueprint_model_assets }}
+    comfyui_provision_lora_assets: >-
+      {{ comfyui_lora_assets + comfyui_blueprint_lora_assets }}
+    comfyui_provision_lora_catalog_files: >-
+      {{
+        comfyui_lora_catalog_files
+        + comfyui_blueprint_lora_catalog_files
+      }}
+  changed_when: false
+
 - name: Require the supported model manifest
   ansible.builtin.assert:
     that:
       - model_manifest_version | int == 1
+      - model_blueprint_version | int == 1
       - comfyui_model_assets is sequence
       - comfyui_lora_assets is sequence
       - comfyui_lora_catalog_files is sequence
+      - comfyui_blueprint_model_assets is sequence
+      - comfyui_blueprint_lora_assets is sequence
+      - comfyui_blueprint_lora_catalog_files is sequence
       - comfyui_obsolete_lora_directories is sequence
-      - (comfyui_model_assets + comfyui_lora_assets) | length > 0
-      - comfyui_lora_catalog_files | length > 0
+      - >-
+        (comfyui_provision_model_assets + comfyui_provision_lora_assets)
+        | length > 0
+      - comfyui_provision_lora_catalog_files | length > 0
+      - >-
+        (
+          (comfyui_provision_model_assets + comfyui_provision_lora_assets)
+          | map(attribute='destination')
+          | list
+          | unique
+          | length
+        )
+        ==
+        (
+          (comfyui_provision_model_assets + comfyui_provision_lora_assets)
+          | length
+        )
+      - >-
+        (
+          comfyui_provision_lora_catalog_files
+          | map(attribute='destination')
+          | list
+          | unique
+          | length
+        )
+        == (comfyui_provision_lora_catalog_files | length)
     fail_msg: >-
-      worker-provisioning/models.yml must contain a supported, non-empty model
-      manifest.
+      worker-provisioning/models.yml and model-blueprint.yml must contain
+      supported, non-empty manifests with unique destinations.
 
 - name: Validate model manifest entries
   ansible.builtin.assert:
@@ -26,7 +67,8 @@
       - model_asset.authentication | default('') in ['', 'civitai']
     fail_msg: "Invalid model manifest entry: {{ model_asset.name | default('unnamed') }}"
     quiet: true
-  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
+  loop: >-
+    {{ comfyui_provision_model_assets + comfyui_provision_lora_assets }}
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name | default('unnamed') }}"
@@ -47,7 +89,7 @@
       Invalid LoRA catalog file entry:
       {{ lora_catalog_file.name | default('unnamed') }}
     quiet: true
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ comfyui_provision_lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name | default('unnamed') }}"
@@ -77,7 +119,7 @@
       inventory.
     quiet: true
   when: >-
-    (comfyui_model_assets + comfyui_lora_assets)
+    (comfyui_provision_model_assets + comfyui_provision_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
     | list
@@ -91,7 +133,7 @@
   delegate_to: localhost
   register: civitai_token_file_status
   when: >-
-    (comfyui_model_assets + comfyui_lora_assets)
+    (comfyui_provision_model_assets + comfyui_provision_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
     | list
@@ -120,7 +162,8 @@
 
 - name: Install pinned ComfyUI model assets
   ansible.builtin.include_tasks: download-model.yml
-  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
+  loop: >-
+    {{ comfyui_provision_model_assets + comfyui_provision_lora_assets }}
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name }}"
@@ -133,7 +176,7 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
     mode: '0755'
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ comfyui_provision_lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"
@@ -148,7 +191,7 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
     mode: '0644'
-  loop: "{{ comfyui_lora_catalog_files }}"
+  loop: "{{ comfyui_provision_lora_catalog_files }}"
   loop_control:
     loop_var: lora_catalog_file
     label: "{{ lora_catalog_file.name }}"

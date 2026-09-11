@@ -190,12 +190,14 @@ A final `pip check` rejects dependency conflicts.
 
 ### 9. Models
 
-Skipped only when `model_downloads_enabled` is false. The task validates schema,
-paths, sizes, hashes, authentication values, and protected controller token
-file. Each asset is revalidated, resumed through `.part`, checked, and
-atomically published. Versioned LoRA collection sidecars are copied only after
-every requested weight has passed verification, making first deployment and
-later repair runs use the same catalog. See [Manifests](manifests.md).
+Skipped only when `model_downloads_enabled` is false. The task merges the base
+manifest with the VM02-derived blueprint, rejects duplicate destinations, and
+validates schema, paths, sizes, hashes, authentication values, and the
+protected controller token file. Each asset is revalidated, resumed through
+`.part`, checked, and atomically published. Versioned LoRA collection sidecars
+are copied only after every requested weight has passed verification, making
+first deployment and later repair runs use the same catalog. See
+[Manifests](manifests.md).
 
 ### 10. ComfyUI service
 

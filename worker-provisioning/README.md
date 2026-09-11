@@ -10,9 +10,10 @@ It stays separate from the application and monitor so each has one owner:
   rolling custom-node sources, and pinned model assets. The krea2 service
   installer runs as the final provisioning step.
 - `custom-nodes.yml` records custom-node repository URLs and destination names.
-- `models.yml` records model URLs, destinations, exact sizes, and SHA-256
-  checksums. Versioned LoRA sidecars live under `lora-catalog/`; model binaries
-  do not belong in Git.
+- `models.yml` and `model-blueprint.yml` record model URLs, destinations, exact
+  sizes, and SHA-256 checksums. The latter captures the additional inventory
+  from the VM02 reference worker. Versioned LoRA sidecars live under
+  `lora-catalog/`; model binaries do not belong in Git.
 
 Bicep creates only Azure resources and the minimum first-boot SSH bootstrap.
 All normal guest packages and applications belong in Ansible. The template
@@ -275,22 +276,18 @@ The playbook also installs:
   repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-- Twenty-three pinned model and LoRA assets under `/data/ComfyUI/models`:
-  Moody Krea 2 Mix and
-  Krea 2 Turbo BF16 in `diffusion_models`, the Qwen image VAE in `vae`, Qwen3-VL
-  4B BF16 and Qwen3-VL 4B Abliterated ComfyUI v1.0 in `text_encoders`, three
-  image upscalers in `upscale_models`, and the SeedVR2 7B FP16, mixed-FP8 7B,
-  and FP16 VAE files in `SEEDVR2`. Atmospheric Photography is installed under
-  `loras/styles`; the permission-confirmed KreaKult V2 adapter is centralized
-  in the same collection as a sensitive style; ten probe-verified
-  independent character adapters are installed with their versioned collection
-  sidecars under
-  `loras/independent-characters`. Together they require 94,806,434,628 bytes
-  (about 88.3 GiB), excluding temporary and application files. The SeedVR2
-  files are ready for the current `ComfyUI-SeedVR2_VideoUpscaler` checkout.
-  Provisioning removes the superseded `loras/authorized-styles` collection
-  only after the replacement weight, catalog, and compatible service are
-  installed.
+- One hundred thirty-four pinned model and LoRA assets under
+  `/data/ComfyUI/models`. The 13 model assets include Moody Krea 2 Mix V5 and
+  V7, Krea 2 Turbo BF16, the Qwen image VAE and text encoders, four image
+  upscalers, and the three SeedVR2 files. The 121 LoRAs include the internal
+  identity-edit adapter plus complete versioned catalogs for 66 GirlsLike
+  characters, 27 human controls, seven image controls, ten independent
+  characters, and ten styles. The style catalog retains the newer
+  permission-confirmed KreaKult V2 entry in addition to the VM02 inventory.
+  Together the binary assets require 130,080,322,454 bytes (about 121.1 GiB),
+  excluding temporary and application files. Provisioning removes the
+  superseded `loras/authorized-styles` collection only after the replacement
+  weight, catalog, and compatible service are installed.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
 Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
@@ -304,11 +301,11 @@ automatically, while extra models and repository-specific setup outside
 
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
-only after its exact byte size and SHA-256 match `models.yml`. Existing final
-files are revalidated and retained until a verified replacement is ready, and
-secrets are suppressed from Ansible output. Thirteen assets require Civitai
-authentication; the ten other assets are public downloads pinned to
-source revisions.
+only after its exact byte size and SHA-256 match the combined manifest.
+Existing final files are revalidated and retained until a verified replacement
+is ready, and secrets are suppressed from Ansible output. Fifty-five assets
+require Civitai authentication; the other 79 are public downloads pinned to
+immutable source revisions.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before
 verifying `nvidia-smi`. `nvidia_manage_reboot` defaults to `true`. Set it to

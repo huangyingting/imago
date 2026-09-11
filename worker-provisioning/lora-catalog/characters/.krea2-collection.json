@@ -1,0 +1,1199 @@
+{
+  "schema": 1,
+  "id": "girlslike",
+  "label": "Characters",
+  "kind": "character",
+  "selection": "single",
+  "description": "Named GirlsLike character adapters, with one active character at a time.",
+  "items": [
+    {
+      "id": "aimi",
+      "label": "Ai Mi",
+      "native_label": "艾米",
+      "path": "girlslike-aimi__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Ai Mi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "ayx",
+      "label": "An Yuexi",
+      "native_label": "安悦溪",
+      "path": "girlslike-ayx__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for An Yuexi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "yy",
+      "label": "Angelababy",
+      "native_label": "杨颖",
+      "path": "girlslike-yy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Angelababy.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "bl",
+      "label": "Bai Lu",
+      "native_label": "白鹿",
+      "path": "girlslike-bl__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Bai Lu.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "bsn",
+      "label": "Bao Shangen",
+      "native_label": "包上恩",
+      "path": "girlslike-bsn__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Bao Shangen.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "cdl",
+      "label": "Chen Duling",
+      "native_label": "陈都灵",
+      "path": "girlslike-cdl__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Chen Duling.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "chyao",
+      "label": "Chen Yao",
+      "native_label": "陈瑶",
+      "path": "girlslike-chyao__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Chen Yao.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "chg",
+      "label": "Cheng Guo",
+      "native_label": "成果",
+      "path": "girlslike-chg__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Cheng Guo.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "dlrb",
+      "label": "Dilraba Dilmurat",
+      "native_label": "迪丽热巴",
+      "path": "girlslike-dlrb__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Dilraba Dilmurat.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "ysx",
+      "label": "Esther Yu",
+      "native_label": "虞书欣",
+      "path": "girlslike-ysx__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Esther Yu.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "fbb",
+      "label": "Fan Bingbing",
+      "native_label": "范冰冰",
+      "path": "girlslike-fbb__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Fan Bingbing.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "gy",
+      "label": "Gao Ye",
+      "native_label": "高叶",
+      "path": "girlslike-gy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Gao Ye.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "gyy",
+      "label": "Gao Yuanyuan",
+      "native_label": "高圆圆",
+      "path": "girlslike-gyy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Gao Yuanyuan.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "gyj",
+      "label": "Go Youn-jung",
+      "native_label": "高允贞",
+      "path": "girlslike-gyj__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Go Youn-jung.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "gxt",
+      "label": "Guan Xiaotong",
+      "native_label": "关晓彤",
+      "path": "girlslike-gxt__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Guan Xiaotong.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "glnz",
+      "label": "Gulnazar",
+      "native_label": "古力娜扎",
+      "path": "girlslike-glnz__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Gulnazar.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "han-ga-in",
+      "label": "Han Ga-in",
+      "native_label": "韩佳人",
+      "path": "girlslike-han-ga-in__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Han Ga-in.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "hnkz",
+      "label": "Hankiz Omar",
+      "native_label": "哈妮克孜",
+      "path": "girlslike-hnkz__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Hankiz Omar.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "hry",
+      "label": "Huang Riying",
+      "native_label": "黄日莹",
+      "path": "girlslike-hry__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Huang Riying.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lyer",
+      "label": "Im Yoon-ah",
+      "native_label": "林允儿",
+      "path": "girlslike-lyer__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Im Yoon-ah.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "iu",
+      "label": "IU",
+      "native_label": "李知恩",
+      "path": "girlslike-iu__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for IU.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "wys",
+      "label": "Janice Man",
+      "native_label": "文咏珊",
+      "path": "girlslike-wys__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Janice Man.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "jpy",
+      "label": "Jiang Peiyao",
+      "native_label": "姜珮瑶",
+      "path": "girlslike-jpy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Jiang Peiyao.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "js",
+      "label": "Jiang Shan",
+      "native_label": "姜杉",
+      "path": "girlslike-js__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Jiang Shan.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "jzh",
+      "label": "Jin Zihan",
+      "native_label": "金子涵",
+      "path": "girlslike-jzh__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Jin Zihan.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "jt",
+      "label": "Jing Tian",
+      "native_label": "景甜",
+      "path": "girlslike-jt__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Jing Tian.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "jjy",
+      "label": "Ju Jingyi",
+      "native_label": "鞠婧祎",
+      "path": "girlslike-jjy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Ju Jingyi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "khw",
+      "label": "Kang Hye-won",
+      "native_label": "姜惠元",
+      "path": "girlslike-khw__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Kang Hye-won.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "keb",
+      "label": "Kwon Eun-bi",
+      "native_label": "权恩妃",
+      "path": "girlslike-keb__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Kwon Eun-bi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lld",
+      "label": "Li Landi",
+      "native_label": "李兰迪",
+      "path": "girlslike-lld__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Li Landi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lq",
+      "label": "Li Qin",
+      "native_label": "李沁",
+      "path": "girlslike-lq__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Li Qin.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lyt",
+      "label": "Li Yitong",
+      "native_label": "李一桐",
+      "path": "girlslike-lyt__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Li Yitong.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lzl",
+      "label": "Lin Chi-ling",
+      "native_label": "林志玲",
+      "path": "girlslike-lzl__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Lin Chi-ling.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "ly",
+      "label": "Lin Yun",
+      "native_label": "林允",
+      "path": "girlslike-ly__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Lin Yun.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lhc",
+      "label": "Liu Haocun",
+      "native_label": "刘浩存",
+      "path": "girlslike-lhc__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Liu Haocun.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lss",
+      "label": "Liu Shishi",
+      "native_label": "刘诗诗",
+      "path": "girlslike-lss__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Liu Shishi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lt",
+      "label": "Liu Tao",
+      "native_label": "刘涛",
+      "path": "girlslike-lt__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Liu Tao.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "lyf",
+      "label": "Liu Yifei",
+      "native_label": "刘亦菲",
+      "path": "girlslike-lyf__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Liu Yifei.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "mxt",
+      "label": "Mao Xiaotong",
+      "native_label": "毛晓彤",
+      "path": "girlslike-mxt__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Mao Xiaotong.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "mzy",
+      "label": "Meng Ziyi",
+      "native_label": "孟子义",
+      "path": "girlslike-mzy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Meng Ziyi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "sml",
+      "label": "Shi Menglu",
+      "native_label": "施梦露",
+      "path": "girlslike-sml__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Shi Menglu.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "syi",
+      "label": "Song Yi",
+      "native_label": "宋轶",
+      "path": "girlslike-syi__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Song Yi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "szer",
+      "label": "Song Zu'er",
+      "native_label": "宋祖儿",
+      "path": "girlslike-szer__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Song Zu'er.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "suss",
+      "label": "Su Shanshan",
+      "native_label": "苏杉杉",
+      "path": "girlslike-suss__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Su Shanshan.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "syn",
+      "label": "Sun Yining",
+      "native_label": "孙一宁",
+      "path": "girlslike-syn__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Sun Yining.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "szn",
+      "label": "Sun Zhenni",
+      "native_label": "孙珍妮",
+      "path": "girlslike-szn__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Sun Zhenni.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "txw",
+      "label": "Tian Xiwei",
+      "native_label": "田曦薇",
+      "path": "girlslike-txw__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Tian Xiwei.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "ty",
+      "label": "Tiffany Tang",
+      "native_label": "唐嫣",
+      "path": "girlslike-ty__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Tiffany Tang.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "tly",
+      "label": "Tong Liya",
+      "native_label": "佟丽娅",
+      "path": "girlslike-tly__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Tong Liya.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "wq",
+      "label": "Wan Qian",
+      "native_label": "万茜",
+      "path": "girlslike-wq__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Wan Qian.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "wcr",
+      "label": "Wang Churan",
+      "native_label": "王楚然",
+      "path": "girlslike-wcr__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Wang Churan.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "wxc",
+      "label": "Wang Xingchen",
+      "native_label": "王星辰",
+      "path": "girlslike-wxc__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Wang Xingchen.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "xjq",
+      "label": "Xu Jiaqi",
+      "native_label": "许佳琪",
+      "path": "girlslike-xjq__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Xu Jiaqi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "ycy",
+      "label": "Yang Chaoyue",
+      "native_label": "杨超越",
+      "path": "girlslike-ycy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Yang Chaoyue.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "ym",
+      "label": "Yang Mi",
+      "native_label": "杨幂",
+      "path": "girlslike-ym__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Yang Mi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "syq",
+      "label": "Yuqi",
+      "native_label": "宋雨琦",
+      "path": "girlslike-syq__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Yuqi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zjn",
+      "label": "Zhang Jiani",
+      "native_label": "张嘉倪",
+      "path": "girlslike-zjn__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhang Jiani.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zjy",
+      "label": "Zhang Jingyi",
+      "native_label": "张婧仪",
+      "path": "girlslike-zjy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhang Jingyi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zti",
+      "label": "Zhang Tian'ai",
+      "native_label": "张天爱",
+      "path": "girlslike-zti__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhang Tian'ai.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zxy",
+      "label": "Zhang Xinyu",
+      "native_label": "张馨予",
+      "path": "girlslike-zxy__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhang Xinyu.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zyx",
+      "label": "Zhang Yuxi",
+      "native_label": "张予曦",
+      "path": "girlslike-zyx__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhang Yuxi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zzx",
+      "label": "Zhang Zhixi",
+      "native_label": "张芷溪",
+      "path": "girlslike-zzx__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhang Zhixi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zls",
+      "label": "Zhao Lusi",
+      "native_label": "赵露思",
+      "path": "girlslike-zls__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhao Lusi.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zs",
+      "label": "Zheng Shuang",
+      "native_label": "郑爽",
+      "path": "girlslike-zs__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zheng Shuang.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zye",
+      "label": "Zhou Ye",
+      "native_label": "周也",
+      "path": "girlslike-zye__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhou Ye.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    },
+    {
+      "id": "zxd",
+      "label": "Zhu Xudan",
+      "native_label": "祝绪丹",
+      "path": "girlslike-zxd__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "GirlsLike character adapter for Zhu Xudan.",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "GirlsLike"
+    }
+  ],
+  "category": "Characters"
+}
