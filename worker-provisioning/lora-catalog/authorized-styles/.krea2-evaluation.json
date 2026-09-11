@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "collection": "authorized-styles",
+  "defaults": {},
+  "items": [
+    {
+      "id": "kreakult",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.kreakult",
+      "sampling": {
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "steps": 10
+      },
+      "applicability": {
+        "adult_only": true
+      }
+    }
+  ]
+}
