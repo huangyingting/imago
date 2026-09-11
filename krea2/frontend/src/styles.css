@@ -4497,6 +4497,7 @@ textarea {
 
 .image-information__content {
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 10px;
   padding: 10px;
