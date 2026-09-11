@@ -249,7 +249,9 @@ into the SeedVR2 result.
 4. Run SeedVR2 at a 4096 target with a 4096 long-edge cap.
 5. Model-upscale the base reference, resize it to SeedVR2 dimensions, optionally
    apply the 1x refiner, and blend at factor `0.4`.
-6. Return and optionally save the 4096-class final image plus metadata. Encoding
+6. Optionally apply edge-aware final cleanup; it is disabled by default.
+7. Optionally apply neutral tonal balance.
+8. Return and optionally save the 4096-class final image plus metadata. Encoding
    format and quality are operational settings, not profile values.
 
 Tiled redraw and standalone color matching are disabled in this profile.

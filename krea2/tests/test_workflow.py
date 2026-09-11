@@ -120,6 +120,69 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
     assert f"prompt: {effective}" in progress
 
 
+def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
+    calls = []
+
+    class Pipeline:
+        dit = object()
+
+        @staticmethod
+        def encode_prompt(_prompt):
+            return torch.zeros(1)
+
+        @staticmethod
+        def empty_latent(width, height, batch_size):
+            return torch.zeros(batch_size, 16, height // 8, width // 8)
+
+        @staticmethod
+        def sample(*_args, **_kwargs):
+            return torch.zeros(1, 16, 4, 4)
+
+        @staticmethod
+        def vae_decode(_samples):
+            return torch.zeros(1, 32, 32, 3)
+
+    def cleanup(image, strength):
+        calls.append(("cleanup", strength))
+        return image + 0.1
+
+    def balance(image, *_args):
+        calls.append(("tonal_balance", image.mean().item()))
+        return image + 0.2
+
+    monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: Pipeline())
+    monkeypatch.setattr(workflow.final_cleanup, "finish", cleanup)
+    monkeypatch.setattr(workflow.tonal_balance, "finish", balance)
+    cfg = workflow.WorkflowConfig(
+        prompt="clean portrait",
+        width=32,
+        height=32,
+        loras=[],
+        save=False,
+        run_tiled_redraw=False,
+        run_color_match=False,
+        run_seedvr2=False,
+        run_blend=False,
+        run_final_cleanup=True,
+        final_cleanup_strength=0.4,
+        run_tonal_balance=True,
+        device="cpu",
+        dtype=torch.float32,
+    )
+
+    result = workflow.run_workflow(cfg)
+
+    assert calls == [
+        ("cleanup", 0.4),
+        ("tonal_balance", pytest.approx(0.1)),
+    ]
+    assert result.image.mean().item() == pytest.approx(0.3)
+    assert "final_cleanup" in result.stages
+    assert "tonal_balance" in result.stages
+
+
 def test_prefetch_retains_and_reraises_worker_exception():
     error = RuntimeError("prefetch failed")
     calls = 0
