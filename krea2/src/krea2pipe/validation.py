@@ -17,6 +17,7 @@ from . import (
     blend,
     color_match,
     enhancers,
+    final_cleanup,
     image_output,
     loaders,
     sampling,
@@ -211,6 +212,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("edit-scene-boost", cfg.edit_scene_boost),
         ("color-match-strength", cfg.color_match_strength),
         ("blend-factor", cfg.blend_factor),
+        ("final-cleanup-strength", cfg.final_cleanup_strength),
         ("tonal-balance-black-percentile", cfg.tonal_balance_black_percentile),
         ("tonal-balance-white-percentile", cfg.tonal_balance_white_percentile),
         ("tonal-balance-neutral-strength", cfg.tonal_balance_neutral_strength),
@@ -221,6 +223,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("run-color-match", cfg.run_color_match),
         ("run-seedvr2", cfg.run_seedvr2),
         ("run-blend", cfg.run_blend),
+        ("final-cleanup", cfg.run_final_cleanup),
         ("tonal-balance", cfg.run_tonal_balance),
         ("save", cfg.save),
         ("save-intermediates", cfg.save_intermediates),
@@ -446,6 +449,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError("blend-factor must be between 0 and 1")
     if cfg.blend_mode not in blend.MODES:
         raise ValueError(f"unsupported blend mode {cfg.blend_mode!r}")
+    final_cleanup.validate_strength(cfg.final_cleanup_strength)
     tonal_balance.validate_percentiles(
         cfg.tonal_balance_black_percentile,
         cfg.tonal_balance_white_percentile,

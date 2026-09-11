@@ -369,6 +369,7 @@ in [Loraholic controls](docs/loraholic-controls.md).
 | Resolution and image output | `resolution.py`, `image_output.py` |
 | Optional standalone color transfer | `color_match.py` |
 | Optional model upscale and final blend | `blend.py` |
+| Optional edge-aware final cleanup | `final_cleanup.py` |
 | Tensor conversion, resizing, and tiled scaling | `image_ops.py`, `upscale.py`, `tiled_redraw.py` |
 | SeedVR2 diffusion upscaling | `seedvr2/` |
 
@@ -541,6 +542,25 @@ Krea 2 instead uses its own flow-matching model and resolution-shifted
 integration ([official inference code](https://github.com/krea-ai/krea-2));
 substituting CoSXL's schedule would violate the checkpoint's training contract
 and cannot reproduce CoSXL's dynamic-range behavior.
+
+### Edge-aware final cleanup
+
+Enable `final-cleanup = true` or select **Final cleanup** under Studio's
+**Delivery & safety** settings to suppress low-contrast high-frequency
+artifacts in flat regions without broadly blurring the image. The stage runs
+after final blend and before neutral tonal balance. It builds a luminance-edge
+protection mask, applies a compact bilateral filter in D65 CIELAB, and blends
+the filtered result only where structural gradients are weak.
+
+```toml
+final-cleanup = true
+final-cleanup-strength = 0.4
+```
+
+The default strength of `0.4` was selected from native 4096×4096 output
+comparisons. The feature remains disabled by default. Lower strengths are more
+conservative; values above `0.4` can soften fine fabric and surface texture.
+When enabled on a CUDA worker, filtering runs on the configured GPU.
 
 ### SeedVR2
 
@@ -1658,6 +1678,8 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `sampler` | `er_sde`, `euler`, `euler_ancestral`, or `heunpp2` |
 | `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
 | `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
+| `final_cleanup` | Boolean enabling edge-aware cleanup after blend and before tonal balance |
+| `final_cleanup_strength` | Finite number from 0 through 1; `0.4` is the validated 4096-pixel default |
 | `tonal_balance` | Boolean enabling color-preserving cast correction and conservative perceptual black/white-point mapping after all enhancement stages |
 
 Setting only `negative_prompt` does not implicitly enable negative guidance.
@@ -1936,6 +1958,11 @@ The final blend stage applies `blend-upscale-model`, resizes the reference with
 Lanczos, optionally applies the configured 1× `blend-refiner-model`, and blends
 the result into SeedVR2. Set `blend-refiner-model = ""` to skip refinement or
 `run-blend = false` to return SeedVR2 directly.
+
+The optional final-cleanup stage then suppresses weak high-frequency artifacts
+while protecting structural edges. It is disabled by default and uses the
+validated `final-cleanup-strength = 0.4` when enabled. Neutral tonal balance,
+when enabled, runs after cleanup.
 
 ### Image formats and reproducibility metadata
 

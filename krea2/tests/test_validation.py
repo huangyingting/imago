@@ -67,6 +67,15 @@ def test_validation_rejects_destructive_tonal_balance_percentiles(
         validation.validate_settings(cfg)
 
 
+@pytest.mark.parametrize("strength", [-0.1, 1.1, float("inf")])
+def test_validation_rejects_invalid_final_cleanup_strength(tmp_path, strength):
+    cfg = _minimal_model_root(tmp_path)
+    cfg.final_cleanup_strength = strength
+
+    with pytest.raises(ValueError, match="final-cleanup-strength"):
+        validation.validate_settings(cfg)
+
+
 def test_preflight_reports_the_missing_model_and_resolved_path(tmp_path):
     cfg = _minimal_model_root(tmp_path)
     (tmp_path / "vae" / "vae.safetensors").unlink()

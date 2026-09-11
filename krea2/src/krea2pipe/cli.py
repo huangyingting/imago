@@ -499,6 +499,19 @@ def build_config_parser() -> argparse.ArgumentParser:
 
     g = p.add_argument_group("output")
     g.add_argument(
+        "--final-cleanup",
+        dest="run_final_cleanup",
+        action="store_true",
+        default=d.run_final_cleanup,
+        help="suppress low-contrast artifacts while protecting structural edges",
+    )
+    g.add_argument(
+        "--final-cleanup-strength",
+        type=float,
+        default=d.final_cleanup_strength,
+        help="edge-aware cleanup strength from 0 to 1",
+    )
+    g.add_argument(
         "--tonal-balance",
         dest="run_tonal_balance",
         action="store_true",
@@ -717,6 +730,10 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     color_strength = _unit_float(args.color_match_strength, "color-match-strength")
     blend_mode = _require_choice(args.blend_mode, blend.MODES, "blend-mode")
     blend_factor = _unit_float(args.blend_factor, "blend-factor")
+    final_cleanup_strength = _unit_float(
+        args.final_cleanup_strength,
+        "final-cleanup-strength",
+    )
     dtype_name = _require_choice(args.dtype, DTYPES, "dtype")
     seedvr2 = SeedVR2Config(
         dit_model=args.seedvr2_model,
@@ -798,6 +815,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         seedvr2=seedvr2,
         blend_factor=blend_factor,
         blend_mode=blend_mode,
+        run_final_cleanup=args.run_final_cleanup,
+        final_cleanup_strength=final_cleanup_strength,
         run_tonal_balance=args.run_tonal_balance,
         tonal_balance_black_percentile=args.tonal_balance_black_percentile,
         tonal_balance_white_percentile=args.tonal_balance_white_percentile,

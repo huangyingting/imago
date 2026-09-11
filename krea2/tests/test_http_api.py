@@ -2407,6 +2407,8 @@ def test_http_api_persists_default_selection_without_mutating_original(
             f"{original.recipe_id}\0{original.updated_at}"
         )
         payload = _recipe_payload()
+        payload["params"]["final_cleanup"] = True
+        payload["params"]["final_cleanup_strength"] = 0.55
         payload["params"]["tonal_balance"] = True
         code, _content_type, body = _request(
             base,
@@ -2430,6 +2432,8 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert response["params"]["height"] == 2048
         assert response["params"]["steps"] == 10
         assert response["params"]["anatomy_review"] is True
+        assert response["params"]["final_cleanup"] is True
+        assert response["params"]["final_cleanup_strength"] == 0.55
         assert response["params"]["tonal_balance"] is True
         assert response["params"]["loras"] == payload["params"]["loras"]
         assert response["params"]["seed"] == "random"
@@ -2444,6 +2448,8 @@ def test_http_api_persists_default_selection_without_mutating_original(
         )
         assert config._generation_recipe_uses_random_seed is True
         assert config.run_tonal_balance is True
+        assert config.run_final_cleanup is True
+        assert config.final_cleanup_strength == 0.55
         code, _content_type, body = _request(
             base,
             f"/v1/recipes/{selected['id']}",
@@ -2469,6 +2475,8 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert effective["steps"] == 10
         assert effective["width"] == 1376
         assert effective["anatomy_review"] is True
+        assert effective["final_cleanup"] is True
+        assert effective["final_cleanup_strength"] == 0.55
         assert effective["tonal_balance"] is True
         assert effective["loras"] == payload["params"]["loras"]
         assert submitted_job["request"]["output"] == {

@@ -60,7 +60,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 5
+JOB_REQUEST_SCHEMA_VERSION = 6
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -75,6 +75,8 @@ JOB_PARAMETER_NAMES = frozenset(
         "sampler",
         "scheduler",
         "anatomy_review",
+        "final_cleanup",
+        "final_cleanup_strength",
         "tonal_balance",
         "loras",
     }
@@ -911,6 +913,8 @@ class JobParameters:
     sampler: str | None = None
     scheduler: str | None = None
     anatomy_review: bool | None = None
+    final_cleanup: bool | None = None
+    final_cleanup_strength: float | None = None
     tonal_balance: bool | None = None
     loras: tuple[JobLora, ...] | None = None
 
@@ -1018,6 +1022,21 @@ class JobParameters:
             if not isinstance(flag, bool):
                 raise InvalidJobRequest("params.anatomy_review must be a boolean")
             normalized["anatomy_review"] = flag
+        if "final_cleanup" in value:
+            normalized["final_cleanup"] = _boolean(
+                value["final_cleanup"],
+                "params.final_cleanup",
+            )
+        if "final_cleanup_strength" in value:
+            strength = _number(
+                value["final_cleanup_strength"],
+                "final_cleanup_strength",
+            )
+            if not 0 <= strength <= 1:
+                raise InvalidJobRequest(
+                    "params.final_cleanup_strength must be between 0 and 1"
+                )
+            normalized["final_cleanup_strength"] = strength
         if "tonal_balance" in value:
             normalized["tonal_balance"] = _boolean(
                 value["tonal_balance"],
@@ -1090,6 +1109,10 @@ class JobParameters:
                 updates[name] = value
         if self.tonal_balance is not None:
             updates["run_tonal_balance"] = self.tonal_balance
+        if self.final_cleanup is not None:
+            updates["run_final_cleanup"] = self.final_cleanup
+        if self.final_cleanup_strength is not None:
+            updates["final_cleanup_strength"] = self.final_cleanup_strength
         if self.model is not None:
             updates["dit_model_name"] = self.model
         if self.sampler is not None:
@@ -1140,6 +1163,8 @@ class JobParameters:
             "sampler": cfg.sampler_name,
             "scheduler": cfg.scheduler,
             "anatomy_review": cfg.anatomy_review,
+            "final_cleanup": cfg.run_final_cleanup,
+            "final_cleanup_strength": cfg.final_cleanup_strength,
             "tonal_balance": cfg.run_tonal_balance,
             "loras": [
                 {
@@ -1421,7 +1446,11 @@ class SubmittedJob:
                 ),
             )
         legacy_base = (
-            replace(base, run_tonal_balance=False)
+            replace(
+                base,
+                run_final_cleanup=False,
+                run_tonal_balance=False,
+            )
             if self.request_schema_version != JOB_REQUEST_SCHEMA_VERSION
             else base
         )
@@ -2165,6 +2194,7 @@ class SubmittedJobQueue:
             2,
             3,
             4,
+            5,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
