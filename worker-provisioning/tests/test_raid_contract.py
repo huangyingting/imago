@@ -44,7 +44,9 @@ MODEL_TASKS = (ROOT / "ansible" / "tasks" / "models.yml").read_text()
 MODEL_DOWNLOAD_TASKS = (
     ROOT / "ansible" / "tasks" / "download-model.yml"
 ).read_text()
-MODEL_MANIFEST = (ROOT / "models.yml").read_text()
+BASE_MODEL_MANIFEST = (ROOT / "models.yml").read_text()
+MODEL_BLUEPRINT = (ROOT / "model-blueprint.yml").read_text()
+MODEL_MANIFEST = BASE_MODEL_MANIFEST + "\n" + MODEL_BLUEPRINT
 INDEPENDENT_CHARACTER_COLLECTION_PATH = (
     ROOT
     / "lora-catalog"
@@ -62,6 +64,26 @@ STYLE_COLLECTION_PATH = (
 )
 STYLE_METADATA_PATH = (
     ROOT / "lora-catalog" / "styles" / ".krea2-metadata.json"
+)
+LORA_COLLECTION_PATHS = tuple(
+    ROOT / "lora-catalog" / directory / ".krea2-collection.json"
+    for directory in (
+        "characters",
+        "human-controls",
+        "image-controls",
+        "independent-characters",
+        "styles",
+    )
+)
+LORA_METADATA_PATHS = tuple(
+    ROOT / "lora-catalog" / directory / ".krea2-metadata.json"
+    for directory in (
+        "characters",
+        "human-controls",
+        "image-controls",
+        "independent-characters",
+        "styles",
+    )
 )
 LORA_EVALUATION_PATHS = tuple(
     ROOT / "lora-catalog" / directory / ".krea2-evaluation.json"
@@ -640,6 +662,7 @@ class RaidContractTests(unittest.TestCase):
     def test_model_manifest_pins_requested_assets_and_integrity(self):
         requested_destinations = (
             "diffusion_models/moodyKrea2Mix_v50BF16.safetensors",
+            "diffusion_models/moodyKrea2Mix_v70BF16.safetensors",
             "diffusion_models/krea2_turbo_bf16.safetensors",
             "vae/qwen_image_vae.safetensors",
             "text_encoders/qwen3vl_4b_bf16.safetensors",
@@ -649,7 +672,9 @@ class RaidContractTests(unittest.TestCase):
             "SEEDVR2/ema_vae_fp16.safetensors",
             "upscale_models/4xNomosWebPhoto_RealPLKSR.pth",
             "upscale_models/1xSkinContrast-High-SuperUltraCompact.pth",
+            "upscale_models/1xSkinContrast-SuperUltraCompact.pth",
             "upscale_models/4x-ClearRealityV1.pth",
+            "loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors",
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
             "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
@@ -692,14 +717,17 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
         self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
         self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 23)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 23)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 134)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 134)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
-            'loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"',
+            "{{ comfyui_provision_model_assets + comfyui_provision_lora_assets }}",
             MODEL_TASKS,
         )
+        self.assertIn("model_blueprint_version | int == 1", MODEL_TASKS)
+        self.assertIn("- ../model-blueprint.yml", PLAYBOOK)
+        self.assertIn("| unique", MODEL_TASKS)
         self.assertIn(
             "comfyui_obsolete_lora_directories is sequence",
             MODEL_TASKS,
@@ -805,6 +833,55 @@ class RaidContractTests(unittest.TestCase):
             MODEL_MANIFEST,
         )
 
+    def test_all_published_lora_catalogs_have_pinned_weights(self):
+        collections = {
+            path.parent.name: json.loads(path.read_text(encoding="utf-8"))
+            for path in LORA_COLLECTION_PATHS
+        }
+        metadata = {
+            path.parent.name: json.loads(path.read_text(encoding="utf-8"))
+            for path in LORA_METADATA_PATHS
+        }
+
+        self.assertEqual(
+            {
+                directory: len(payload["items"])
+                for directory, payload in collections.items()
+            },
+            {
+                "characters": 66,
+                "human-controls": 27,
+                "image-controls": 7,
+                "independent-characters": 10,
+                "styles": 10,
+            },
+        )
+        for directory, collection in collections.items():
+            sources = {
+                item["id"]: item
+                for item in metadata[directory]["items"]
+            }
+            self.assertEqual(
+                {item["id"] for item in collection["items"]},
+                set(sources),
+            )
+            for item in collection["items"]:
+                destination = f"loras/{directory}/{item['path']}"
+                self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
+                self.assertIn(
+                    sources[item["id"]]["source"]["sha256"],
+                    MODEL_MANIFEST,
+                )
+            for filename in (".krea2-collection.json", ".krea2-metadata.json"):
+                self.assertIn(
+                    f"source: lora-catalog/{directory}/{filename}",
+                    MODEL_MANIFEST,
+                )
+                self.assertIn(
+                    f"destination: loras/{directory}/{filename}",
+                    MODEL_MANIFEST,
+                )
+
     def test_style_catalog_centralizes_sensitive_kreakult(self):
         collection = json.loads(
             STYLE_COLLECTION_PATH.read_text(encoding="utf-8")
@@ -884,6 +961,11 @@ class RaidContractTests(unittest.TestCase):
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
         self.assertIn(
             "Install application-compatible LoRA evaluation contracts",
+            KREA2PIPE_TASKS,
+        )
+        self.assertIn(
+            "comfyui_lora_catalog_files\n"
+            "      + comfyui_blueprint_lora_catalog_files",
             KREA2PIPE_TASKS,
         )
         self.assertIn(

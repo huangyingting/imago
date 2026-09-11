@@ -1,0 +1,1269 @@
+{
+  "schema": 1,
+  "collection": "girlslike",
+  "guidance": "Include the listed character name in the prompt. The creator recommends strength 0.8 to 1.5, with 1.0 used for showcase images; values above 2.0 may distort faces.",
+  "items": [
+    {
+      "id": "aimi",
+      "trigger_words": [
+        "艾米"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_aimi.safetensors",
+        "sha256": "c1c77d89872a8baa99f6312f8567d19e8c1c3b53c323c35200fa15f41923523f",
+        "original_filename": "girlslike_krea2_aimi.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "艾米",
+          "description": "GirlsLike 角色适配器：艾米。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "ayx",
+      "trigger_words": [
+        "安悦溪"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_ayx.safetensors",
+        "sha256": "2ae1e62dd6bcfa652ef61d6f703a355c1e5abaef8fbbaea9943bd873455fd1ef",
+        "original_filename": "girlslike_krea2_ayx.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "安悦溪",
+          "description": "GirlsLike 角色适配器：安悦溪。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "yy",
+      "trigger_words": [
+        "杨颖"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_yy.safetensors",
+        "sha256": "a09e01e8d96ce4f1682763d116e4f6ecee8db730cbf8efcff57a11476498f811",
+        "original_filename": "girlslike_krea2_yy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "杨颖",
+          "description": "GirlsLike 角色适配器：杨颖。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "bl",
+      "trigger_words": [
+        "白鹿"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_bl.safetensors",
+        "sha256": "6efcef87420e41e8fb9f74787d35213828d1846a6949fec45c3a6fe5b131dea7",
+        "original_filename": "girlslike_krea2_bl.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "白鹿",
+          "description": "GirlsLike 角色适配器：白鹿。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "bsn",
+      "trigger_words": [
+        "包上恩"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_bsn.safetensors",
+        "sha256": "68c130d5c57aa95c4736a74ec7b6ae5feab660bad70a0efac0b518c9af26a5b1",
+        "original_filename": "girlslike_krea2_bsn.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "包上恩",
+          "description": "GirlsLike 角色适配器：包上恩。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "cdl",
+      "trigger_words": [
+        "陈都灵"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_cdl.safetensors",
+        "sha256": "07180c16fc691b11f6286de661e0742ea5a60f5f50e7858fa10d0a06e761d4f7",
+        "original_filename": "girlslike_krea2_cdl.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "陈都灵",
+          "description": "GirlsLike 角色适配器：陈都灵。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "chyao",
+      "trigger_words": [
+        "陈瑶"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_chyao.safetensors",
+        "sha256": "166290fbc98e7119099bfe962522bbb3d816bcc70857f11b9090ce79f08f317d",
+        "original_filename": "girlslike_krea2_chyao.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "陈瑶",
+          "description": "GirlsLike 角色适配器：陈瑶。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "chg",
+      "trigger_words": [
+        "成果"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_chg.safetensors",
+        "sha256": "17f4e8cb936f12c6a324b32d13eb12ed9b7fa8c5148e987e8cdad61c6d1d9911",
+        "original_filename": "girlslike_krea2_chg.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "成果",
+          "description": "GirlsLike 角色适配器：成果。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "dlrb",
+      "trigger_words": [
+        "迪丽热巴"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_dlrb.safetensors",
+        "sha256": "d7c14d439e82fc420ebb860d85064919090cedf1940c047490b82739af323dd0",
+        "original_filename": "girlslike_krea2_dlrb.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "迪丽热巴",
+          "description": "GirlsLike 角色适配器：迪丽热巴。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "ysx",
+      "trigger_words": [
+        "虞书欣"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_ysx.safetensors",
+        "sha256": "b2344e42fe9f56a683303b2382599bda1942d213fd4cddb7ec4a9fa9a2e9870c",
+        "original_filename": "girlslike_krea2_ysx.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "虞书欣",
+          "description": "GirlsLike 角色适配器：虞书欣。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "fbb",
+      "trigger_words": [
+        "范冰冰"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_fbb.safetensors",
+        "sha256": "d69ca90943f3aeeae4c84848b6a22f90e589a722f84adccad24e7568f9e86227",
+        "original_filename": "girlslike_krea2_fbb.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "范冰冰",
+          "description": "GirlsLike 角色适配器：范冰冰。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "gy",
+      "trigger_words": [
+        "高叶"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_gy.safetensors",
+        "sha256": "0652c58ab59da31746d358a304ce867bf2064224540b1411cbec33aaa2f07334",
+        "original_filename": "girlslike_krea2_gy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "高叶",
+          "description": "GirlsLike 角色适配器：高叶。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "gyy",
+      "trigger_words": [
+        "高圆圆"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_gyy.safetensors",
+        "sha256": "41b277a7b24c602b954cbce54ec9b07217a0462d3ad8c317d658e633b898293f",
+        "original_filename": "girlslike_krea2_gyy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "高圆圆",
+          "description": "GirlsLike 角色适配器：高圆圆。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "gyj",
+      "trigger_words": [
+        "GoYounJung"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_gyj.safetensors",
+        "sha256": "4c66f9b9148b5400ad3919d7d2d2f2e9a91258f73da5b267a1a04e9ba4120e26",
+        "original_filename": "girlslike_krea2_gyj.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "高允贞",
+          "description": "GirlsLike 角色适配器：高允贞。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "gxt",
+      "trigger_words": [
+        "关晓彤"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_gxt.safetensors",
+        "sha256": "c151fd488dce0558fcd58c7a8561c56d1cba4ee5785b2be3e9db12f0f504e14f",
+        "original_filename": "girlslike_krea2_gxt.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "关晓彤",
+          "description": "GirlsLike 角色适配器：关晓彤。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "glnz",
+      "trigger_words": [
+        "古力娜扎"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_glnz.safetensors",
+        "sha256": "c0125e27cddeb29c3021ecba6a8a78e4194b37a2ea7c80754b87027c706d6ff4",
+        "original_filename": "girlslike_krea2_glnz.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "古力娜扎",
+          "description": "GirlsLike 角色适配器：古力娜扎。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "han-ga-in",
+      "trigger_words": [
+        "HanGaIn"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_HanGaIn.safetensors",
+        "sha256": "4271fb6e02e8948d609a2b339752384c8a54d32a8bf5a28d1ae81176e6098c68",
+        "original_filename": "girlslike_krea2_HanGaIn.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "韩佳人",
+          "description": "GirlsLike 角色适配器：韩佳人。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "hnkz",
+      "trigger_words": [
+        "哈妮克孜"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_hnkz.safetensors",
+        "sha256": "71e14dd30cf5d4b8f67312d41539a8f5e73c6bf2f68db60d2228de60ca7f443e",
+        "original_filename": "girlslike_krea2_hnkz.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "哈妮克孜",
+          "description": "GirlsLike 角色适配器：哈妮克孜。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "hry",
+      "trigger_words": [
+        "黄日莹"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_hry.safetensors",
+        "sha256": "2e9bc9e4bc41e6546c1b285da47d7505f12963f421ee121242510db031e4b3f3",
+        "original_filename": "girlslike_krea2_hry.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "黄日莹",
+          "description": "GirlsLike 角色适配器：黄日莹。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lyer",
+      "trigger_words": [
+        "LimYoona"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lyer.safetensors",
+        "sha256": "40e8d129c413bc6a7ea5edaa3affefa0703476ef36a79c91f29776d54171b7f6",
+        "original_filename": "girlslike_krea2_lyer.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "林允儿",
+          "description": "GirlsLike 角色适配器：林允儿。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "iu",
+      "trigger_words": [
+        "Leejieun"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_iu.safetensors",
+        "sha256": "305acd54ed65bee1d135c9b3f8ab01502d656f79261a943821a8438831c68123",
+        "original_filename": "girlslike_krea2_iu.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "李知恩",
+          "description": "GirlsLike 角色适配器：李知恩。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "wys",
+      "trigger_words": [
+        "文咏珊"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_wys.safetensors",
+        "sha256": "d073a9b06dabb7103ce28cedeab5f9b4b73a0b0ad113bfa03d376c045a6133cf",
+        "original_filename": "girlslike_krea2_wys.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "文咏珊",
+          "description": "GirlsLike 角色适配器：文咏珊。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "jpy",
+      "trigger_words": [
+        "姜珮瑶"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_jpy.safetensors",
+        "sha256": "9bd6a7145879cb5a212bebd78af323933ce8af7db81899553d7d106b8326871c",
+        "original_filename": "girlslike_krea2_jpy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "姜珮瑶",
+          "description": "GirlsLike 角色适配器：姜珮瑶。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "js",
+      "trigger_words": [
+        "姜杉"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_js.safetensors",
+        "sha256": "0cda2708ae5576773662a8a072267a7c0fc5d02c802199ada8b9bcaeb2c02e9c",
+        "original_filename": "girlslike_krea2_js.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "姜杉",
+          "description": "GirlsLike 角色适配器：姜杉。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "jzh",
+      "trigger_words": [
+        "金子涵"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_jzh.safetensors",
+        "sha256": "db41c7b5c3647b6aa23c6683ddbec392e6ca0ac89fb204995f27ce139220b96b",
+        "original_filename": "girlslike_krea2_jzh.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "金子涵",
+          "description": "GirlsLike 角色适配器：金子涵。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "jt",
+      "trigger_words": [
+        "景甜"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_jt.safetensors",
+        "sha256": "ba80a1f90827da2c6b2e2b9bacdd449397311062e812777748e77f5ef0cddff6",
+        "original_filename": "girlslike_krea2_jt.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "景甜",
+          "description": "GirlsLike 角色适配器：景甜。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "jjy",
+      "trigger_words": [
+        "鞠婧祎"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_jjy.safetensors",
+        "sha256": "e8ba1959ac486cd747edc817661e7c6cdcc996ee049f87f3d0d446beddfb55ae",
+        "original_filename": "girlslike_krea2_jjy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "鞠婧祎",
+          "description": "GirlsLike 角色适配器：鞠婧祎。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "khw",
+      "trigger_words": [
+        "KangHyeWon"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_khw.safetensors",
+        "sha256": "5e58ee6a78e5632766917e956876ffec1e1886b203190ef3a2b1933bba74e02b",
+        "original_filename": "girlslike_krea2_khw.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "姜惠元",
+          "description": "GirlsLike 角色适配器：姜惠元。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "keb",
+      "trigger_words": [
+        "KwonEunBi"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_keb.safetensors",
+        "sha256": "3d9cd31c7f96201b40d2ef2e4626c267718d1738a459465edb90891986f20ed6",
+        "original_filename": "girlslike_krea2_keb.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "权恩妃",
+          "description": "GirlsLike 角色适配器：权恩妃。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lld",
+      "trigger_words": [
+        "李兰迪"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lld.safetensors",
+        "sha256": "605c23d2de16371102ddf50d8fdb04f766cc00a0b81c5709cf183e595743f83c",
+        "original_filename": "girlslike_krea2_lld.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "李兰迪",
+          "description": "GirlsLike 角色适配器：李兰迪。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lq",
+      "trigger_words": [
+        "李沁"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lq.safetensors",
+        "sha256": "65fecb8e15f422d322841622f7988c4784987d7cbb55ff9f56b63299caed87b3",
+        "original_filename": "girlslike_krea2_lq.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "李沁",
+          "description": "GirlsLike 角色适配器：李沁。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lyt",
+      "trigger_words": [
+        "李一桐"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lyt.safetensors",
+        "sha256": "b28de9cc5e671f494228f38833ac5e3245f0567f87622fc8b18a3809506bbc6c",
+        "original_filename": "girlslike_krea2_lyt.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "李一桐",
+          "description": "GirlsLike 角色适配器：李一桐。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lzl",
+      "trigger_words": [
+        "林志玲"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lzl.safetensors",
+        "sha256": "9385e9522c4f490db71c2a99a20585e5ac30a65b6f9972e4c103818c82335071",
+        "original_filename": "girlslike_krea2_lzl.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "林志玲",
+          "description": "GirlsLike 角色适配器：林志玲。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "ly",
+      "trigger_words": [
+        "林允"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_ly.safetensors",
+        "sha256": "b60e878f29338d1688c0210a573805953c8bce1b97ef5c8f1d3f54c930976c02",
+        "original_filename": "girlslike_krea2_ly.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "林允",
+          "description": "GirlsLike 角色适配器：林允。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lhc",
+      "trigger_words": [
+        "刘浩存"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lhc.safetensors",
+        "sha256": "5a9bbf7f676b5fd6be46e5e7fad9748467b4fdebcef41a519f13106d5f853a6e",
+        "original_filename": "girlslike_krea2_lhc.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "刘浩存",
+          "description": "GirlsLike 角色适配器：刘浩存。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lss",
+      "trigger_words": [
+        "刘诗诗"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lss.safetensors",
+        "sha256": "6afdc080cf82cda0407c21edf0da4d31d979eea9a484f5ab5410cfdf9aa48e23",
+        "original_filename": "girlslike_krea2_lss.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "刘诗诗",
+          "description": "GirlsLike 角色适配器：刘诗诗。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lt",
+      "trigger_words": [
+        "刘涛"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lt.safetensors",
+        "sha256": "c3954adf345a958d7fc28544064cdad119380539b96f4fe161f8e14520bfdf28",
+        "original_filename": "girlslike_krea2_lt.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "刘涛",
+          "description": "GirlsLike 角色适配器：刘涛。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "lyf",
+      "trigger_words": [
+        "刘亦菲"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_lyf.safetensors",
+        "sha256": "3eb0d10865ba45dc090bfc209ad190972081f6b659827cf108908fe6fbf68229",
+        "original_filename": "girlslike_krea2_lyf.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "刘亦菲",
+          "description": "GirlsLike 角色适配器：刘亦菲。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "mxt",
+      "trigger_words": [
+        "毛晓彤"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_mxt.safetensors",
+        "sha256": "15d74e7e3636cd6c0f40e1369e3234698ab7b7130534fe6e90fa23b2bb123d85",
+        "original_filename": "girlslike_krea2_mxt.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "毛晓彤",
+          "description": "GirlsLike 角色适配器：毛晓彤。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "mzy",
+      "trigger_words": [
+        "孟子义"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_mzy.safetensors",
+        "sha256": "84ee3519149a62e08a20378183342b8b6c2d88ca90badb47bb227e220a5e0947",
+        "original_filename": "girlslike_krea2_mzy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "孟子义",
+          "description": "GirlsLike 角色适配器：孟子义。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "sml",
+      "trigger_words": [
+        "施梦露"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_sml.safetensors",
+        "sha256": "99e797a83275ade07389854905d6ef8f7082c6bef740474c49ff23c9384d13e4",
+        "original_filename": "girlslike_krea2_sml.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "施梦露",
+          "description": "GirlsLike 角色适配器：施梦露。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "syi",
+      "trigger_words": [
+        "宋轶"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_syi.safetensors",
+        "sha256": "ab89823a64c5d4c1fccb6530da967d84ad6468d4ca9d16757b44c45438e2e0d0",
+        "original_filename": "girlslike_krea2_syi.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "宋轶",
+          "description": "GirlsLike 角色适配器：宋轶。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "szer",
+      "trigger_words": [
+        "宋祖儿"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_szer.safetensors",
+        "sha256": "6e9259e8f6d305822146f4f8e270cdbdaa2026d1a5c00755ed1467807a0178d5",
+        "original_filename": "girlslike_krea2_szer.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "宋祖儿",
+          "description": "GirlsLike 角色适配器：宋祖儿。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "suss",
+      "trigger_words": [
+        "苏杉杉"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_suss.safetensors",
+        "sha256": "9e5059b4a52f0ca0a5b9f4e1f28c03f18dfcf20a56035564680db45fb92da0f5",
+        "original_filename": "girlslike_krea2_suss.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "苏杉杉",
+          "description": "GirlsLike 角色适配器：苏杉杉。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "syn",
+      "trigger_words": [
+        "孙一宁"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_syn.safetensors",
+        "sha256": "0d3ee2c59afcecac60e988cc5510a324ab47a8e5b015f04d0982ec235f04daed",
+        "original_filename": "girlslike_krea2_syn.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "孙一宁",
+          "description": "GirlsLike 角色适配器：孙一宁。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "szn",
+      "trigger_words": [
+        "孙珍妮"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_szn.safetensors",
+        "sha256": "ee9dced314783dfc0f53fd29bf96d8d9158e49622cbb51e178c3271330e24d03",
+        "original_filename": "girlslike_krea2_szn.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "孙珍妮",
+          "description": "GirlsLike 角色适配器：孙珍妮。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "txw",
+      "trigger_words": [
+        "田曦薇"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_txw.safetensors",
+        "sha256": "7221a79b46794be179399bc4e6c19be3a123bdac1ccc0c1a02751cb6ce46e6f6",
+        "original_filename": "girlslike_krea2_txw.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "田曦薇",
+          "description": "GirlsLike 角色适配器：田曦薇。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "ty",
+      "trigger_words": [
+        "唐嫣"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_ty.safetensors",
+        "sha256": "8996c82d29f66569254ed54fa3207bae885c102e0ca606846e94d9fb5d598389",
+        "original_filename": "girlslike_krea2_ty.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "唐嫣",
+          "description": "GirlsLike 角色适配器：唐嫣。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "tly",
+      "trigger_words": [
+        "佟丽娅"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_tly.safetensors",
+        "sha256": "87871f355f61fccf252efe682aec9b7b792a7f7cff29bb72fa1906ead0d83b1b",
+        "original_filename": "girlslike_krea2_tly.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "佟丽娅",
+          "description": "GirlsLike 角色适配器：佟丽娅。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "wq",
+      "trigger_words": [
+        "万茜"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_wq.safetensors",
+        "sha256": "2d8571dc26b37e7e23317d8c6576c2239b1c11b049733d8252b1f4820e798f24",
+        "original_filename": "girlslike_krea2_wq.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "万茜",
+          "description": "GirlsLike 角色适配器：万茜。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "wcr",
+      "trigger_words": [
+        "王楚然"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_wcr.safetensors",
+        "sha256": "c952ffc7b7ef877f648981b89b88ef80170e865f8d6a29d7204944d6dc4e3843",
+        "original_filename": "girlslike_krea2_wcr.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "王楚然",
+          "description": "GirlsLike 角色适配器：王楚然。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "wxc",
+      "trigger_words": [
+        "王星辰"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_wxc.safetensors",
+        "sha256": "98e4ef0b7fefe6f48be6eb13f628fe733e5344898af89a483657d4afcf9e57e3",
+        "original_filename": "girlslike_krea2_wxc.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "王星辰",
+          "description": "GirlsLike 角色适配器：王星辰。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "xjq",
+      "trigger_words": [
+        "许佳琪"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_xjq.safetensors",
+        "sha256": "394bcb2d5526b6a1ad881f13bb14f8eaac741f84f660fd7e1d60a38c5262f696",
+        "original_filename": "girlslike_krea2_xjq.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "许佳琪",
+          "description": "GirlsLike 角色适配器：许佳琪。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "ycy",
+      "trigger_words": [
+        "杨超越"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_ycy.safetensors",
+        "sha256": "e6da72238b342385930550b86b412140287b59f1df0f9659d70519036243d80b",
+        "original_filename": "girlslike_krea2_ycy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "杨超越",
+          "description": "GirlsLike 角色适配器：杨超越。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "ym",
+      "trigger_words": [
+        "杨幂"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_ym.safetensors",
+        "sha256": "ff8d159c763791d6515fb3444a311ae5ba799876dd7eb3d8b44315a20f70931d",
+        "original_filename": "girlslike_krea2_ym.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "杨幂",
+          "description": "GirlsLike 角色适配器：杨幂。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "syq",
+      "trigger_words": [
+        "宋雨琦"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_syq.safetensors",
+        "sha256": "6f2fa120e94234249141eccc0f57c9717cb572a25b9b7e2414c7e724b9d74743",
+        "original_filename": "girlslike_krea2_syq.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "宋雨琦",
+          "description": "GirlsLike 角色适配器：宋雨琦。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zjn",
+      "trigger_words": [
+        "张嘉倪"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zjn.safetensors",
+        "sha256": "2880665472d933f508d0179b754c8a3a551710508cee9b2f695ee8b0e3755673",
+        "original_filename": "girlslike_krea2_zjn.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "张嘉倪",
+          "description": "GirlsLike 角色适配器：张嘉倪。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zjy",
+      "trigger_words": [
+        "张婧仪"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zjy.safetensors",
+        "sha256": "dd8187f587a853b8f4714165c0990f0b2bc67857a6ab8dca819bdb867b59b691",
+        "original_filename": "girlslike_krea2_zjy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "张婧仪",
+          "description": "GirlsLike 角色适配器：张婧仪。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zti",
+      "trigger_words": [
+        "张天爱"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zti.safetensors",
+        "sha256": "4c298abd23aeb336e66a9ff6f28e695830d29eac6b8578771182507ffcef8f24",
+        "original_filename": "girlslike_krea2_zti.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "张天爱",
+          "description": "GirlsLike 角色适配器：张天爱。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zxy",
+      "trigger_words": [
+        "张馨予"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zxy.safetensors",
+        "sha256": "75afab8d694221d21c9e134b106db0f19a9061beec25ae9b5a138eddd44b596d",
+        "original_filename": "girlslike_krea2_zxy.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "张馨予",
+          "description": "GirlsLike 角色适配器：张馨予。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zyx",
+      "trigger_words": [
+        "张予曦"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zyx.safetensors",
+        "sha256": "edc2c88166ae314c10e04ac8b10d08921d5cfdd8735600612b81616875f015f7",
+        "original_filename": "girlslike_krea2_zyx.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "张予曦",
+          "description": "GirlsLike 角色适配器：张予曦。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zzx",
+      "trigger_words": [
+        "张芷溪"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zzx.safetensors",
+        "sha256": "dd3b3fb9d947c2999d6fda2a37bc505e851fe38644e831f6b07be187fe4638c1",
+        "original_filename": "girlslike_krea2_zzx.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "张芷溪",
+          "description": "GirlsLike 角色适配器：张芷溪。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zls",
+      "trigger_words": [
+        "赵露思"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zls.safetensors",
+        "sha256": "68b674ad8ce2ee162f67c8f5fd308e14498faf21c7cace71669e5ca3bde0f659",
+        "original_filename": "girlslike_krea2_zls.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "赵露思",
+          "description": "GirlsLike 角色适配器：赵露思。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zs",
+      "trigger_words": [
+        "郑爽"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zs.safetensors",
+        "sha256": "758cfe24d40535d6458ddfaa2b4909a4da6325195120f14c7db3f8b14959f83f",
+        "original_filename": "girlslike_krea2_zs.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "郑爽",
+          "description": "GirlsLike 角色适配器：郑爽。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zye",
+      "trigger_words": [
+        "周也"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zye.safetensors",
+        "sha256": "0aab8e8144e96932c679dd497de9d025ad203dea533fd3a6c3c06087cc918330",
+        "original_filename": "girlslike_krea2_zye.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "周也",
+          "description": "GirlsLike 角色适配器：周也。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    },
+    {
+      "id": "zxd",
+      "trigger_words": [
+        "祝绪丹"
+      ],
+      "source": {
+        "url": "https://huggingface.co/ifmylove2011/girlslike-krea2/blob/main/girlslike_krea2_zxd.safetensors",
+        "sha256": "213dcea9411f9b4947f46ed409baedc3002272df1cb8a17ac2d49216281f5044",
+        "original_filename": "girlslike_krea2_zxd.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "祝绪丹",
+          "description": "GirlsLike 角色适配器：祝绪丹。",
+          "category": "GirlsLike 角色"
+        }
+      }
+    }
+  ],
+  "translations": {
+    "zh-CN": {
+      "label": "角色",
+      "category": "角色",
+      "description": "GirlsLike 具名角色适配器，每次启用一个角色。",
+      "guidance": "系统会自动把角色触发词加入提示词。建议强度为 0.8 至 1.5，展示图使用 1.0；超过 2.0 可能导致面部变形。"
+    }
+  }
+}

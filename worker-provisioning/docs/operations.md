@@ -33,8 +33,8 @@ Confirm before deployment:
 ### Storage sizing
 
 The default four 128 GiB disks provide about 512 GiB raw RAID 0 capacity. The
-current pinned model manifest is about 88.1 GiB before applications, virtual
-environments, caches, partial downloads, and generated output.
+combined pinned model manifests require about 121.1 GiB before applications,
+virtual environments, caches, partial downloads, and generated output.
 
 Four 16 GiB smoke-test disks cannot hold the production model bundle. Pair that
 size only with `-SkipModelDownloads`.
@@ -164,8 +164,9 @@ origins and run:
 /data/ComfyUI/.venv/bin/python -c 'import torch; print(torch.cuda.get_device_name(0))'
 ```
 
-For model assurance, compare final file sizes and hashes to `models.yml` or
-rerun the model tag so Ansible performs the same verification.
+For model assurance, compare final file sizes and hashes to `models.yml` and
+`model-blueprint.yml`, or rerun the model tag so Ansible performs the same
+verification.
 
 ### Services
 
