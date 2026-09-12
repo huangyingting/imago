@@ -44,6 +44,7 @@ from krea2pipe.image_description import (
     ImageDescription,
     InvalidImageDescription,
 )
+from krea2pipe.identity_references import IdentityReferenceStore
 from krea2pipe.jobs import JobEnhancement, SubmittedJobQueue
 from krea2pipe.labels import LabelStore, THUMBNAIL_DIRECTORY
 from krea2pipe.recipes import RecipeStore
@@ -522,6 +523,105 @@ def test_http_api_cleans_up_when_its_server_thread_cannot_start(
     finally:
         rebound.close()
         catalog.close()
+
+
+def test_http_api_rejects_a_truncated_put_body(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    body = json.dumps({"recipe_id": "default"}).encode()
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        runtime,
+        job_config=config,
+    ) as server:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=2)
+        connection.putrequest("PUT", "/v1/defaults")
+        connection.putheader("Content-Type", "application/json")
+        connection.putheader("Content-Length", str(len(body) + 5))
+        connection.endheaders()
+        connection.send(body)
+        connection.sock.shutdown(socket.SHUT_WR)
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        connection.close()
+
+    assert response.status == HTTPStatus.BAD_REQUEST
+    assert payload["error"]["code"] == "invalid_request"
+
+
+def test_http_api_guards_identity_submission_through_queue_commit(
+    tmp_path,
+    monkeypatch,
+):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    catalog = ImageCatalog(tmp_path / "output", state)
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+
+    with SubmittedJobQueue(state) as jobs:
+        references = IdentityReferenceStore(
+            state,
+            jobs.active_identity_reference_ids,
+        )
+        guarded = False
+
+        class Guard:
+            def __enter__(self):
+                nonlocal guarded
+                guarded = True
+
+            def __exit__(self, *_exc):
+                nonlocal guarded
+                guarded = False
+
+        class AcceptedJob:
+            @staticmethod
+            def as_json():
+                return {"id": "accepted"}
+
+        def submit(*_args, **_kwargs):
+            assert guarded
+            return AcceptedJob()
+
+        monkeypatch.setattr(references, "submission_guard", Guard)
+        monkeypatch.setattr(jobs, "submit", submit)
+        with HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+            identity_references=references,
+        ) as server:
+            host, port = server.address
+            code, _content_type, response = _request(
+                f"http://{host}:{port}",
+                "/v1/jobs",
+                method="POST",
+                data=json.dumps(
+                    {
+                        "prompt": "portrait",
+                        "identity": {"subject": "0" * 32},
+                    }
+                ).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+
+    assert code == HTTPStatus.ACCEPTED
+    assert json.loads(response)["job"]["id"] == "accepted"
+    assert guarded is False
 
 
 def test_label_save_captures_the_cached_1024px_training_image(
@@ -2101,6 +2201,32 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
     persisted = json.loads(store.path.read_text())
     assert persisted["version"] == 1
     assert all("prompt" not in recipe for recipe in persisted["recipes"])
+
+
+def test_recipe_resolution_does_not_inherit_the_previous_recipe(tmp_path):
+    config = WorkflowConfig(
+        visual_relay_mode="off",
+        visual_relay_source_prefix="baseline source",
+        visual_relay_target_prefix="baseline target",
+    )
+    store = RecipeStore(tmp_path / "state", initial_config=config)
+    store.initialize(config)
+    first_payload = _recipe_payload("First")
+    first_payload["params"]["seed"] = 1
+    first_payload["params"]["visual_relay_source_prefix"] = "first source"
+    second_payload = _recipe_payload("Second")
+    second_payload["params"]["seed"] = 2
+    first = store.create(first_payload)
+    second = store.create(second_payload)
+
+    first_config = store._resolve_recipe(first, config)
+    second_after_first = store._resolve_recipe(second, first_config)
+    second_direct = store._resolve_recipe(second, config)
+
+    assert second_after_first.visual_relay_mode == "off"
+    assert second_after_first.visual_relay_source_prefix == "baseline source"
+    assert second_after_first.visual_relay_target_prefix == "baseline target"
+    assert second_after_first == second_direct
 
 
 def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):

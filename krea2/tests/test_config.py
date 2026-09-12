@@ -1123,6 +1123,122 @@ def test_worker_waits_for_deployment_transaction_resolution(
     assert waits == 1
 
 
+def test_worker_rejects_an_abandoned_deployment_transaction(
+    tmp_path,
+    monkeypatch,
+):
+    journal = tmp_path / "transaction"
+    journal.write_text("transaction-active 999999999")
+    monkeypatch.setenv(cli.DEPLOYMENT_JOURNAL_ENV, str(journal))
+
+    with pytest.raises(OSError, match="requires recovery"):
+        cli._wait_for_deployment_start(threading.Event())
+
+
+def test_service_reconciles_source_before_reporting_ready(
+    tmp_path,
+    monkeypatch,
+):
+    source = tmp_path / "prompts"
+    source.mkdir()
+    (source / "prompts.txt").write_text("one\n")
+    config = tmp_path / "krea2pipe.toml"
+    _write_config(
+        config,
+        "service-mode = true\n"
+        'prompt-mode = "source"\n'
+        f'sources = ["{source}"]\n'
+        "reconcile-interval = 1\n"
+        f'state-dir = "{tmp_path / "state"}"\n'
+        f'output-dir = "{tmp_path / "output"}"\n'
+        f'job-output-dir = "{tmp_path / "job-output"}"\n',
+    )
+    events: list[str] = []
+    prepared = None
+
+    class SourceQueue:
+        def __init__(self, *_args):
+            nonlocal prepared
+            prepared = self
+            events.append("source-init")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            events.append("source-close")
+
+        def reconcile(self, _should_stop=None):
+            events.append("source-reconcile")
+            return 0
+
+        def counts(self):
+            return 0, 0, 0
+
+    class SubmittedQueue:
+        def __init__(self, *_args):
+            events.append("submitted-init")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            pass
+
+        def recover_running(self):
+            return 0
+
+    class ApiServer:
+        def __init__(self, *_args, **_kwargs):
+            events.append("api-init")
+
+        def __enter__(self):
+            events.append("api-enter")
+            return self
+
+        def __exit__(self, *_exc):
+            events.append("api-close")
+
+    original_ready = cli.RuntimeStatus.ready
+
+    def ready(runtime):
+        events.append("ready")
+        original_ready(runtime)
+
+    def wait(runtime_stop):
+        events.append("deployment-wait")
+        assert not runtime_stop.is_set()
+
+    def run_source(
+        _cfg,
+        _source_spec,
+        _interval,
+        _runtime,
+        _submitted,
+        stop_event,
+        prepared_queue,
+    ):
+        events.append("dispatch")
+        assert prepared_queue is prepared
+        stop_event.set()
+        return 0
+
+    monkeypatch.setattr(cli.batch, "SourceQueue", SourceQueue)
+    monkeypatch.setattr(cli.jobs, "SubmittedJobQueue", SubmittedQueue)
+    monkeypatch.setattr(cli, "HttpApiServer", ApiServer)
+    monkeypatch.setattr(cli, "ImageCatalog", lambda *_args: object())
+    monkeypatch.setattr(cli, "LabelStore", lambda *_args: object())
+    monkeypatch.setattr(cli.RuntimeStatus, "ready", ready)
+    monkeypatch.setattr(cli, "_wait_for_deployment_start", wait)
+    monkeypatch.setattr(cli, "_run_source_queue", run_source)
+
+    assert main(["--config", str(config)]) == 0
+    assert events.index("source-reconcile") < events.index("api-enter")
+    assert events.index("source-reconcile") < events.index("ready")
+    assert events.index("ready") < events.index("deployment-wait")
+    assert events.index("deployment-wait") < events.index("dispatch")
+
+
 def test_worker_drains_only_an_abandoned_deployment_transaction(
     tmp_path,
     monkeypatch,

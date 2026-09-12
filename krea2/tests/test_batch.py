@@ -544,7 +544,7 @@ def test_source_queue_migrates_v4_profile_columns_without_requeueing(tmp_path):
     with batch.SourceQueue(source, state) as queue:
         assert queue.counts() == (2, 1, 1)
         assert queue.next_pending().text == "two"
-        assert queue.reconcile() == 1
+        assert queue.reconcile() == 0
         assert queue.counts() == (2, 1, 1)
         columns = {
             row["name"]
@@ -571,6 +571,38 @@ def test_source_queue_migration_reindexes_existing_profile_directives(tmp_path):
         assert queue.reconcile() == 1
         assert queue.counts() == (1, 0, 1)
         assert queue.next_pending().profile_reference == "visual-relay@1"
+
+
+def test_pending_lookup_reindexes_a_changed_file_profile(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text(
+        "# krea2-profile: maximum-detail@1\n"
+        "one\n"
+        "two\n"
+    )
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        first = queue.next_pending()
+        assert first.profile_reference == "maximum-detail@1"
+        queue.mark(first)
+
+        previous = source.stat()
+        source.write_text(
+            "# krea2-profile: maximum-detail@2\n"
+            "one\n"
+            "two\n"
+        )
+        os.utime(
+            source,
+            ns=(previous.st_atime_ns, previous.st_mtime_ns + 1_000_000_000),
+        )
+
+        pending = queue.next_pending()
+        assert pending.text == "one"
+        assert pending.profile_reference == "maximum-detail@2"
+        assert pending.identifier != first.identifier
+        assert queue.counts() == (2, 0, 2)
 
 
 def test_pending_lookup_does_not_scan_completed_prompt_history(tmp_path):
@@ -742,6 +774,55 @@ def test_source_queue_profile_change_requeues_unchanged_prompts(tmp_path):
         assert changed.text == "same prompt"
         assert changed.profile_reference == "visual-relay@1"
         assert changed.identifier != first.identifier
+
+
+def test_source_queue_detects_profile_change_with_preserved_file_metadata(
+    tmp_path,
+):
+    source = tmp_path / "prompts.txt"
+    source.write_text("# krea2-profile: maximum-detail@1\nsame prompt\n")
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        first = queue.next_pending()
+        original = source.stat()
+        source.write_text(
+            "# krea2-profile: maximum-detail@2\nsame prompt\n"
+        )
+        os.utime(
+            source,
+            ns=(original.st_atime_ns, original.st_mtime_ns),
+        )
+        current = source.stat()
+        assert queue._snapshot(current) == queue._snapshot(original)
+
+        changed = queue.next_pending()
+        assert changed.profile_reference == "maximum-detail@2"
+        assert changed.identifier != first.identifier
+
+
+def test_source_queue_recovers_when_file_disappears_during_verification(
+    tmp_path,
+    monkeypatch,
+):
+    source = tmp_path / "prompts.txt"
+    source.write_text("# krea2-profile: fast@1\none\n")
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        original_fingerprint = queue._file_fingerprint
+
+        def remove_before_fingerprint(file, before):
+            file.unlink()
+            return original_fingerprint(file, before)
+
+        monkeypatch.setattr(
+            queue,
+            "_file_fingerprint",
+            remove_before_fingerprint,
+        )
+        assert queue.next_pending() is None
+        assert queue.counts() == (0, 0, 0)
 
 
 def test_source_queue_rejects_profile_directive_appended_after_prompt(tmp_path):
