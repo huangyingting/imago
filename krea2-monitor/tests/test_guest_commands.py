@@ -15,10 +15,16 @@ from command_store import (
     CommandStoreConflictError,
     FileCommandStore,
     new_command_record,
+    validate_command_record,
 )
 from guest_actions import resolve_guest_action
 import monitor
 from state_store import DEFAULT_VM_STATE
+
+VM_RESOURCE_ID = (
+    "/subscriptions/subscription-one/resourceGroups/rg-one"
+    "/providers/Microsoft.Compute/virtualMachines/azure-vm-one"
+)
 
 
 def command_config():
@@ -58,6 +64,7 @@ def pending_command():
     return new_command_record(
         "vm-one",
         "inspect-service",
+        vm_resource_id=VM_RESOURCE_ID,
         reason="diagnose service",
         requested_at="2026-08-20T00:00:00Z",
         requested_by="operator-one",
@@ -91,6 +98,16 @@ class FakeState:
 
 
 class FileCommandStoreTests(unittest.TestCase):
+    def test_legacy_command_loads_without_an_assumed_resource_identity(self):
+        record = pending_command()
+        record["schema_version"] = 1
+        record.pop("vm_resource_id")
+
+        loaded = validate_command_record(record, "legacy command")
+
+        self.assertEqual(loaded["schema_version"], 1)
+        self.assertIsNone(loaded["vm_resource_id"])
+
     def test_directory_entries_are_fsynced(self):
         with tempfile.TemporaryDirectory() as directory:
             store = FileCommandStore(directory)
@@ -98,6 +115,7 @@ class FileCommandStoreTests(unittest.TestCase):
                 record = store.submit(
                     "vm-one",
                     "inspect-service",
+                    vm_resource_id=VM_RESOURCE_ID,
                     reason="diagnose",
                     requested_at="2026-08-20T00:00:00Z",
                     requested_by="operator",
@@ -115,6 +133,7 @@ class FileCommandStoreTests(unittest.TestCase):
             record = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 service_name="service-one",
                 reason="diagnose",
                 requested_at="2026-08-20T00:00:00Z",
@@ -132,6 +151,8 @@ class FileCommandStoreTests(unittest.TestCase):
             )
 
             self.assertEqual(completed["status"], "succeeded")
+            self.assertEqual(completed["schema_version"], 2)
+            self.assertEqual(completed["vm_resource_id"], VM_RESOURCE_ID)
             self.assertEqual(completed["service_name"], "service-one")
             self.assertEqual(completed["stdout"], "active")
             self.assertTrue(completed["stdout_truncated"])
@@ -143,6 +164,7 @@ class FileCommandStoreTests(unittest.TestCase):
             first = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="diagnose",
                 requested_at="2026-08-20T00:00:00Z",
                 requested_by="operator",
@@ -152,6 +174,7 @@ class FileCommandStoreTests(unittest.TestCase):
             retried = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="diagnose",
                 requested_at="2026-08-20T00:00:05Z",
                 requested_by="operator",
@@ -168,6 +191,7 @@ class FileCommandStoreTests(unittest.TestCase):
             store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="first",
                 requested_at="2026-08-20T00:00:00Z",
                 requested_by="operator",
@@ -182,6 +206,7 @@ class FileCommandStoreTests(unittest.TestCase):
                 store.submit(
                     "vm-one",
                     "inspect-service",
+                    vm_resource_id=VM_RESOURCE_ID,
                     reason="different",
                     requested_at="2026-08-20T00:00:05Z",
                     requested_by="operator",
@@ -195,6 +220,7 @@ class FileCommandStoreTests(unittest.TestCase):
             record = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="diagnose",
                 requested_at="2026-08-20T00:00:00Z",
                 requested_by="operator",
@@ -211,6 +237,7 @@ class FileCommandStoreTests(unittest.TestCase):
             expected = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="diagnose",
                 requested_at="2026-08-20T00:00:00Z",
                 requested_by="operator",
@@ -219,6 +246,10 @@ class FileCommandStoreTests(unittest.TestCase):
             store.submit(
                 "vm-two",
                 "inspect-service",
+                vm_resource_id=(
+                    "/subscriptions/subscription-one/resourceGroups/rg-one"
+                    "/providers/Microsoft.Compute/virtualMachines/azure-vm-two"
+                ),
                 reason="diagnose",
                 requested_at="2026-08-20T00:01:00Z",
                 requested_by="operator",
@@ -235,6 +266,7 @@ class FileCommandStoreTests(unittest.TestCase):
             first = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="first",
                 requested_at="2026-08-20T00:00:00Z",
                 requested_by="operator",
@@ -243,6 +275,7 @@ class FileCommandStoreTests(unittest.TestCase):
             second = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="second",
                 requested_at="2026-08-20T00:01:00Z",
                 requested_by="operator",
@@ -262,6 +295,7 @@ class FileCommandStoreTests(unittest.TestCase):
             old = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="old",
                 requested_at="2026-08-01T00:00:00Z",
                 requested_by="operator",
@@ -277,6 +311,7 @@ class FileCommandStoreTests(unittest.TestCase):
             pending = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="pending",
                 requested_at="2026-08-20T00:00:00Z",
                 requested_by="operator",
@@ -294,6 +329,7 @@ class BlobCommandStoreTests(unittest.TestCase):
         existing = new_command_record(
             "vm-one",
             "inspect-service",
+            vm_resource_id=VM_RESOURCE_ID,
             reason="diagnose",
             requested_at="2026-08-20T00:00:00Z",
             requested_by="operator",
@@ -322,6 +358,7 @@ class BlobCommandStoreTests(unittest.TestCase):
             retried = store.submit(
                 "vm-one",
                 "inspect-service",
+                vm_resource_id=VM_RESOURCE_ID,
                 reason="diagnose",
                 requested_at="2026-08-20T00:00:05Z",
                 requested_by="operator",
@@ -335,6 +372,7 @@ class BlobCommandStoreTests(unittest.TestCase):
         existing = new_command_record(
             "vm-one",
             "inspect-service",
+            vm_resource_id=VM_RESOURCE_ID,
             reason="diagnose",
             requested_at="2026-08-20T00:00:00Z",
             requested_by="operator",
@@ -366,6 +404,7 @@ class BlobCommandStoreTests(unittest.TestCase):
                 store.submit(
                     "vm-one",
                     "service-status",
+                    vm_resource_id=VM_RESOURCE_ID,
                     reason="diagnose",
                     requested_at="2026-08-20T00:00:05Z",
                     requested_by="operator",
@@ -677,6 +716,61 @@ class GuestCommandExecutionTests(unittest.TestCase):
             limit=None,
         )
 
+    def test_run_once_routes_command_by_resource_id_after_alias_rename(self):
+        config = command_config()
+        config["vms"][0]["name"] = "renamed-vm"
+        command_store = Mock()
+        command_store.list.return_value = [pending_command()]
+
+        with (
+            patch("monitor.process_guest_command") as process_guest_command,
+            patch("monitor.process_vm") as process_vm,
+        ):
+            monitor.run_once(
+                config,
+                Mock(),
+                Mock(),
+                command_store=command_store,
+            )
+
+        process_guest_command.assert_called_once()
+        self.assertEqual(
+            process_guest_command.call_args.args[0]["name"],
+            "renamed-vm",
+        )
+        process_vm.assert_not_called()
+
+    def test_run_once_fails_closed_for_legacy_pending_command(self):
+        config = command_config()
+        command = pending_command()
+        command["schema_version"] = 1
+        command.pop("vm_resource_id")
+        command_store = Mock()
+        command_store.list.return_value = [command]
+
+        with (
+            patch("monitor.process_guest_command") as process_guest_command,
+            patch("monitor.process_vm") as process_vm,
+        ):
+            monitor.run_once(
+                config,
+                Mock(),
+                Mock(),
+                command_store=command_store,
+            )
+
+        command_store.mark_dispatching.assert_called_once()
+        self.assertEqual(
+            command_store.complete.call_args.kwargs["status"],
+            "failed",
+        )
+        self.assertIn(
+            "target identity",
+            command_store.complete.call_args.kwargs["error"],
+        )
+        process_guest_command.assert_not_called()
+        process_vm.assert_called_once()
+
     def test_run_once_marks_stale_dispatch_as_indeterminate_without_replay(self):
         config = command_config()
         command = pending_command()
@@ -703,6 +797,31 @@ class GuestCommandExecutionTests(unittest.TestCase):
         process_guest_command.assert_not_called()
         process_vm.assert_not_called()
 
+    def test_run_once_quarantines_fresh_legacy_dispatch(self):
+        config = command_config()
+        command = pending_command()
+        command["schema_version"] = 1
+        command.pop("vm_resource_id")
+        command["status"] = "dispatching"
+        command["dispatched_at"] = "2999-08-20T00:01:00Z"
+        command_store = Mock()
+        command_store.list.return_value = [command]
+
+        with (
+            patch("monitor.process_guest_command") as process_guest_command,
+            patch("monitor.process_vm") as process_vm,
+        ):
+            monitor.run_once(
+                config,
+                Mock(),
+                Mock(),
+                command_store=command_store,
+            )
+
+        command_store.complete.assert_not_called()
+        process_guest_command.assert_not_called()
+        process_vm.assert_not_called()
+
     def test_builtin_action_uses_its_timeout_for_stale_dispatch(self):
         config = command_config()
         config["guest_actions"] = {}
@@ -710,6 +829,7 @@ class GuestCommandExecutionTests(unittest.TestCase):
         command = new_command_record(
             "vm-one",
             "service-status",
+            vm_resource_id=VM_RESOURCE_ID,
             service_name="krea2",
             reason="diagnose",
             requested_at="2026-08-20T00:00:00Z",

@@ -104,6 +104,9 @@ Each guest command is stored independently. Local service deployments use one
 atomically replaced JSON file per command; Function deployments use one Blob
 per command with ETag-conditional lifecycle updates. The action owner writes
 `dispatching` before RunCommand, so a crash cannot cause automatic replay.
+Schema 2 command records bind both the operator-facing alias and the normalized
+Azure VM resource ID. Dispatch resolves the immutable resource ID, so alias
+renames remain safe and legacy or mismatched pending records fail closed.
 Built-in actions cover structured service status, restart, and bounded host/
 GPU/process diagnostics. Service actions derive the already validated per-VM
 systemd unit; API callers cannot supply service names or shell fragments.

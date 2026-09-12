@@ -19,7 +19,8 @@ except ImportError:  # pragma: no cover - local service runtime is Linux
     fcntl = None
 
 
-COMMAND_SCHEMA_VERSION = 1
+COMMAND_SCHEMA_VERSION = 2
+LEGACY_COMMAND_SCHEMA_VERSION = 1
 COMMAND_STATUSES = frozenset(
     {
         "pending",
@@ -68,6 +69,7 @@ class CommandStore(Protocol):
         vm_name: str,
         action: str,
         *,
+        vm_resource_id: str,
         service_name: str | None = None,
         reason: str,
         requested_at: str,
@@ -172,10 +174,24 @@ def _valid_command_id(command_id: Any) -> str:
 def validate_command_record(record: Any, source: str) -> Dict[str, Any]:
     if not isinstance(record, dict):
         raise CommandValidationError(f"{source} must contain a JSON object")
-    if record.get("schema_version") != COMMAND_SCHEMA_VERSION:
+    schema_version = record.get("schema_version")
+    if schema_version not in {
+        LEGACY_COMMAND_SCHEMA_VERSION,
+        COMMAND_SCHEMA_VERSION,
+    }:
         raise CommandValidationError(
-            f"{source}.schema_version must be {COMMAND_SCHEMA_VERSION}"
+            f"{source}.schema_version must be "
+            f"{LEGACY_COMMAND_SCHEMA_VERSION} or {COMMAND_SCHEMA_VERSION}"
         )
+    vm_resource_id = (
+        None
+        if schema_version == LEGACY_COMMAND_SCHEMA_VERSION
+        else _required_text(
+            record.get("vm_resource_id"),
+            f"{source}.vm_resource_id",
+            maximum_length=1024,
+        )
+    )
 
     status = record.get("status")
     if status not in COMMAND_STATUSES:
@@ -242,11 +258,12 @@ def validate_command_record(record: Any, source: str) -> Dict[str, Any]:
         )
 
     return {
-        "schema_version": COMMAND_SCHEMA_VERSION,
+        "schema_version": schema_version,
         "id": _valid_command_id(record.get("id")),
         "vm_name": _required_text(
             record.get("vm_name"), f"{source}.vm_name", maximum_length=200
         ),
+        "vm_resource_id": vm_resource_id,
         "action": _required_text(
             record.get("action"), f"{source}.action", maximum_length=100
         ),
@@ -288,6 +305,7 @@ def new_command_record(
     vm_name: str,
     action: str,
     *,
+    vm_resource_id: str,
     service_name: str | None = None,
     reason: str,
     requested_at: str,
@@ -312,6 +330,7 @@ def new_command_record(
                 else uuid.uuid4()
             ),
             "vm_name": vm_name,
+            "vm_resource_id": vm_resource_id,
             "action": action,
             "service_name": service_name,
             "reason": reason,
@@ -343,6 +362,7 @@ def _same_idempotent_command(
             "id",
             "idempotency_key",
             "vm_name",
+            "vm_resource_id",
             "action",
             "service_name",
             "reason",
@@ -489,6 +509,7 @@ class FileCommandStore:
         vm_name: str,
         action: str,
         *,
+        vm_resource_id: str,
         service_name: str | None = None,
         reason: str,
         requested_at: str,
@@ -499,6 +520,7 @@ class FileCommandStore:
         record = new_command_record(
             vm_name,
             action,
+            vm_resource_id=vm_resource_id,
             service_name=service_name,
             reason=reason,
             requested_at=requested_at,

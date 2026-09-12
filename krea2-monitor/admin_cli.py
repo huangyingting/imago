@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from command_store import CommandStoreError, FileCommandStore, utc_now
 from guest_actions import command_service_name
 from monitor import ConfigError, load_config
-from service_config import vm_state_key
+from service_config import azure_vm_resource_id, vm_state_key
 from state_store import StateStore, StateStoreError, cleared_all_recovery_state
 
 
@@ -138,6 +138,7 @@ def main() -> int:
             record = command_store.submit(
                 args.vm_name,
                 args.action,
+                vm_resource_id=azure_vm_resource_id(vm_cfg),
                 service_name=selected_service,
                 reason=args.reason,
                 requested_at=requested_at.isoformat().replace("+00:00", "Z"),
