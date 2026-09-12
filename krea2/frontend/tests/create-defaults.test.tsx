@@ -480,4 +480,63 @@ describe("CreateView defaults", () => {
     expect(submit).not.toHaveBeenCalled();
     harness.unmount();
   });
+
+  it("restores Visual Relay source and target medium presets after options load", async () => {
+    const sourcePrefix = "A newspaper caricature with flat ink shapes.";
+    const targetPrefix = "A cinematic photograph preserving the composition.";
+    const harness = await mount(
+      async () => ({
+        ...DEFAULTS,
+        options: {
+          ...OPTIONS,
+          visual_relay_presets: {
+            source: [{
+              id: "newspaper-caricature",
+              label: "Newspaper caricature",
+              description: "Flat editorial ink.",
+              prefix: sourcePrefix,
+            }],
+            target: [{
+              id: "cinematic-photo",
+              label: "Cinematic photo",
+              description: "Realistic cinematic photography.",
+              prefix: targetPrefix,
+            }],
+          },
+        },
+      }),
+      {
+        token: 8,
+        source: "editorial/relay.jpg",
+        values: {
+          prompt: "remixed relay scene",
+          visualRelayMode: "fast",
+          visualRelaySourcePreset: "custom",
+          visualRelaySourcePrefix: sourcePrefix,
+          visualRelayTargetPreset: "custom",
+          visualRelayTargetPrefix: targetPrefix,
+        },
+      },
+    );
+
+    expect(
+      field(harness.container, "visual-relay-source-preset").textContent,
+    ).toContain("Newspaper caricature");
+    expect(
+      field(harness.container, "visual-relay-target-preset").textContent,
+    ).toContain("Cinematic photo");
+    expect(
+      field<HTMLTextAreaElement>(
+        harness.container,
+        "visual-relay-source-prefix",
+      ).value,
+    ).toBe(sourcePrefix);
+    expect(
+      field<HTMLTextAreaElement>(
+        harness.container,
+        "visual-relay-target-prefix",
+      ).value,
+    ).toBe(targetPrefix);
+    harness.unmount();
+  });
 });
