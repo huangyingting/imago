@@ -24,31 +24,6 @@ def identity(path: Path) -> dict[str, Any]:
     }
 
 
-def load_verified(manifest: Path) -> dict[str, Any]:
-    try:
-        value = json.loads(manifest.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
-    models = value.get("models") if isinstance(value, dict) else None
-    return models if isinstance(models, dict) else {}
-
-
-def cached_digest(
-    path: Path,
-    key: str,
-    previous: dict[str, Any],
-) -> str | None:
-    item = previous.get(key)
-    if (
-        path.is_file()
-        and isinstance(item, dict)
-        and item.get("identity") == identity(path)
-        and item.get("sha256") == MODEL_SPECS[key]["sha256"]
-    ):
-        return item["sha256"]
-    return None
-
-
 def validate_file(path: Path, key: str) -> str:
     spec = MODEL_SPECS[key]
     size = path.stat().st_size
@@ -65,7 +40,6 @@ def validate_file(path: Path, key: str) -> str:
 
 
 def fetch(models_dir: Path, manifest: Path, *, dry_run: bool) -> None:
-    previous = load_verified(manifest)
     verified: dict[str, Any] = {}
     if not dry_run:
         models_dir.mkdir(parents=True, exist_ok=True)
@@ -78,15 +52,15 @@ def fetch(models_dir: Path, manifest: Path, *, dry_run: bool) -> None:
                 f"-> {destination}"
             )
             continue
-        digest = cached_digest(destination, key, previous)
-        if digest is not None:
-            print(f"[skip] {destination.name} (verified)")
-        elif destination.is_file():
+        digest = None
+        if destination.is_file():
             print(f"[check] {destination}")
             try:
                 digest = validate_file(destination, key)
             except RuntimeError:
                 digest = None
+            else:
+                print(f"[skip] {destination.name} (verified)")
         if digest is None:
             from huggingface_hub import hf_hub_download
 

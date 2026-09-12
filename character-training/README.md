@@ -85,9 +85,9 @@ caches it, trains, and verifies the final adapter. Raw images are never edited,
 renamed, or deleted.
 
 The model bundle is roughly 30 GiB (32 GB decimal). Existing valid files in the
-shared `/data/krea2-training/models` directory are reused. The first preflight
-hashes each file against its pinned Hugging Face LFS object; later checks reuse
-that result while the file identity is unchanged.
+shared `/data/krea2-training/models` directory are reused. Every fetch and
+training preflight hashes each required file against its pinned Hugging Face
+LFS object, so same-size corruption cannot be hidden by restored timestamps.
 
 ### Prepare and review before using the GPU
 
@@ -120,7 +120,9 @@ Rerunning is idempotent: a source/config fingerprint and selected-output hashes
 avoid repeated face analysis when nothing changed. Publication uses the report
 as an atomic manifest: a new content-addressed generation is complete before
 the manifest changes, and only paths owned by an earlier manifest can be
-pruned. A similarly named user file is never treated as owned. To deliberately
+pruned. The fingerprint also includes the preparation helper, pinned Fizgig
+revision, and SHA-256 identities of the local InsightFace `buffalo_l` model
+files. A similarly named user file is never treated as owned. To deliberately
 reanalyze unchanged input:
 
 ```bash
@@ -279,6 +281,11 @@ python3 character-training/pipeline.py run \
   --config /data/krea2-training/my-character/training.toml \
   --resume-latest
 ```
+
+Each resumable state carries a pipeline contract covering the configuration,
+prepared image and caption hashes, cache inputs, model revisions/checksums,
+preview prompts, orchestrator implementation, and pinned Fizgig revision.
+`--resume-latest` refuses a state whose contract differs from the current run.
 
 Show dataset, GPU, journal, state, and artifact status:
 
