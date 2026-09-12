@@ -1067,6 +1067,24 @@ generation and enhancement settings for that file, while operational settings
 such as state/output paths, service configuration, filenames, and output
 format remain worker-owned.
 
+When a file profile and the default recipe contain conflicting values, source
+mode resolves them in this order:
+
+| Setting | Effective source |
+| --- | --- |
+| Prompt text | The current non-comment line in the source file |
+| Profile-managed model, LoRA, dimensions, sampler, scheduler, steps, Visual Relay, and built-in enhancement stages | The file's declared service profile |
+| Seed, negative prompt, Final Cleanup, tonal balance, and other settings not owned by a service profile | The current default recipe |
+| State/output paths, filename and format, API, device, and batch size | The worker configuration |
+
+The service profile therefore wins for every overlapping pipeline value;
+profile-managed settings are not partially merged with the recipe. Applying a
+file profile also disables external Identity Edit references inherited from
+the default recipe. Identity Edit used internally by `visual-relay` fidelity
+mode is unaffected. The directive accepts packaged service profile names, not
+Studio recipe names or IDs; files requiring a saved custom recipe must
+currently leave the directive unset and use that recipe as the worker default.
+
 The directive is file-scoped and cannot appear after a prompt or more than
 once. Invalid syntax and unknown profile names or revisions fail indexing with
 the source path and line number instead of silently falling back. Changing a
