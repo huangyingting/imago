@@ -108,7 +108,13 @@ def _wait_for_deployment_start(stop_event: threading.Event) -> None:
         )
         and not stop_event.wait(0.1)
     ):
-        pass
+        if (
+            journal_path is not None
+            and deployment_transaction_abandoned(journal_path)
+        ):
+            raise OSError(
+                f"deployment transaction requires recovery: {journal_path}"
+            )
 
 
 def _seed_value(value: object) -> int | str:
@@ -1196,12 +1202,15 @@ def _run_source_queue(
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
     stop_event: threading.Event | None = None,
+    prepared_queue: batch.SourceQueue | None = None,
 ) -> int:
     """Run an event-driven source queue with periodic full reconciliation."""
-    with batch.SourceQueue(
-        source_spec,
-        cfg.state_dir,
-    ) as queue:
+    queue_context = (
+        nullcontext(prepared_queue)
+        if prepared_queue is not None
+        else batch.SourceQueue(source_spec, cfg.state_dir)
+    )
+    with queue_context as queue:
         if reconcile_interval == 0:
             _reconcile_source_with_priority(
                 cfg,
@@ -1917,6 +1926,22 @@ def main(argv: list[str] | None = None) -> int:
                     raise SystemExit(
                         f"startup recipe unavailable: {exc}"
                     ) from exc
+            prepared_source_queue: batch.SourceQueue | None = None
+            if runtime is not None and mode == "source":
+                if source_spec is None:
+                    raise RuntimeError(
+                        "source mode requires a resolved source specification"
+                    )
+                prepared_source_queue = stack.enter_context(
+                    batch.SourceQueue(source_spec, cfg.state_dir)
+                )
+                if prepared_source_queue.reconcile(
+                    lambda: stop_event.is_set()
+                ) is None:
+                    runtime.stopping()
+                    return 130
+                _update_source_status(prepared_source_queue, runtime)
+
             submitted_jobs: jobs.SubmittedJobQueue | None = None
             if runtime is not None:
                 submitted_jobs = stack.enter_context(
@@ -1952,6 +1977,14 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
             if runtime is not None:
+                journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+                if (
+                    journal
+                    and deployment_transaction_abandoned(Path(journal))
+                ):
+                    raise OSError(
+                        f"deployment transaction requires recovery: {journal}"
+                    )
                 runtime.ready()
                 _wait_for_deployment_start(stop_event)
             logger.info(
@@ -2003,6 +2036,7 @@ def main(argv: list[str] | None = None) -> int:
                     runtime,
                     submitted_jobs,
                     stop_event,
+                    prepared_source_queue,
                 )
                 if runtime is not None
                 else _run_source_queue(

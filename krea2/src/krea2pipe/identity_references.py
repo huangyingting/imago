@@ -8,10 +8,11 @@ import os
 import re
 import tempfile
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import blake2b
 from pathlib import Path
-from typing import Any, Callable, Collection
+from typing import Any, Callable, Collection, Iterator
 
 from PIL import Image, ImageOps
 
@@ -79,6 +80,13 @@ class IdentityReferenceStore:
         )
         self._protected_reference_ids = protected_reference_ids
         self._write_lock = threading.Lock()
+
+    @contextmanager
+    def submission_guard(self) -> Iterator[None]:
+        """Prevent pruning while a job validates and commits reference IDs."""
+
+        with self._write_lock:
+            yield
 
     @staticmethod
     def _normalize(data: bytes, content_type: str) -> tuple[bytes, tuple[int, int]]:

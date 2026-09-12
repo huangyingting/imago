@@ -243,9 +243,11 @@ prompt extensions; concrete files are accepted directly.
   occurrence, and durable prompt ID;
 - completed prompt IDs and completion time.
 
-Prompt text remains in source files. `next_pending()` reads one stored byte
-range and revalidates its text hash and prompt identity. Repeated instability
-is surfaced as an error rather than rendering unknown content.
+Prompt text remains in source files. `next_pending()` verifies the indexed
+file metadata before reading one stored byte range, then revalidates its text
+hash and prompt identity. A changed file is reindexed so file-level profile
+metadata cannot lag dispatch. Repeated instability is surfaced as an error
+rather than rendering unknown content.
 
 SQLite uses WAL and `synchronous=NORMAL`. The transaction boundary protects
 logical completion; a sudden power loss can replay recent work but should not
