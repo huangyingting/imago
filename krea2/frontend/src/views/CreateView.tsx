@@ -48,6 +48,7 @@ import {
   MAX_COMPOSER_STEPS,
   MAX_LORAS,
   MAX_LORA_STRENGTH,
+  MAX_VISUAL_RELAY_PREFIX_LENGTH,
   MIN_COMPOSER_STEPS,
   OUTPUT_FORMATS,
   VISUAL_RELAY_MODES,
@@ -73,6 +74,7 @@ import type {
   Job,
   LoraCollectionItem,
   LoraSelection,
+  VisualRelayPresetOption,
   VisualRelayMode,
   ServiceStatus,
   SizePresetOption,
@@ -282,6 +284,36 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "更快，使用 grounded reference + Depth。",
   "Slower, adding Identity + 1024 clean-latent.":
     "更慢，增加 Identity + 1024 clean-latent。",
+  "Source medium": "源媒介",
+  "Target medium": "目标媒介",
+  "Source instructions": "源媒介指令",
+  "Target instructions": "目标媒介指令",
+  "The first stage generates this intermediate medium. Editing the instructions switches the preset to Custom.":
+    "第一阶段生成此中间媒介；编辑指令会自动切换为“自定义”。",
+  "The second stage translates the intermediate into this medium. Editing the instructions switches the preset to Custom.":
+    "第二阶段将中间结果转译为此媒介；编辑指令会自动切换为“自定义”。",
+  "Use an exact built-in source template": "使用精确的内置源媒介模板",
+  "Use an exact built-in target template": "使用精确的内置目标媒介模板",
+  "Write custom source-medium instructions": "编写自定义源媒介指令",
+  "Write custom target-medium instructions": "编写自定义目标媒介指令",
+  "Editorial caricature": "编辑讽刺画",
+  "Bold flat shapes and exaggerated anatomy for strong pose transfer.":
+    "使用醒目的平面造型和夸张人体结构，增强姿势传递。",
+  "Graphic novel": "图像小说",
+  "Inked contours, readable silhouettes, and expressive panel staging.":
+    "墨线轮廓、清晰剪影和富有表现力的分镜调度。",
+  "Animation keyframe": "动画关键帧",
+  "Clean animated shapes with expressive poses and coherent staging.":
+    "干净的动画造型、富有表现力的姿势和连贯的场景调度。",
+  "Cinematic photograph": "电影感摄影",
+  "Realistic live-action rendering while preserving the source geometry.":
+    "在保留源图几何结构的同时生成写实真人画面。",
+  "Cinematic 3D": "电影感 3D",
+  "Physically based 3D character rendering with dimensional lighting.":
+    "使用物理材质与立体光照生成 3D 角色画面。",
+  "Editorial illustration": "编辑插画",
+  "Refined print-ready illustration with dimensional color and linework.":
+    "使用立体色彩和精细线稿生成可印刷插画。",
   "Final cleanup": "最终画面清理",
   "Cleanup strength": "清理强度",
   "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.":
@@ -416,6 +448,14 @@ function normalizeVisualRelayMode(value: unknown): VisualRelayMode {
     : "off";
 }
 
+function matchingVisualRelayPreset(
+  prefix: string,
+  presets: VisualRelayPresetOption[] | undefined,
+): string {
+  return presets?.find((preset) => preset.prefix === prefix.trim())?.id ??
+    "custom";
+}
+
 function localizedLoraItem(
   item: LoraCollectionItem,
   locale: Locale,
@@ -521,6 +561,12 @@ function formFromDefaults(
   defaults: GenerationDefaults,
 ): GenerationFormValues {
   const params = defaults.params;
+  const sourcePrefix =
+    params.visual_relay_source_prefix ??
+    current.visualRelaySourcePrefix;
+  const targetPrefix =
+    params.visual_relay_target_prefix ??
+    current.visualRelayTargetPrefix;
   return {
     ...current,
     prompt: defaults.prompt,
@@ -544,6 +590,16 @@ function formFromDefaults(
     visualRelayMode: normalizeVisualRelayMode(
       params.visual_relay_mode,
     ),
+    visualRelaySourcePreset: matchingVisualRelayPreset(
+      sourcePrefix,
+      defaults.options.visual_relay_presets?.source,
+    ),
+    visualRelaySourcePrefix: sourcePrefix,
+    visualRelayTargetPreset: matchingVisualRelayPreset(
+      targetPrefix,
+      defaults.options.visual_relay_presets?.target,
+    ),
+    visualRelayTargetPrefix: targetPrefix,
     outputSubdir: defaults.output.subdir,
     outputFormat: defaults.output.format,
     loras: params.loras,
@@ -556,8 +612,15 @@ function formFromDefaults(
 function formFromRecipe(
   current: GenerationFormValues,
   recipe: Recipe,
+  presets?: ComposerOptions["visual_relay_presets"],
 ): GenerationFormValues {
   const params = recipe.params;
+  const sourcePrefix =
+    params.visual_relay_source_prefix ??
+    current.visualRelaySourcePrefix;
+  const targetPrefix =
+    params.visual_relay_target_prefix ??
+    current.visualRelayTargetPrefix;
   return {
     ...current,
     width: String(params.width),
@@ -578,6 +641,16 @@ function formFromRecipe(
     visualRelayMode: normalizeVisualRelayMode(
       params.visual_relay_mode,
     ),
+    visualRelaySourcePreset: matchingVisualRelayPreset(
+      sourcePrefix,
+      presets?.source,
+    ),
+    visualRelaySourcePrefix: sourcePrefix,
+    visualRelayTargetPreset: matchingVisualRelayPreset(
+      targetPrefix,
+      presets?.target,
+    ),
+    visualRelayTargetPrefix: targetPrefix,
     outputSubdir: recipe.output.subdir,
     outputFormat: recipe.output.format ?? current.outputFormat,
     loras: params.loras,
@@ -630,6 +703,10 @@ const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
     "width",
     "height",
     "visualRelayMode",
+    "visualRelaySourcePreset",
+    "visualRelaySourcePrefix",
+    "visualRelayTargetPreset",
+    "visualRelayTargetPrefix",
     "enhancementPreset",
     "enhancementRevision",
     "tiledRedrawEnabled",
@@ -1181,6 +1258,7 @@ function CreateViewComponent({
     () => visualRelayHint(locale),
     [locale],
   );
+  const visualRelayPresets = options?.visual_relay_presets;
   const selectedEnhancementPreset = options?.enhancement?.presets.find(
     (preset) => preset.id === values.enhancementPreset,
   );
@@ -1337,6 +1415,51 @@ function CreateViewComponent({
     },
     [],
   );
+
+  const selectVisualRelayPreset = (
+    stage: "source" | "target",
+    presetId: string,
+  ) => {
+    const preset = visualRelayPresets?.[stage].find(
+      (entry) => entry.id === presetId,
+    );
+    const updates: Partial<GenerationFormValues> = stage === "source"
+      ? {
+          visualRelaySourcePreset: presetId,
+          ...(preset ? { visualRelaySourcePrefix: preset.prefix } : {}),
+        }
+      : {
+          visualRelayTargetPreset: presetId,
+          ...(preset ? { visualRelayTargetPrefix: preset.prefix } : {}),
+        };
+    overridesRef.current = { ...overridesRef.current, ...updates };
+    setValues((current) => ({ ...current, ...updates }));
+    setSubmitError(null);
+  };
+
+  const customizeVisualRelayPrefix = (
+    stage: "source" | "target",
+    prefix: string,
+  ) => {
+    const updates: Partial<GenerationFormValues> = stage === "source"
+      ? {
+          visualRelaySourcePreset: matchingVisualRelayPreset(
+            prefix,
+            visualRelayPresets?.source,
+          ),
+          visualRelaySourcePrefix: prefix,
+        }
+      : {
+          visualRelayTargetPreset: matchingVisualRelayPreset(
+            prefix,
+            visualRelayPresets?.target,
+          ),
+          visualRelayTargetPrefix: prefix,
+        };
+    overridesRef.current = { ...overridesRef.current, ...updates };
+    setValues((current) => ({ ...current, ...updates }));
+    setSubmitError(null);
+  };
 
   const selectEnhancementPreset = (presetId: string) => {
     const preset = options?.enhancement?.presets.find(
@@ -1646,7 +1769,13 @@ function CreateViewComponent({
   const recipeDisplayName = (recipe: Recipe) =>
     recipe.id === originalRecipeId ? c("Original") : recipe.name;
   const formForRecipe = (recipe: Recipe) => ({
-    ...formFromRecipe(INITIAL_GENERATION_FORM, recipe),
+    ...formFromRecipe(
+      defaults
+        ? formFromDefaults(INITIAL_GENERATION_FORM, defaults)
+        : INITIAL_GENERATION_FORM,
+      recipe,
+      visualRelayPresets,
+    ),
     ...(recipe.id === originalRecipeId && restoredSeedRef.current !== null
       ? { seed: restoredSeedRef.current }
       : {}),
@@ -1735,7 +1864,11 @@ function CreateViewComponent({
     setRecipeMenuOpen(false);
     setRecipeError(null);
     const recipeValues = {
-      ...formFromRecipe(latestValuesRef.current, recipe),
+      ...formFromRecipe(
+        latestValuesRef.current,
+        recipe,
+        visualRelayPresets,
+      ),
       ...(recipe.id === originalRecipeId &&
       restoredSeedRef.current !== null
         ? { seed: restoredSeedRef.current }
@@ -2886,6 +3019,134 @@ function CreateViewComponent({
                       }))}
                     />
                   </Field>
+                  {values.visualRelayMode !== "off" && (
+                    <>
+                      <Field
+                        id="visual-relay-source-preset"
+                        label={c("Source medium")}
+                        inline
+                        hint={c("Use an exact built-in source template")}
+                        className="field--wide"
+                      >
+                        <Select
+                          id="visual-relay-source-preset"
+                          compact
+                          value={values.visualRelaySourcePreset}
+                          onChange={(value) =>
+                            selectVisualRelayPreset("source", value)
+                          }
+                          options={[
+                            ...(visualRelayPresets?.source ?? []).map(
+                              (preset) => ({
+                                value: preset.id,
+                                label: c(preset.label),
+                                hint: c(preset.description),
+                              }),
+                            ),
+                            {
+                              value: "custom",
+                              label: c("Custom"),
+                              hint: c(
+                                "Write custom source-medium instructions",
+                              ),
+                            },
+                          ]}
+                        />
+                      </Field>
+                      <Field
+                        id="visual-relay-source-prefix"
+                        label={c("Source instructions")}
+                        error={displayedError("visualRelaySourcePrefix")}
+                        hint={c(
+                          "The first stage generates this intermediate medium. Editing the instructions switches the preset to Custom.",
+                        )}
+                        className="field--wide"
+                      >
+                        <textarea
+                          id="visual-relay-source-prefix"
+                          rows={3}
+                          maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                          value={values.visualRelaySourcePrefix}
+                          onChange={(event) =>
+                            customizeVisualRelayPrefix(
+                              "source",
+                              event.target.value,
+                            )
+                          }
+                          onBlur={() => touch("visualRelaySourcePrefix")}
+                          aria-invalid={Boolean(
+                            displayedError("visualRelaySourcePrefix"),
+                          )}
+                          aria-describedby={controlDescription(
+                            "visual-relay-source-prefix",
+                            displayedError("visualRelaySourcePrefix"),
+                          )}
+                        />
+                      </Field>
+                      <Field
+                        id="visual-relay-target-preset"
+                        label={c("Target medium")}
+                        inline
+                        hint={c("Use an exact built-in target template")}
+                        className="field--wide"
+                      >
+                        <Select
+                          id="visual-relay-target-preset"
+                          compact
+                          value={values.visualRelayTargetPreset}
+                          onChange={(value) =>
+                            selectVisualRelayPreset("target", value)
+                          }
+                          options={[
+                            ...(visualRelayPresets?.target ?? []).map(
+                              (preset) => ({
+                                value: preset.id,
+                                label: c(preset.label),
+                                hint: c(preset.description),
+                              }),
+                            ),
+                            {
+                              value: "custom",
+                              label: c("Custom"),
+                              hint: c(
+                                "Write custom target-medium instructions",
+                              ),
+                            },
+                          ]}
+                        />
+                      </Field>
+                      <Field
+                        id="visual-relay-target-prefix"
+                        label={c("Target instructions")}
+                        error={displayedError("visualRelayTargetPrefix")}
+                        hint={c(
+                          "The second stage translates the intermediate into this medium. Editing the instructions switches the preset to Custom.",
+                        )}
+                        className="field--wide"
+                      >
+                        <textarea
+                          id="visual-relay-target-prefix"
+                          rows={3}
+                          maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                          value={values.visualRelayTargetPrefix}
+                          onChange={(event) =>
+                            customizeVisualRelayPrefix(
+                              "target",
+                              event.target.value,
+                            )
+                          }
+                          onBlur={() => touch("visualRelayTargetPrefix")}
+                          aria-invalid={Boolean(
+                            displayedError("visualRelayTargetPrefix"),
+                          )}
+                          aria-describedby={controlDescription(
+                            "visual-relay-target-prefix",
+                            displayedError("visualRelayTargetPrefix"),
+                          )}
+                        />
+                      </Field>
+                    </>
+                  )}
                   {values.tiledRedrawEnabled && (
                     <Field
                       id="color-match-enabled"

@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import blend, color_match, sampling
+from . import blend, color_match, sampling, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
     ComparisonNotFoundError,
@@ -242,6 +242,16 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 "available": visual_relay_models_available(cfg, "fidelity"),
             },
         ],
+        "visual_relay_presets": {
+            "source": [
+                preset.as_json()
+                for preset in visual_relay.SOURCE_PRESETS
+            ],
+            "target": [
+                preset.as_json()
+                for preset in visual_relay.TARGET_PRESETS
+            ],
+        },
         "enhancement": {
             "presets": presets,
             "upscale_models": available_models(
@@ -1989,6 +1999,8 @@ class HttpApiServer:
             "scheduler",
             "anatomy_review",
             "visual_relay_mode",
+            "visual_relay_source_prefix",
+            "visual_relay_target_prefix",
             "run_final_cleanup",
             "final_cleanup_strength",
             "run_tonal_balance",
@@ -2040,6 +2052,14 @@ class HttpApiServer:
         params.setdefault(
             "visual_relay_mode",
             self.job_config.visual_relay_mode,
+        )
+        params.setdefault(
+            "visual_relay_source_prefix",
+            self.job_config.visual_relay_source_prefix,
+        )
+        params.setdefault(
+            "visual_relay_target_prefix",
+            self.job_config.visual_relay_target_prefix,
         )
         payload = {
             "default_recipe_id": self.recipes.default_recipe_id,
