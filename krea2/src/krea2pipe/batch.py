@@ -471,6 +471,9 @@ class SourceQueue:
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.execute("PRAGMA busy_timeout=30000")
         self._db.execute("PRAGMA foreign_keys=ON")
+        self._verified_dispatch_files: dict[
+            str, tuple[int, int, int, int, int]
+        ] = {}
         try:
             self._initialize()
         except BaseException:
@@ -676,6 +679,18 @@ class SourceQueue:
     @staticmethod
     def _snapshot(stat: os.stat_result) -> tuple[int, int, int, int]:
         return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+    @staticmethod
+    def _dispatch_snapshot(
+        stat: os.stat_result,
+    ) -> tuple[int, int, int, int, int]:
+        return (
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
 
     @staticmethod
     def _tail_hash(data: bytes) -> bytes:
@@ -1267,7 +1282,9 @@ class SourceQueue:
                 SELECT f.path, f.file_id, f.file_key, q.line_number,
                        q.byte_offset, q.byte_length, q.text_hash,
                        q.occurrence, q.prompt_id,
-                       f.profile_name, f.profile_revision
+                       f.profile_name, f.profile_revision,
+                       f.device, f.inode, f.size, f.mtime_ns,
+                       f.content_hash
                 FROM source_prompts AS q INDEXED BY source_prompts_ready
                 JOIN source_files AS f ON f.file_id = q.file_id
                 WHERE q.source_id = ? AND q.active = 1
@@ -1294,8 +1311,11 @@ class SourceQueue:
             file = Path(row["path"])
             try:
                 with file.open("rb") as fh:
+                    before = os.fstat(fh.fileno())
                     fh.seek(row["byte_offset"])
                     raw = fh.read(row["byte_length"])
+                    opened_after = os.fstat(fh.fileno())
+                after = file.stat()
             except OSError:
                 self._remove_path(file)
                 continue
@@ -1308,11 +1328,50 @@ class SourceQueue:
                 row["profile_name"],
                 row["profile_revision"],
             )
+            dispatch_snapshot = self._dispatch_snapshot(before)
+            content_matches = (
+                self._verified_dispatch_files.get(str(file))
+                == dispatch_snapshot
+            )
+            if not content_matches:
+                try:
+                    content_hash, _prompts = self._file_fingerprint(
+                        file,
+                        before,
+                    )
+                except _FileChangedDuringIndex:
+                    content_hash = None
+                except OSError:
+                    self._remove_path(file)
+                    continue
+                try:
+                    current_snapshot = self._dispatch_snapshot(file.stat())
+                except OSError:
+                    self._remove_path(file)
+                    continue
+                content_matches = (
+                    content_hash is not None
+                    and content_hash == bytes(row["content_hash"])
+                    and current_snapshot == dispatch_snapshot
+                )
             if (
-                len(raw) == row["byte_length"]
+                self._snapshot(before)
+                == (
+                    row["device"],
+                    row["inode"],
+                    row["size"],
+                    row["mtime_ns"],
+                )
+                and self._snapshot(after) == self._snapshot(before)
+                and self._dispatch_snapshot(opened_after)
+                == dispatch_snapshot
+                and self._dispatch_snapshot(after) == dispatch_snapshot
+                and len(raw) == row["byte_length"]
                 and text_hash == row["text_hash"]
                 and identifier == row["prompt_id"]
+                and content_matches
             ):
+                self._verified_dispatch_files[str(file)] = dispatch_snapshot
                 return Prompt(
                     file,
                     row["line_number"],

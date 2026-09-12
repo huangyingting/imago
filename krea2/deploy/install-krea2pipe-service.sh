@@ -48,7 +48,7 @@ PREVIOUS_RUNTIME=""
 UV_INSTALLER=""
 INSTALLER_PID="${BASHPID}"
 UV_VERSION="${UV_VERSION:-0.12.3}"
-UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba}"
+UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17}"
 
 UNIT_MODEL_ROOT="${MODEL_ROOT}"
 UNIT_STATE_DIR="${APP_HOME}/state"
@@ -333,6 +333,20 @@ resolve_runtime_home() {
     fi
 }
 
+require_approved_runtime_path() {
+    local name="$1"
+    local path="$2"
+
+    case "${path}" in
+        "${DATA_MOUNT}/"*)
+            ;;
+        *)
+            fail \
+                "${name} must be a strict descendant of approved root ${DATA_MOUNT}: ${path}"
+            ;;
+    esac
+}
+
 load_effective_paths() {
     local runtime_home="$1"
     local -a paths=()
@@ -409,6 +423,15 @@ for value in (
         UNIT_LOG_FILE=""
     else
         UNIT_LOG_FILE="${paths[5]}"
+    fi
+    require_approved_runtime_path "model-root" "${UNIT_MODEL_ROOT}"
+    require_approved_runtime_path "state-dir" "${UNIT_STATE_DIR}"
+    require_approved_runtime_path "output-dir" "${UNIT_OUTPUT_DIR}"
+    require_approved_runtime_path "job-output-dir" "${UNIT_JOB_OUTPUT_DIR}"
+    require_approved_runtime_path "probe-output-dir" "${UNIT_PROBE_OUTPUT_DIR}"
+    if [[ -n "${UNIT_LOG_FILE}" ]]; then
+        require_approved_runtime_path \
+            "log-file parent" "$(dirname -- "${UNIT_LOG_FILE}")"
     fi
 }
 
@@ -598,12 +621,41 @@ path = Path(configured).expanduser()
 if not path.is_absolute():
     path = Path(sys.argv[2]) / path
 path = path.resolve()
-if path == Path("/"):
-    raise SystemExit("state-dir must not be the filesystem root")
+approved_root = Path(sys.argv[3]).resolve()
+if path == approved_root or not path.is_relative_to(approved_root):
+    raise SystemExit(
+        f"state-dir must be a strict descendant of {approved_root}"
+    )
 print(path)' \
                 "${DEPLOY_BACKUP}/krea2pipe.toml" \
-                "${APP_HOME}"
+                "${APP_HOME}" \
+                "${DATA_MOUNT}"
     )
+}
+
+secure_shared_config() {
+    [[ ! -L "${CONFIG_PATH}" ]] || fail \
+        "Configuration must not be a symbolic link: ${CONFIG_PATH}"
+    [[ -f "${CONFIG_PATH}" ]] || fail \
+        "Configuration must be a regular file: ${CONFIG_PATH}"
+    if ! python3 -c 'import grp
+import os
+import pwd
+import stat
+import sys
+
+path, user, group = sys.argv[1:]
+fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        raise SystemExit(f"configuration must be a regular file: {path}")
+    os.fchown(fd, pwd.getpwnam(user).pw_uid, grp.getgrnam(group).gr_gid)
+    os.fchmod(fd, 0o660)
+finally:
+    os.close(fd)' \
+        "${CONFIG_PATH}" "${SERVICE_USER}" "${SERVICE_GROUP}"; then
+        fail "Could not safely set configuration ownership: ${CONFIG_PATH}"
+    fi
 }
 
 backup_queue_state() {
@@ -930,6 +982,11 @@ if [[ ! -e "${APP_HOME}" ]]; then
 elif [[ ! -d "${APP_HOME}" || -L "${APP_HOME}" ]]; then
     fail "${APP_HOME} must be a real directory."
 fi
+[[ ! -L "${CONFIG_PATH}" ]] || fail \
+    "Configuration must not be a symbolic link: ${CONFIG_PATH}"
+if [[ -e "${CONFIG_PATH}" && ! -f "${CONFIG_PATH}" ]]; then
+    fail "Configuration must be a regular file: ${CONFIG_PATH}"
+fi
 recover_interrupted_deployment
 snapshot_existing_installation
 
@@ -1043,8 +1100,7 @@ if [[ ! -e "${CONFIG_PATH}" ]]; then
         "${SOURCE_ROOT}/krea2pipe.toml" "${CONFIG_PATH}"
     printf '\nsources = ["/data/krea2/prompts/**/*.txt"]\n' >>"${CONFIG_PATH}"
 fi
-chown "${SERVICE_USER}:${SERVICE_GROUP}" "${CONFIG_PATH}"
-chmod 0660 "${CONFIG_PATH}"
+secure_shared_config
 
 # Validate the staged executable before allowing it to alter the shared profile.
 validate_release_config "${STAGED_RELEASE}"

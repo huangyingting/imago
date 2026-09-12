@@ -76,6 +76,11 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert '"${UNIT_PROBE_OUTPUT_DIR}"' in script
     assert "Probe output directory:" in script
     assert "set_config_value" not in script
+    assert "require_approved_runtime_path" in script
+    assert "secure_shared_config" in script
+    assert "os.O_NOFOLLOW" in script
+    assert 'chown "${SERVICE_USER}:${SERVICE_GROUP}" "${CONFIG_PATH}"' not in script
+    assert 'chmod 0660 "${CONFIG_PATH}"' not in script
     assert "--pipeline PROFILE" in script
     assert "--upgrade-profile" in script
     assert "--identity-reference FILE" in script
@@ -557,12 +562,12 @@ def test_rendered_unit_uses_effective_configured_sandbox_paths():
         "RETRY_INTERVAL=30\n"
         + unit_functions
         + r'''
-UNIT_MODEL_ROOT="/models configured"
-UNIT_STATE_DIR="/srv/krea state"
-UNIT_OUTPUT_DIR="/srv/krea output"
-UNIT_JOB_OUTPUT_DIR="/srv/krea jobs"
-UNIT_PROBE_OUTPUT_DIR="/srv/krea probes"
-UNIT_LOG_FILE="/var/log/krea custom/service.log"
+UNIT_MODEL_ROOT="/data/models configured"
+UNIT_STATE_DIR="/data/srv/krea state"
+UNIT_OUTPUT_DIR="/data/srv/krea output"
+UNIT_JOB_OUTPUT_DIR="/data/srv/krea jobs"
+UNIT_PROBE_OUTPUT_DIR="/data/srv/krea probes"
+UNIT_LOG_FILE="/data/log/krea custom/service.log"
 render_unit
 '''
     )
@@ -573,20 +578,87 @@ render_unit
         text=True,
     ).stdout
 
-    assert 'ReadOnlyPaths=-"/models configured"' in unit
+    assert 'ReadOnlyPaths=-"/data/models configured"' in unit
     assert 'ReadWritePaths=-"/data/krea2"' in unit
-    assert 'ReadWritePaths=-"/srv/krea state"' in unit
-    assert 'ReadWritePaths=-"/srv/krea output"' in unit
-    assert 'ReadWritePaths=-"/srv/krea jobs"' in unit
-    assert 'ReadWritePaths=-"/srv/krea probes"' in unit
-    assert 'ReadWritePaths=-"/var/log/krea custom"' in unit
-    assert 'ReadWritePaths=-"/var/log/krea custom/service.log"' in unit
+    assert 'ReadWritePaths=-"/data/srv/krea state"' in unit
+    assert 'ReadWritePaths=-"/data/srv/krea output"' in unit
+    assert 'ReadWritePaths=-"/data/srv/krea jobs"' in unit
+    assert 'ReadWritePaths=-"/data/srv/krea probes"' in unit
+    assert 'ReadWritePaths=-"/data/log/krea custom"' in unit
+    assert 'ReadWritePaths=-"/data/log/krea custom/service.log"' in unit
     assert '"\\n" in value or "\\r" in value' in script
     assert 'getattr(args, "log_file", None)' in script
     assert 'configured_path("model-root", args.model_root' in script
     assert 'configured_path("state-dir", args.state_dir)' in script
     assert 'configured_path("output-dir", args.output_dir)' in script
     assert 'configured_path("job-output-dir", args.job_output_dir)' in script
+
+
+def test_installer_runtime_paths_must_be_strict_data_descendants():
+    script = INSTALLER.read_text()
+    validator = script[
+        script.index("require_approved_runtime_path()") :
+        script.index("load_effective_paths()")
+    ]
+    harness = (
+        "set -Eeuo pipefail\n"
+        'DATA_MOUNT="/data"\n'
+        "fail() { printf '%s\\n' \"$*\" >&2; return 1; }\n"
+        + validator
+        + 'require_approved_runtime_path "state-dir" "$1"\n'
+    )
+
+    subprocess.run(
+        ["bash", "-c", harness, "path-contract", "/data/krea2/state"],
+        check=True,
+    )
+    for rejected in ("/data", "/etc", "/data-other/state"):
+        result = subprocess.run(
+            ["bash", "-c", harness, "path-contract", rejected],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode != 0
+        assert "strict descendant" in result.stderr
+
+
+def test_installer_rejects_symlinked_shared_config_before_snapshot(tmp_path):
+    script = INSTALLER.read_text()
+    main_flow = script[script.index("SCRIPT_DIR=") :]
+    reject = main_flow.index('[[ ! -L "${CONFIG_PATH}" ]]')
+    recover = main_flow.index("recover_interrupted_deployment")
+    snapshot = main_flow.index("snapshot_existing_installation")
+
+    assert reject < recover < snapshot
+    secure = script[
+        script.index("secure_shared_config()") :
+        script.index("backup_queue_state()")
+    ]
+    assert "os.O_NOFOLLOW" in secure
+    assert "os.fchown" in secure
+    assert "os.fchmod" in secure
+
+    target = tmp_path / "target.toml"
+    target.write_text("unchanged")
+    config = tmp_path / "krea2pipe.toml"
+    config.symlink_to(target)
+    harness = (
+        "set -Eeuo pipefail\n"
+        'CONFIG_PATH="$1"\n'
+        'SERVICE_USER="$(id -un)"\n'
+        'SERVICE_GROUP="$(id -gn)"\n'
+        "fail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
+        + secure
+        + "secure_shared_config\n"
+    )
+    result = subprocess.run(
+        ["bash", "-c", harness, "config-contract", str(config)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "must not be a symbolic link" in result.stderr
+    assert target.read_text() == "unchanged"
 
 
 def test_snapshot_state_dir_uses_service_home_and_app_working_directory(
@@ -607,6 +679,7 @@ def test_snapshot_state_dir_uses_service_home_and_app_working_directory(
         "set -Eeuo pipefail\n"
         'APP_HOME="$1"\n'
         'DEPLOY_BACKUP="$2"\n'
+        'DATA_MOUNT="$3"\n'
         'SERVICE_USER="$(id -un)"\n'
         + resolver
         + r'''
@@ -621,7 +694,15 @@ resolve_snapshot_state_dir
 '''
     )
     result = subprocess.run(
-        ["bash", "-c", harness, "state-dir-contract", str(app_home), str(backup)],
+        [
+            "bash",
+            "-c",
+            harness,
+            "state-dir-contract",
+            str(app_home),
+            str(backup),
+            str(tmp_path),
+        ],
         cwd=elsewhere,
         check=True,
         capture_output=True,
@@ -685,7 +766,11 @@ def test_installer_removes_the_legacy_retry_unit():
 def test_installer_verifies_the_uv_bootstrap_script():
     script = INSTALLER.read_text()
 
-    assert 'UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-' in script
+    assert (
+        'UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-'
+        "a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17"
+        '}"'
+    ) in script
     assert "sha256sum --check --status" in script
     assert script.index("sha256sum --check --status") < script.index(
         'sh "${UV_INSTALLER}"'

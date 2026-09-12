@@ -1287,7 +1287,7 @@ installer checksum:
 
 ```bash
 sudo UV_VERSION=0.12.3 \
-  UV_INSTALLER_SHA256=d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba \
+  UV_INSTALLER_SHA256=a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17 \
   deploy/install-krea2pipe-service.sh
 # Or force a trusted existing executable:
 sudo UV_BIN=/path/to/uv deploy/install-krea2pipe-service.sh
@@ -1828,15 +1828,21 @@ It preserves a configured API port and changes an explicit finite
 source watcher remains persistent.
 
 Deployment validates an inactive release before stopping the old service.
+Every installer-managed model, state, output, probe, and log path must resolve
+to a strict descendant of `/data`; `/data` itself and paths outside that mount
+are rejected before ownership or sandbox changes. The shared
+`/data/krea2/krea2pipe.toml` must be a regular file, not a symbolic link.
 During release-to-release upgrades, the drain phase lets the worker finish and
 commit its active render without claiming new source, theme, or submitted
 work. During drain and new-process startup, every mutating API request returns
 HTTP 503 so rollback cannot discard a newly accepted job, recipe update, or
-other state change. The active-release symlink changes atomically; a failed
+other state change. Source queue migration and reconciliation finish before
+the new process reports healthy, without dispatching work until the deployment
+transaction clears. The active-release symlink changes atomically; a failed
 health check selects the previous release and restores both queue checkpoints
-before restarting it. Installation sets ownership only on installed files and
-required directories; it does not recursively traverse the output library,
-thumbnail cache, legacy runtime, or release environments.
+before restarting it. Installation sets ownership only on approved installed
+files and required directories; it does not recursively traverse the output
+library, thumbnail cache, legacy runtime, or release environments.
 
 | Endpoint | Behavior |
 | --- | --- |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from io import BytesIO
 
 import pytest
@@ -132,3 +133,42 @@ def test_identity_reference_store_prunes_oldest_unprotected_history(
     assert references[3].path.is_file()
     assert newest.path.is_file()
     assert not removed_thumbnail.exists()
+
+
+def test_submission_guard_blocks_pruning_until_reference_is_protected(
+    tmp_path,
+    monkeypatch,
+):
+    protected: set[str] = set()
+    store = IdentityReferenceStore(
+        tmp_path / "state",
+        lambda: protected,
+    )
+    original = store.put(_encoded_image((40, 20)), "image/png")
+    os.utime(original.path, ns=(1, 1))
+    monkeypatch.setattr(
+        identity_references_module,
+        "MAX_STORED_REFERENCES",
+        1,
+    )
+    attempted = threading.Event()
+    uploaded = []
+
+    def upload() -> None:
+        attempted.set()
+        uploaded.append(
+            store.put(_encoded_image((80, 20)), "image/png")
+        )
+
+    with store.submission_guard():
+        thread = threading.Thread(target=upload)
+        thread.start()
+        assert attempted.wait(1)
+        thread.join(timeout=0.05)
+        assert thread.is_alive()
+        protected.add(original.reference_id)
+
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert original.path.is_file()
+    assert uploaded[0].path.is_file()

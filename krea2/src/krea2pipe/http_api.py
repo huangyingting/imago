@@ -17,7 +17,7 @@ import time
 import zipfile
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -3887,7 +3887,15 @@ class HttpApiServer:
                         )
                     # Default selection/updates and submitted-job snapshots
                     # share one lock, so a job sees one complete recipe.
-                    with api._defaults_lock:
+                    identity_guard = (
+                        identity_references.submission_guard()
+                        if (
+                            identity_references is not None
+                            and payload.get("identity") is not None
+                        )
+                        else nullcontext()
+                    )
+                    with api._defaults_lock, identity_guard:
                         default_output = (
                             recipes.default_output()
                             if job_config is not None
@@ -4016,10 +4024,16 @@ class HttpApiServer:
                         "request body has an invalid size",
                     )
                     return
-                try:
-                    payload = json.loads(
-                        self.rfile.read(length).decode("utf-8")
+                raw = self.rfile.read(length)
+                if len(raw) != length:
+                    self._error(
+                        HTTPStatus.BAD_REQUEST,
+                        "invalid_request",
+                        "request body ended before Content-Length bytes arrived",
                     )
+                    return
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
                 except (
                     UnicodeDecodeError,
                     json.JSONDecodeError,

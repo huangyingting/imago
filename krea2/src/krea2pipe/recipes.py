@@ -165,6 +165,19 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
+    inherited = base_config or WorkflowConfig()
+    inherited_values = {
+        name: getattr(inherited, name)
+        for name in (
+            "visual_relay_mode",
+            "visual_relay_source_prefix",
+            "visual_relay_target_prefix",
+        )
+        if getattr(parsed, name) is None
+    }
+    if inherited_values:
+        parsed = replace(parsed, **inherited_values)
+        normalized.update(inherited_values)
     if parsed.tonal_balance is None:
         parsed = replace(parsed, tonal_balance=False)
         normalized["tonal_balance"] = False
@@ -185,10 +198,10 @@ def normalize_settings(
         try:
             enhancement = JobEnhancement.from_json(
                 value["enhancement"],
-                base_config or WorkflowConfig(),
+                inherited,
             )
             enhancement.apply(
-                base_config or WorkflowConfig(),
+                inherited,
                 validate_resources=False,
             )
         except InvalidJobRequest as exc:
