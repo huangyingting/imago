@@ -296,6 +296,7 @@ describe("validateGenerationForm", () => {
       negativeGuidanceStrength: "0.35",
       negativeGuidanceSteps: "5",
       anatomyReview: true,
+      visualRelayMode: "fast",
       outputSubdir: "editorial/dusk",
       loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
     });
@@ -319,6 +320,7 @@ describe("validateGenerationForm", () => {
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         tonal_balance: false,
+        visual_relay_mode: "fast",
         loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
       },
       enhancement: EXPECTED_ENHANCEMENT,
@@ -430,6 +432,19 @@ describe("validateGenerationForm", () => {
 
     expect(result.errors.negativePrompt).toMatch(/negative prompt/i);
     expect(result.settings).toBeNull();
+  });
+
+  it("rejects visual relay modes outside the contract", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      visualRelayMode: "turbo" as never,
+    });
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.visualRelayMode).toMatch(
+      /off, fast, or fidelity/i,
+    );
   });
 });
 
@@ -564,6 +579,7 @@ describe("generationRemixFromMetadata", () => {
             steps: 5,
           },
           anatomy_review: { enabled: true },
+          visual_relay: { mode: "fidelity" },
         },
         stages: {
           final_cleanup: { enabled: true, strength: 0.55 },
@@ -594,6 +610,7 @@ describe("generationRemixFromMetadata", () => {
         finalCleanup: true,
         finalCleanupStrength: "0.55",
         tonalBalance: true,
+        visualRelayMode: "fidelity",
       },
     });
     expect(
@@ -629,6 +646,7 @@ describe("generationRemixFromMetadata", () => {
       finalCleanup: false,
       finalCleanupStrength: "0.4",
       tonalBalance: false,
+      visualRelayMode: "off",
     });
   });
 
@@ -697,6 +715,7 @@ describe("generationRemixFromJob", () => {
         cfg: 1, sampler: "euler", scheduler: "simple", anatomy_review: false,
         final_cleanup: false, final_cleanup_strength: 0.4,
         tonal_balance: false,
+        visual_relay_mode: "off",
         loras: [],
       },
       enhancement: EXPECTED_ENHANCEMENT,
@@ -717,8 +736,67 @@ describe("generationRemixFromJob", () => {
       model: "base.safetensors",
       sampler: "euler",
       scheduler: "simple",
+      visualRelayMode: "off",
       loras,
     });
+  });
+
+  it("prefers the requested visual relay mode and falls back to effective", () => {
+    const effective: NonNullable<Job["effective"]> = {
+      params: {
+        seed: 1,
+        width: 2048,
+        height: 2048,
+        steps: 8,
+        model: "base.safetensors",
+        negative_prompt: "",
+        negative_guidance_strength: 0,
+        negative_guidance_steps: 5,
+        cfg: 1,
+        sampler: "euler",
+        scheduler: "simple",
+        anatomy_review: false,
+        final_cleanup: false,
+        final_cleanup_strength: 0.4,
+        tonal_balance: false,
+        visual_relay_mode: "fidelity",
+        loras: [],
+      },
+      enhancement: EXPECTED_ENHANCEMENT,
+      output: {
+        subdir: "",
+        format: "jpg",
+      },
+    };
+    expect(generationRemixFromJob({
+      id: "relay-remix",
+      state: "succeeded",
+      attempts: 1,
+      created_at: "",
+      started_at: null,
+      finished_at: null,
+      request: {
+        prompt: "A quiet street",
+        params: { visual_relay_mode: "fast" },
+      },
+      effective,
+      result: { paths: [] },
+      error: null,
+      url: "/v1/jobs/relay-remix",
+    })?.values.visualRelayMode).toBe("fast");
+    expect(generationRemixFromJob({
+      id: "relay-effective",
+      state: "succeeded",
+      attempts: 1,
+      created_at: "",
+      started_at: null,
+      finished_at: null,
+      request: { prompt: "A quiet street" },
+      effective,
+      result: { paths: [] },
+      error: null,
+      url: "/v1/jobs/relay-effective",
+    })?.values.visualRelayMode).toBe("fidelity");
   });
 });
 
@@ -755,6 +833,7 @@ describe("validateGenerationSettings", () => {
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         tonal_balance: false,
+        visual_relay_mode: "off",
         loras: [],
       },
       enhancement: EXPECTED_ENHANCEMENT,

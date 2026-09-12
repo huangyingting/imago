@@ -5,9 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .visual_relay import (
+    DEFAULT_GROUNDING_SYSTEM_PROMPT,
+    DEFAULT_SOURCE_PREFIX,
+    DEFAULT_TARGET_PREFIX,
+)
+
 CONFIG_SCHEMA = 3
 DEFAULT_BASE_PROFILE = "krea2-default"
 ORIGINAL_WORKFLOW_BASE_PROFILE = "krea2-original-1.5mp"
+VISUAL_RELAY_BASE_PROFILE = "visual-relay"
 DEFAULT_ENHANCEMENT_PRESET = "seedvr2-blend"
 DEFAULT_PROFILE = "balanced"
 DEFAULT_PROFILE_REVISION = 1
@@ -95,6 +102,16 @@ _BASE_VALUES = {
             "strength": 0.5,
         },
     ],
+    "visual-relay-mode": "off",
+    "visual-relay-control": "krea2-depth-control-lora__21889413.safetensors",
+    "visual-relay-depth-model": "Depth-Anything-V2-Large-hf__7581137e",
+    "visual-relay-source-prefix": DEFAULT_SOURCE_PREFIX,
+    "visual-relay-target-prefix": DEFAULT_TARGET_PREFIX,
+    "visual-relay-source-longest-side": 1024,
+    "visual-relay-grounding-px": 1024,
+    "visual-relay-grounding-system-prompt": DEFAULT_GROUNDING_SYSTEM_PROMPT,
+    "visual-relay-depth-strength": 1.0,
+    "visual-relay-clean-reference-boost": 0.5,
 }
 
 _ENHANCEMENT_VALUES = {
@@ -155,6 +172,22 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             revision=1,
             description="Original workflow 1.5 MP base generation",
             values={**_BASE_VALUES, "megapixels": 1.5},
+        ),
+    },
+    VISUAL_RELAY_BASE_PROFILE: {
+        1: BaseProfile(
+            name=VISUAL_RELAY_BASE_PROFILE,
+            revision=1,
+            description=(
+                "Two-stage visual translation with grounded reference and "
+                "depth geometry control"
+            ),
+            values={
+                **_BASE_VALUES,
+                "visual-relay-mode": "fast",
+                "dit-model": "moodyKrea2Mix_v70BF16.safetensors",
+                "loras": [],
+            },
         ),
     },
 }
@@ -292,6 +325,34 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
+    "visual-relay": {
+        1: ServiceProfile(
+            name="visual-relay",
+            revision=1,
+            description=(
+                "Generate a flat visual source, then translate it into a "
+                "target medium with structural control and no enhancement"
+            ),
+            base_profile=VISUAL_RELAY_BASE_PROFILE,
+            base_revision=1,
+            enhancement_preset="base-only",
+            enhancement_revision=1,
+        ),
+    },
+    "visual-relay-4k": {
+        1: ServiceProfile(
+            name="visual-relay-4k",
+            revision=1,
+            description=(
+                "Generate a structurally controlled visual translation, then "
+                "apply SeedVR2 and the final detail blend"
+            ),
+            base_profile=VISUAL_RELAY_BASE_PROFILE,
+            base_revision=1,
+            enhancement_preset="seedvr2-blend",
+            enhancement_revision=1,
+        ),
+    },
     "fast": {
         1: ServiceProfile(
             name="fast",

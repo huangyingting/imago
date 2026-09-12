@@ -661,6 +661,16 @@ class RaidContractTests(unittest.TestCase):
         requested_destinations = (
             "diffusion_models/moodyKrea2Mix_v50BF16.safetensors",
             "diffusion_models/moodyKrea2Mix_v70BF16.safetensors",
+            "controlnet/krea2-depth-control-lora__21889413.safetensors",
+            "depth_anything/Depth-Anything-V2-Large-hf__7581137e/config.json",
+            (
+                "depth_anything/Depth-Anything-V2-Large-hf__7581137e/"
+                "model.safetensors"
+            ),
+            (
+                "depth_anything/Depth-Anything-V2-Large-hf__7581137e/"
+                "preprocessor_config.json"
+            ),
             "diffusion_models/krea2_turbo_bf16.safetensors",
             "vae/qwen_image_vae.safetensors",
             "text_encoders/qwen3vl_4b_bf16.safetensors",
@@ -715,8 +725,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
         self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
         self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 134)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 134)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 138)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 138)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(

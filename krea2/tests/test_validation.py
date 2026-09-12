@@ -212,6 +212,53 @@ def test_edit_settings_require_subject_image_and_supported_stages():
         )
 
 
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        ({"batch_size": 2}, "batch-size=1"),
+        ({"cfg": 2.0}, "cfg=1"),
+        ({"prompt_adherence_strength": 0.5}, "prompt adherence"),
+        ({"run_tiled_redraw": True}, "does not support tiled redraw"),
+        ({"edit_subject_image": "subject.png"}, "uploaded Identity Edit"),
+    ],
+)
+def test_visual_relay_rejects_unvalidated_combinations(updates, message):
+    cfg = WorkflowConfig(
+        visual_relay_mode="fast",
+        run_seedvr2=False,
+        run_blend=False,
+        **updates,
+    )
+
+    with pytest.raises(ValueError, match=message):
+        validation.validate_settings(cfg)
+
+
+def test_visual_relay_fidelity_is_an_atomic_identity_clean_reference_mode():
+    cfg = WorkflowConfig(
+        visual_relay_mode="fidelity",
+        visual_relay_clean_reference_boost=0,
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    with pytest.raises(ValueError, match="positive clean-reference boost"):
+        validation.validate_settings(cfg)
+
+
+def test_visual_relay_limits_direct_target_to_four_megapixels():
+    cfg = WorkflowConfig(
+        visual_relay_mode="fast",
+        width=4096,
+        height=4096,
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    with pytest.raises(ValueError, match="4,300,000 pixels"):
+        validation.validate_settings(cfg)
+
+
 def test_enhancement_stage_dependencies_are_explicit():
     with pytest.raises(ValueError, match="ColorMatch requires tiled redraw"):
         validation.validate_settings(

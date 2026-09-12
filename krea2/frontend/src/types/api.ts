@@ -32,11 +32,20 @@ export interface HealthResponse {
 export type Sampler = "er_sde" | "euler" | "euler_ancestral" | "heunpp2";
 export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple";
 export type OutputFormat = "png" | "jpg" | "webp";
+export type VisualRelayMode = "off" | "fast" | "fidelity";
 
 export interface LoraSelection {
   name: string;
   strength: number;
   triggers: string[];
+}
+
+export interface ComposerChoiceOption<T extends string = string> {
+  id: T;
+  label: string;
+  native_label?: string;
+  description: string;
+  available?: boolean;
 }
 
 export type LoraCollectionKind = "style" | "character" | "control";
@@ -161,6 +170,7 @@ export interface JobSubmitParams {
   final_cleanup?: boolean;
   final_cleanup_strength?: number;
   tonal_balance?: boolean;
+  visual_relay_mode?: VisualRelayMode;
   loras?: LoraSelection[];
 }
 
@@ -214,6 +224,7 @@ export interface EffectiveJob {
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
     tonal_balance: boolean;
+    visual_relay_mode: VisualRelayMode;
     loras: LoraSelection[];
   };
   enhancement?: EnhancementSettings;
@@ -261,6 +272,7 @@ export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
   lora_collections: LoraCollection[];
+  visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];
   identity_edit: {
     available: boolean;
     sizes: SizePresetOption[];
@@ -324,6 +336,7 @@ export interface GenerationDefaults {
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
     tonal_balance: boolean;
+    visual_relay_mode: VisualRelayMode;
     loras: LoraSelection[];
   };
   enhancement?: EnhancementSettings;
@@ -352,6 +365,7 @@ export interface RecipeSettings {
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
     tonal_balance: boolean;
+    visual_relay_mode: VisualRelayMode;
     loras: LoraSelection[];
   };
   enhancement: EnhancementSettings;

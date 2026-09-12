@@ -1931,6 +1931,7 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
         assert payload["params"]["sampler"] == "er_sde"
+        assert payload["params"]["visual_relay_mode"] == "off"
         assert payload["params"]["loras"] == [
             {
                 "name": "portrait-style.safetensors",
@@ -2756,6 +2757,15 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     }
     assert options["identity_edit"]["available"] is True
     assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
+    relay_modes = options["visual_relay_modes"]
+    assert [mode["id"] for mode in relay_modes] == [
+        "off",
+        "fast",
+        "fidelity",
+    ]
+    assert relay_modes[0]["available"] is True
+    assert relay_modes[1]["available"] is False
+    assert relay_modes[2]["available"] is False
     assert all(
         preset["width"] * preset["height"] <= 2_000_000
         for preset in options["identity_edit"]["sizes"]

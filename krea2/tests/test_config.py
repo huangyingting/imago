@@ -501,6 +501,8 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     assert "fast@1" in listed
     assert "balanced@1" in listed
     assert "maximum-detail@3" in listed
+    assert "visual-relay@1" in listed
+    assert "visual-relay-4k@1" in listed
     assert "balanced@1 (default)" in listed
 
     assert main(["--show-profile", "balanced"]) == 0
@@ -523,6 +525,22 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     )
     assert shown["identity_edit_layer"]["edit-subject-boost"] == 1.0
     assert shown["identity_edit_layer"]["edit-scene-boost"] == 1.0
+
+    assert main(["--show-profile", "visual-relay"]) == 0
+    relay = json.loads(capsys.readouterr().out)
+    assert relay["settings"]["visual-relay-mode"] == "fast"
+    assert relay["settings"]["dit-model"] == (
+        "moodyKrea2Mix_v70BF16.safetensors"
+    )
+    assert relay["settings"]["sampler"] == "er_sde"
+    assert relay["settings"]["scheduler"] == "simple"
+    assert relay["settings"]["loras"] == []
+
+    assert main(["--show-profile", "visual-relay-4k"]) == 0
+    relay_4k = json.loads(capsys.readouterr().out)
+    assert relay_4k["settings"]["visual-relay-mode"] == "fast"
+    assert relay_4k["settings"]["run-seedvr2"] is True
+    assert relay_4k["settings"]["run-blend"] is True
 
     assert main(["--show-profile", "maximum-detail"]) == 0
     maximum = json.loads(capsys.readouterr().out)

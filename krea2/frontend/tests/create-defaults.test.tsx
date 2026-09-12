@@ -34,6 +34,23 @@ const OPTIONS: ComposerOptions = {
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
   lora_collections: [],
+  visual_relay_modes: [
+    {
+      id: "off",
+      label: "Off",
+      description: "Generate the requested image directly.",
+    },
+    {
+      id: "fast",
+      label: "Fast",
+      description: "Faster, using grounded reference + Depth.",
+    },
+    {
+      id: "fidelity",
+      label: "Fidelity",
+      description: "Slower, adding Identity + 1024 clean-latent.",
+    },
+  ],
   identity_edit: {
     available: true,
     sizes: [{
@@ -65,6 +82,7 @@ const DEFAULTS: GenerationDefaults = {
     scheduler: "simple",
     anatomy_review: false,
     tonal_balance: false,
+    visual_relay_mode: "fast",
     loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
   output: {
@@ -251,6 +269,8 @@ describe("CreateView defaults", () => {
     expect(field(harness.container, "scheduler").textContent).toContain(
       "simple",
     );
+    expect(field(harness.container, "visual-relay-mode").textContent)
+      .toContain("Fast");
     harness.unmount();
   });
 

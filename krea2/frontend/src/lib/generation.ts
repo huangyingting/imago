@@ -8,6 +8,7 @@ import type {
   IdentityReference,
   LoraSelection,
   OutputFormat,
+  VisualRelayMode,
   Sampler,
   Scheduler,
 } from "../types/api";
@@ -59,6 +60,11 @@ export const OUTPUT_FORMATS: readonly OutputFormat[] = [
   "jpg",
   "webp",
 ];
+export const VISUAL_RELAY_MODES: readonly VisualRelayMode[] = [
+  "off",
+  "fast",
+  "fidelity",
+];
 
 export interface GenerationFormValues {
   prompt: string;
@@ -77,6 +83,7 @@ export interface GenerationFormValues {
   finalCleanup: boolean;
   finalCleanupStrength: string;
   tonalBalance: boolean;
+  visualRelayMode: VisualRelayMode;
   outputSubdir: string;
   outputFormat: OutputFormat;
   loras: LoraSelection[];
@@ -227,6 +234,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   finalCleanup: false,
   finalCleanupStrength: "0.4",
   tonalBalance: false,
+  visualRelayMode: "off",
   outputSubdir: "",
   outputFormat: "jpg",
   loras: [],
@@ -335,6 +343,15 @@ function compatibleInteger(
     : null;
 }
 
+function compatibleVisualRelayMode(
+  value: unknown,
+): VisualRelayMode | null {
+  return typeof value === "string" &&
+      (VISUAL_RELAY_MODES as readonly string[]).includes(value)
+    ? value as VisualRelayMode
+    : null;
+}
+
 function compatibleSeed(value: unknown): string | null {
   if (
     typeof value === "number" &&
@@ -416,6 +433,7 @@ export function generationRemixFromMetadata(
     finalCleanup: false,
     finalCleanupStrength: "0.4",
     tonalBalance: false,
+    visualRelayMode: "off",
   };
   if (
     typeof prompt?.negative === "string" &&
@@ -469,6 +487,25 @@ export function generationRemixFromMetadata(
   }
 
   const stages = isRecord(data.stages) ? data.stages : null;
+  const analysis = isRecord(data.analysis) ? data.analysis : null;
+  const profile = isRecord(data.profile) ? data.profile : null;
+  const visualRelay = isRecord(base?.visual_relay)
+    ? base.visual_relay
+    : null;
+  const visualRelayMode =
+    compatibleVisualRelayMode(visualRelay?.mode) ??
+    compatibleVisualRelayMode(profile?.visual_relay_mode) ??
+    compatibleVisualRelayMode(
+      isRecord(stages?.visual_relay) ? stages.visual_relay.mode : undefined,
+    ) ??
+    compatibleVisualRelayMode(
+      isRecord(analysis?.visual_relay)
+        ? analysis.visual_relay.mode
+        : undefined,
+    );
+  if (visualRelayMode !== null) {
+    values.visualRelayMode = visualRelayMode;
+  }
   const tonalBalance = isRecord(stages?.tonal_balance)
     ? stages.tonal_balance
     : null;
@@ -489,7 +526,6 @@ export function generationRemixFromMetadata(
   ) {
     values.finalCleanupStrength = String(finalCleanup.strength);
   }
-  const profile = isRecord(data.profile) ? data.profile : null;
   const tiled = isRecord(stages?.tiled_redraw)
     ? stages.tiled_redraw
     : null;
@@ -673,6 +709,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     finalCleanup: false,
     finalCleanupStrength: "0.4",
     tonalBalance: false,
+    visualRelayMode: "off",
   };
   const tonalBalance =
     requested?.tonal_balance ?? effective?.tonal_balance;
@@ -693,6 +730,12 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     finalCleanupStrength <= 1
   ) {
     values.finalCleanupStrength = String(finalCleanupStrength);
+  }
+  const visualRelayMode = compatibleVisualRelayMode(
+    requested?.visual_relay_mode ?? effective?.visual_relay_mode,
+  );
+  if (visualRelayMode !== null) {
+    values.visualRelayMode = visualRelayMode;
   }
   const enhancement = job.request.enhancement ?? job.effective?.enhancement;
   if (enhancement) {
@@ -1201,6 +1244,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "启用负向引导时，CFG 必须为 1。",
   "Add a negative prompt when negative guidance is enabled.":
     "启用负向引导时，请添加负向提示词。",
+  "Visual Relay mode must be off, fast, or fidelity.":
+    "Visual Relay 模式必须为 off、fast 或 fidelity。",
   "Choose PNG, JPEG, or WebP.": "请选择 PNG、JPEG 或 WebP。",
   "Choose a framing before saving reusable settings.":
     "保存可复用设置前，请选择画幅。",
@@ -1245,6 +1290,7 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   CFG: "CFG",
   "Negative guidance strength": "负向引导强度",
   "Negative guidance steps": "负向引导步数",
+  "Visual Relay mode": "Visual Relay 模式",
 };
 
 function localizeGenerationError(message: string, locale: Locale): string {
@@ -1427,6 +1473,15 @@ export function validateGenerationForm(
   params.anatomy_review = values.anatomyReview;
   params.final_cleanup = values.finalCleanup;
   params.tonal_balance = values.tonalBalance;
+  const visualRelayMode = compatibleVisualRelayMode(
+    values.visualRelayMode,
+  );
+  if (visualRelayMode === null) {
+    errors.visualRelayMode =
+      "Visual Relay mode must be off, fast, or fidelity.";
+  } else {
+    params.visual_relay_mode = visualRelayMode;
+  }
   const finalCleanupStrength = parseFiniteNumber(
     values.finalCleanupStrength.trim(),
     "finalCleanupStrength",
@@ -1598,6 +1653,9 @@ export function validateGenerationSettings(
         final_cleanup: values.finalCleanup,
         final_cleanup_strength: Number(values.finalCleanupStrength),
         tonal_balance: values.tonalBalance,
+        visual_relay_mode:
+          (params.visual_relay_mode as VisualRelayMode | undefined) ??
+          values.visualRelayMode,
         loras: params.loras ?? [],
       },
       enhancement: validation.payload.enhancement!,
