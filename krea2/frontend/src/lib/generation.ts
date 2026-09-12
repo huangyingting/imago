@@ -17,6 +17,7 @@ import type { Locale } from "../i18n";
 export const MAX_PROMPT_LENGTH = 32_768;
 export const MAX_DIMENSION = 4_096;
 export const MAX_PIXELS = 16_777_216;
+export const MAX_VISUAL_RELAY_PIXELS = 4_300_000;
 export const MAX_STEPS = 100;
 export const MAX_UINT64 = 18_446_744_073_709_551_615n;
 export const MAX_VISUAL_RELAY_PREFIX_LENGTH = 4_096;
@@ -193,7 +194,10 @@ export function expectedOutputSize(
   return { width, height };
 }
 
-export type GenerationField = keyof GenerationFormValues | "dimensions";
+export type GenerationField =
+  | keyof GenerationFormValues
+  | "dimensions"
+  | "identity";
 export interface GenerationDraft {
   values: Partial<GenerationFormValues>;
   recipeId: string;
@@ -209,6 +213,10 @@ export type GenerationErrors = Partial<Record<GenerationField, string>>;
 export interface GenerationValidation {
   errors: GenerationErrors;
   payload: JobSubmission | null;
+}
+
+export interface GenerationValidationContext {
+  identityEnabled?: boolean;
 }
 
 export interface GenerationSettingsValidation {
@@ -423,6 +431,37 @@ function compatibleLoras(value: unknown): LoraSelection[] | null {
     return null;
   }
   return validateLoras(value, {});
+}
+
+function normalizeImportedVisualRelayCompatibility(
+  values: Partial<GenerationFormValues>,
+): Partial<GenerationFormValues> {
+  if (
+    values.visualRelayMode === undefined ||
+    values.visualRelayMode === "off"
+  ) {
+    return values;
+  }
+  const normalized: Partial<GenerationFormValues> = {
+    ...values,
+    cfg: "1",
+    negativeGuidanceStrength: "0",
+    anatomyReview: false,
+  };
+  if (
+    Number(normalized.width) * Number(normalized.height) >
+    MAX_VISUAL_RELAY_PIXELS
+  ) {
+    delete normalized.width;
+    delete normalized.height;
+  }
+  if (values.tiledRedrawEnabled) {
+    normalized.enhancementPreset = "custom";
+    normalized.enhancementRevision = "";
+    normalized.tiledRedrawEnabled = false;
+    normalized.colorMatchEnabled = false;
+  }
+  return normalized;
 }
 
 /**
@@ -678,7 +717,10 @@ export function generationRemixFromMetadata(
     values.negativeGuidanceSteps = String(guidanceSteps);
   }
 
-  return { source, values };
+  return {
+    source,
+    values: normalizeImportedVisualRelayCompatibility(values),
+  };
 }
 
 /**
@@ -881,7 +923,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const identity = job.request.identity;
   return {
     source: `job ${job.id.slice(0, 8)}`,
-    values,
+    values: normalizeImportedVisualRelayCompatibility(values),
     identity: identity
       ? {
           subject: {
@@ -1260,6 +1302,17 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Use a valid LoRA prompt trigger.": "请输入有效的 LoRA 提示词触发短语。",
   "ColorMatch requires tiled redraw.": "ColorMatch 需要启用分块重绘。",
   "Blend requires SeedVR2.": "混合需要启用 SeedVR2。",
+  "Visual Relay requires CFG 1.": "Visual Relay 要求 CFG 为 1。",
+  "Visual Relay does not support negative guidance.":
+    "Visual Relay 不支持负向引导。",
+  "Visual Relay does not support anatomy review.":
+    "Visual Relay 不支持人体结构审查。",
+  "Visual Relay does not support tiled redraw.":
+    "Visual Relay 不支持分块重绘。",
+  "Visual Relay cannot be combined with uploaded Identity Edit references.":
+    "Visual Relay 不能与已上传的身份编辑参考图同时使用。",
+  "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.":
+    "Visual Relay 目标不能超过 4,300,000 像素；如需更大输出，请使用 SeedVR2。",
   "Enter a prompt to generate an image.": "请输入用于生成图像的提示词。",
   [`Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`]:
     `提示词最多可包含 ${MAX_PROMPT_LENGTH.toLocaleString()} 个字符。`,
@@ -1401,6 +1454,7 @@ export function localizeGenerationErrors(
 export function validateGenerationForm(
   values: GenerationFormValues,
   locale: Locale = "en-US",
+  context: GenerationValidationContext = {},
 ): GenerationValidation {
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
@@ -1626,6 +1680,36 @@ export function validateGenerationForm(
     if (!negativePrompt) {
       errors.negativePrompt =
         "Add a negative prompt when negative guidance is enabled.";
+    }
+  }
+
+  if (values.visualRelayMode !== "off") {
+    if (
+      params.width !== undefined &&
+      params.height !== undefined &&
+      params.width * params.height > MAX_VISUAL_RELAY_PIXELS
+    ) {
+      errors.dimensions =
+        "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.";
+    }
+    if (cfg !== null && cfg !== 1) {
+      errors.cfg = "Visual Relay requires CFG 1.";
+    }
+    if (guidanceStrength !== null && guidanceStrength > 0) {
+      errors.negativeGuidanceStrength =
+        "Visual Relay does not support negative guidance.";
+    }
+    if (values.anatomyReview) {
+      errors.anatomyReview =
+        "Visual Relay does not support anatomy review.";
+    }
+    if (values.tiledRedrawEnabled) {
+      errors.tiledRedrawEnabled =
+        "Visual Relay does not support tiled redraw.";
+    }
+    if (context.identityEnabled) {
+      errors.identity =
+        "Visual Relay cannot be combined with uploaded Identity Edit references.";
     }
   }
 

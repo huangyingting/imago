@@ -1752,7 +1752,7 @@ describe("Composer rail density", () => {
       "Anatomy review",
       "Neutral tonal range",
       "Storage format",
-      "Pipeline preset",
+      "Finish preset",
     ]));
     const sections = [
       ...harness.container.querySelectorAll(".settings-section"),
