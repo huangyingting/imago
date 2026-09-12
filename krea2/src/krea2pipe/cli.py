@@ -393,6 +393,65 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--edit-prompt-prefix", default=d.edit_prompt_prefix,
                    help="text prepended once to prompts while edit mode is enabled")
 
+    g = p.add_argument_group("visual relay")
+    g.add_argument(
+        "--visual-relay-mode",
+        default=d.visual_relay_mode,
+        choices=("off", "fast", "fidelity"),
+        help="two-stage visual translation; fidelity adds Identity clean-latent",
+    )
+    g.add_argument(
+        "--visual-relay-control",
+        dest="visual_relay_control_name",
+        default=d.visual_relay_control_name,
+        help="Krea 2 depth ControlNet-LoRA under model-root/controlnet",
+    )
+    g.add_argument(
+        "--visual-relay-depth-model",
+        dest="visual_relay_depth_model_name",
+        default=d.visual_relay_depth_model_name,
+        help="Depth Anything snapshot directory under model-root/depth_anything",
+    )
+    g.add_argument(
+        "--visual-relay-source-prefix",
+        default=d.visual_relay_source_prefix,
+        help="source-medium instructions prepended to the single user prompt",
+    )
+    g.add_argument(
+        "--visual-relay-target-prefix",
+        default=d.visual_relay_target_prefix,
+        help="target-medium instructions prepended to the same user prompt",
+    )
+    g.add_argument(
+        "--visual-relay-source-longest-side",
+        type=int,
+        default=d.visual_relay_source_longest_side,
+        help="maximum source-intermediate side length",
+    )
+    g.add_argument(
+        "--visual-relay-grounding-px",
+        type=int,
+        default=d.visual_relay_grounding_px,
+        help="Qwen grounding longest-side cap for the source intermediate",
+    )
+    g.add_argument(
+        "--visual-relay-grounding-system-prompt",
+        default=d.visual_relay_grounding_system_prompt,
+        help="Qwen system instruction for target-medium grounding",
+    )
+    g.add_argument(
+        "--visual-relay-depth-strength",
+        type=float,
+        default=d.visual_relay_depth_strength,
+        help="depth ControlNet-LoRA strength",
+    )
+    g.add_argument(
+        "--visual-relay-clean-reference-boost",
+        type=float,
+        default=d.visual_relay_clean_reference_boost,
+        help="fidelity-mode attention multiplier for the clean source latent",
+    )
+
     g = p.add_argument_group("models")
     g.add_argument("--model-root", default=d.model_root,
                    help="absolute root containing diffusion_models, text_encoders, "
@@ -802,6 +861,20 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         edit_grounding_px=args.edit_grounding_px,
         edit_system_prompt=args.edit_system_prompt,
         edit_prompt_prefix=args.edit_prompt_prefix,
+        visual_relay_mode=args.visual_relay_mode,
+        visual_relay_control_name=args.visual_relay_control_name,
+        visual_relay_depth_model_name=args.visual_relay_depth_model_name,
+        visual_relay_source_prefix=args.visual_relay_source_prefix,
+        visual_relay_target_prefix=args.visual_relay_target_prefix,
+        visual_relay_source_longest_side=args.visual_relay_source_longest_side,
+        visual_relay_grounding_px=args.visual_relay_grounding_px,
+        visual_relay_grounding_system_prompt=(
+            args.visual_relay_grounding_system_prompt
+        ),
+        visual_relay_depth_strength=args.visual_relay_depth_strength,
+        visual_relay_clean_reference_boost=(
+            args.visual_relay_clean_reference_boost
+        ),
         tiled_redraw_seed=_resolve_seed(args.tiled_redraw_seed, "tiled-redraw-seed"),
         tiled_redraw_steps=args.tiled_redraw_steps,
         tiled_redraw_sampler_name=tiled_redraw_sampler,

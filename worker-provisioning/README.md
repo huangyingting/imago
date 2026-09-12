@@ -303,7 +303,7 @@ and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`.
 Existing final files are revalidated and retained until a verified replacement
 is ready, and secrets are suppressed from Ansible output. Fifty-five assets
-require Civitai authentication; the other 79 are public downloads pinned to
+require Civitai authentication; the other 83 are public downloads pinned to
 immutable source revisions.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before

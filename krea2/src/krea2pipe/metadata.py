@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 6
-READABLE_SCHEMA_VERSIONS = frozenset({2, 3, 4, 5, SCHEMA_VERSION})
+SCHEMA_VERSION = 7
+READABLE_SCHEMA_VERSIONS = frozenset({2, 3, 4, 5, 6, SCHEMA_VERSION})
 PNG_KEY = "krea2pipe"
 
 
@@ -222,6 +222,47 @@ def build_generation_manifest(
                     )
                     if cfg.edit_subject_boost_mask is not None
                     else None
+                ),
+            },
+            "visual_relay": {
+                "enabled": cfg.visual_relay_mode != "off",
+                "mode": cfg.visual_relay_mode,
+                "source_prompt": (
+                    f"{cfg.visual_relay_source_prefix.strip()} {prompt}".strip()
+                    if cfg.visual_relay_mode != "off"
+                    else None
+                ),
+                "target_prompt": (
+                    f"{cfg.visual_relay_target_prefix.strip()} {prompt}".strip()
+                    if cfg.visual_relay_mode != "off"
+                    else None
+                ),
+                "source_longest_side": cfg.visual_relay_source_longest_side,
+                "grounding_px": cfg.visual_relay_grounding_px,
+                "grounding_system_prompt": (
+                    cfg.visual_relay_grounding_system_prompt
+                ),
+                "control_model": _model_id(
+                    cfg.visual_relay_control_name
+                ),
+                "depth_model": _model_id(
+                    cfg.visual_relay_depth_model_name
+                ),
+                "depth_strength": cfg.visual_relay_depth_strength,
+                "identity_edit": cfg.visual_relay_mode == "fidelity",
+                "identity_adapter": (
+                    {
+                        "name": _model_id(cfg.edit_lora_name),
+                        "strength": 1.0,
+                    }
+                    if cfg.visual_relay_mode == "fidelity"
+                    else None
+                ),
+                "clean_latent": cfg.visual_relay_mode == "fidelity",
+                "clean_reference_boost": (
+                    cfg.visual_relay_clean_reference_boost
+                    if cfg.visual_relay_mode == "fidelity"
+                    else 0.0
                 ),
             },
         },

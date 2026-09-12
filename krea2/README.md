@@ -366,6 +366,7 @@ in [Loraholic controls](docs/loraholic-controls.md).
 | Seed variance and prompt adherence | `enhancers.py` |
 | Weighted negative-conditioning guidance | `negative_prompt.py`, `models/text_encoder.py` |
 | Grounded identity editing | `edit.py`, `models/text_encoder.py` |
+| Depth-guided visual translation | `visual_relay.py`, `edit.py` |
 | Resolution and image output | `resolution.py`, `image_output.py` |
 | Optional standalone color transfer | `color_match.py` |
 | Optional model upscale and final blend | `blend.py` |
@@ -764,6 +765,52 @@ neutral row before the independent negative DiT pass. Unweighted concepts use
 generations also reuse its prepared DiT context. If
 `negative-guidance-strength = 0` and ordinary CFG is also `1`, the negative
 branch is skipped completely.
+
+### Visual relay
+
+Visual relay is a reusable two-stage translation engine rather than a fixed
+image style. The `visual-relay@1` and `visual-relay-4k@1` service profiles
+currently supply a tested flat caricature-to-photograph preset, while the
+engine accepts independent source- and target-medium prefixes so future
+presets such as illustration-to-3D do not require another inference
+implementation.
+
+The user's prompt remains one unchanged string. Stage one prepends the source
+medium instructions, and stage two prepends the target medium instructions to
+that same prompt. Both stages use the same selected user LoRA stack, trigger
+words, seed, step count, sampler, and scheduler. The default is
+`er_sde`/`simple` at 8 steps; Illustrator LoRA and prompt adherence are not
+added internally.
+
+```toml
+config-schema = 3
+pipeline-profile = "visual-relay"
+profile-revision = 1
+identity-edit = false
+```
+
+`visual-relay-mode` has three values:
+
+| Mode | Conditioning path |
+| --- | --- |
+| `off` | Direct Krea 2 generation |
+| `fast` | 1024-class source → Depth Anything V2 Large → grounded source + Krea 2 Depth ControlNet-LoRA |
+| `fidelity` | Fast path + Identity Edit adapter + 1024-class clean-latent source at boost `0.5` |
+
+Fidelity enables Identity and clean-latent together; the unsupported
+clean-latent-without-Identity combination is not representable. Relay jobs use
+one image per batch, full denoise, CFG 1, and at most 4.3 million target pixels.
+Use SeedVR2 after the relay for larger delivery sizes. Tiled redraw, prompt
+adherence, seed variance, negative guidance, anatomy review, and separately
+uploaded Identity references are rejected because they do not preserve the
+validated two-stage conditioning contract.
+
+The source intermediate and normalized depth map are available as
+`relay_source` and `relay_depth` stages when intermediate saving is enabled.
+Generation metadata records both rendered stage prompts, the ControlNet and
+depth estimator identifiers, and whether the atomic Fidelity path was active.
+The relay's DiT is isolated and discarded after each job so its internal Depth
+and Identity adapters cannot leak into ordinary generation.
 
 ### Identity edit
 
@@ -1901,7 +1948,7 @@ Krea2Pipe composes versioned base profiles with five enhancement presets:
 | `tiled-redraw@2` | 1.5 MP base → 2× tiled redraw → ColorMatch |
 | `tiled-redraw-seedvr2-blend@2` | 1.5 MP base → 2× tiled redraw → ColorMatch → SeedVR2 4096 → Blend 0.4 |
 
-Three small service bundles select a base profile and a default enhancement
+Five small service bundles select a base profile and a default enhancement
 preset:
 
 | Service profile | Enhancement |
@@ -1909,6 +1956,8 @@ preset:
 | `fast@1` | `base-only@1` |
 | `balanced@1` | `seedvr2-blend@1` |
 | `maximum-detail@3` | `tiled-redraw-seedvr2-blend@2` |
+| `visual-relay@1` | `base-only@1` |
+| `visual-relay-4k@1` | `seedvr2-blend@1` |
 
 Historical revisions remain addressable for exact replay; new interactive jobs
 use the 1.5 MP source-workflow path in `maximum-detail@3`.
@@ -1935,6 +1984,8 @@ with:
 krea2pipe --list-profiles
 krea2pipe --show-profile balanced
 krea2pipe --show-profile maximum-detail
+krea2pipe --show-profile visual-relay
+krea2pipe --show-profile visual-relay-4k
 krea2pipe --config krea2pipe.toml --show-effective-config
 ```
 

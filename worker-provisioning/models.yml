@@ -105,6 +105,34 @@ comfyui_model_assets:
     size_bytes: 26280491456
     sha256: 6ed09955ed3fb988dc46f22c7227292196cd4612b802809765a88cbf1486b1b7
 
+  - name: "Krea 2 Depth ControlNet LoRA"
+    source: huggingface
+    url: https://huggingface.co/Patil/Krea-2-depth-controlnet/resolve/21889413aa7282a6e78bd510247cceccad034b24/depth-control-lora.safetensors
+    destination: controlnet/krea2-depth-control-lora__21889413.safetensors
+    size_bytes: 861995928
+    sha256: fb80547ed79b47c1e3fea7bb9d36297e3917b2115fab6700ca1501350f9f483c
+
+  - name: "Depth Anything V2 Large config"
+    source: huggingface
+    url: https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf/resolve/7581137eff8d4e94f6e796d3baea0e9fa79b22d2/config.json
+    destination: depth_anything/Depth-Anything-V2-Large-hf__7581137e/config.json
+    size_bytes: 1431
+    sha256: 0ceca59ffa2350fb7c19e4565e2e5d28e2d491ec296ba91ab8c779474f9a7458
+
+  - name: "Depth Anything V2 Large weights"
+    source: huggingface
+    url: https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf/resolve/7581137eff8d4e94f6e796d3baea0e9fa79b22d2/model.safetensors
+    destination: depth_anything/Depth-Anything-V2-Large-hf__7581137e/model.safetensors
+    size_bytes: 1341322868
+    sha256: 4e01e34ed5549b529b70b92d53226bc370f03041977b390d3dde45d47f516cf9
+
+  - name: "Depth Anything V2 Large preprocessor config"
+    source: huggingface
+    url: https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf/resolve/7581137eff8d4e94f6e796d3baea0e9fa79b22d2/preprocessor_config.json
+    destination: depth_anything/Depth-Anything-V2-Large-hf__7581137e/preprocessor_config.json
+    size_bytes: 775
+    sha256: d41175c0d889477ca8fc67191e540faef14baf6275157b3fdecf78469e6bbf84
+
   - name: "1x Skin Contrast SuperUltraCompact"
     source: huggingface
     url: https://huggingface.co/risunobushi/1xSkinContrast/resolve/ff8d2620154c11eedd4e03c1c15b38bf330aaa71/1xSkinContrast-SuperUltraCompact.pth

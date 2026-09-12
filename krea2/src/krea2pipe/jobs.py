@@ -37,6 +37,7 @@ from .validation import (
     validate_enhancement_models,
     validate_identity_edit_models,
     validate_settings,
+    validate_visual_relay_models,
 )
 from .workflow import (
     MAX_PROMPT_LENGTH,
@@ -60,7 +61,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 6
+JOB_REQUEST_SCHEMA_VERSION = 7
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -75,6 +76,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "sampler",
         "scheduler",
         "anatomy_review",
+        "visual_relay_mode",
         "final_cleanup",
         "final_cleanup_strength",
         "tonal_balance",
@@ -913,6 +915,7 @@ class JobParameters:
     sampler: str | None = None
     scheduler: str | None = None
     anatomy_review: bool | None = None
+    visual_relay_mode: str | None = None
     final_cleanup: bool | None = None
     final_cleanup_strength: float | None = None
     tonal_balance: bool | None = None
@@ -1022,6 +1025,16 @@ class JobParameters:
             if not isinstance(flag, bool):
                 raise InvalidJobRequest("params.anatomy_review must be a boolean")
             normalized["anatomy_review"] = flag
+        if "visual_relay_mode" in value:
+            relay_mode = _text(
+                value["visual_relay_mode"],
+                "params.visual_relay_mode",
+            )
+            if relay_mode not in {"off", "fast", "fidelity"}:
+                raise InvalidJobRequest(
+                    "params.visual_relay_mode must be off, fast, or fidelity"
+                )
+            normalized["visual_relay_mode"] = relay_mode
         if "final_cleanup" in value:
             normalized["final_cleanup"] = _boolean(
                 value["final_cleanup"],
@@ -1103,6 +1116,7 @@ class JobParameters:
             "cfg",
             "scheduler",
             "anatomy_review",
+            "visual_relay_mode",
         ):
             value = getattr(self, name)
             if value is not None:
@@ -1142,6 +1156,11 @@ class JobParameters:
                 )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
+        if validate_model and cfg.visual_relay_mode != "off":
+            try:
+                validate_visual_relay_models(cfg)
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
         return cfg
 
     @staticmethod
@@ -1163,6 +1182,7 @@ class JobParameters:
             "sampler": cfg.sampler_name,
             "scheduler": cfg.scheduler,
             "anatomy_review": cfg.anatomy_review,
+            "visual_relay_mode": cfg.visual_relay_mode,
             "final_cleanup": cfg.run_final_cleanup,
             "final_cleanup_strength": cfg.final_cleanup_strength,
             "tonal_balance": cfg.run_tonal_balance,
@@ -2195,6 +2215,7 @@ class SubmittedJobQueue:
             3,
             4,
             5,
+            6,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
