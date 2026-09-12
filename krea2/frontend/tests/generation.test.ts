@@ -321,6 +321,10 @@ describe("validateGenerationForm", () => {
         final_cleanup_strength: 0.4,
         tonal_balance: false,
         visual_relay_mode: "fast",
+        visual_relay_source_prefix:
+          INITIAL_GENERATION_FORM.visualRelaySourcePrefix,
+        visual_relay_target_prefix:
+          INITIAL_GENERATION_FORM.visualRelayTargetPrefix,
         loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
       },
       enhancement: EXPECTED_ENHANCEMENT,
@@ -329,6 +333,40 @@ describe("validateGenerationForm", () => {
         format: "jpg",
       },
     });
+  });
+
+  it("submits exact custom visual relay instructions", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Three people crossing a busy street",
+      visualRelayMode: "fidelity",
+      visualRelaySourcePreset: "custom",
+      visualRelaySourcePrefix: "A loose charcoal gesture drawing.",
+      visualRelayTargetPreset: "custom",
+      visualRelayTargetPrefix: "A handcrafted stop-motion scene.",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      visual_relay_mode: "fidelity",
+      visual_relay_source_prefix: "A loose charcoal gesture drawing.",
+      visual_relay_target_prefix: "A handcrafted stop-motion scene.",
+    });
+  });
+
+  it("rejects oversized visual relay instructions", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A relay scene",
+      visualRelayMode: "fast",
+      visualRelayTargetPreset: "custom",
+      visualRelayTargetPrefix: "x".repeat(4097),
+    });
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.visualRelayTargetPrefix).toMatch(
+      /at most 4,096 characters/,
+    );
   });
 
   it("rejects unpaired, unaligned, oversized dimensions and invalid steps", () => {
@@ -579,7 +617,11 @@ describe("generationRemixFromMetadata", () => {
             steps: 5,
           },
           anatomy_review: { enabled: true },
-          visual_relay: { mode: "fidelity" },
+          visual_relay: {
+            mode: "fidelity",
+            source_prefix: "A custom line-art source.",
+            target_prefix: "A custom miniature set.",
+          },
         },
         stages: {
           final_cleanup: { enabled: true, strength: 0.55 },
@@ -611,6 +653,10 @@ describe("generationRemixFromMetadata", () => {
         finalCleanupStrength: "0.55",
         tonalBalance: true,
         visualRelayMode: "fidelity",
+        visualRelaySourcePreset: "custom",
+        visualRelaySourcePrefix: "A custom line-art source.",
+        visualRelayTargetPreset: "custom",
+        visualRelayTargetPrefix: "A custom miniature set.",
       },
     });
     expect(
@@ -777,13 +823,23 @@ describe("generationRemixFromJob", () => {
       finished_at: null,
       request: {
         prompt: "A quiet street",
-        params: { visual_relay_mode: "fast" },
+        params: {
+          visual_relay_mode: "fast",
+          visual_relay_source_prefix: "A requested source.",
+          visual_relay_target_prefix: "A requested target.",
+        },
       },
       effective,
       result: { paths: [] },
       error: null,
       url: "/v1/jobs/relay-remix",
-    })?.values.visualRelayMode).toBe("fast");
+    })?.values).toMatchObject({
+      visualRelayMode: "fast",
+      visualRelaySourcePreset: "custom",
+      visualRelaySourcePrefix: "A requested source.",
+      visualRelayTargetPreset: "custom",
+      visualRelayTargetPrefix: "A requested target.",
+    });
     expect(generationRemixFromJob({
       id: "relay-effective",
       state: "succeeded",

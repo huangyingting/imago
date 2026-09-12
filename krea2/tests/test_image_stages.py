@@ -349,7 +349,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 7
+        assert restored["schema_version"] == 8
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "balanced",

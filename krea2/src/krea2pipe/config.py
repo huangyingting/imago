@@ -74,6 +74,8 @@ _RECIPE_PARAMETER_KEYS = {
     "scheduler": "scheduler",
     "anatomy_review": "anatomy-review",
     "visual_relay_mode": "visual-relay-mode",
+    "visual_relay_source_prefix": "visual-relay-source-prefix",
+    "visual_relay_target_prefix": "visual-relay-target-prefix",
     "final_cleanup": "final-cleanup",
     "final_cleanup_strength": "final-cleanup-strength",
     "tonal_balance": "tonal-balance",

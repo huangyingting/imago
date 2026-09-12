@@ -118,6 +118,16 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         "visual-relay-target-prefix",
         allow_empty=True,
     )
+    if len(cfg.visual_relay_source_prefix) > visual_relay.MAX_PREFIX_LENGTH:
+        raise ValueError(
+            "visual-relay-source-prefix must be at most "
+            f"{visual_relay.MAX_PREFIX_LENGTH} characters"
+        )
+    if len(cfg.visual_relay_target_prefix) > visual_relay.MAX_PREFIX_LENGTH:
+        raise ValueError(
+            "visual-relay-target-prefix must be at most "
+            f"{visual_relay.MAX_PREFIX_LENGTH} characters"
+        )
     _string(
         cfg.visual_relay_grounding_system_prompt,
         "visual-relay-grounding-system-prompt",

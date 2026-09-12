@@ -34,6 +34,13 @@ export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple";
 export type OutputFormat = "png" | "jpg" | "webp";
 export type VisualRelayMode = "off" | "fast" | "fidelity";
 
+export interface VisualRelayPresetOption {
+  id: string;
+  label: string;
+  description: string;
+  prefix: string;
+}
+
 export interface LoraSelection {
   name: string;
   strength: number;
@@ -171,6 +178,8 @@ export interface JobSubmitParams {
   final_cleanup_strength?: number;
   tonal_balance?: boolean;
   visual_relay_mode?: VisualRelayMode;
+  visual_relay_source_prefix?: string;
+  visual_relay_target_prefix?: string;
   loras?: LoraSelection[];
 }
 
@@ -225,6 +234,8 @@ export interface EffectiveJob {
     final_cleanup_strength?: number;
     tonal_balance: boolean;
     visual_relay_mode: VisualRelayMode;
+    visual_relay_source_prefix?: string;
+    visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
   enhancement?: EnhancementSettings;
@@ -273,6 +284,10 @@ export interface ComposerOptions {
   models: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];
+  visual_relay_presets?: {
+    source: VisualRelayPresetOption[];
+    target: VisualRelayPresetOption[];
+  };
   identity_edit: {
     available: boolean;
     sizes: SizePresetOption[];
@@ -337,6 +352,8 @@ export interface GenerationDefaults {
     final_cleanup_strength?: number;
     tonal_balance: boolean;
     visual_relay_mode: VisualRelayMode;
+    visual_relay_source_prefix?: string;
+    visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
   enhancement?: EnhancementSettings;
@@ -366,6 +383,8 @@ export interface RecipeSettings {
     final_cleanup_strength?: number;
     tonal_balance: boolean;
     visual_relay_mode: VisualRelayMode;
+    visual_relay_source_prefix?: string;
+    visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
   enhancement: EnhancementSettings;

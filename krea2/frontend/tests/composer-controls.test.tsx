@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../src/components/AppShell";
 import type { Locale } from "../src/i18n";
 import { api } from "../src/lib/api";
-import { MAX_LORA_STRENGTH } from "../src/lib/generation";
+import {
+  DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
+  DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
+  MAX_LORA_STRENGTH,
+} from "../src/lib/generation";
 import type {
   ComposerOptions,
   EnhancementSettings,
@@ -97,6 +101,30 @@ const OPTIONS: ComposerOptions = {
       description: "Slower, adding Identity + 1024 clean-latent.",
     },
   ],
+  visual_relay_presets: {
+    source: [
+      {
+        id: "editorial-caricature",
+        label: "Editorial caricature",
+        description: "Bold flat source.",
+        prefix: DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
+      },
+    ],
+    target: [
+      {
+        id: "cinematic-photo",
+        label: "Cinematic photograph",
+        description: "Realistic photo.",
+        prefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
+      },
+      {
+        id: "cinematic-3d",
+        label: "Cinematic 3D",
+        description: "Dimensional character render.",
+        prefix: "A polished cinematic 3D character render.",
+      },
+    ],
+  },
   identity_edit: {
     available: true,
     sizes: [{
@@ -1539,11 +1567,56 @@ describe("Configuration sections", () => {
       "FidelitySlower, adding Identity + 1024 clean-latent.",
     ]);
     await chooseOption(harness, "Fidelity");
+    await openMenu(harness, "visual-relay-target-preset");
+    expect(menuOptions()).toEqual([
+      "Cinematic photographRealistic photo.",
+      "Cinematic 3DDimensional character render.",
+      "CustomWrite custom target-medium instructions",
+    ]);
+    await chooseOption(harness, "Cinematic 3D");
 
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params?.visual_relay_mode).toBe(
       "fidelity",
     );
+    expect(
+      submit.mock.calls[0]?.[0]?.params?.visual_relay_source_prefix,
+    ).toBe(DEFAULT_VISUAL_RELAY_SOURCE_PREFIX);
+    expect(
+      submit.mock.calls[0]?.[0]?.params?.visual_relay_target_prefix,
+    ).toBe("A polished cinematic 3D character render.");
+    harness.unmount();
+  });
+
+  it("turns an edited relay preset into exact custom instructions", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+
+    await openMenu(harness, "visual-relay-mode");
+    await chooseOption(harness, "Fast");
+    await openMenu(harness, "visual-relay-target-preset");
+    await chooseOption(harness, "Cinematic 3D");
+
+    const target = harness.container.querySelector<HTMLTextAreaElement>(
+      "#visual-relay-target-prefix",
+    );
+    expect(target?.value).toBe("A polished cinematic 3D character render.");
+    await harness.act(() => {
+      if (target) {
+        setNativeValue(target, "A handcrafted stop-motion scene.");
+      }
+    });
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(
+        "#visual-relay-target-preset",
+      )?.textContent,
+    ).toContain("Custom");
+
+    await promptAndSubmit(harness);
+    expect(
+      submit.mock.calls[0]?.[0]?.params?.visual_relay_target_prefix,
+    ).toBe("A handcrafted stop-motion scene.");
     harness.unmount();
   });
 

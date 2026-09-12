@@ -561,8 +561,14 @@ def test_job_rejects_non_boolean_tonal_balance_setting():
         JobParameters.from_json({"tonal_balance": 1})
 
 
-def test_job_parameters_apply_visual_relay_mode():
-    parameters = JobParameters.from_json({"visual_relay_mode": "fidelity"})
+def test_job_parameters_apply_visual_relay_settings():
+    parameters = JobParameters.from_json(
+        {
+            "visual_relay_mode": "fidelity",
+            "visual_relay_source_prefix": "Custom source.",
+            "visual_relay_target_prefix": "Custom target.",
+        }
+    )
 
     rendered = parameters.apply_recipe(
         WorkflowConfig(visual_relay_mode="off"),
@@ -570,10 +576,20 @@ def test_job_parameters_apply_visual_relay_mode():
     )
 
     assert rendered.visual_relay_mode == "fidelity"
-    assert parameters.as_json() == {"visual_relay_mode": "fidelity"}
+    assert rendered.visual_relay_source_prefix == "Custom source."
+    assert rendered.visual_relay_target_prefix == "Custom target."
+    assert parameters.as_json() == {
+        "visual_relay_mode": "fidelity",
+        "visual_relay_source_prefix": "Custom source.",
+        "visual_relay_target_prefix": "Custom target.",
+    }
     assert (
         JobParameters.effective_json(rendered)["visual_relay_mode"]
         == "fidelity"
+    )
+    assert (
+        JobParameters.effective_json(rendered)["visual_relay_target_prefix"]
+        == "Custom target."
     )
 
 
@@ -583,6 +599,16 @@ def test_job_rejects_unknown_visual_relay_mode():
         match="visual_relay_mode must be off, fast, or fidelity",
     ):
         JobParameters.from_json({"visual_relay_mode": "satirical"})
+
+
+def test_job_rejects_oversized_visual_relay_prefix():
+    with pytest.raises(
+        InvalidJobRequest,
+        match="visual_relay_target_prefix must be at most 4096 characters",
+    ):
+        JobParameters.from_json(
+            {"visual_relay_target_prefix": "x" * 4097}
+        )
 
 
 def test_job_can_enable_final_cleanup_and_override_strength():
@@ -1717,7 +1743,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 7
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 8
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None
