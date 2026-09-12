@@ -236,6 +236,9 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("param applyStandardSecurityType bool = true", BICEP)
         self.assertIn("securityProfile: applyStandardSecurityType ?", BICEP)
         self.assertIn("function Test-AzureVmExists", DEPLOY)
+        self.assertIn("'--query', '[].name'", DEPLOY)
+        self.assertIn("[string]$_ -ieq $Name", DEPLOY)
+        self.assertNotIn("[?name=='$Name']", DEPLOY)
         self.assertIn(
             "applyStandardSecurityType = @{ value = $applyStandardSecurityType }",
             DEPLOY,

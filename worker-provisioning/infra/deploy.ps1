@@ -131,15 +131,21 @@ function Test-AzureVmExists {
     $arguments = @($script:AzureCli.Prefix) + @(
         'vm', 'list',
         '--resource-group', $ResourceGroupName,
-        '--query', "[?name=='$Name'].id | [0]",
-        '--output', 'tsv',
+        '--query', '[].name',
+        '--output', 'json',
         '--only-show-errors'
     )
     $result = (& $script:AzureCli.Executable @arguments | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) {
         throw "Azure CLI failed while checking VM existence: $ResourceGroupName/$Name"
     }
-    return -not [string]::IsNullOrWhiteSpace($result)
+    $names = if ($result) {
+        @($result | ConvertFrom-Json)
+    }
+    else {
+        @()
+    }
+    return @($names | Where-Object { [string]$_ -ieq $Name }).Count -gt 0
 }
 
 function Get-AzureVmDataDisks {
