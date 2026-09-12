@@ -3,9 +3,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import multiprocessing
+import os
 import struct
 import sys
 import tempfile
+import types
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -18,6 +20,16 @@ assert SPEC is not None and SPEC.loader is not None
 pipeline = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = pipeline
 SPEC.loader.exec_module(pipeline)
+sys.modules["pipeline"] = pipeline
+
+FETCH_MODULE_PATH = Path(__file__).parents[1] / "fetch_models.py"
+FETCH_SPEC = importlib.util.spec_from_file_location(
+    "character_training_fetch_models",
+    FETCH_MODULE_PATH,
+)
+assert FETCH_SPEC is not None and FETCH_SPEC.loader is not None
+fetch_models = importlib.util.module_from_spec(FETCH_SPEC)
+FETCH_SPEC.loader.exec_module(fetch_models)
 
 
 def write_safetensors(path: Path, tensors: dict[str, tuple[str, list[int], bytes]], metadata=None):
@@ -142,7 +154,22 @@ class PipelineTests(unittest.TestCase):
                 ],
             },
         )
-        with mock.patch.object(pipeline, "run_command") as run:
+        self.config.tool_python.parent.mkdir(parents=True)
+        self.config.tool_python.write_bytes(b"python")
+        face_identity = pipeline.face_model_identity()
+        with (
+            mock.patch.object(pipeline, "run_command") as run,
+            mock.patch.object(
+                pipeline,
+                "git_output",
+                return_value=self.config.tool_revision,
+            ),
+            mock.patch.object(
+                pipeline,
+                "ensure_face_model_identity",
+                return_value=face_identity,
+            ) as validate_face_model,
+        ):
             report = pipeline.prepare_dataset(
                 self.config,
                 source=None,
@@ -150,10 +177,95 @@ class PipelineTests(unittest.TestCase):
                 dry_run=False,
             )
         run.assert_not_called()
+        validate_face_model.assert_called_once_with(
+            self.config,
+            dry_run=False,
+        )
         self.assertEqual(report["status"], "complete")
         raw.write_bytes(b"changed source")
         with self.assertRaisesRegex(pipeline.PipelineError, "current raw sources"):
             pipeline.write_dataset_config(self.config)
+
+    def test_preparation_fingerprint_binds_implementation_and_face_model(self):
+        raw = self.config.source_images / "one.jpg"
+        raw.write_bytes(b"source")
+        with (
+            mock.patch.object(
+                pipeline,
+                "preparation_implementation_identity",
+                return_value={"preparer_sha256": "a", "fizgig_revision": "one"},
+            ),
+            mock.patch.object(
+                pipeline,
+                "face_model_identity",
+                return_value={"name": "buffalo_l", "files": [{"sha256": "one"}]},
+            ),
+        ):
+            baseline, _ = pipeline.preparation_fingerprint(
+                self.config,
+                self.config.source_images,
+            )
+        with (
+            mock.patch.object(
+                pipeline,
+                "preparation_implementation_identity",
+                return_value={"preparer_sha256": "b", "fizgig_revision": "one"},
+            ),
+            mock.patch.object(
+                pipeline,
+                "face_model_identity",
+                return_value={"name": "buffalo_l", "files": [{"sha256": "one"}]},
+            ),
+        ):
+            implementation_changed, _ = pipeline.preparation_fingerprint(
+                self.config,
+                self.config.source_images,
+            )
+        with (
+            mock.patch.object(
+                pipeline,
+                "preparation_implementation_identity",
+                return_value={"preparer_sha256": "a", "fizgig_revision": "one"},
+            ),
+            mock.patch.object(
+                pipeline,
+                "face_model_identity",
+                return_value={"name": "buffalo_l", "files": [{"sha256": "two"}]},
+            ),
+        ):
+            face_model_changed, _ = pipeline.preparation_fingerprint(
+                self.config,
+                self.config.source_images,
+            )
+        self.assertNotEqual(baseline, implementation_changed)
+        self.assertNotEqual(baseline, face_model_changed)
+
+    def test_existing_face_model_is_loaded_before_its_identity_is_accepted(self):
+        identity = {
+            "name": "buffalo_l",
+            "files": [{"path": "det_10g.onnx", "sha256": "one"}],
+        }
+        with (
+            mock.patch.object(
+                pipeline,
+                "face_model_identity",
+                side_effect=[identity, identity],
+            ),
+            mock.patch.object(
+                pipeline.subprocess,
+                "check_output",
+                return_value=(
+                    pipeline.FACE_MODEL_IDENTITY_PREFIX
+                    + json.dumps(identity)
+                ),
+            ) as helper,
+        ):
+            actual = pipeline.ensure_face_model_identity(
+                self.config,
+                dry_run=False,
+            )
+        self.assertEqual(actual, identity)
+        helper.assert_called_once()
 
     def test_cpu_only_preparation_does_not_run_gpu_preflight(self):
         summary = {"selected": 12}
@@ -390,6 +502,33 @@ class PipelineTests(unittest.TestCase):
         )
         self.assertTrue(paused)
 
+    def test_run_command_reaps_process_when_callback_fails(self):
+        child_pid = None
+
+        def fail(line):
+            nonlocal child_pid
+            child_pid = int(line)
+            raise RuntimeError("contract write failed")
+
+        with self.assertRaisesRegex(RuntimeError, "contract write failed"):
+            pipeline.run_command(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import os,time; "
+                        "print(os.getpid(), flush=True); "
+                        "time.sleep(60)"
+                    ),
+                ],
+                cwd=self.workspace,
+                log_path=self.workspace / "logs" / "callback-failure.log",
+                line_callback=fail,
+            )
+        self.assertIsNotNone(child_pid)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child_pid, 0)
+
     @mock.patch.object(pipeline, "production_service_state", return_value="active")
     @mock.patch.object(
         pipeline,
@@ -427,6 +566,60 @@ class PipelineTests(unittest.TestCase):
                 specs["raw_dit"]["sha256"],
             )
 
+    def test_model_verification_rehashes_same_size_restored_mtime_payload(self):
+        path = self.config.models["raw_dit"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_safetensors(path, {"payload": ("F32", [1], struct.pack("<f", 1.0))})
+        stat = path.stat()
+        spec = {
+            "raw_dit": {
+                "filename": path.name,
+                "remote_path": "model.safetensors",
+                "revision": "a" * 40,
+                "size": stat.st_size,
+                "sha256": pipeline.sha256(path),
+            }
+        }
+        with mock.patch.dict(pipeline.MODEL_SPECS, spec, clear=True):
+            self.assertEqual(pipeline.verify_models(self.config, ("raw_dit",)), [])
+            payload = bytearray(path.read_bytes())
+            payload[-1] ^= 1
+            path.write_bytes(payload)
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            errors = pipeline.verify_models(self.config, ("raw_dit",))
+        self.assertTrue(any("SHA-256 mismatch" in error for error in errors))
+
+    def test_model_fetch_rechecks_existing_file_with_restored_mtime(self):
+        models = self.root / "fetch-models"
+        models.mkdir()
+        destination = models / "model.safetensors"
+        destination.write_bytes(b"good")
+        stat = destination.stat()
+        spec = {
+            "raw_dit": {
+                "filename": destination.name,
+                "remote_path": destination.name,
+                "revision": "a" * 40,
+                "size": 4,
+                "sha256": pipeline.sha256(destination),
+            }
+        }
+        destination.write_bytes(b"evil")
+        os.utime(destination, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        downloader = mock.Mock(side_effect=RuntimeError("redownload required"))
+        fake_hub = types.SimpleNamespace(hf_hub_download=downloader)
+        with (
+            mock.patch.dict(fetch_models.MODEL_SPECS, spec, clear=True),
+            mock.patch.dict(sys.modules, {"huggingface_hub": fake_hub}),
+            self.assertRaisesRegex(RuntimeError, "redownload required"),
+        ):
+            fetch_models.fetch(
+                models,
+                self.root / "model-verification.json",
+                dry_run=False,
+            )
+        downloader.assert_called_once()
+
     def test_caption_model_check_requires_only_text_encoder(self):
         path = self.config.models["text_encoder"]
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -457,7 +650,86 @@ class PipelineTests(unittest.TestCase):
             if complete:
                 for filename in ("optimizer.pt", "rng.pt", "ema.pt"):
                     (path / filename).write_bytes(b"state")
+                pipeline.atomic_json(
+                    path / pipeline.RESUME_CONTRACT_FILENAME,
+                    pipeline.seal_contract({"schema": 1, "project": "alice"}),
+                )
         self.assertEqual(pipeline.latest_state(self.config), older)
+
+    def test_latest_state_rejects_a_different_training_contract(self):
+        state = self.config.output / "alice-000003-state"
+        state.mkdir()
+        (state / "training_state.json").write_text(
+            json.dumps({"epoch": 3, "global_step": 20}),
+            encoding="utf-8",
+        )
+        write_safetensors(state / "lora.safetensors", {})
+        for filename in ("optimizer.pt", "rng.pt", "ema.pt"):
+            (state / filename).write_bytes(b"state")
+        pipeline.atomic_json(
+            state / pipeline.RESUME_CONTRACT_FILENAME,
+            pipeline.seal_contract({"schema": 1, "dataset": "old"}),
+        )
+        expected = pipeline.seal_contract({"schema": 1, "dataset": "new"})
+        with self.assertRaisesRegex(
+            pipeline.PipelineError,
+            "different training, dataset, model, or tool contract",
+        ):
+            pipeline.latest_state(self.config, expected_contract=expected)
+
+    def test_saved_state_log_binds_the_current_training_contract(self):
+        self.add_images()
+        pipeline.write_dataset_config(self.config)
+        state = self.config.output / "alice-000003-state"
+        state.mkdir()
+        (state / "training_state.json").write_text(
+            json.dumps({"epoch": 3, "global_step": 20}),
+            encoding="utf-8",
+        )
+        bound = pipeline.bind_reported_state_contract(
+            self.config,
+            f"[state] saved -> {state}",
+        )
+        stored = json.loads(
+            (state / pipeline.RESUME_CONTRACT_FILENAME).read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            stored,
+            pipeline.training_contract(
+                self.config,
+                pipeline.cache_inputs(self.config),
+            ),
+        )
+        self.assertEqual(bound, state.resolve())
+
+    def test_training_contract_changes_with_caption_and_config(self):
+        self.add_images()
+        pipeline.write_dataset_config(self.config)
+        first = pipeline.training_contract(
+            self.config,
+            pipeline.cache_inputs(self.config),
+        )
+        (self.config.images / "000.txt").write_text(
+            f"{self.config.trigger}, changed description",
+            encoding="utf-8",
+        )
+        second = pipeline.training_contract(
+            self.config,
+            pipeline.cache_inputs(self.config),
+        )
+        self.assertNotEqual(first["contract_sha256"], second["contract_sha256"])
+        self.config_path.write_text(
+            self.config_path.read_text(encoding="utf-8").replace(
+                "learning_rate = 0.00005",
+                "learning_rate = 0.00001",
+            ),
+            encoding="utf-8",
+        )
+        third = pipeline.training_contract(
+            self.config,
+            pipeline.cache_inputs(self.config),
+        )
+        self.assertNotEqual(second["contract_sha256"], third["contract_sha256"])
 
     def test_changed_caption_invalidates_only_text_cache(self):
         self.add_images()

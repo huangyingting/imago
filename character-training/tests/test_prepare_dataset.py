@@ -59,6 +59,81 @@ class PrepareDatasetTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_face_model_identity_hashes_model_contents(self):
+        insightface_root = self.root / "insightface"
+        model = insightface_root / "models" / "buffalo_l" / "recognition.onnx"
+        model.parent.mkdir(parents=True)
+        model.write_bytes(b"first")
+        with mock.patch.dict(
+            prepare_dataset.os.environ,
+            {"KREA2_INSIGHTFACE_ROOT": str(insightface_root)},
+        ):
+            first = prepare_dataset.face_model_identity()
+            model.write_bytes(b"other")
+            second = prepare_dataset.face_model_identity()
+        self.assertEqual(first["files"][0]["path"], "recognition.onnx")
+        self.assertNotEqual(
+            first["files"][0]["sha256"],
+            second["files"][0]["sha256"],
+        )
+
+    def test_incomplete_face_model_is_quarantined_for_redownload(self):
+        insightface_root = self.root / "insightface"
+        model_directory = insightface_root / "models" / "buffalo_l"
+        model_directory.mkdir(parents=True)
+        (model_directory / "w600k_r50.onnx").write_bytes(b"partial")
+        with mock.patch.dict(
+            prepare_dataset.os.environ,
+            {"KREA2_INSIGHTFACE_ROOT": str(insightface_root)},
+        ):
+            quarantined = prepare_dataset.quarantine_incomplete_face_model()
+        self.assertIsNotNone(quarantined)
+        self.assertFalse(model_directory.exists())
+        self.assertTrue((quarantined / "w600k_r50.onnx").is_file())
+
+    def test_corrupt_complete_face_model_is_quarantined_and_retried(self):
+        insightface_root = self.root / "insightface"
+        model_directory = insightface_root / "models" / "buffalo_l"
+        model_directory.mkdir(parents=True)
+        for filename in prepare_dataset.FACE_MODEL_REQUIRED_FILES:
+            (model_directory / filename).write_bytes(b"model")
+
+        attempts = 0
+
+        def load_model():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise prepare_dataset.FaceModelLoadError("corrupt model")
+            model_directory.mkdir(parents=True)
+            for filename in prepare_dataset.FACE_MODEL_REQUIRED_FILES:
+                (model_directory / filename).write_bytes(b"replacement")
+            return mock.sentinel.face_app
+
+        with mock.patch.dict(
+            prepare_dataset.os.environ,
+            {"KREA2_INSIGHTFACE_ROOT": str(insightface_root)},
+        ), mock.patch.object(
+            prepare_dataset,
+            "load_face_app",
+            side_effect=load_model,
+        ) as load:
+            app = prepare_dataset.load_validated_face_app()
+        self.assertIs(app, mock.sentinel.face_app)
+        self.assertEqual(load.call_count, 2)
+        self.assertEqual(
+            {
+                path.name
+                for path in model_directory.iterdir()
+                if path.is_file()
+            },
+            prepare_dataset.FACE_MODEL_REQUIRED_FILES,
+        )
+        self.assertEqual(
+            list(model_directory.parent.glob(".buffalo_l.incomplete-*")),
+            [],
+        )
+
     def test_quota_selection_balances_framings_then_fills_shortfalls(self):
         values = [
             candidate(self.root, "p1", framing="portrait", quality=0.9),
@@ -193,7 +268,7 @@ class PrepareDatasetTests(unittest.TestCase):
         prepare_dataset.atomic_json(
             source_manifest,
             {
-                "schema": 1,
+                "schema": prepare_dataset.PREPARATION_CONTRACT_VERSION,
                 "fingerprint": "fingerprint",
                 "source": str(source),
                 "files": [
@@ -286,7 +361,7 @@ class PrepareDatasetTests(unittest.TestCase):
         prepare_dataset.atomic_json(
             source_manifest,
             {
-                "schema": 1,
+                "schema": prepare_dataset.PREPARATION_CONTRACT_VERSION,
                 "fingerprint": args.request_fingerprint,
                 "source": str(source),
                 "files": [
