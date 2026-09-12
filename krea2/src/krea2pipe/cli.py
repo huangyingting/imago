@@ -17,6 +17,7 @@ import time
 from collections.abc import Collection
 from contextlib import ExitStack, nullcontext
 from dataclasses import replace
+from functools import cache
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -1048,6 +1049,53 @@ def _generation_config_snapshot(cfg: WorkflowConfig) -> WorkflowConfig:
         return snapshot
 
 
+@cache
+def _profile_config_destinations() -> dict[str, str]:
+    return config_options(build_config_parser())
+
+
+def _apply_source_profile(
+    cfg: WorkflowConfig,
+    prompt: batch.Prompt,
+) -> WorkflowConfig:
+    """Replace recipe generation values with a file-selected service profile."""
+    if prompt.profile_name is None:
+        return cfg
+    profile = get_profile(prompt.profile_name, prompt.profile_revision)
+    destinations = _profile_config_destinations()
+    seedvr_destinations = {
+        "seedvr2_model": "dit_model",
+        "seedvr2_fp8_backend": "fp8_backend",
+        "seedvr2_resolution": "resolution",
+        "seedvr2_max_resolution": "max_resolution",
+        "seedvr2_color_correction": "color_correction",
+    }
+    updates: dict[str, object] = {}
+    seedvr_updates: dict[str, object] = {}
+    for key, value in profile.values.items():
+        destination = destinations[key]
+        if destination == "loras":
+            parsed = _parse_lora_config(value)
+            if parsed is None:
+                raise RuntimeError(f"profile {profile.name!r} has no LoRA definition")
+            updates["loras"], updates["lora_trigger_buckets"] = parsed
+        elif destination in seedvr_destinations:
+            seedvr_updates[seedvr_destinations[destination]] = value
+        else:
+            updates[destination] = value
+    return replace(
+        cfg.without_identity_references(),
+        **updates,
+        pipeline_profile=profile.name,
+        profile_revision=profile.revision,
+        enhancement_preset=profile.enhancement_preset,
+        enhancement_revision=profile.enhancement_revision,
+        width=None,
+        height=None,
+        seedvr2=replace(cfg.seedvr2, **seedvr_updates),
+    )
+
+
 def _render_pending(
     cfg: WorkflowConfig,
     queue: batch.SourceQueue,
@@ -1077,16 +1125,25 @@ def _render_pending(
             if pending is not None
             else "source queue"
         )
+        profile_status = (
+            f" [{prompt.profile_reference}]"
+            if prompt.profile_reference is not None
+            else ""
+        )
         print(
             f"=== [{queue_status}] "
-            f"{prompt.file.name}:{prompt.line} {prompt.text[:70]}",
+            f"{prompt.file.name}:{prompt.line}{profile_status} "
+            f"{prompt.text[:70]}",
             flush=True,
         )
         # Stable per-line seeds make a resumed run reproduce the same image.
         # Models and compiled graphs are cached process-wide, so everything
         # after the first image skips loading and compilation.
         offset = prompt.seed_offset
-        current_cfg = _generation_config_snapshot(cfg)
+        current_cfg = _apply_source_profile(
+            _generation_config_snapshot(cfg),
+            prompt,
+        )
         render_cfg = replace(
             current_cfg,
             prompt=prompt.text,
@@ -1100,14 +1157,15 @@ def _render_pending(
             ),
         )
         if runtime is not None:
-            runtime.begin(
-                {
-                    "source": "file",
-                    "file": str(prompt.file),
-                    "line": prompt.line,
-                    "prompt": prompt.text[:500],
-                }
-            )
+            current = {
+                "source": "file",
+                "file": str(prompt.file),
+                "line": prompt.line,
+                "prompt": prompt.text[:500],
+            }
+            if prompt.profile_reference is not None:
+                current["profile"] = prompt.profile_reference
+            runtime.begin(current)
         try:
             result = (
                 _render(render_cfg, runtime)
