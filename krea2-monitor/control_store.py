@@ -213,6 +213,31 @@ class BlobControlStore:
                 return default_vm_control()
             return copy.deepcopy(control)
 
+    def bind_vm_key(self, legacy_key: str, stable_key: str) -> None:
+        """Atomically migrate a display-name control to a stable VM key."""
+        if legacy_key == stable_key:
+            return
+        with self._lock:
+            controls = self._data["vms"]
+            legacy = controls.get(legacy_key)
+            stable = controls.get(stable_key)
+            if legacy is None:
+                return
+            if stable is not None and stable != legacy:
+                raise ControlStoreError(
+                    f"Conflicting monitor controls exist for legacy key "
+                    f"{legacy_key!r} and stable key {stable_key!r}"
+                )
+            previous = copy.deepcopy(self._data)
+            if stable is None:
+                controls[stable_key] = legacy
+            del controls[legacy_key]
+            try:
+                self._save()
+            except Exception:
+                self._data = previous
+                raise
+
     def set_vm_control(
         self,
         vm_name: str,

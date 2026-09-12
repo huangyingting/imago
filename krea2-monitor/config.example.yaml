@@ -125,10 +125,9 @@ vms:
     # recovery_reset_token: "generation-1"
 
     # How to decide whether it's OK to start this VM (from a stopped state).
-    # type: always | command | http | file
+    # type: always | http | file
     job_check:
       type: always
-      # command: "/opt/krea2/scripts/has_pending_job.sh"   # exit 0 = has job
       # http: "http://internal-queue/api/vm1/has-job"        # 200 = has job
       # file: "/var/lib/krea2/vm1.pending"                   # file exists = has job
 

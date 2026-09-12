@@ -45,7 +45,11 @@ from guest_actions import (
     resolve_guest_action,
 )
 from hooks import has_pending_job, is_krea2_working
-from service_config import configured_services
+from service_config import (
+    azure_vm_resource_id,
+    configured_services,
+    vm_state_key,
+)
 from state_store import (
     StateStore,
     StateStoreError,
@@ -315,14 +319,16 @@ def validate_config(config: Any) -> Dict[str, Any]:
         raise ConfigError("vms must be a non-empty list")
 
     vm_names = set()
+    vm_targets: Dict[str, str] = {}
     for index, vm_cfg in enumerate(vms):
         context = f"vms[{index}]"
         if not isinstance(vm_cfg, dict):
             raise ConfigError(f"{context} must be a mapping")
         name = _required_string(vm_cfg, "name", context)
-        if name in vm_names:
+        normalized_name = name.casefold()
+        if normalized_name in vm_names:
             raise ConfigError(f"Duplicate VM name {name!r}")
-        vm_names.add(name)
+        vm_names.add(normalized_name)
         credential_name = _required_string(vm_cfg, "credential", context)
         if credential_name not in credentials:
             raise ConfigError(
@@ -331,6 +337,13 @@ def validate_config(config: Any) -> Dict[str, Any]:
             )
         for key in ("subscription_id", "resource_group", "vm_name"):
             _required_string(vm_cfg, key, context)
+        target = azure_vm_resource_id(vm_cfg)
+        if target in vm_targets:
+            raise ConfigError(
+                f"{context} targets the same Azure VM as "
+                f"{vm_targets[target]!r}"
+            )
+        vm_targets[target] = name
 
         observe_only = vm_cfg.get("observe_only", False)
         if not isinstance(observe_only, bool):
@@ -419,7 +432,7 @@ def validate_config(config: Any) -> Dict[str, Any]:
         _validate_hook(
             vm_cfg.get("job_check"),
             f"{context}.job_check",
-            {"always", "command", "file", "http"},
+            {"always", "file", "http"},
             "always",
         )
         if services is None:
@@ -818,6 +831,50 @@ def _update_service_recovery_state(
     vm_state["service_states"] = service_states
 
 
+def _reserve_service_recovery(
+    state: StateStore,
+    vm_name: str,
+    vm_state: Dict[str, Any],
+    service_name: str,
+    multi_service: bool,
+    now: float,
+) -> bool:
+    """Atomically consume one service recovery grant."""
+
+    def reserve(current: Dict[str, Any]) -> bool:
+        recovery = _service_recovery_state(
+            current, service_name, multi_service
+        )
+        if current.get("recovery_lockout") or recovery.get(
+            "recovery_lockout"
+        ) or recovery.get("cloud_recovery_issued"):
+            return False
+        if multi_service:
+            service_states = dict(current.get("service_states", {}))
+            service_states[service_name] = {
+                **_SERVICE_RECOVERY_DEFAULT,
+                **service_states.get(service_name, {}),
+                "restart_attempts": 0,
+                "cloud_recovery_issued": True,
+                "recovery_started_at": now,
+            }
+            current["service_states"] = service_states
+        else:
+            current.update(
+                restart_attempts=0,
+                cloud_recovery_issued=True,
+                recovery_started_at=now,
+                recovery_service_name=service_name,
+            )
+        return True
+
+    if not state.mutate_vm_state(vm_name, reserve):
+        return False
+    vm_state.clear()
+    vm_state.update(state.get_vm_state(vm_name))
+    return True
+
+
 def _deallocate_locked_vm(
     name: str,
     vm_ctrl: VmController,
@@ -1027,16 +1084,21 @@ def _process_monitored_service(
             vm_name,
             service_name,
         )
-        _update_service_recovery_state(
+        if not _reserve_service_recovery(
             state,
             vm_name,
             vm_state,
             service_name,
             multi_service,
-            restart_attempts=0,
-            cloud_recovery_issued=True,
-            recovery_started_at=now,
-        )
+            now,
+        ):
+            log.warning(
+                "[%s] Recovery for %s was reserved concurrently; "
+                "not issuing a duplicate restart",
+                vm_name,
+                service_name,
+            )
+            return True
         if not restart_service(vm_ctrl, service_name):
             log.error(
                 "[%s] Could not confirm restart for %s; the durable one-recovery "
@@ -1213,7 +1275,7 @@ def process_vm(
     control: Dict[str, Any] | None = None,
 ) -> None:
     name = vm_cfg["name"]
-    vm_state = state.get_vm_state(name)
+    vm_state = state.bind_vm_key(name, vm_state_key(vm_cfg))
     control = _normalized_control(name, control)
     control_mode = control["mode"]
     control_generation = control["generation"]
@@ -1377,25 +1439,10 @@ def process_vm(
             name, vm_cfg, global_cfg, vm_ctrl, state, vm_state, now
         ):
             return
-        # Azure can transiently omit PowerState/* while a start/deallocation
-        # operation is settling. With pending work, an idempotent start request
-        # either confirms availability or records a retryable Azure failure for
-        # the existing backoff path. Without pending work, remain fail-closed.
-        if _has_pending_job_while_stopped(
-            vm_ctrl,
-            vm_cfg.get("job_check"),
-        ):
-            log.warning(
-                "[%s] Could not determine power state with pending work; "
-                "attempting an idempotent VM start",
-                name,
-            )
-            _attempt_vm_start(name, vm_ctrl, state, vm_state, now)
-            return
         state.update_vm_state(name, last_power_state="PowerState/unknown")
         log.warning(
-            "[%s] Could not determine power state and no work is pending; "
-            "leaving VM unchanged",
+            "[%s] Could not determine power state without a durable start "
+            "intent; leaving VM unchanged",
             name,
         )
         return
@@ -1506,6 +1553,28 @@ def process_vm(
 
     if not monitor_service:
         log.info("[%s] VM is running; service monitoring is disabled", name)
+        return
+
+    if vm_state["permanently_disabled"]:
+        if observe_only:
+            log.warning(
+                "[%s] VM is permanently disabled, but observation-only mode "
+                "suppresses deallocation",
+                name,
+            )
+        elif vm_ctrl.stop(deallocate=True):
+            state.update_vm_state(
+                name,
+                **cleared_start_retry_state(),
+                stopped_by_monitor=True,
+                last_power_state="PowerState/deallocated",
+            )
+        else:
+            log.critical(
+                "[%s] Permanent disable is durable, but VM deallocation failed; "
+                "it will be retried next poll",
+                name,
+            )
         return
 
     if vm_state["recovery_lockout"]:

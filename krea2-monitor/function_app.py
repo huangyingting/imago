@@ -28,6 +28,7 @@ from control_store import (
     default_vm_control,
 )
 from monitor import ConfigError, configured_services, run_once, validate_config
+from service_config import vm_state_key
 from state_store import (
     StateStoreError,
     cleared_all_recovery_state,
@@ -117,6 +118,19 @@ def _configured_vm(config: Dict[str, Any], name: str) -> Dict[str, Any] | None:
     return next((vm for vm in config["vms"] if vm["name"] == name), None)
 
 
+def _controls_for_config(
+    store: BlobControlStore,
+    config: Dict[str, Any],
+) -> Dict[str, Dict[str, Any]]:
+    controls: Dict[str, Dict[str, Any]] = {}
+    for vm in config["vms"]:
+        name = vm["name"]
+        stable_key = vm_state_key(vm)
+        store.bind_vm_key(name, stable_key)
+        controls[name] = store.get_vm_control(stable_key)
+    return controls
+
+
 def _request_actor(req: func.HttpRequest) -> str:
     return req.headers.get("x-ms-client-principal-id") or "function-key"
 
@@ -181,7 +195,7 @@ def monitor_timer(timer: func.TimerRequest) -> None:
 
     config = load_function_config()
     state = build_blob_state_store()
-    controls = build_blob_control_store().all()
+    controls = _controls_for_config(build_blob_control_store(), config)
     command_store = build_blob_command_store() if commands_enabled(config) else None
     log.info("Starting scheduled krea2-monitor cycle")
     run_once(
@@ -208,6 +222,9 @@ def management_list_vms(req: func.HttpRequest) -> func.HttpResponse:
         result = []
         for vm in config["vms"]:
             name = vm["name"]
+            stable_key = vm_state_key(vm)
+            controls.bind_vm_key(name, stable_key)
+            state.bind_vm_key(name, stable_key)
             result.append(
                 {
                     "name": name,
@@ -222,7 +239,7 @@ def management_list_vms(req: func.HttpRequest) -> func.HttpResponse:
                         )
                     ],
                     "config_observe_only": vm.get("observe_only", False),
-                    "control": controls.get_vm_control(name),
+                    "control": controls.get_vm_control(stable_key),
                     "state": _public_vm_state(state.get_vm_state(name)),
                 }
             )
@@ -247,7 +264,8 @@ def management_set_control(req: func.HttpRequest) -> func.HttpResponse:
     name = req.route_params.get("name", "")
     try:
         config = load_function_config()
-        if _configured_vm(config, name) is None:
+        vm_cfg = _configured_vm(config, name)
+        if vm_cfg is None:
             return _json_response({"error": f"Unknown VM {name!r}"}, 404)
         try:
             body = req.get_json()
@@ -268,8 +286,10 @@ def management_set_control(req: func.HttpRequest) -> func.HttpResponse:
             return _json_response({"error": "mode is required"}, 400)
 
         controls = build_blob_control_store()
+        stable_key = vm_state_key(vm_cfg)
+        controls.bind_vm_key(name, stable_key)
         record = controls.set_vm_control(
-            name,
+            stable_key,
             mode=body.get("mode"),
             desired_power=body.get("desired_power"),
             reason=body.get("reason"),
@@ -306,9 +326,11 @@ def management_unlock_recovery(req: func.HttpRequest) -> func.HttpResponse:
     name = req.route_params.get("name", "")
     try:
         config = load_function_config()
-        if _configured_vm(config, name) is None:
+        vm_cfg = _configured_vm(config, name)
+        if vm_cfg is None:
             return _json_response({"error": f"Unknown VM {name!r}"}, 404)
         state = build_blob_state_store()
+        state.bind_vm_key(name, vm_state_key(vm_cfg))
         state.update_vm_state(name, **cleared_all_recovery_state())
         return _json_response(
             {
@@ -333,9 +355,11 @@ def management_enable_vm(req: func.HttpRequest) -> func.HttpResponse:
     name = req.route_params.get("name", "")
     try:
         config = load_function_config()
-        if _configured_vm(config, name) is None:
+        vm_cfg = _configured_vm(config, name)
+        if vm_cfg is None:
             return _json_response({"error": f"Unknown VM {name!r}"}, 404)
         state = build_blob_state_store()
+        state.bind_vm_key(name, vm_state_key(vm_cfg))
         state.update_vm_state(
             name,
             permanently_disabled=False,
@@ -385,6 +409,12 @@ def management_submit_command(req: func.HttpRequest) -> func.HttpResponse:
             )
         action = body.get("action")
         reason = body.get("reason")
+        idempotency_key = req.headers.get("Idempotency-Key")
+        if not idempotency_key:
+            return _json_response(
+                {"error": "Idempotency-Key header is required"},
+                400,
+            )
         if action not in vm_cfg.get("allowed_guest_actions", []):
             return _json_response(
                 {"error": f"Action {action!r} is not allowed for VM {name!r}"},
@@ -411,6 +441,7 @@ def management_submit_command(req: func.HttpRequest) -> func.HttpResponse:
             requested_at=requested_at.isoformat().replace("+00:00", "Z"),
             requested_by=_request_actor(req),
             expires_at=expires_at.isoformat().replace("+00:00", "Z"),
+            idempotency_key=idempotency_key,
         )
         return _json_response(
             {

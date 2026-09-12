@@ -268,8 +268,10 @@ the complete VM inventory and grants the Function identity access to those
 scopes. The VMs may be in different Azure regions, resource groups, and
 subscriptions as long as every subscription belongs to the same Microsoft
 Entra tenant as the Function identity. Add another object to `vms` for every
-additional VM; `name` must be unique because it is also the durable-state key,
-while `vm_name` must exactly match the Azure VM resource name.
+additional VM. `name` is a unique operator-facing alias, while `vm_name` must
+exactly match the Azure VM resource name. Durable state and controls use the
+normalized subscription/resource-group/VM resource ID, so changing an alias
+after migration does not discard containment state.
 
 If both VMs share a resource group, the role assignment is created once. If
 they use different resource groups or subscriptions, the deployment creates
@@ -311,7 +313,9 @@ Guest command requests select only deployment-reviewed actions that are
 explicitly allowed for the target VM; requests cannot supply shell text.
 Operator `observe` mode rejects queued actions. A suspended VM may receive an
 explicit maintenance action only when its control does not request
-deallocation.
+deallocation. Every command submission must include an `Idempotency-Key`
+header. Retry an uncertain submission with the same key; the service returns
+the existing command instead of creating a duplicate.
 
 Retrieve a host key after deployment and send it in the
 `x-functions-key` header:
@@ -372,6 +376,14 @@ Entra App Service Authentication when individual operator identity and
 revocation are required.
 
 ## 2. Deploy infrastructure and code
+
+The deployment scripts publish through Flex Consumption One Deploy. Because
+the deployment container is reachable only through its private endpoint, the
+machine or CI runner invoking either script must have network connectivity to
+the deployment VNet and its private DNS zones. A standard public
+`ubuntu-latest` GitHub-hosted runner does not satisfy this requirement. Use a
+self-hosted runner in the VNet or GitHub-hosted runner private networking; do
+not enable Storage public access to work around the requirement.
 
 ### PowerShell on Windows
 
