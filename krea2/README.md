@@ -634,6 +634,18 @@ covers the interface and catalog labels, with native platform fonts handling
 uncommon CJK glyphs. Vite emits every bundled webfont into `assets/`, so no CDN
 or external font request is ever made.
 
+When Chinese UI or catalog copy changes, regenerate the subset from the pinned
+Noto CJK source before building:
+
+```bash
+curl -fL -o /tmp/NotoSansCJKsc-Regular.otf \
+  https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf
+uv run python tools/build_cjk_subset.py /tmp/NotoSansCJKsc-Regular.otf
+```
+
+The font coverage test fails when runtime Chinese text introduces a glyph that
+is absent from the committed subset.
+
 ---
 
 ## Performance (A100 80 GB, default profile)
