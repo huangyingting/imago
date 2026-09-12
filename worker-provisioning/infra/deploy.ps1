@@ -58,6 +58,8 @@ param(
 
     [System.Security.SecureString]$CivitaiToken,
 
+    [switch]$AllowExistingRaidFormat,
+
     [switch]$SkipModelDownloads,
 
     [Alias('SkipRaidConfiguration')]
@@ -140,7 +142,7 @@ function Test-AzureVmExists {
     return -not [string]::IsNullOrWhiteSpace($result)
 }
 
-function Get-AzureVmDataDiskSizes {
+function Get-AzureVmDataDisks {
     param(
         [Parameter(Mandatory)]
         [string]$ResourceGroupName,
@@ -153,31 +155,99 @@ function Get-AzureVmDataDiskSizes {
         'vm', 'show',
         '--resource-group', $ResourceGroupName,
         '--name', $Name,
-        '--query', 'storageProfile.dataDisks[].managedDisk.id',
-        '--output', 'tsv',
+        '--query', 'storageProfile.dataDisks[].{lun:lun,name:name,id:managedDisk.id}',
+        '--output', 'json',
         '--only-show-errors'
     )
     $result = (& $script:AzureCli.Executable @arguments | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) {
         throw "Azure CLI failed while reading VM data disks: $ResourceGroupName/$Name"
     }
-    $diskIds = @($result -split '\s+' | Where-Object { $_ })
-    return @($diskIds | ForEach-Object {
+    $attachments = if ($result) {
+        @($result | ConvertFrom-Json)
+    }
+    else {
+        @()
+    }
+    return @($attachments | ForEach-Object {
+        $attachment = $_
         $diskArguments = @($script:AzureCli.Prefix) + @(
             'disk', 'show',
-            '--ids', $_,
-            '--query', 'diskSizeGB',
-            '--output', 'tsv',
+            '--ids', $attachment.id,
+            '--query', '{id:id,name:name,diskSizeGB:diskSizeGB,sku:sku.name}',
+            '--output', 'json',
             '--only-show-errors'
         )
-        $diskSize = (
+        $diskResult = (
             & $script:AzureCli.Executable @diskArguments | Out-String
         ).Trim()
-        if ($LASTEXITCODE -ne 0 -or -not $diskSize) {
-            throw "Azure CLI failed while reading managed disk: $_"
+        if ($LASTEXITCODE -ne 0 -or -not $diskResult) {
+            throw "Azure CLI failed while reading managed disk: $($attachment.id)"
         }
-        [int]$diskSize
+        $disk = $diskResult | ConvertFrom-Json
+        [pscustomobject]@{
+            Lun = [int]$attachment.lun
+            AttachmentName = [string]$attachment.name
+            Id = [string]$disk.id
+            Name = [string]$disk.name
+            SizeGB = [int]$disk.diskSizeGB
+            Sku = [string]$disk.sku
+        }
     })
+}
+
+function Assert-AzureVmDataDiskContract {
+    param(
+        [Parameter(Mandatory)]
+        [object[]]$DataDisks,
+
+        [Parameter(Mandatory)]
+        [string]$SubscriptionId,
+
+        [Parameter(Mandatory)]
+        [string]$ResourceGroupName,
+
+        [Parameter(Mandatory)]
+        [string]$VmName,
+
+        [Parameter(Mandatory)]
+        [int]$SizeGB,
+
+        [Parameter(Mandatory)]
+        [string]$Sku
+    )
+
+    if ($DataDisks.Count -ne 4) {
+        throw "Existing worker must have exactly four managed data disks; found $($DataDisks.Count)."
+    }
+    foreach ($index in 0..3) {
+        $matches = @($DataDisks | Where-Object { $_.Lun -eq $index })
+        $expectedName = "$VmName-data-$index"
+        $expectedId = (
+            "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName" +
+            "/providers/Microsoft.Compute/disks/$expectedName"
+        )
+        if (
+            $matches.Count -ne 1 -or
+            $matches[0].AttachmentName -ne $expectedName -or
+            $matches[0].Name -ne $expectedName -or
+            $matches[0].Id -ne $expectedId -or
+            $matches[0].SizeGB -ne $SizeGB -or
+            $matches[0].Sku -ne $Sku
+        ) {
+            $actual = @(
+                $matches | ForEach-Object {
+                    "lun=$($_.Lun), name=$($_.Name), id=$($_.Id), " +
+                    "size=$($_.SizeGB), sku=$($_.Sku)"
+                }
+            ) -join '; '
+            throw (
+                "Existing worker data disk LUN $index does not match the " +
+                "managed disk contract. Expected name=$expectedName, " +
+                "id=$expectedId, size=$SizeGB, sku=$Sku. Actual: $actual"
+            )
+        }
+    }
 }
 
 function ConvertFrom-ProtectedString {
@@ -283,21 +353,18 @@ $isNewVm = -not (
     Test-AzureVmExists -ResourceGroupName $ResourceGroup -Name $VmName
 )
 if (-not $isNewVm) {
-    $installedDiskSizes = @(
-        Get-AzureVmDataDiskSizes `
+    $installedDataDisks = @(
+        Get-AzureVmDataDisks `
             -ResourceGroupName $ResourceGroup `
             -Name $VmName
     )
-    if (
-        $installedDiskSizes.Count -ne 4 -or
-        @($installedDiskSizes | Where-Object { $_ -ne $DataDiskSizeGB }).Count -gt 0
-    ) {
-        throw (
-            "Changing DataDiskSizeGB on an existing worker is unsupported " +
-            "because the guest RAID and filesystem require a separate grow " +
-            "operation. Existing sizes: $($installedDiskSizes -join ', ')."
-        )
-    }
+    Assert-AzureVmDataDiskContract `
+        -DataDisks $installedDataDisks `
+        -SubscriptionId $SubscriptionId `
+        -ResourceGroupName $ResourceGroup `
+        -VmName $VmName `
+        -SizeGB $DataDiskSizeGB `
+        -Sku $DataDiskStorageAccountType
 }
 $applyStandardSecurityType = $isNewVm
 $applyBootstrapCustomData = $isNewVm
@@ -437,6 +504,7 @@ if (-not $SkipGuestConfiguration) {
             ansible_ssh_private_key_file = $privateKeyWsl
             ansible_ssh_common_args = $sshCommonArgs -join ' '
             raid_allow_create = $true
+            raid_allow_format_existing = [bool]$AllowExistingRaidFormat
             model_downloads_enabled = -not $SkipModelDownloads
         }
         if ($civitaiTokenWsl) {

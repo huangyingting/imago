@@ -31,8 +31,8 @@ worker provisioning from duplicating application runtime policy.
 
 ### Protect data before maximizing automation
 
-RAID creation is the only intentionally destructive storage operation. It
-requires both:
+RAID creation and filesystem creation are the only intentionally destructive
+storage operations. RAID creation requires both:
 
 - all four stable Azure LUN paths to resolve to unique, provably empty block
   devices; and
@@ -42,9 +42,12 @@ The playbook refuses mounted members, partitions, child devices, filesystem or
 unknown signatures, holder devices, and mixed empty/RAID-member sets. It never
 uses `mdadm --force` or `wipefs -a`.
 
-Existing RAID members are assembled and verified rather than recreated. A
-mounted `/data` must match the expected filesystem UUID and type before later
-software can write there.
+Filesystem creation normally requires proof that the current run created the
+array from those empty members. Formatting an existing array requires the
+separate `raid_allow_format_existing: true` recovery opt-in. Existing RAID
+members are assembled and verified rather than recreated. A mounted `/data`
+must match the expected filesystem UUID and type before later software can
+write there.
 
 ### Make `/data` a hard application boundary
 

@@ -240,12 +240,22 @@ class RaidContractTests(unittest.TestCase):
             "applyStandardSecurityType = @{ value = $applyStandardSecurityType }",
             DEPLOY,
         )
-        self.assertIn("function Get-AzureVmDataDiskSizes", DEPLOY)
-        self.assertIn("storageProfile.dataDisks[].managedDisk.id", DEPLOY)
-        self.assertIn("'disk', 'show'", DEPLOY)
-        self.assertIn("'--query', 'diskSizeGB'", DEPLOY)
+        self.assertIn("function Get-AzureVmDataDisks", DEPLOY)
         self.assertIn(
-            "Changing DataDiskSizeGB on an existing worker is unsupported",
+            "storageProfile.dataDisks[].{lun:lun,name:name,id:managedDisk.id}",
+            DEPLOY,
+        )
+        self.assertIn("'disk', 'show'", DEPLOY)
+        self.assertIn(
+            "'--query', '{id:id,name:name,diskSizeGB:diskSizeGB,sku:sku.name}'",
+            DEPLOY,
+        )
+        self.assertIn("function Assert-AzureVmDataDiskContract", DEPLOY)
+        self.assertIn("$matches[0].Id -ne $expectedId", DEPLOY)
+        self.assertIn("Where-Object { $_.Lun -eq $index }", DEPLOY)
+        self.assertIn("$matches[0].Sku -ne $Sku", DEPLOY)
+        self.assertIn(
+            "managed disk contract. Expected",
             DEPLOY,
         )
 
@@ -336,6 +346,21 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("another device holds it", RAID_TASKS)
         self.assertNotIn("--force", RAID_TASKS)
         self.assertNotIn("wipefs -a", RAID_TASKS)
+        self.assertIn("raid_created_this_run: false", RAID_TASKS)
+        self.assertIn("raid_created_this_run: true", RAID_TASKS)
+        self.assertIn(
+            "raid_allow_format_existing | default(false) | bool",
+            RAID_TASKS,
+        )
+        self.assertIn(
+            "create it from four proven-empty disks",
+            RAID_TASKS,
+        )
+        self.assertNotIn(
+            "raid_filesystem_type.stdout == raid_filesystem\n"
+            "        or raid_allow_create",
+            RAID_TASKS,
+        )
 
     def test_array_and_mount_are_persistent(self):
         self.assertIn("mdadm --detail --export", RAID_TASKS)
@@ -353,6 +378,16 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("[ValidateSet('azureuser')]", DEPLOY)
         self.assertIn("$outputs.publicIpAddress.value", DEPLOY)
         self.assertIn("raid_allow_create = $true", DEPLOY)
+        self.assertIn(
+            "raid_allow_format_existing = [bool]$AllowExistingRaidFormat",
+            DEPLOY,
+        )
+        for profile in (VM01_DEPLOY, VM03_DEPLOY, VM02_DEPLOY):
+            self.assertIn("[switch]$AllowExistingRaidFormat", profile)
+            self.assertIn(
+                "AllowExistingRaidFormat = $AllowExistingRaidFormat",
+                profile,
+            )
         self.assertIn("$script:Wsl.Source --exec chmod 0600", DEPLOY)
         self.assertIn("$script:Wsl.Source --exec rm -rf", DEPLOY)
         self.assertIn("command -v ansible-playbook", DEPLOY)
@@ -448,11 +483,22 @@ class RaidContractTests(unittest.TestCase):
 
     def test_nvidia_uses_the_cuda_repository_without_an_extension(self):
         self.assertIn("cuda-keyring_1.1-1_all.deb", PLAYBOOK)
-        self.assertIn("nvidia_cuda_keyring_sha256:", PLAYBOOK)
+        self.assertIn(
+            "nvidia_cuda_keyring_sha256: "
+            "d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba",
+            PLAYBOOK,
+        )
         self.assertIn(
             'checksum: "sha256:{{ nvidia_cuda_keyring_sha256 }}"',
             NVIDIA_TASKS,
         )
+        self.assertIn("dpkg-query", NVIDIA_TASKS)
+        install_task = NVIDIA_TASKS[
+            NVIDIA_TASKS.index("- name: Install the CUDA driver and toolkit") :
+            NVIDIA_TASKS.index("- name: Reboot after installing the NVIDIA driver")
+        ]
+        self.assertNotIn("when:", install_task)
+        self.assertIn("nvidia_cuda_install.changed", NVIDIA_TASKS)
         self.assertIn("- '10de:'", NVIDIA_TASKS)
         self.assertIn("      - cuda", NVIDIA_TASKS)
         self.assertIn("      - nvidia-open", NVIDIA_TASKS)
@@ -482,7 +528,11 @@ class RaidContractTests(unittest.TestCase):
             DEVELOPER_TASKS.index("Extract Go under the official installation root"),
         )
         self.assertIn("nvm_version: v0.40.6", PLAYBOOK)
-        self.assertIn("nvm_installer_sha256:", PLAYBOOK)
+        self.assertIn(
+            "nvm_installer_sha256: "
+            "2ef7e8d4373c1ffd70daa55f919f629e98a619543ffc0a8d892d77a5247e50e4",
+            PLAYBOOK,
+        )
         self.assertIn(
             "nvm_revision: b6cf55f6adf3b953d0e5e00a4049444e300e3af8",
             PLAYBOOK,

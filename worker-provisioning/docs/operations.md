@@ -78,6 +78,7 @@ Important switches:
 | `DataDiskStorageAccountType` | Standard HDD, Standard SSD, or Premium SSD |
 | `SshPrivateKeyFile` | Override private key derived by removing `.pub` |
 | `SshCertificateFile` | Optional OpenSSH user certificate |
+| `AllowExistingRaidFormat` | One-run recovery permission to format an existing array with no recognizable filesystem |
 | `SkipModelDownloads` | Intentional asset-free guest setup |
 | `SkipGuestConfiguration` | Infrastructure only; no Ansible |
 
