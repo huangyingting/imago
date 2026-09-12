@@ -32,6 +32,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "brotli==1.2.0",
     "pytest>=8.3",
 ]
 
