@@ -748,6 +748,43 @@ describe("CompareView", () => {
     harness.unmount();
   });
 
+  it("clears preview loading when the draft becomes invalid", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [],
+    });
+    let previewSignal: AbortSignal | undefined;
+    vi.spyOn(api, "previewComparison").mockImplementation(
+      (_payload, signal) => {
+        previewSignal = signal;
+        return new Promise(() => {});
+      },
+    );
+    const harness = await mount();
+    await openControls(harness);
+
+    await harness.act(async () => {
+      button(harness, "Add LoRA")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    expect(harness.container.textContent).toContain(
+      "Building evaluation plan…",
+    );
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove IU"]',
+      )?.click();
+      await Promise.resolve();
+    });
+
+    expect(previewSignal?.aborted).toBe(true);
+    expect(harness.container.textContent).not.toContain(
+      "Building evaluation plan…",
+    );
+    harness.unmount();
+  });
+
   it("localizes the primary workflow in Chinese", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
       options,
@@ -1334,9 +1371,15 @@ describe("CompareView", () => {
     harness.unmount();
   });
 
-  it("renames a retained run and reuses its settings without crowding the grid", async () => {
+  it("renames a retained run and reuses its exact settings without crowding the grid", async () => {
     const completedRun: ComparisonRun = {
       ...run,
+      steps: 27,
+      cases: run.cases.map((item) => ({
+        ...item,
+        sampler: "heunpp2",
+        scheduler: "sgm_uniform",
+      })),
       progress: {
         state: "succeeded",
         completed: 2,
@@ -1350,7 +1393,8 @@ describe("CompareView", () => {
       runs: [{ ...completedRun, case_count: 1, job_count: 2 }],
     });
     vi.spyOn(api, "comparison").mockResolvedValue({ run: completedRun });
-    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+    const previewComparison = vi.spyOn(api, "previewComparison")
+      .mockResolvedValue({ preview });
     const rename = vi.spyOn(api, "renameComparison").mockResolvedValue({
       run: { ...completedRun, name: "Identity reference" },
     });
@@ -1405,6 +1449,20 @@ describe("CompareView", () => {
       .toContain("base.safetensors");
     expect(harness.container.querySelector(".comparison-stack__member")?.textContent)
       .toContain("IU");
+    await harness.act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      )?.checked,
+    ).toBe(true);
+    expect(previewComparison.mock.calls.at(-1)?.[0]).toMatchObject({
+      sampling_profile: "canonical",
+      sampler: "heunpp2",
+      scheduler: "sgm_uniform",
+      steps: 27,
+    });
     harness.unmount();
   });
 

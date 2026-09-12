@@ -360,6 +360,8 @@ const EN_US = {
   "Describe this image": "Describe this image",
   "Load full resolution · {size}": "Load full resolution · {size}",
   "Load full resolution, {size}": "Load full resolution, {size}",
+  "Could not load the full-resolution image":
+    "Could not load the full-resolution image",
   "Delete image": "Delete image",
   "Close (Esc)": "Close (Esc)",
   "Close image detail": "Close image detail",
@@ -434,6 +436,9 @@ const EN_US = {
   "Selection": "Selection",
   "{count} selected": "{count} selected",
   "Select loaded": "Select loaded",
+  "Select first {count}": "Select first {count}",
+  "You can select up to {count} images at a time.":
+    "You can select up to {count} images at a time.",
   "Clear": "Clear",
   "Delete {count} permanently?": "Delete {count} permanently?",
   "Delete": "Delete",
@@ -835,6 +840,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Describe this image": "描述此图像",
   "Load full resolution · {size}": "加载完整分辨率 · {size}",
   "Load full resolution, {size}": "加载完整分辨率，{size}",
+  "Could not load the full-resolution image": "无法加载完整分辨率图像",
   "Delete image": "删除图像",
   "Close (Esc)": "关闭（Esc）",
   "Close image detail": "关闭图像详情",
@@ -904,6 +910,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Selection": "选择",
   "{count} selected": "已选择 {count} 张",
   "Select loaded": "选择已加载项",
+  "Select first {count}": "选择前 {count} 张",
+  "You can select up to {count} images at a time.":
+    "每次最多可选择 {count} 张图像。",
   "Clear": "清除",
   "Delete {count} permanently?": "永久删除 {count} 张图像？",
   "Delete": "删除",

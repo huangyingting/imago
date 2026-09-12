@@ -242,6 +242,98 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
+  it("keeps arrow keys inside editable prompt text", async () => {
+    vi.spyOn(api, "describeCatalogImage").mockResolvedValue({
+      description: "A calm harbour at dawn.",
+    } as Awaited<ReturnType<typeof api.describeCatalogImage>>);
+    const previous = vi.fn();
+    const next = vi.fn();
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+        onPrevious={previous}
+        onNext={next}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+      overlay()
+        .querySelector<HTMLButtonElement>('[aria-label="Describe this image"]')
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const textarea = overlay().querySelector<HTMLTextAreaElement>(
+      '[aria-label="Described prompt"]',
+    )!;
+
+    await harness.act(async () => {
+      textarea.focus();
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(next).not.toHaveBeenCalled();
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(next).toHaveBeenCalledOnce();
+    harness.unmount();
+  });
+
+  it("allows retrying a failed full-resolution image load", async () => {
+    const notify = vi.fn();
+    const harness = render(drawer(notify));
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+    const loadButton = () => overlay().querySelector<HTMLButtonElement>(
+      'button[aria-label^="Load full resolution"]',
+    );
+
+    await harness.act(async () => {
+      loadButton()?.click();
+    });
+    expect(loadButton()?.disabled).toBe(true);
+    expect(
+      overlay().querySelector(".viewer__layer--full"),
+    ).not.toBeNull();
+
+    await harness.act(async () => {
+      overlay().querySelector<HTMLImageElement>(".viewer__layer--full")
+        ?.dispatchEvent(new Event("error", { bubbles: true }));
+    });
+    expect(loadButton()?.disabled).toBe(false);
+    expect(loadButton()?.getAttribute("aria-busy")).toBe("false");
+    expect(overlay().querySelector(".viewer__layer--full")).toBeNull();
+    expect(notify).toHaveBeenCalledWith({
+      tone: "error",
+      title: "Could not load the full-resolution image",
+    });
+
+    await harness.act(async () => {
+      loadButton()?.click();
+    });
+    expect(
+      overlay().querySelector(".viewer__layer--full"),
+    ).not.toBeNull();
+    harness.unmount();
+  });
+
   it("opens deletion in a focused confirmation dialog", async () => {
     const harness = render(drawer());
     await harness.act(async () => {
