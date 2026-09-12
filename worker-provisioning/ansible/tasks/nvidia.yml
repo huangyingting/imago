@@ -16,13 +16,14 @@
       - nvidia_pci_device.stdout | length > 0
     fail_msg: No NVIDIA PCI device is visible to the worker guest.
 
-- name: Check whether the NVIDIA driver is active
+- name: Inspect the CUDA repository keyring package
   ansible.builtin.command:
     argv:
-      - nvidia-smi
-      - --query-gpu=name
-      - --format=csv,noheader
-  register: nvidia_driver_before
+      - dpkg-query
+      - --show
+      - '--showformat=${Status} ${Version}'
+      - cuda-keyring
+  register: nvidia_cuda_keyring_before
   changed_when: false
   failed_when: false
 
@@ -32,19 +33,28 @@
     dest: /tmp/cuda-keyring_1.1-1_all.deb
     checksum: "sha256:{{ nvidia_cuda_keyring_sha256 }}"
     mode: '0644'
-  when: nvidia_driver_before.rc != 0
+  when: >-
+    nvidia_cuda_keyring_before.rc != 0
+    or (nvidia_cuda_keyring_before.stdout | trim)
+       != 'install ok installed 1.1-1'
 
 - name: Install the NVIDIA CUDA repository keyring
   ansible.builtin.apt:
     deb: /tmp/cuda-keyring_1.1-1_all.deb
     state: present
-  when: nvidia_driver_before.rc != 0
+  when: >-
+    nvidia_cuda_keyring_before.rc != 0
+    or (nvidia_cuda_keyring_before.stdout | trim)
+       != 'install ok installed 1.1-1'
 
 - name: Remove the downloaded NVIDIA keyring package
   ansible.builtin.file:
     path: /tmp/cuda-keyring_1.1-1_all.deb
     state: absent
-  when: nvidia_driver_before.rc != 0
+  when: >-
+    nvidia_cuda_keyring_before.rc != 0
+    or (nvidia_cuda_keyring_before.stdout | trim)
+       != 'install ok installed 1.1-1'
 
 - name: Install the CUDA driver and toolkit
   ansible.builtin.apt:
@@ -54,7 +64,6 @@
     state: present
     update_cache: true
   register: nvidia_cuda_install
-  when: nvidia_driver_before.rc != 0
 
 - name: Reboot after installing the NVIDIA driver
   ansible.builtin.reboot:
@@ -62,7 +71,7 @@
     reboot_timeout: 900
     post_reboot_delay: 15
   when:
-    - nvidia_driver_before.rc != 0
+    - nvidia_cuda_install.changed
     - nvidia_manage_reboot | default(true) | bool
 
 - name: Verify the NVIDIA driver
@@ -78,7 +87,7 @@
   until: nvidia_driver_after.rc == 0
   when:
     - >-
-      nvidia_driver_before.rc == 0
+      not nvidia_cuda_install.changed
       or nvidia_manage_reboot | default(true) | bool
 
 - name: Explain a deferred NVIDIA reboot
@@ -87,12 +96,12 @@
       CUDA was installed, but nvidia_manage_reboot is false. Restart the VM
       externally, then rerun this playbook to verify nvidia-smi.
   when:
-    - nvidia_driver_before.rc != 0
+    - nvidia_cuda_install.changed
     - not (nvidia_manage_reboot | default(true) | bool)
 
 - name: End the play until the externally managed reboot completes
   ansible.builtin.meta: end_play
   when:
-    - nvidia_driver_before.rc != 0
+    - nvidia_cuda_install.changed
     - not (nvidia_manage_reboot | default(true) | bool)
 ...
