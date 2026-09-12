@@ -28,7 +28,7 @@ from control_store import (
     default_vm_control,
 )
 from monitor import ConfigError, configured_services, run_once, validate_config
-from service_config import vm_state_key
+from service_config import azure_vm_resource_id, vm_state_key
 from state_store import (
     StateStoreError,
     cleared_all_recovery_state,
@@ -436,6 +436,7 @@ def management_submit_command(req: func.HttpRequest) -> func.HttpResponse:
         record = build_blob_command_store().submit(
             name,
             action,
+            vm_resource_id=azure_vm_resource_id(vm_cfg),
             service_name=selected_service,
             reason=reason,
             requested_at=requested_at.isoformat().replace("+00:00", "Z"),

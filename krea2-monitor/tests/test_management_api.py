@@ -684,6 +684,11 @@ class ManagementApiTests(unittest.TestCase):
         self.assertEqual(
             store.submit.call_args.kwargs["idempotency_key"], "request-one"
         )
+        self.assertEqual(
+            store.submit.call_args.kwargs["vm_resource_id"],
+            "/subscriptions/subscription-one/resourceGroups/rg-one"
+            "/providers/Microsoft.Compute/virtualMachines/azure-vm-one",
+        )
 
     def test_submit_command_requires_idempotency_key(self):
         config = valid_config()
