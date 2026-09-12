@@ -33,6 +33,7 @@ from . import (
     resolution,
     tonal_balance,
     tiled_redraw,
+    visual_relay,
 )
 from .anatomy_review import (
     DEFAULT_INSTRUCTION as ANATOMY_REVIEW_INSTRUCTION,
@@ -138,6 +139,24 @@ class WorkflowConfig:
     blend_refiner_model_name: str | None = (
         "1xSkinContrast-SuperUltraCompact.pth"
     )
+
+    # --- visual relay ---
+    visual_relay_mode: str = "off"
+    visual_relay_control_name: str = (
+        "krea2-depth-control-lora__21889413.safetensors"
+    )
+    visual_relay_depth_model_name: str = (
+        "Depth-Anything-V2-Large-hf__7581137e"
+    )
+    visual_relay_source_prefix: str = visual_relay.DEFAULT_SOURCE_PREFIX
+    visual_relay_target_prefix: str = visual_relay.DEFAULT_TARGET_PREFIX
+    visual_relay_source_longest_side: int = 1024
+    visual_relay_grounding_px: int = 1024
+    visual_relay_grounding_system_prompt: str = (
+        visual_relay.DEFAULT_GROUNDING_SYSTEM_PROMPT
+    )
+    visual_relay_depth_strength: float = 1.0
+    visual_relay_clean_reference_boost: float = 0.5
 
     # --- resolution ---
     aspect_ratio: str = "1:1"
@@ -624,6 +643,7 @@ def release_models() -> None:
         from .seedvr2 import release_upscaler
 
         release_upscaler()
+        visual_relay.release_depth_model()
         gc.collect()
         torch.cuda.empty_cache()
 
@@ -765,6 +785,209 @@ def _load_input_mask(path: str) -> LoadedInput:
     return _load_input(path, "L")
 
 
+def _run_nondiffusion_enhancements(
+    cfg: WorkflowConfig,
+    image: Tensor,
+    stages: dict[str, Tensor],
+    timings: dict[str, float],
+    say: Callable[[str], None],
+    width: int,
+    height: int,
+) -> Tensor:
+    """Run the shared post-diffusion stages for direct and relay generation."""
+    if cfg.run_seedvr2:
+        say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
+        with _stage(timings, "seedvr2", cfg, width, height):
+            from .seedvr2 import seedvr2_upscale
+
+            seed_out = seedvr2_upscale(image, cfg.resolve_seedvr2())
+        stages["seedvr2"] = seed_out
+    else:
+        say("[5/8] SeedVR2 skipped")
+        seed_out = image
+
+    if cfg.run_blend and cfg.run_seedvr2 and cfg.blend_factor != 0:
+        target_width, target_height, _ = image_dimensions(seed_out)
+        refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
+        say(
+            f"[6/8] model upscale + lanczos to {target_width}x{target_height}"
+            f"{refinement} + blend {cfg.blend_factor}"
+        )
+        with _stage(timings, "blend", cfg, width, height):
+            final = blend.upscale_and_blend(
+                _cached_upscale_model(
+                    cfg.blend_upscale_model_name,
+                    cfg.device,
+                    cfg.model_root,
+                ),
+                image,
+                seed_out,
+                cfg.blend_factor,
+                cfg.blend_mode,
+                (
+                    _cached_upscale_model(
+                        cfg.blend_refiner_model_name,
+                        cfg.device,
+                        cfg.model_root,
+                    )
+                    if cfg.blend_refiner_model_name
+                    else None
+                ),
+            )
+        stages["blend"] = final
+    else:
+        say("[6/8] blend skipped")
+        final = seed_out
+
+    if cfg.run_final_cleanup:
+        say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
+        with _stage(timings, "final_cleanup", cfg, width, height):
+            final = final_cleanup.finish(
+                final.to(cfg.device),
+                cfg.final_cleanup_strength,
+            )
+        stages["final_cleanup"] = final
+    else:
+        say("[7/8] edge-aware final cleanup skipped")
+
+    if cfg.run_tonal_balance:
+        say(
+            "[8/8] neutral tonal balance "
+            f"{cfg.tonal_balance_black_percentile:g}–"
+            f"{cfg.tonal_balance_white_percentile:g} percentiles"
+        )
+        with _stage(timings, "tonal_balance", cfg, width, height):
+            final = tonal_balance.finish(
+                final,
+                cfg.tonal_balance_black_percentile,
+                cfg.tonal_balance_white_percentile,
+                cfg.tonal_balance_neutral_strength,
+            )
+        stages["tonal_balance"] = final
+    else:
+        say("[8/8] neutral tonal balance skipped")
+    return final
+
+
+def _run_visual_relay_workflow(
+    cfg: WorkflowConfig,
+    say: Callable[[str], None],
+    timings: dict[str, float],
+    width: int,
+    height: int,
+) -> _WorkflowOutput:
+    """Run an isolated relay DiT, then reuse the normal non-diffusion finish."""
+    for cached in _PIPELINES.values():
+        cached.release_dit()
+    _PIPELINES.clear()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    models = replace(_model_config(cfg), compile_blocks=False)
+    pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
+    prompt = cfg.resolve_effective_prompt()
+    control_path = loaders.require_model(
+        "controlnet",
+        cfg.visual_relay_control_name,
+        cfg.model_root,
+        "visual relay depth ControlNet-LoRA",
+    )
+    depth_path = visual_relay.validate_depth_model(
+        cfg.model_root,
+        cfg.visual_relay_depth_model_name,
+    )
+    identity_path = (
+        loaders.require_model(
+            "loras",
+            cfg.edit_lora_name,
+            cfg.model_root,
+            "visual relay Identity Edit adapter",
+        )
+        if cfg.visual_relay_mode == "fidelity"
+        else None
+    )
+
+    try:
+        with _stage(timings, "visual_relay", cfg, width, height):
+            relay = visual_relay.run(
+                pipe,
+                prompt=prompt,
+                width=width,
+                height=height,
+                seed=cfg.seed,
+                steps=cfg.steps,
+                sampler=cfg.sampler_name,
+                scheduler=cfg.scheduler,
+                mode=cfg.visual_relay_mode,
+                source_prefix=cfg.visual_relay_source_prefix,
+                target_prefix=cfg.visual_relay_target_prefix,
+                source_longest_side=cfg.visual_relay_source_longest_side,
+                grounding_px=cfg.visual_relay_grounding_px,
+                grounding_system_prompt=(
+                    cfg.visual_relay_grounding_system_prompt
+                ),
+                depth_model=depth_path,
+                control_model=control_path,
+                depth_strength=cfg.visual_relay_depth_strength,
+                identity_lora=identity_path,
+                clean_reference_boost=(
+                    cfg.visual_relay_clean_reference_boost
+                ),
+                progress=say,
+            )
+    finally:
+        pipe.release_dit()
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    base = relay.image
+    stages = {
+        "relay_source": relay.source,
+        "relay_depth": relay.depth,
+        "base": base,
+        "tiled_redraw": base,
+        "color_match": base,
+    }
+    say("[3/8] Tiled redraw skipped")
+    say("[4/8] ColorMatch skipped")
+    final = _run_nondiffusion_enhancements(
+        cfg,
+        base,
+        stages,
+        timings,
+        say,
+        width,
+        height,
+    )
+    cpu_images: dict[int, Tensor] = {}
+    for image in (final, base, *stages.values()):
+        if id(image) not in cpu_images:
+            cpu_images[id(image)] = image.cpu()
+    final = cpu_images[id(final)]
+    base = cpu_images[id(base)]
+    stages = {
+        name: cpu_images[id(image)]
+        for name, image in stages.items()
+    }
+    out_width, out_height, _ = image_dimensions(final)
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final,
+            base_image=base,
+            prompt=prompt,
+            width=out_width,
+            height=out_height,
+            stages=stages,
+            timings=timings,
+            seed=cfg.seed,
+        ),
+        cfg,
+        {},
+        None,
+        relay.target_prompt,
+    )
+
+
 def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
@@ -808,6 +1031,14 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     width, height = cfg.resolve_size()
     say(f"base resolution: {width}x{height}")
+    if cfg.visual_relay_mode != "off":
+        return _run_visual_relay_workflow(
+            cfg,
+            say,
+            timings,
+            width,
+            height,
+        )
 
     pipe = _cached_pipeline(cfg)
     loaded_subject, loaded_scene, loaded_mask = inputs
@@ -1074,73 +1305,15 @@ def _run_workflow(config: WorkflowConfig | None = None,
     gc.collect()
     torch.cuda.empty_cache()
 
-    if cfg.run_seedvr2:
-        say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
-        with _stage(timings, "seedvr2", cfg, width, height):
-            from .seedvr2 import seedvr2_upscale
-
-            seed_out = seedvr2_upscale(matched, cfg.resolve_seedvr2())
-        stages["seedvr2"] = seed_out
-    else:
-        say("[5/8] SeedVR2 skipped")
-        seed_out = matched
-
-    if cfg.run_blend and cfg.run_seedvr2 and cfg.blend_factor != 0:
-        target_w, target_h, _ = image_dimensions(seed_out)
-        refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
-        say(
-            f"[6/8] model upscale + lanczos to {target_w}x{target_h}"
-            f"{refinement} + blend {cfg.blend_factor}"
-        )
-        with _stage(timings, "blend", cfg, width, height):
-            final = blend.upscale_and_blend(
-                _cached_upscale_model(
-                    cfg.blend_upscale_model_name, cfg.device, cfg.model_root
-                ),
-                matched,
-                seed_out,
-                cfg.blend_factor,
-                cfg.blend_mode,
-                (
-                    _cached_upscale_model(
-                        cfg.blend_refiner_model_name, cfg.device, cfg.model_root
-                    )
-                    if cfg.blend_refiner_model_name
-                    else None
-                ),
-            )
-        stages["blend"] = final
-    else:
-        say("[6/8] blend skipped")
-        final = seed_out
-
-    if cfg.run_final_cleanup:
-        say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
-        with _stage(timings, "final_cleanup", cfg, width, height):
-            final = final_cleanup.finish(
-                final.to(cfg.device),
-                cfg.final_cleanup_strength,
-            )
-        stages["final_cleanup"] = final
-    else:
-        say("[7/8] edge-aware final cleanup skipped")
-
-    if cfg.run_tonal_balance:
-        say(
-            "[8/8] neutral tonal balance "
-            f"{cfg.tonal_balance_black_percentile:g}–"
-            f"{cfg.tonal_balance_white_percentile:g} percentiles"
-        )
-        with _stage(timings, "tonal_balance", cfg, width, height):
-            final = tonal_balance.finish(
-                final,
-                cfg.tonal_balance_black_percentile,
-                cfg.tonal_balance_white_percentile,
-                cfg.tonal_balance_neutral_strength,
-            )
-        stages["tonal_balance"] = final
-    else:
-        say("[8/8] neutral tonal balance skipped")
+    final = _run_nondiffusion_enhancements(
+        cfg,
+        matched,
+        stages,
+        timings,
+        say,
+        width,
+        height,
+    )
 
     cpu_images = {}
     for img in (final, base, *stages.values()):

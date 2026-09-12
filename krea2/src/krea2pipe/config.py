@@ -73,6 +73,7 @@ _RECIPE_PARAMETER_KEYS = {
     "sampler": "sampler",
     "scheduler": "scheduler",
     "anatomy_review": "anatomy-review",
+    "visual_relay_mode": "visual-relay-mode",
     "final_cleanup": "final-cleanup",
     "final_cleanup_strength": "final-cleanup-strength",
     "tonal_balance": "tonal-balance",
@@ -165,7 +166,7 @@ _HELP_OVERRIDES = {
     "negative_guidance_steps": "Number of initial sampling steps that evaluate negative conditioning; values above total steps cover the full schedule",
     "prompt_count": "THEME MODE ONLY: total expansion count; omitted or 0 continues until interrupted, while a positive value is resumable and finite",
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
-    "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, upscale_models, and SEEDVR2",
+    "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, and SEEDVR2",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
     "edit_subject_image": "IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
     "edit_scene_image": "IDENTITY EDIT ONLY: optional scene image placed before the required subject reference",
@@ -228,6 +229,11 @@ _GROUP_INTROS = {
         "Edit mode is opt-in and automatically adds the configured identity-edit adapter.",
         "The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean RoPE-frame reference tokens.",
         "Add edit-scene-image for two-reference placement; runtime ordering is scene first, subject last.",
+    ),
+    "visual relay": (
+        "Visual relay uses one unchanged user prompt for both source- and target-medium stages.",
+        "Fast uses grounded reference plus Depth; Fidelity atomically adds Identity Edit and a clean source latent.",
+        "Source and target prefixes are deployment presets, not additional user prompts.",
     ),
     "models": (
         "Model-root must be absolute; individual checkpoint values may be absolute or relative to their category folder.",

@@ -47,6 +47,7 @@ function job(overrides: Partial<Job> = {}): Job {
         scheduler: "simple",
         anatomy_review: false,
         tonal_balance: false,
+        visual_relay_mode: "off",
         loras: [],
       },
       output: {

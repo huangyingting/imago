@@ -80,6 +80,23 @@ const OPTIONS: ComposerOptions = {
       compatibility: {},
     })),
   }],
+  visual_relay_modes: [
+    {
+      id: "off",
+      label: "Off",
+      description: "Generate the requested image directly.",
+    },
+    {
+      id: "fast",
+      label: "Fast",
+      description: "Faster, using grounded reference + Depth.",
+    },
+    {
+      id: "fidelity",
+      label: "Fidelity",
+      description: "Slower, adding Identity + 1024 clean-latent.",
+    },
+  ],
   identity_edit: {
     available: true,
     sizes: [{
@@ -187,6 +204,7 @@ const DEFAULTS: GenerationDefaults = {
     scheduler: "simple",
     anatomy_review: false,
     tonal_balance: false,
+    visual_relay_mode: "off",
     loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
   enhancement: ENHANCEMENT,
@@ -1506,6 +1524,26 @@ describe("Configuration sections", () => {
       subdir: "",
       format: "webp",
     });
+    harness.unmount();
+  });
+
+  it("offers visual relay modes and submits the selected mode", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+
+    await openMenu(harness, "visual-relay-mode");
+    expect(menuOptions()).toEqual([
+      "OffGenerate the requested image directly.",
+      "FastFaster, using grounded reference + Depth.",
+      "FidelitySlower, adding Identity + 1024 clean-latent.",
+    ]);
+    await chooseOption(harness, "Fidelity");
+
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.visual_relay_mode).toBe(
+      "fidelity",
+    );
     harness.unmount();
   });
 

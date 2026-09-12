@@ -102,7 +102,10 @@ from .recipes import (
     ProtectedRecipeError,
     RecipeNotFoundError,
 )
-from .validation import identity_edit_models_available
+from .validation import (
+    identity_edit_models_available,
+    visual_relay_models_available,
+)
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -214,6 +217,31 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "sizes": aspect_ratio_presets(long_side=1_408),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
+        "visual_relay_modes": [
+            {
+                "id": "off",
+                "label": "Off",
+                "description": "Generate the requested image directly.",
+                "available": True,
+            },
+            {
+                "id": "fast",
+                "label": "Fast",
+                "description": (
+                    "Translate a flat source through grounded reference and Depth."
+                ),
+                "available": visual_relay_models_available(cfg, "fast"),
+            },
+            {
+                "id": "fidelity",
+                "label": "Fidelity",
+                "description": (
+                    "Add Identity and a 1024 clean-latent reference for stronger "
+                    "expression and pose fidelity."
+                ),
+                "available": visual_relay_models_available(cfg, "fidelity"),
+            },
+        ],
         "enhancement": {
             "presets": presets,
             "upscale_models": available_models(
@@ -1960,6 +1988,7 @@ class HttpApiServer:
             "sampler_name",
             "scheduler",
             "anatomy_review",
+            "visual_relay_mode",
             "run_final_cleanup",
             "final_cleanup_strength",
             "run_tonal_balance",
@@ -2007,11 +2036,16 @@ class HttpApiServer:
         output["root"] = str(
             Path(self.job_config.job_output_dir).expanduser().resolve()
         )
+        params = deepcopy(default.settings["params"])
+        params.setdefault(
+            "visual_relay_mode",
+            self.job_config.visual_relay_mode,
+        )
         payload = {
             "default_recipe_id": self.recipes.default_recipe_id,
             "original_recipe_id": self.recipes.original_recipe_id,
             "prompt": self.job_config.prompt or "",
-            "params": deepcopy(default.settings["params"]),
+            "params": params,
             "output": output,
             "options": _composer_options(self.job_config),
         }

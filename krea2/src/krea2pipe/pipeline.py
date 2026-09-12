@@ -33,6 +33,7 @@ class Krea2Models:
     dtype: torch.dtype = torch.bfloat16
     fp8_backend: str = "auto"
     int8_backend: str = "auto"
+    compile_blocks: bool = True
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "loras", tuple(self.loras))
@@ -53,6 +54,7 @@ class Krea2Models:
         return (
             self.model_root, self.dit_model_name, self.loras, self.device,
             self.dtype, self.fp8_backend, self.int8_backend,
+            self.compile_blocks,
         )
 
 
@@ -153,7 +155,7 @@ class Krea2Pipeline:
             loaders.finalize_dit_quantization(dit)
             # Compute-dtype weights benefit from one reusable compiled graph.
             # Packed backends already own the GEMM and currently graph-break.
-            if not (
+            if self.config.compile_blocks and not (
                 getattr(dit, "_uses_marlin", False)
                 or getattr(dit, "_uses_native_fp8", False)
                 or getattr(dit, "_uses_int8", False)

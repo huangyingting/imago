@@ -28,6 +28,7 @@ const DEFAULTS: GenerationDefaults = {
     scheduler: "simple",
     anatomy_review: false,
     tonal_balance: false,
+    visual_relay_mode: "off",
     loras: [],
   },
   output: {
@@ -54,6 +55,23 @@ const DEFAULTS: GenerationDefaults = {
     ],
     models: ["base.safetensors", "portrait.safetensors"],
     lora_collections: [],
+    visual_relay_modes: [
+      {
+        id: "off",
+        label: "Off",
+        description: "Generate the requested image directly.",
+      },
+      {
+        id: "fast",
+        label: "Fast",
+        description: "Faster, using grounded reference + Depth.",
+      },
+      {
+        id: "fidelity",
+        label: "Fidelity",
+        description: "Slower, adding Identity + 1024 clean-latent.",
+      },
+    ],
     identity_edit: {
       available: true,
       sizes: [
@@ -95,6 +113,7 @@ const RECIPE: Recipe = {
     scheduler: "simple",
     anatomy_review: true,
     tonal_balance: false,
+    visual_relay_mode: "fidelity",
     loras: [{ name: "grain.safetensors", strength: -0.4, triggers: [] }],
   },
   output: { subdir: "campaign/portraits" },
@@ -313,6 +332,21 @@ describe("Studio recipes", () => {
     expect(
       harness.container.querySelector('[aria-label="Delete Original"]'),
     ).toBeNull();
+    harness.unmount();
+  });
+
+  it("hydrates visual relay mode from the selected recipe", async () => {
+    const { harness } = await mount();
+
+    expect(
+      harness.container.querySelector("#visual-relay-mode")?.textContent,
+    ).toContain("Off");
+
+    await chooseRecipe(harness);
+
+    expect(
+      harness.container.querySelector("#visual-relay-mode")?.textContent,
+    ).toContain("Fidelity");
     harness.unmount();
   });
 

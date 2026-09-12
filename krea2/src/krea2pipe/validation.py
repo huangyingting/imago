@@ -22,6 +22,7 @@ from . import (
     loaders,
     sampling,
     tonal_balance,
+    visual_relay,
 )
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
@@ -88,6 +89,9 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("color-match-method", cfg.color_match_method),
         ("blend-mode", cfg.blend_mode),
         ("edit-lora", cfg.edit_lora_name),
+        ("visual-relay-mode", cfg.visual_relay_mode),
+        ("visual-relay-control", cfg.visual_relay_control_name),
+        ("visual-relay-depth-model", cfg.visual_relay_depth_model_name),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
         ("job-output-dir", cfg.job_output_dir),
@@ -104,6 +108,21 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         _string(cfg.blend_refiner_model_name, "blend-refiner-model")
     _string(cfg.subdir, "subdir", allow_empty=True)
     _string(cfg.edit_system_prompt, "edit-system-prompt", allow_empty=True)
+    _string(
+        cfg.visual_relay_source_prefix,
+        "visual-relay-source-prefix",
+        allow_empty=True,
+    )
+    _string(
+        cfg.visual_relay_target_prefix,
+        "visual-relay-target-prefix",
+        allow_empty=True,
+    )
+    _string(
+        cfg.visual_relay_grounding_system_prompt,
+        "visual-relay-grounding-system-prompt",
+        allow_empty=True,
+    )
     for option, value in (
         ("edit-subject-image", cfg.edit_subject_image),
         ("edit-scene-image", cfg.edit_scene_image),
@@ -195,6 +214,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("seed", cfg.seed),
         ("api-port", cfg.api_port),
         ("edit-grounding-px", cfg.edit_grounding_px),
+        ("visual-relay-source-longest-side", cfg.visual_relay_source_longest_side),
+        ("visual-relay-grounding-px", cfg.visual_relay_grounding_px),
         ("negative-guidance-steps", cfg.negative_guidance_steps),
     ):
         _integer(value, option)
@@ -210,6 +231,11 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("edit-lora-strength", cfg.edit_lora_strength),
         ("edit-subject-boost", cfg.edit_subject_boost),
         ("edit-scene-boost", cfg.edit_scene_boost),
+        ("visual-relay-depth-strength", cfg.visual_relay_depth_strength),
+        (
+            "visual-relay-clean-reference-boost",
+            cfg.visual_relay_clean_reference_boost,
+        ),
         ("color-match-strength", cfg.color_match_strength),
         ("blend-factor", cfg.blend_factor),
         ("final-cleanup-strength", cfg.final_cleanup_strength),
@@ -350,6 +376,62 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tiled redraw is not supported in identity edit mode"
         )
+    if cfg.visual_relay_mode not in visual_relay.MODES:
+        raise ValueError(
+            "visual-relay-mode must be off, fast, or fidelity"
+        )
+    if cfg.visual_relay_mode != "off":
+        if cfg.edit_enabled:
+            raise ValueError(
+                "visual relay cannot be combined with uploaded Identity Edit "
+                "references"
+            )
+        if cfg.batch_size != 1:
+            raise ValueError("visual relay requires batch-size=1")
+        if cfg.cfg != 1.0:
+            raise ValueError("visual relay requires cfg=1")
+        if cfg.negative_guidance_strength:
+            raise ValueError(
+                "visual relay does not support negative-conditioning guidance"
+            )
+        if cfg.seed_variance_strength:
+            raise ValueError("visual relay does not support seed variance")
+        if (
+            cfg.prompt_adherence_strength
+            or cfg.prompt_adherence_text_scale != 1.0
+        ):
+            raise ValueError("visual relay requires prompt adherence to be disabled")
+        if cfg.anatomy_review:
+            raise ValueError("visual relay does not support anatomy review")
+        if cfg.run_tiled_redraw:
+            raise ValueError("visual relay does not support tiled redraw")
+        if not 256 <= cfg.visual_relay_source_longest_side <= 2048:
+            raise ValueError(
+                "visual-relay-source-longest-side must be between 256 and 2048"
+            )
+        if cfg.visual_relay_source_longest_side % 32:
+            raise ValueError(
+                "visual-relay-source-longest-side must be divisible by 32"
+            )
+        if not 0 <= cfg.visual_relay_grounding_px <= 4096:
+            raise ValueError(
+                "visual-relay-grounding-px must be between 0 and 4096"
+            )
+        if not 0 < cfg.visual_relay_depth_strength <= 2:
+            raise ValueError(
+                "visual-relay-depth-strength must be greater than 0 and at most 2"
+            )
+        if not 0 <= cfg.visual_relay_clean_reference_boost <= 1000:
+            raise ValueError(
+                "visual-relay-clean-reference-boost must be between 0 and 1000"
+            )
+        if (
+            cfg.visual_relay_mode == "fidelity"
+            and cfg.visual_relay_clean_reference_boost == 0
+        ):
+            raise ValueError(
+                "visual relay fidelity requires a positive clean-reference boost"
+            )
     if cfg.run_color_match and not cfg.run_tiled_redraw:
         raise ValueError("ColorMatch requires tiled redraw")
     if cfg.run_blend and not cfg.run_seedvr2:
@@ -370,6 +452,13 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("width and height must be multiples of 8")
     else:
         cfg.resolve_size()
+    if cfg.visual_relay_mode != "off":
+        relay_width, relay_height = cfg.resolve_size()
+        if relay_width * relay_height > 4_300_000:
+            raise ValueError(
+                "visual relay target must not exceed 4,300,000 pixels; "
+                "use SeedVR2 for larger output"
+            )
     if cfg.run_tiled_redraw:
         _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _integer(cfg.tiled_redraw_seed, "tiled-redraw-seed")
@@ -543,6 +632,56 @@ def identity_edit_models_available(cfg: WorkflowConfig) -> bool:
     return True
 
 
+def validate_visual_relay_models(cfg: WorkflowConfig) -> None:
+    """Validate the deployment resources required by the selected relay mode."""
+    _required_model(
+        cfg,
+        "controlnet",
+        cfg.visual_relay_control_name,
+        "visual relay depth ControlNet-LoRA",
+    )
+    visual_relay.validate_depth_model(
+        cfg.model_root,
+        cfg.visual_relay_depth_model_name,
+    )
+    text_encoder = _required_model(
+        cfg,
+        "text_encoders",
+        cfg.text_encoder_model_name,
+        "text encoder",
+    )
+    _validate_edit_vision_weights(text_encoder)
+    if cfg.visual_relay_mode == "fidelity":
+        _required_model(
+            cfg,
+            "loras",
+            cfg.edit_lora_name,
+            "visual relay Identity Edit adapter",
+        )
+
+
+def visual_relay_models_available(
+    cfg: WorkflowConfig,
+    mode: str,
+) -> bool:
+    """Return whether this deployment can execute one visual relay mode."""
+    from dataclasses import replace
+
+    try:
+        validate_visual_relay_models(
+            replace(cfg, visual_relay_mode=mode)
+        )
+    except (
+        FileNotFoundError,
+        PermissionError,
+        OSError,
+        SafetensorError,
+        ValueError,
+    ):
+        return False
+    return True
+
+
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
     relative_models = [
@@ -588,6 +727,8 @@ def validate_models(cfg: WorkflowConfig) -> None:
                 "edit subject boost mask",
             )
         _validate_edit_vision_weights(text_encoder)
+    if cfg.visual_relay_mode != "off":
+        validate_visual_relay_models(cfg)
     validate_enhancement_models(cfg)
 
 

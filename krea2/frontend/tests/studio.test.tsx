@@ -50,6 +50,7 @@ const DEFAULTS: GenerationDefaults = {
     scheduler: "simple",
     anatomy_review: false,
     tonal_balance: false,
+    visual_relay_mode: "off",
     loras: [],
   },
   output: {
@@ -67,6 +68,23 @@ const DEFAULTS: GenerationDefaults = {
     }],
     models: ["base.safetensors"],
     lora_collections: [],
+    visual_relay_modes: [
+      {
+        id: "off",
+        label: "Off",
+        description: "Generate the requested image directly.",
+      },
+      {
+        id: "fast",
+        label: "Fast",
+        description: "Faster, using grounded reference + Depth.",
+      },
+      {
+        id: "fidelity",
+        label: "Fidelity",
+        description: "Slower, adding Identity + 1024 clean-latent.",
+      },
+    ],
     identity_edit: {
       available: true,
       sizes: [{

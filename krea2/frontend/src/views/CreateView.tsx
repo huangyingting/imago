@@ -50,6 +50,7 @@ import {
   MAX_LORA_STRENGTH,
   MIN_COMPOSER_STEPS,
   OUTPUT_FORMATS,
+  VISUAL_RELAY_MODES,
   SCHEDULERS,
   SAMPLERS,
   clampSteps,
@@ -64,6 +65,7 @@ import {
   validateGenerationSettings,
 } from "../lib/generation";
 import type {
+  ComposerChoiceOption,
   ComposerOptions,
   GenerationDefaults,
   Recipe,
@@ -71,6 +73,7 @@ import type {
   Job,
   LoraCollectionItem,
   LoraSelection,
+  VisualRelayMode,
   ServiceStatus,
   SizePresetOption,
 } from "../types/api";
@@ -270,6 +273,15 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Anatomy review": "人体结构审查",
   "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
     "使用视觉模型检查基础渲染；发现明显人体结构错误时会更换种子重试或中止。",
+  "Visual Relay": "视觉中继",
+  "Translates a generated flat/illustrated intermediate into the profile's target medium.":
+    "将生成的扁平/插画中间结果转译为当前配置的目标媒介。",
+  "Generate the requested image directly.":
+    "直接生成所请求的图像。",
+  "Faster, using grounded reference + Depth.":
+    "更快，使用 grounded reference + Depth。",
+  "Slower, adding Identity + 1024 clean-latent.":
+    "更慢，增加 Identity + 1024 clean-latent。",
   "Final cleanup": "最终画面清理",
   "Cleanup strength": "清理强度",
   "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.":
@@ -339,6 +351,69 @@ function composerText(
     (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
     recipe,
   );
+}
+
+function fallbackVisualRelayLabel(mode: VisualRelayMode): string {
+  switch (mode) {
+    case "off":
+      return "Off";
+    case "fast":
+      return "Fast";
+    case "fidelity":
+      return "Fidelity";
+  }
+}
+
+function visualRelayDescription(
+  locale: Locale,
+  mode: VisualRelayMode,
+): string {
+  switch (mode) {
+    case "off":
+      return composerText(locale, "Generate the requested image directly.");
+    case "fast":
+      return composerText(locale, "Faster, using grounded reference + Depth.");
+    case "fidelity":
+      return composerText(
+        locale,
+        "Slower, adding Identity + 1024 clean-latent.",
+      );
+  }
+}
+
+function visualRelayHint(locale: Locale): string {
+  return composerText(
+    locale,
+    "Translates a generated flat/illustrated intermediate into the profile's target medium.",
+  );
+}
+
+function composeVisualRelayModes(
+  locale: Locale,
+  options: ComposerChoiceOption<VisualRelayMode>[] | undefined,
+): ComposerChoiceOption<VisualRelayMode>[] {
+  const provided = new Map(
+    (options ?? [])
+      .filter((option) => VISUAL_RELAY_MODES.includes(option.id))
+      .map((option) => [option.id, option] as const),
+  );
+  return VISUAL_RELAY_MODES
+    .filter((mode) => mode === "off" || provided.get(mode)?.available !== false)
+    .map((mode) => ({
+      id: mode,
+      label:
+        provided.get(mode)?.label.trim() || fallbackVisualRelayLabel(mode),
+      native_label: provided.get(mode)?.native_label,
+      description: visualRelayDescription(locale, mode),
+      available: provided.get(mode)?.available,
+    }));
+}
+
+function normalizeVisualRelayMode(value: unknown): VisualRelayMode {
+  return typeof value === "string" &&
+      (VISUAL_RELAY_MODES as readonly string[]).includes(value)
+    ? value as VisualRelayMode
+    : "off";
 }
 
 function localizedLoraItem(
@@ -466,6 +541,9 @@ function formFromDefaults(
     finalCleanup: params.final_cleanup ?? false,
     finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
     tonalBalance: params.tonal_balance ?? false,
+    visualRelayMode: normalizeVisualRelayMode(
+      params.visual_relay_mode,
+    ),
     outputSubdir: defaults.output.subdir,
     outputFormat: defaults.output.format,
     loras: params.loras,
@@ -497,6 +575,9 @@ function formFromRecipe(
     finalCleanup: params.final_cleanup ?? false,
     finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
     tonalBalance: params.tonal_balance ?? false,
+    visualRelayMode: normalizeVisualRelayMode(
+      params.visual_relay_mode,
+    ),
     outputSubdir: recipe.output.subdir,
     outputFormat: recipe.output.format ?? current.outputFormat,
     loras: params.loras,
@@ -548,6 +629,7 @@ const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
     "dimensions",
     "width",
     "height",
+    "visualRelayMode",
     "enhancementPreset",
     "enhancementRevision",
     "tiledRedrawEnabled",
@@ -1091,6 +1173,14 @@ function CreateViewComponent({
   const recipeManagementCancelRef = useRef<HTMLButtonElement>(null);
   const restoreRecipeFocusRef = useRef(false);
   const standardSizes = options?.sizes ?? [];
+  const visualRelayModes = useMemo(
+    () => composeVisualRelayModes(locale, options?.visual_relay_modes),
+    [locale, options?.visual_relay_modes],
+  );
+  const visualRelayFieldHint = useMemo(
+    () => visualRelayHint(locale),
+    [locale],
+  );
   const selectedEnhancementPreset = options?.enhancement?.presets.find(
     (preset) => preset.id === values.enhancementPreset,
   );
@@ -2763,6 +2853,37 @@ function CreateViewComponent({
                           }),
                         ),
                       ]}
+                    />
+                  </Field>
+                  <Field
+                    id="visual-relay-mode"
+                    label={c("Visual Relay")}
+                    inline
+                    error={displayedError("visualRelayMode")}
+                    hint={visualRelayFieldHint}
+                    className="field--wide"
+                  >
+                    <Select
+                      id="visual-relay-mode"
+                      compact
+                      value={values.visualRelayMode}
+                      invalid={Boolean(displayedError("visualRelayMode"))}
+                      describedBy={controlDescription(
+                        "visual-relay-mode",
+                        displayedError("visualRelayMode"),
+                        visualRelayFieldHint,
+                      )}
+                      onChange={(value) =>
+                        setField(
+                          "visualRelayMode",
+                          value as GenerationFormValues["visualRelayMode"],
+                        )
+                      }
+                      options={visualRelayModes.map((mode) => ({
+                        value: mode.id,
+                        label: mode.label,
+                        hint: mode.description,
+                      }))}
                     />
                   </Field>
                   {values.tiledRedrawEnabled && (
