@@ -98,7 +98,7 @@ than guess and hard-code the wrong thing, both checks are **pluggable** via
 
 | Hook         | Types available                          | Where it runs |
 |--------------|-------------------------------------------|----------------|
-| `job_check`  | `always`, `file`, `http`, `command`       | `file`/`http` on the monitor host; `command` on the VM via RunCommand |
+| `job_check`  | `always`, `file`, `http`                  | `file`/`http` on the monitor host |
 | `work_check` | `systemd_only`, `command`, `log_activity` | `command`/`log_activity` on the VM via RunCommand |
 
 Defaults (`always` / `systemd_only`) keep the monitor functional out of the
@@ -346,30 +346,43 @@ above instead.
 
 ```bash
 # Show current per-VM recovery, lockout, and disable state
-python admin_cli.py list
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py list
 
 # Clear only the service-recovery incident and lockout
-python admin_cli.py unlock-recovery vm1
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py unlock-recovery vm1
 
 # Clear permanently_disabled and the service-recovery lockout
-python admin_cli.py enable vm1
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py enable vm1
 
 # Deprecated compatibility alias for unlock-recovery
-python admin_cli.py reset-attempts vm1
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py reset-attempts vm1
 
 # Queue a reviewed guest action; it runs instead of the VM's next service probe
-python admin_cli.py command submit vm1 inspect-krea2 \
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py command submit vm1 inspect-krea2 \
   --reason "diagnose unhealthy service"
 
 # Service actions on a multi-service VM require an explicit target
-python admin_cli.py command submit vm1 service-status \
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py command submit vm1 service-status \
   --service renderer-api --reason "inspect API state"
 
 # Inspect, list, or cancel a still-pending command
-python admin_cli.py command status COMMAND_ID
-python admin_cli.py command list --vm vm1
-python admin_cli.py command cancel COMMAND_ID
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py command status COMMAND_ID
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py command list --vm vm1
+sudo -u krea2monitor -H /opt/krea2-monitor/venv/bin/python \
+  /opt/krea2-monitor/admin_cli.py command cancel COMMAND_ID
 ```
+
+The CLI generates an idempotency key when none is supplied. For submissions
+that may be retried, provide and retain an explicit `--idempotency-key`, then
+reuse it if the first attempt's outcome is uncertain.
 
 Built-in actions are `service-status`, `service-restart`,
 `system-summary`, `gpu-summary`, and `process-summary`. Service actions safely
@@ -408,7 +421,11 @@ DELETE /api/v1/commands/{command_id}
 Submit JSON such as
 `{"action":"service-status","service":"renderer-api","reason":"diagnose"}`.
 The `service` field is required for service actions on multi-service VMs and
-omitted for host-wide actions. Submission returns `202`; execution occurs no
+omitted for host-wide actions.
+`POST` requests must include an `Idempotency-Key` header. Reusing a key with
+the same command returns the existing record; reusing it for a different
+command returns HTTP 409.
+Submission returns `202`; execution occurs no
 later than the next timer invocation.
 
 For Blob-backed production state, fix the underlying service first and call
@@ -462,8 +479,8 @@ token cannot be replayed against a future lockout.
 ## Failure safety
 
 - Configuration is validated before Azure clients are created. Missing
-  credentials, duplicate VM names, invalid hooks, unsafe service names, and
-  invalid numeric settings stop startup with a clear error.
+  credentials, duplicate VM names or Azure targets, invalid hooks, unsafe
+  service names, and invalid numeric settings stop startup with a clear error.
 - Authentication, Azure API, RunCommand, HTTP, and timeout failures are logged
   without being interpreted as proof that a healthy VM should be stopped.
 - An unavailable `work_check` is treated as indeterminate, so the monitor

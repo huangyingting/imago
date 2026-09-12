@@ -36,6 +36,9 @@ TERMINAL_COMMAND_STATUSES = frozenset(
 )
 _COMMAND_ID_LENGTH = 36
 _MAX_OUTPUT_LENGTH = 32768
+_COMMAND_IDEMPOTENCY_NAMESPACE = uuid.UUID(
+    "ada82838-2fc9-4db0-9d88-a48a49360632"
+)
 
 
 def _running_as_root() -> bool:
@@ -70,6 +73,7 @@ class CommandStore(Protocol):
         requested_at: str,
         requested_by: str,
         expires_at: str,
+        idempotency_key: str | None = None,
     ) -> Dict[str, Any]: ...
 
     def get(self, command_id: str) -> Dict[str, Any]: ...
@@ -272,6 +276,11 @@ def validate_command_record(record: Any, source: str) -> Dict[str, Any]:
         "error": _optional_text(
             record.get("error"), f"{source}.error", maximum_length=2000
         ),
+        "idempotency_key": _optional_text(
+            record.get("idempotency_key"),
+            f"{source}.idempotency_key",
+            maximum_length=200,
+        ),
     }
 
 
@@ -284,11 +293,24 @@ def new_command_record(
     requested_at: str,
     requested_by: str,
     expires_at: str,
+    idempotency_key: str | None = None,
 ) -> Dict[str, Any]:
+    normalized_idempotency_key = _optional_text(
+        idempotency_key,
+        "idempotency_key",
+        maximum_length=200,
+    )
     return validate_command_record(
         {
             "schema_version": COMMAND_SCHEMA_VERSION,
-            "id": str(uuid.uuid4()),
+            "id": str(
+                uuid.uuid5(
+                    _COMMAND_IDEMPOTENCY_NAMESPACE,
+                    normalized_idempotency_key,
+                )
+                if normalized_idempotency_key is not None
+                else uuid.uuid4()
+            ),
             "vm_name": vm_name,
             "action": action,
             "service_name": service_name,
@@ -305,8 +327,27 @@ def new_command_record(
             "stdout_truncated": False,
             "stderr_truncated": False,
             "error": None,
+            "idempotency_key": normalized_idempotency_key,
         },
         "command",
+    )
+
+
+def _same_idempotent_command(
+    existing: Dict[str, Any],
+    candidate: Dict[str, Any],
+) -> bool:
+    return all(
+        existing.get(field) == candidate.get(field)
+        for field in (
+            "id",
+            "idempotency_key",
+            "vm_name",
+            "action",
+            "service_name",
+            "reason",
+            "requested_by",
+        )
     )
 
 
@@ -453,6 +494,7 @@ class FileCommandStore:
         requested_at: str,
         requested_by: str,
         expires_at: str,
+        idempotency_key: str | None = None,
     ) -> Dict[str, Any]:
         record = new_command_record(
             vm_name,
@@ -462,9 +504,20 @@ class FileCommandStore:
             requested_at=requested_at,
             requested_by=requested_by,
             expires_at=expires_at,
+            idempotency_key=idempotency_key,
         )
         with self._locked():
-            self._write(record, create=True)
+            try:
+                self._write(record, create=True)
+            except CommandStoreConflictError:
+                if idempotency_key is None:
+                    raise
+                existing = self._read(record["id"])
+                if not _same_idempotent_command(existing, record):
+                    raise CommandStoreConflictError(
+                        "Idempotency key was already used for a different command"
+                    )
+                return copy.deepcopy(existing)
         return copy.deepcopy(record)
 
     def get(self, command_id: str) -> Dict[str, Any]:

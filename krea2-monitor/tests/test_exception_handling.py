@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 import threading
 import time
@@ -14,6 +15,7 @@ import monitor
 import admin_cli
 from azure.core.exceptions import AzureError, ResourceModifiedError, ResourceNotFoundError
 from azure_client import (
+    GuestCommandResult,
     PersistentDeviceCodeCredential,
     PowerState,
     StartResult,
@@ -24,6 +26,7 @@ from azure_client import (
 from blob_state_store import BlobStateStore
 from function_app import load_function_config, monitor_timer
 from infra import prepare_parameters
+from service_config import vm_state_key
 from state_store import StateStore, StateStoreError
 
 
@@ -72,6 +75,27 @@ class ConfigValidationTests(unittest.TestCase):
         config["vms"].append(dict(config["vms"][0]))
 
         with self.assertRaisesRegex(monitor.ConfigError, "Duplicate VM name"):
+            monitor.validate_config(config)
+
+    def test_rejects_duplicate_azure_vm_targets(self):
+        config = valid_config()
+        duplicate = dict(config["vms"][0])
+        duplicate["name"] = "second-alias"
+        duplicate["resource_group"] = "RG-ONE"
+        duplicate["vm_name"] = "VM-ONE"
+        config["vms"].append(duplicate)
+
+        with self.assertRaisesRegex(monitor.ConfigError, "same Azure VM"):
+            monitor.validate_config(config)
+
+    def test_rejects_command_job_check(self):
+        config = valid_config()
+        config["vms"][0]["job_check"] = {
+            "type": "command",
+            "command": "check-for-work",
+        }
+
+        with self.assertRaisesRegex(monitor.ConfigError, "job_check.type"):
             monitor.validate_config(config)
 
     def test_rejects_incomplete_hook(self):
@@ -306,6 +330,139 @@ class StateStoreTests(unittest.TestCase):
         self.assertTrue(vm_state["recovery_lockout"])
         self.assertTrue(vm_state["permanently_disabled"])
 
+    def test_migrates_legacy_name_to_stable_vm_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+            store.update_vm_state("vm-one", recovery_lockout=True)
+
+            migrated = StateStore(state_path)
+            state = migrated.bind_vm_key(
+                "vm-one",
+                "azure:/subscriptions/sub/resourceGroups/rg/providers/"
+                "Microsoft.Compute/virtualMachines/vm-one",
+            )
+            all_state = migrated.all()
+
+        self.assertTrue(state["recovery_lockout"])
+        self.assertNotIn("vm-one", all_state)
+        self.assertEqual(len(all_state), 1)
+
+    def test_stable_vm_key_survives_display_name_change(self):
+        stable_key = (
+            "azure:/subscriptions/sub/resourceGroups/rg/providers/"
+            "Microsoft.Compute/virtualMachines/vm-one"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            original = StateStore(state_path)
+            original.bind_vm_key("vm-one", stable_key)
+            original.update_vm_state("vm-one", recovery_lockout=True)
+
+            renamed = StateStore(state_path)
+            state = renamed.bind_vm_key("renamed-vm", stable_key)
+
+        self.assertTrue(state["recovery_lockout"])
+
+    def test_conflicting_legacy_and_stable_vm_state_fails_closed(self):
+        stable_key = (
+            "azure:/subscriptions/sub/resourceGroups/rg/providers/"
+            "Microsoft.Compute/virtualMachines/vm-one"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+            store.update_vm_state("vm-one", recovery_lockout=True)
+            store.update_vm_state(stable_key, recovery_lockout=False)
+
+            with self.assertRaisesRegex(StateStoreError, "Conflicting"):
+                store.bind_vm_key("vm-one", stable_key)
+
+    def test_recovery_reservation_is_atomic_across_file_store_instances(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            first = StateStore(state_path)
+            second = StateStore(state_path)
+            first_state = first.get_vm_state("vm-one")
+            second_state = second.get_vm_state("vm-one")
+
+            self.assertTrue(
+                monitor._reserve_service_recovery(
+                    first,
+                    "vm-one",
+                    first_state,
+                    "krea2",
+                    False,
+                    1000,
+                )
+            )
+            self.assertFalse(
+                monitor._reserve_service_recovery(
+                    second,
+                    "vm-one",
+                    second_state,
+                    "krea2",
+                    False,
+                    1000,
+                )
+            )
+
+    def test_root_save_preserves_existing_state_owner_and_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+            store.update_vm_state("vm-one", recovery_lockout=True)
+            os.chmod(state_path, 0o640)
+            owner = os.stat(state_path)
+
+            with (
+                patch("state_store._running_as_root", return_value=True),
+                patch("state_store.os.fchown") as fchown,
+                patch("state_store.os.fchmod") as fchmod,
+            ):
+                store.update_vm_state("vm-one", recovery_lockout=False)
+
+        self.assertEqual(fchown.call_count, 2)
+        self.assertTrue(
+            all(
+                call.args[1:] == (owner.st_uid, owner.st_gid)
+                for call in fchown.call_args_list
+            )
+        )
+        fchmod.assert_called_once()
+        self.assertEqual(fchmod.call_args.args[1], 0o640)
+
+    def test_root_lock_rejects_symlink_without_changing_target_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            target = os.path.join(directory, "target")
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write("protected")
+            os.symlink(target, f"{state_path}.lock")
+            store = StateStore(state_path)
+
+            with (
+                patch("state_store._running_as_root", return_value=True),
+                patch("state_store.os.fchown") as fchown,
+            ):
+                with self.assertRaisesRegex(
+                    StateStoreError,
+                    "Cannot lock state file",
+                ):
+                    store.update_vm_state("vm-one", recovery_lockout=True)
+            fchown.assert_not_called()
+
+    def test_save_preserves_existing_state_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = os.path.join(directory, "state.json")
+            store = StateStore(state_path)
+            store.update_vm_state("vm-one", recovery_lockout=True)
+            os.chmod(state_path, 0o640)
+
+            store.update_vm_state("vm-one", recovery_lockout=False)
+
+            self.assertEqual(stat.S_IMODE(os.stat(state_path).st_mode), 0o640)
+
     def test_wraps_atomic_save_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             store = StateStore(os.path.join(directory, "state.json"))
@@ -334,10 +491,15 @@ class AdminCliTests(unittest.TestCase):
                 "vm-one",
             ]
 
-            with patch("sys.argv", argv):
+            with (
+                patch("sys.argv", argv),
+                patch("admin_cli.load_config", return_value=valid_config()),
+            ):
                 self.assertEqual(admin_cli.main(), 0)
 
-            vm_state = StateStore(state_path).get_vm_state("vm-one")
+            vm_state = StateStore(state_path).get_vm_state(
+                vm_state_key(valid_config()["vms"][0])
+            )
 
         self.assertFalse(vm_state["cloud_recovery_issued"])
         self.assertFalse(vm_state["recovery_lockout"])
@@ -362,10 +524,15 @@ class AdminCliTests(unittest.TestCase):
                 "vm-one",
             ]
 
-            with patch("sys.argv", argv):
+            with (
+                patch("sys.argv", argv),
+                patch("admin_cli.load_config", return_value=valid_config()),
+            ):
                 self.assertEqual(admin_cli.main(), 0)
 
-            vm_state = StateStore(state_path).get_vm_state("vm-one")
+            vm_state = StateStore(state_path).get_vm_state(
+                vm_state_key(valid_config()["vms"][0])
+            )
 
         self.assertFalse(vm_state["permanently_disabled"])
         self.assertFalse(vm_state["recovery_lockout"])
@@ -668,7 +835,10 @@ class HookFailureTests(unittest.TestCase):
 
     def test_failed_work_command_is_indeterminate(self):
         vm_controller = Mock()
-        vm_controller.run_command.return_value = (False, "Azure unavailable")
+        vm_controller.run_guest_command.return_value = GuestCommandResult(
+            confirmed=False,
+            error="Azure unavailable",
+        )
 
         result = hooks.is_krea2_working(
             vm_controller,
@@ -678,6 +848,23 @@ class HookFailureTests(unittest.TestCase):
         )
 
         self.assertIsNone(result)
+
+    def test_nonzero_work_command_is_not_working(self):
+        vm_controller = Mock()
+        vm_controller.run_guest_command.return_value = GuestCommandResult(
+            confirmed=True,
+            exit_code=1,
+            stderr="not healthy",
+        )
+
+        result = hooks.is_krea2_working(
+            vm_controller,
+            {"type": "command", "command": "check-work"},
+            "krea2",
+            "active",
+        )
+
+        self.assertFalse(result)
 
     def test_unavailable_log_activity_is_indeterminate(self):
         vm_controller = Mock()
@@ -745,9 +932,20 @@ class FakeState:
     def get_vm_state(self, _name):
         return dict(self.data)
 
+    def bind_vm_key(self, _legacy_name, _stable_key):
+        return self.get_vm_state(_stable_key)
+
     def update_vm_state(self, _name, **kwargs):
         self.data.update(kwargs)
         self.updates.append(kwargs)
+
+    def mutate_vm_state(self, _name, mutator):
+        candidate = dict(self.data)
+        changed = mutator(candidate)
+        if changed:
+            self.data = candidate
+            self.updates.append(candidate)
+        return changed
 
 
 class RuntimeSafetyTests(unittest.TestCase):
@@ -812,6 +1010,33 @@ class RuntimeSafetyTests(unittest.TestCase):
             state.data["last_power_state"],
             "PowerState/deallocated",
         )
+
+    def test_running_permanently_disabled_vm_retries_deallocation(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        controller.stop.return_value = True
+        state = FakeState(
+            {
+                "permanently_disabled": True,
+                "disabled_reason": "krea2 active but not performing work",
+            }
+        )
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state") as check_service_state,
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        controller.stop.assert_called_once_with(deallocate=True)
+        check_service_state.assert_not_called()
+        self.assertTrue(state.data["stopped_by_monitor"])
 
     def test_stopped_vm_does_not_run_command_job_check(self):
         controller = Mock()
@@ -1323,14 +1548,9 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
         state = FakeState()
-        original_update = state.update_vm_state
-
-        def fail_recovery_grant(_name, **kwargs):
-            if kwargs.get("cloud_recovery_issued"):
-                raise StateStoreError("cannot reserve recovery")
-            original_update(_name, **kwargs)
-
-        state.update_vm_state = Mock(side_effect=fail_recovery_grant)
+        state.mutate_vm_state = Mock(
+            side_effect=StateStoreError("cannot reserve recovery")
+        )
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -1807,13 +2027,15 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.start.assert_not_called()
         controller.stop.assert_not_called()
 
-    def test_missing_power_state_with_pending_work_attempts_idempotent_start(self):
+    def test_missing_power_state_without_intent_does_not_start(self):
         controller = Mock()
         controller.get_power_state.return_value = None
-        controller.start.return_value = StartResult(succeeded=True)
         state = FakeState({"last_power_state": "PowerState/running"})
 
-        with patch("monitor.VmController", return_value=controller):
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.has_pending_job") as has_pending_job,
+        ):
             monitor.process_vm(
                 self.vm_config,
                 self.global_config,
@@ -1822,22 +2044,20 @@ class RuntimeSafetyTests(unittest.TestCase):
                 state,
             )
 
-        controller.start.assert_called_once()
-        self.assertEqual(state.data["last_power_state"], "PowerState/running")
+        controller.start.assert_not_called()
+        has_pending_job.assert_not_called()
+        self.assertEqual(state.data["last_power_state"], "PowerState/unknown")
         self.assertFalse(state.data["start_retry_pending"])
 
     def test_missing_power_state_without_pending_work_leaves_vm_unchanged(self):
         controller = Mock()
         controller.get_power_state.return_value = None
         state = FakeState()
-        config = dict(self.vm_config)
-        config["job_check"] = {"type": "command", "command": "false"}
-
         with patch("monitor.VmController", return_value=controller), patch(
             "monitor.has_pending_job", return_value=False
         ):
             monitor.process_vm(
-                config,
+                self.vm_config,
                 self.global_config,
                 self.credential_cache,
                 self.credentials,
@@ -1912,7 +2132,7 @@ class FunctionAppTests(unittest.TestCase):
         state = Mock()
         control_store = Mock()
         controls = {"vm-one": {"mode": "managed", "generation": 1}}
-        control_store.all.return_value = controls
+        control_store.get_vm_control.return_value = controls["vm-one"]
         config = valid_config()
 
         with (
@@ -1929,7 +2149,7 @@ class FunctionAppTests(unittest.TestCase):
         run_once.assert_called_once()
         self.assertIs(run_once.call_args.args[0], config)
         self.assertIs(run_once.call_args.args[2], state)
-        self.assertIs(run_once.call_args.args[3], controls)
+        self.assertEqual(run_once.call_args.args[3], controls)
 
 
 class DeploymentParameterTests(unittest.TestCase):

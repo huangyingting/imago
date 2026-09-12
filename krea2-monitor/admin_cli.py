@@ -10,12 +10,14 @@ import argparse
 import getpass
 import json
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from command_store import CommandStoreError, FileCommandStore, utc_now
 from guest_actions import command_service_name
 from monitor import ConfigError, load_config
-from state_store import StateStore, cleared_all_recovery_state
+from service_config import vm_state_key
+from state_store import StateStore, StateStoreError, cleared_all_recovery_state
 
 
 def main() -> int:
@@ -59,6 +61,10 @@ def main() -> int:
     p_submit.add_argument("action")
     p_submit.add_argument("--service")
     p_submit.add_argument("--reason", required=True)
+    p_submit.add_argument(
+        "--idempotency-key",
+        help="Reuse the same key when retrying an uncertain submission",
+    )
 
     p_status = command_sub.add_parser("status", help="Show one guest command")
     p_status.add_argument("command_id")
@@ -137,6 +143,7 @@ def main() -> int:
                 requested_at=requested_at.isoformat().replace("+00:00", "Z"),
                 requested_by=getpass.getuser(),
                 expires_at=expires_at.isoformat().replace("+00:00", "Z"),
+                idempotency_key=args.idempotency_key or str(uuid.uuid4()),
             )
             print(json.dumps(record, indent=2, sort_keys=True))
             return 0
@@ -144,11 +151,26 @@ def main() -> int:
             print(f"Command error: {exc}")
             return 2
 
-    store = StateStore(args.state_file)
+    try:
+        config = load_config(args.config)
+        store = StateStore(args.state_file)
+        for vm_cfg in config["vms"]:
+            store.bind_vm_key(vm_cfg["name"], vm_state_key(vm_cfg))
+    except (ConfigError, StateStoreError, OSError, ValueError) as exc:
+        print(f"State error: {exc}")
+        return 2
 
     if args.cmd == "list":
         print(json.dumps(store.all(), indent=2, sort_keys=True))
         return 0
+
+    vm_cfg = next(
+        (vm for vm in config["vms"] if vm["name"] == args.vm_name),
+        None,
+    )
+    if vm_cfg is None:
+        print(f"State error: Unknown VM {args.vm_name!r}")
+        return 2
 
     if args.cmd == "enable":
         store.update_vm_state(

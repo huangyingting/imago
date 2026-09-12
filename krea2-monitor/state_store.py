@@ -23,10 +23,11 @@ from __future__ import annotations
 import copy
 import json
 import os
+import stat
 import tempfile
 import threading
 from contextlib import contextmanager
-from typing import Any, Dict
+from typing import Any, Callable, Dict
 
 from durability import fsync_directory
 
@@ -38,6 +39,11 @@ except ImportError:  # pragma: no cover - local service runtime is Linux
 
 class StateStoreError(RuntimeError):
     """Raised when durable monitor state cannot be loaded or saved."""
+
+
+def _running_as_root() -> bool:
+    get_effective_user_id = getattr(os, "geteuid", None)
+    return get_effective_user_id is not None and get_effective_user_id() == 0
 
 
 DEFAULT_VM_STATE: Dict[str, Any] = {
@@ -122,6 +128,33 @@ def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
                 f"{source} VM {vm_key!r} service {service_name!r}",
             )
     return data
+
+
+def _state_with_defaults(state: Dict[str, Any]) -> Dict[str, Any]:
+    normalized = copy.deepcopy(DEFAULT_VM_STATE)
+    normalized.update(copy.deepcopy(state))
+    return normalized
+
+
+def _bind_vm_key(
+    data: Dict[str, Any],
+    legacy_key: str,
+    stable_key: str,
+) -> bool:
+    if legacy_key == stable_key or legacy_key not in data:
+        return False
+    if stable_key in data:
+        if _state_with_defaults(data[stable_key]) != _state_with_defaults(
+            data[legacy_key]
+        ):
+            raise StateStoreError(
+                f"Conflicting monitor state exists for legacy key "
+                f"{legacy_key!r} and stable key {stable_key!r}"
+            )
+        del data[legacy_key]
+        return True
+    data[stable_key] = data.pop(legacy_key)
+    return True
 
 
 def _validate_bool_fields(
@@ -249,12 +282,41 @@ class BaseStateStore:
     def __init__(self, data: Dict[str, Any]):
         self._data = data
         self._lock = threading.Lock()
+        self._aliases: Dict[str, str] = {}
 
     def _save(self) -> None:
         raise NotImplementedError
 
+    def bind_vm_key(self, legacy_key: str, stable_key: str) -> Dict[str, Any]:
+        """Atomically migrate an old display-name key and bind it for this store."""
+        with self._lock:
+            candidate = copy.deepcopy(self._data)
+            changed = _bind_vm_key(candidate, legacy_key, stable_key)
+            state = candidate.setdefault(
+                stable_key, copy.deepcopy(DEFAULT_VM_STATE)
+            )
+            for key, value in DEFAULT_VM_STATE.items():
+                state.setdefault(key, copy.deepcopy(value))
+            if changed:
+                validate_state_data(candidate, "Monitor state")
+                previous = self._data
+                self._data = candidate
+                try:
+                    self._save()
+                except BaseException:
+                    self._data = previous
+                    raise
+            else:
+                self._data = candidate
+            self._aliases[legacy_key] = stable_key
+            return copy.deepcopy(state)
+
+    def _resolve_key(self, vm_key: str) -> str:
+        return self._aliases.get(vm_key, vm_key)
+
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock:
+            vm_key = self._resolve_key(vm_key)
             state = self._data.setdefault(vm_key, copy.deepcopy(DEFAULT_VM_STATE))
             for key, value in DEFAULT_VM_STATE.items():
                 state.setdefault(key, copy.deepcopy(value))
@@ -262,6 +324,7 @@ class BaseStateStore:
 
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock:
+            vm_key = self._resolve_key(vm_key)
             candidate = copy.deepcopy(self._data)
             state = candidate.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
@@ -275,6 +338,32 @@ class BaseStateStore:
             except BaseException:
                 self._data = previous
                 raise
+
+    def mutate_vm_state(
+        self,
+        vm_key: str,
+        mutator: Callable[[Dict[str, Any]], bool],
+    ) -> bool:
+        """Atomically inspect and conditionally update one VM state."""
+        with self._lock:
+            vm_key = self._resolve_key(vm_key)
+            candidate = copy.deepcopy(self._data)
+            state = candidate.setdefault(
+                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
+            )
+            for key, value in DEFAULT_VM_STATE.items():
+                state.setdefault(key, copy.deepcopy(value))
+            if not mutator(state):
+                return False
+            validate_state_data(candidate, "Monitor state")
+            previous = self._data
+            self._data = candidate
+            try:
+                self._save()
+            except BaseException:
+                self._data = previous
+                raise
+            return True
 
     def all(self) -> Dict[str, Any]:
         with self._lock:
@@ -310,15 +399,31 @@ class StateStore(BaseStateStore):
             ) from exc
         return validate_state_data(data, f"State file {self.path!r}")
 
+    def _ownership_source(self) -> os.stat_result:
+        try:
+            return os.stat(self.path)
+        except FileNotFoundError:
+            return os.stat(os.path.dirname(os.path.abspath(self.path)) or ".")
+
+    def _preserve_owner(self, descriptor: int) -> None:
+        if _running_as_root():
+            owner = self._ownership_source()
+            os.fchown(descriptor, owner.st_uid, owner.st_gid)
+
     @contextmanager
     def _file_locked(self):
         try:
             descriptor = os.open(
                 self._lock_path,
-                os.O_RDWR | os.O_CREAT,
+                os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
                 0o600,
             )
             with os.fdopen(descriptor, "a+b") as lock_file:
+                if not stat.S_ISREG(os.fstat(lock_file.fileno()).st_mode):
+                    raise StateStoreError(
+                        f"State lock is not a regular file: {self._lock_path!r}"
+                    )
+                self._preserve_owner(lock_file.fileno())
                 if fcntl is not None:
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
                 try:
@@ -331,9 +436,33 @@ class StateStore(BaseStateStore):
                 f"Cannot lock state file {self.path!r}: {exc}"
             ) from exc
 
+    def bind_vm_key(self, legacy_key: str, stable_key: str) -> Dict[str, Any]:
+        with self._lock, self._file_locked():
+            current = self._load()
+            changed = _bind_vm_key(current, legacy_key, stable_key)
+            state = current.setdefault(
+                stable_key, copy.deepcopy(DEFAULT_VM_STATE)
+            )
+            for key, value in DEFAULT_VM_STATE.items():
+                state.setdefault(key, copy.deepcopy(value))
+            if changed:
+                validate_state_data(current, "Monitor state")
+                previous = self._data
+                self._data = current
+                try:
+                    self._save()
+                except BaseException:
+                    self._data = previous
+                    raise
+            else:
+                self._data = current
+            self._aliases[legacy_key] = stable_key
+            return copy.deepcopy(state)
+
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock, self._file_locked():
             self._data = self._load()
+            vm_key = self._resolve_key(vm_key)
             state = self._data.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
             )
@@ -344,6 +473,7 @@ class StateStore(BaseStateStore):
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock, self._file_locked():
             current = self._load()
+            vm_key = self._resolve_key(vm_key)
             state = current.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
             )
@@ -356,6 +486,32 @@ class StateStore(BaseStateStore):
             except BaseException:
                 self._data = previous
                 raise
+
+    def mutate_vm_state(
+        self,
+        vm_key: str,
+        mutator: Callable[[Dict[str, Any]], bool],
+    ) -> bool:
+        with self._lock, self._file_locked():
+            current = self._load()
+            vm_key = self._resolve_key(vm_key)
+            state = current.setdefault(
+                vm_key, copy.deepcopy(DEFAULT_VM_STATE)
+            )
+            for key, value in DEFAULT_VM_STATE.items():
+                state.setdefault(key, copy.deepcopy(value))
+            if not mutator(state):
+                self._data = current
+                return False
+            validate_state_data(current, "Monitor state")
+            previous = self._data
+            self._data = current
+            try:
+                self._save()
+            except BaseException:
+                self._data = previous
+                raise
+            return True
 
     def all(self) -> Dict[str, Any]:
         with self._lock, self._file_locked():
@@ -374,6 +530,11 @@ class StateStore(BaseStateStore):
             ) from exc
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                owner = self._ownership_source()
+                if _running_as_root():
+                    os.fchown(fh.fileno(), owner.st_uid, owner.st_gid)
+                if os.path.exists(self.path):
+                    os.fchmod(fh.fileno(), stat.S_IMODE(owner.st_mode))
                 json.dump(self._data, fh, indent=2, sort_keys=True)
                 fh.flush()
                 os.fsync(fh.fileno())

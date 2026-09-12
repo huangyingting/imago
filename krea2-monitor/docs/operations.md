@@ -20,7 +20,8 @@ required RBAC assignments.
 
 Before enabling actions, confirm:
 
-- every VM `name` is unique and stable because it is the durable-state key;
+- every VM `name` is a unique operator-facing alias;
+- no two entries identify the same subscription/resource-group/VM target;
 - `vm_name`, resource group, and subscription identify the intended resource;
 - the configured credential belongs to the correct tenant;
 - the service name matches the installed systemd unit (`krea2pipe` in this

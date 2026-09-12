@@ -95,9 +95,15 @@ def is_krea2_working(
         if not command:
             log.error("work_check type=command but no 'command' configured")
             return None
-        ok, output = vm_ctrl.run_command([command])
-        log.debug("work_check command output: %s", output)
-        return True if ok else None
+        result = vm_ctrl.run_guest_command([command])
+        log.debug(
+            "work_check command stdout=%s stderr=%s",
+            result.stdout,
+            result.stderr,
+        )
+        if not result.confirmed:
+            return None
+        return result.exit_code == 0
 
     if check_type == "log_activity":
         la = cfg.get("log_activity", {})

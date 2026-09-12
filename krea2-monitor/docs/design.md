@@ -72,13 +72,16 @@ belong to the queue and application, so they are hooks:
 | May a stopped VM start? | `job_check` | Positive evidence that pending work exists |
 | Is an active service useful? | `work_check` | Positive or indeterminate evidence about real progress |
 
-`job_check` supports `always`, monitor-host `file`, monitor-host `http`, and
-VM-side `command`. Failures resolve to no pending job and therefore suppress a
-start.
+`job_check` supports `always`, monitor-host `file`, and monitor-host `http`.
+Failures resolve to no pending job and therefore suppress a start. VM-side
+commands are not accepted because a stopped VM cannot execute them to authorize
+its own start.
 
 `work_check` supports `systemd_only`, VM-side `command`, and VM-side
-`log_activity`. Failures resolve to indeterminate and therefore suppress
-permanent disable and deallocation.
+`log_activity`. A confirmed command exit code of zero means working and a
+confirmed nonzero exit means not working. Transport failures or missing result
+markers resolve to indeterminate and therefore suppress permanent disable and
+deallocation.
 
 The permissive defaults are suitable for commissioning, not strong workload
 proof. Production deployments should use checks tied to the actual queue and
