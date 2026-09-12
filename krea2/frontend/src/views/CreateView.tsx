@@ -456,6 +456,26 @@ function matchingVisualRelayPreset(
     "custom";
 }
 
+function restoreVisualRelayPresetSelections(
+  values: Partial<GenerationFormValues>,
+  presets: ComposerOptions["visual_relay_presets"],
+): Partial<GenerationFormValues> {
+  const restored = { ...values };
+  if (typeof values.visualRelaySourcePrefix === "string") {
+    restored.visualRelaySourcePreset = matchingVisualRelayPreset(
+      values.visualRelaySourcePrefix,
+      presets?.source,
+    );
+  }
+  if (typeof values.visualRelayTargetPrefix === "string") {
+    restored.visualRelayTargetPreset = matchingVisualRelayPreset(
+      values.visualRelayTargetPrefix,
+      presets?.target,
+    );
+  }
+  return restored;
+}
+
 function localizedLoraItem(
   item: LoraCollectionItem,
   locale: Locale,
@@ -1352,6 +1372,12 @@ function CreateViewComponent({
         if (!recipeSelectionEstablishedRef.current) {
           recipeSelectionEstablishedRef.current = true;
           setSelectedRecipeId(response.default_recipe_id);
+        }
+        if (initialRemix) {
+          overridesRef.current = restoreVisualRelayPresetSelections(
+            overridesRef.current,
+            response.options.visual_relay_presets,
+          );
         }
         setValues((current) => {
           return {
