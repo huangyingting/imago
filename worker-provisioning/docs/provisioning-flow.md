@@ -120,14 +120,13 @@ The playbook does not perform a broad distribution upgrade or autoremove.
 
 ### 2. NVIDIA CUDA
 
-The task requires an NVIDIA PCI device. If `nvidia-smi` already works, it skips
-repository and package installation and verifies the active driver.
-
-Otherwise it installs the NVIDIA Ubuntu 24.04 keyring and `cuda` package.
-Default behavior reboots through Ansible, reconnects, and retries
-`nvidia-smi`. If `nvidia_manage_reboot: false`, the play explains the required
-external reboot and ends before RAID or application tasks. The operator must
-restart the VM and rerun the playbook.
+The task requires an NVIDIA PCI device. It converges the NVIDIA Ubuntu 24.04
+keyring and the `cuda`/`nvidia-open` packages independently of whether
+`nvidia-smi` already works, so a driver-only or partially installed image is
+repaired. When package state changes, default behavior reboots through Ansible,
+reconnects, and retries `nvidia-smi`. If `nvidia_manage_reboot: false`, the
+play explains the required external reboot and ends before RAID or application
+tasks. The operator must restart the VM and rerun the playbook.
 
 ### 3. RAID and `/data`
 
@@ -142,9 +141,12 @@ It then chooses one state:
 - **refuse:** mixed or unknown state.
 
 Creation additionally requires `raid_allow_create: true`. The task creates RAID
-0 with metadata 1.2 and a 512 KiB chunk, verifies four active expected members,
-creates ext4 only when absent and authorized, persists mdadm/fstab by UUID,
-starts `data.mount`, and verifies mounted UUID/type.
+0 with metadata 1.2 and a 512 KiB chunk and records that this run created it.
+It creates ext4 only with that fresh-array proof. An existing array with no
+recognizable filesystem is refused unless the operator supplies the separate
+one-run `raid_allow_format_existing: true` recovery opt-in. The task then
+persists mdadm/fstab by UUID, starts `data.mount`, and verifies mounted
+UUID/type.
 
 ### 4. Developer tools
 

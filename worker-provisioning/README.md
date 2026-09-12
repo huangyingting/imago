@@ -109,7 +109,9 @@ only when creating a VM because Azure treats both properties as create-only.
 `DataDiskSizeGB` is also creation-time policy for this wrapper. A later size
 change is rejected because Azure disk growth alone would leave the guest RAID
 and filesystem at their previous size; use a separately reviewed grow
-procedure instead.
+procedure instead. Existing workers must also retain the exact four managed
+disk identities, LUNs, sizes, and SKUs expected by the template; deployment
+stops before ARM reconciliation if any attachment has drifted.
 The Civitai token is accepted as a PowerShell `SecureString`, written only to a
 mode-0600 temporary WSL file, referenced by path from the ephemeral Ansible
 inventory, and removed with the staged SSH credentials. It is never stored in
@@ -327,7 +329,11 @@ ansible-playbook worker.yml
 new disks. Even with permission, the task refuses disks containing partitions,
 filesystems, mounts, holder devices, unknown signatures, or a mixture of empty
 and RAID-member disks. It never uses `mdadm --force` or wipes existing data.
-Later runs verify or assemble the same array and remain idempotent.
+Formatting is allowed automatically only when the current run created the
+array from those proven-empty members. If a prior run created the array but
+stopped before formatting, pass `-AllowExistingRaidFormat` for one reviewed
+recovery run; it defaults to false. Later runs verify or assemble the same
+array and remain idempotent.
 
 RAID 0 provides about 512 GiB raw capacity and aggregate throughput, but no
 redundancy: losing any member loses the whole array. The `nofail` mount option

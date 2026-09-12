@@ -5,6 +5,8 @@ param(
 
     [System.Security.SecureString]$CivitaiToken,
 
+    [switch]$AllowExistingRaidFormat,
+
     [switch]$SkipModelDownloads,
 
     [switch]$SkipGuestConfiguration
@@ -36,6 +38,7 @@ $deploymentParameters = @{
     SshPublicKeyFile = 'C:\Tools\aiml.pub'
     SshPrivateKeyFile = 'C:\Tools\aiml.pem'
     SshSourceAddressPrefix = $SshSourceAddressPrefix
+    AllowExistingRaidFormat = $AllowExistingRaidFormat
     SkipModelDownloads = $SkipModelDownloads
     SkipGuestConfiguration = $SkipGuestConfiguration
 }

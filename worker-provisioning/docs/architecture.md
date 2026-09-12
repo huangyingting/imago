@@ -76,8 +76,11 @@ normal in-place updates to those properties.
 - runs `ansible-playbook`, or `uvx --from ansible-core ansible-playbook`; and
 - removes temporary Windows and WSL files in `finally` paths.
 
-The generated inventory grants `raid_allow_create: true` for newly attached
-empty disks and controls whether model downloads run.
+The controller rejects an existing VM unless all four attachments have the
+exact expected disk IDs, names, LUNs, sizes, and SKUs. The generated inventory
+grants `raid_allow_create: true` only to initialize proven-empty members.
+Formatting an already-created array requires the separate, default-false
+`raid_allow_format_existing` recovery opt-in.
 
 ### Guest configuration
 

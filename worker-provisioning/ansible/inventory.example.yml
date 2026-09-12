@@ -11,6 +11,9 @@ all:
           # Creation is allowed only when all four LUNs are provably empty.
           # Existing arrays are assembled without this flag being destructive.
           raid_allow_create: true
+          # Recovery-only opt-in. Leave false unless intentionally formatting
+          # an existing array whose filesystem signature is absent.
+          raid_allow_format_existing: false
           # Production SSH runs can reboot automatically after the first CUDA
           # install. Set false only for a controlled external reboot workflow.
           nvidia_manage_reboot: true

@@ -20,7 +20,7 @@
       - 3
     nvidia_cuda_keyring_url: >-
       https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
-    nvidia_cuda_keyring_sha256: 2ef7e8d4373c1ffd70daa55f919f629e98a619543ffc0a8d892d77a5247e50e4
+    nvidia_cuda_keyring_sha256: d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba
     go_version: '1.26.5'
     go_archive_url: https://go.dev/dl/go1.26.5.linux-amd64.tar.gz
     go_archive_size: 66879095
@@ -35,7 +35,7 @@
     krea2pipe_repository: https://github.com/huangyingting/fixit.git
     krea2pipe_source_path: /data/krea2-source
     nvm_version: v0.40.6
-    nvm_installer_sha256: a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17
+    nvm_installer_sha256: 2ef7e8d4373c1ffd70daa55f919f629e98a619543ffc0a8d892d77a5247e50e4
     nvm_revision: b6cf55f6adf3b953d0e5e00a4049444e300e3af8
     node_major_version: '24'
     oh_my_zsh_repository: https://github.com/ohmyzsh/ohmyzsh.git

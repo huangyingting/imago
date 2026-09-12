@@ -29,6 +29,7 @@
   ansible.builtin.set_fact:
     raid_member_devices: >-
       {{ raid_resolved_luns.results | map(attribute='stdout') | list }}
+    raid_created_this_run: false
 
 - name: Require four unique block devices
   ansible.builtin.assert:
@@ -165,6 +166,12 @@
   when: raid_state.stdout == 'create'
   changed_when: true
 
+- name: Record fresh RAID creation
+  ansible.builtin.set_fact:
+    raid_created_this_run: true
+  when: raid_state.stdout == 'create'
+  changed_when: false
+
 - name: Wait for the RAID device
   ansible.builtin.wait_for:
     path: "{{ raid_device }}"
@@ -200,13 +207,22 @@
   ansible.builtin.assert:
     that:
       - raid_filesystem_type.stdout in ['', raid_filesystem]
-      - >-
-        raid_filesystem_type.stdout == raid_filesystem
-        or raid_allow_create | default(false) | bool
     fail_msg: >-
-      {{ raid_device }} has filesystem '{{ raid_filesystem_type.stdout }}'. An
-      empty filesystem can be created only with raid_allow_create: true; a
-      different filesystem is never overwritten.
+      {{ raid_device }} has unexpected filesystem
+      '{{ raid_filesystem_type.stdout }}'; it will not be overwritten.
+
+- name: Require fresh-array proof or explicit existing-array format permission
+  ansible.builtin.assert:
+    that:
+      - >-
+        raid_created_this_run | default(false) | bool
+        or raid_allow_format_existing | default(false) | bool
+    fail_msg: >-
+      {{ raid_device }} has no recognizable filesystem, but this run did not
+      create it from four proven-empty disks. Refusing to format a pre-existing
+      array. Set raid_allow_format_existing: true for this one recovery run
+      only after independently confirming that formatting is intended.
+  when: raid_filesystem_type.stdout == ''
 
 - name: Create the ext4 filesystem
   ansible.builtin.command:
