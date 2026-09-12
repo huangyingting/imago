@@ -7,6 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from azure.core.exceptions import ResourceExistsError
+
 from azure_client import GuestCommandResult, PowerState, VmController
 from blob_command_store import BlobCommandStore
 from command_store import (
@@ -72,9 +74,20 @@ class FakeState:
     def get_vm_state(self, _name):
         return dict(self.data)
 
+    def bind_vm_key(self, _legacy_name, _stable_key):
+        return self.get_vm_state(_stable_key)
+
     def update_vm_state(self, _name, **kwargs):
         self.data.update(kwargs)
         self.updates.append(kwargs)
+
+    def mutate_vm_state(self, _name, mutator):
+        candidate = dict(self.data)
+        changed = mutator(candidate)
+        if changed:
+            self.data = candidate
+            self.updates.append(candidate)
+        return changed
 
 
 class FileCommandStoreTests(unittest.TestCase):
@@ -123,6 +136,58 @@ class FileCommandStoreTests(unittest.TestCase):
             self.assertEqual(completed["stdout"], "active")
             self.assertTrue(completed["stdout_truncated"])
             self.assertEqual(store.get(record["id"]), completed)
+
+    def test_idempotent_submit_returns_existing_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = FileCommandStore(directory)
+            first = store.submit(
+                "vm-one",
+                "inspect-service",
+                reason="diagnose",
+                requested_at="2026-08-20T00:00:00Z",
+                requested_by="operator",
+                expires_at="2026-08-20T01:00:00Z",
+                idempotency_key="request-one",
+            )
+            retried = store.submit(
+                "vm-one",
+                "inspect-service",
+                reason="diagnose",
+                requested_at="2026-08-20T00:00:05Z",
+                requested_by="operator",
+                expires_at="2026-08-20T01:00:05Z",
+                idempotency_key="request-one",
+            )
+
+            self.assertEqual(retried, first)
+            self.assertEqual(len(store.list(limit=None)), 1)
+
+    def test_idempotency_key_reuse_with_different_payload_conflicts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = FileCommandStore(directory)
+            store.submit(
+                "vm-one",
+                "inspect-service",
+                reason="first",
+                requested_at="2026-08-20T00:00:00Z",
+                requested_by="operator",
+                expires_at="2026-08-20T01:00:00Z",
+                idempotency_key="request-one",
+            )
+
+            with self.assertRaisesRegex(
+                CommandStoreConflictError,
+                "different command",
+            ):
+                store.submit(
+                    "vm-one",
+                    "inspect-service",
+                    reason="different",
+                    requested_at="2026-08-20T00:00:05Z",
+                    requested_by="operator",
+                    expires_at="2026-08-20T01:00:05Z",
+                    idempotency_key="request-one",
+                )
 
     def test_only_pending_command_can_be_cancelled(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -225,6 +290,89 @@ class FileCommandStoreTests(unittest.TestCase):
 
 
 class BlobCommandStoreTests(unittest.TestCase):
+    def test_idempotent_submit_returns_existing_blob_command(self):
+        existing = new_command_record(
+            "vm-one",
+            "inspect-service",
+            reason="diagnose",
+            requested_at="2026-08-20T00:00:00Z",
+            requested_by="operator",
+            expires_at="2026-08-20T01:00:00Z",
+            idempotency_key="request-one",
+        )
+        downloader = Mock()
+        downloader.readall.return_value = json.dumps(existing).encode()
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob = Mock()
+        blob.blob_name = f"commands/{existing['id']}.json"
+        blob.upload_blob.side_effect = ResourceExistsError("exists")
+        blob.download_blob.return_value = downloader
+        container = Mock()
+        container.get_blob_client.return_value = blob
+        service = Mock()
+        service.get_container_client.return_value = container
+
+        with patch("blob_command_store.BlobServiceClient", return_value=service):
+            store = BlobCommandStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "commands",
+                Mock(),
+            )
+            retried = store.submit(
+                "vm-one",
+                "inspect-service",
+                reason="diagnose",
+                requested_at="2026-08-20T00:00:05Z",
+                requested_by="operator",
+                expires_at="2026-08-20T01:00:05Z",
+                idempotency_key="request-one",
+            )
+
+        self.assertEqual(retried, existing)
+
+    def test_blob_idempotency_key_payload_conflict_is_rejected(self):
+        existing = new_command_record(
+            "vm-one",
+            "inspect-service",
+            reason="diagnose",
+            requested_at="2026-08-20T00:00:00Z",
+            requested_by="operator",
+            expires_at="2026-08-20T01:00:00Z",
+            idempotency_key="request-one",
+        )
+        downloader = Mock()
+        downloader.readall.return_value = json.dumps(existing).encode()
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob = Mock()
+        blob.blob_name = f"commands/{existing['id']}.json"
+        blob.upload_blob.side_effect = ResourceExistsError("exists")
+        blob.download_blob.return_value = downloader
+        container = Mock()
+        container.get_blob_client.return_value = blob
+        service = Mock()
+        service.get_container_client.return_value = container
+
+        with patch("blob_command_store.BlobServiceClient", return_value=service):
+            store = BlobCommandStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "commands",
+                Mock(),
+            )
+            with self.assertRaisesRegex(
+                CommandStoreConflictError, "different command"
+            ):
+                store.submit(
+                    "vm-one",
+                    "service-status",
+                    reason="diagnose",
+                    requested_at="2026-08-20T00:00:05Z",
+                    requested_by="operator",
+                    expires_at="2026-08-20T01:00:05Z",
+                    idempotency_key="request-one",
+                )
+
     def test_dispatch_update_uses_blob_etag(self):
         record = pending_command()
         downloader = Mock()

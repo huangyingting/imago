@@ -22,6 +22,7 @@ from command_store import (
     CommandStoreError,
     CommandValidationError,
     TERMINAL_COMMAND_STATUSES,
+    _same_idempotent_command,
     _updated_record,
     _valid_command_id,
     new_command_record,
@@ -106,6 +107,7 @@ class BlobCommandStore:
         requested_at: str,
         requested_by: str,
         expires_at: str,
+        idempotency_key: str | None = None,
     ) -> Dict[str, Any]:
         record = new_command_record(
             vm_name,
@@ -115,8 +117,19 @@ class BlobCommandStore:
             requested_at=requested_at,
             requested_by=requested_by,
             expires_at=expires_at,
+            idempotency_key=idempotency_key,
         )
-        self._create(record)
+        try:
+            self._create(record)
+        except CommandStoreConflictError:
+            if idempotency_key is None:
+                raise
+            existing, _ = self._read(record["id"])
+            if not _same_idempotent_command(existing, record):
+                raise CommandStoreConflictError(
+                    "Idempotency key was already used for a different command"
+                )
+            return copy.deepcopy(existing)
         return copy.deepcopy(record)
 
     def get(self, command_id: str) -> Dict[str, Any]:

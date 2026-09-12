@@ -11,6 +11,7 @@ from azure.core.exceptions import ResourceModifiedError, ResourceNotFoundError
 
 import monitor
 from azure_client import PowerState
+from command_store import CommandStoreConflictError
 from control_store import (
     BlobControlStore,
     ControlStoreConflictError,
@@ -29,6 +30,7 @@ from function_app import (
     management_unlock_recovery,
     monitor_timer,
 )
+from service_config import vm_state_key
 from state_store import DEFAULT_VM_STATE, StateStoreError
 
 
@@ -83,9 +85,20 @@ class FakeState:
     def get_vm_state(self, _name):
         return dict(self.data)
 
+    def bind_vm_key(self, _legacy_name, _stable_key):
+        return self.get_vm_state(_stable_key)
+
     def update_vm_state(self, _name, **kwargs):
         self.data.update(kwargs)
         self.updates.append(kwargs)
+
+    def mutate_vm_state(self, _name, mutator):
+        candidate = dict(self.data)
+        changed = mutator(candidate)
+        if changed:
+            self.data = candidate
+            self.updates.append(candidate)
+        return changed
 
 
 class BlobControlStoreTests(unittest.TestCase):
@@ -154,6 +167,67 @@ class BlobControlStoreTests(unittest.TestCase):
         upload_call = blob_client.upload_blob.call_args
         self.assertTrue(upload_call.kwargs["overwrite"])
         self.assertEqual(upload_call.kwargs["etag"], '"old-etag"')
+
+    def test_migrates_legacy_control_to_stable_vm_key(self):
+        downloader = Mock()
+        downloader.readall.return_value = json.dumps(
+            {
+                "schema_version": 1,
+                "vms": {"vm-one": control_record()},
+            }
+        ).encode()
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+        blob_client.get_blob_properties.return_value = SimpleNamespace(
+            etag='"new-etag"'
+        )
+
+        stable_key = vm_state_key(valid_config()["vms"][0])
+        with patch("control_store.BlobClient", return_value=blob_client):
+            store = BlobControlStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "control.json",
+                Mock(),
+            )
+            store.bind_vm_key("vm-one", stable_key)
+
+        self.assertEqual(store.get_vm_control(stable_key), control_record())
+        self.assertEqual(store.get_vm_control("vm-one"), default_vm_control())
+        payload = json.loads(blob_client.upload_blob.call_args.args[0])
+        self.assertIn(stable_key, payload["vms"])
+        self.assertNotIn("vm-one", payload["vms"])
+
+    def test_conflicting_legacy_and_stable_controls_fail_closed(self):
+        stable_key = vm_state_key(valid_config()["vms"][0])
+        legacy = control_record()
+        stable = {**legacy, "generation": legacy["generation"] + 1}
+        downloader = Mock()
+        downloader.readall.return_value = json.dumps(
+            {
+                "schema_version": 1,
+                "vms": {
+                    "vm-one": legacy,
+                    stable_key: stable,
+                },
+            }
+        ).encode()
+        downloader.properties = SimpleNamespace(etag='"old-etag"')
+        blob_client = Mock()
+        blob_client.download_blob.return_value = downloader
+
+        with patch("control_store.BlobClient", return_value=blob_client):
+            store = BlobControlStore(
+                "https://state.blob.core.windows.net",
+                "monitor-state",
+                "control.json",
+                Mock(),
+            )
+            with self.assertRaisesRegex(ControlStoreError, "Conflicting"):
+                store.bind_vm_key("vm-one", stable_key)
+
+        blob_client.upload_blob.assert_not_called()
 
     def test_identical_control_is_idempotent(self):
         downloader = Mock()
@@ -434,6 +508,10 @@ class ManagementApiTests(unittest.TestCase):
             store.set_vm_control.call_args.kwargs["requested_by"],
             "function-key",
         )
+        self.assertEqual(
+            store.set_vm_control.call_args.args[0],
+            vm_state_key(valid_config()["vms"][0]),
+        )
 
     def test_put_control_accepts_managed_without_reason(self):
         store = Mock()
@@ -589,7 +667,8 @@ class ManagementApiTests(unittest.TestCase):
         store = Mock()
         store.submit.return_value = {"id": "command-one", "status": "pending"}
         request = self.request(
-            body={"action": "inspect-service", "reason": "diagnose"}
+            body={"action": "inspect-service", "reason": "diagnose"},
+            headers={"Idempotency-Key": "request-one"},
         )
 
         with (
@@ -602,10 +681,53 @@ class ManagementApiTests(unittest.TestCase):
         self.assertEqual(
             store.submit.call_args.kwargs["requested_by"], "function-key"
         )
+        self.assertEqual(
+            store.submit.call_args.kwargs["idempotency_key"], "request-one"
+        )
+
+    def test_submit_command_requires_idempotency_key(self):
+        config = valid_config()
+        config["guest_actions"] = {
+            "inspect-service": {"script": ["systemctl status krea2pipe"]}
+        }
+        config["vms"][0]["allowed_guest_actions"] = ["inspect-service"]
+        request = self.request(
+            body={"action": "inspect-service", "reason": "diagnose"}
+        )
+
+        with patch("function_app.load_function_config", return_value=config):
+            response = management_submit_command(request)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Idempotency-Key", self.response_json(response)["error"])
+
+    def test_submit_command_returns_conflict_for_reused_key_payload(self):
+        config = valid_config()
+        config["guest_actions"] = {
+            "inspect-service": {"script": ["systemctl status krea2pipe"]}
+        }
+        config["vms"][0]["allowed_guest_actions"] = ["inspect-service"]
+        store = Mock()
+        store.submit.side_effect = CommandStoreConflictError(
+            "Idempotency key was already used for a different command"
+        )
+        request = self.request(
+            body={"action": "inspect-service", "reason": "different"},
+            headers={"Idempotency-Key": "request-one"},
+        )
+
+        with (
+            patch("function_app.load_function_config", return_value=config),
+            patch("function_app.build_blob_command_store", return_value=store),
+        ):
+            response = management_submit_command(request)
+
+        self.assertEqual(response.status_code, 409)
 
     def test_submit_command_rejects_disallowed_action(self):
         request = self.request(
-            body={"action": "raw-shell", "reason": "diagnose"}
+            body={"action": "raw-shell", "reason": "diagnose"},
+            headers={"Idempotency-Key": "request-one"},
         )
 
         with patch("function_app.load_function_config", return_value=valid_config()):
@@ -620,7 +742,8 @@ class ManagementApiTests(unittest.TestCase):
         vm["services"] = [{"name": "service-one"}, {"name": "service-two"}]
         vm["allowed_guest_actions"] = ["service-status"]
         request = self.request(
-            body={"action": "service-status", "reason": "diagnose"}
+            body={"action": "service-status", "reason": "diagnose"},
+            headers={"Idempotency-Key": "request-one"},
         )
 
         with patch("function_app.load_function_config", return_value=config):
@@ -642,7 +765,8 @@ class ManagementApiTests(unittest.TestCase):
                 "action": "service-status",
                 "service": "service-two",
                 "reason": "diagnose",
-            }
+            },
+            headers={"Idempotency-Key": "request-one"},
         )
 
         with (

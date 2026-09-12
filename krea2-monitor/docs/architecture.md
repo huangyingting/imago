@@ -184,8 +184,12 @@ require an explicitly added telemetry sink.
 
 ## Durable state model
 
-Each configured VM name is a top-level state key. Missing fields receive the
-following defaults when read:
+Each VM's normalized Azure resource ID is its top-level state key. On upgrade,
+a matching legacy display-name key is atomically migrated before monitoring.
+Display-name changes after migration therefore retain containment state.
+If legacy and stable records both exist with different content, loading fails
+closed rather than choosing one.
+Missing fields receive the following defaults when read:
 
 | Field | Meaning |
 | --- | --- |
@@ -239,10 +243,11 @@ Blob with `overwrite=False`, or updates an existing Blob with
 ### Operator control Blob
 
 `BlobControlStore` stores schema version 1 with explicit controls keyed by the
-same stable VM names used by configuration and runtime state. Each record
+same normalized Azure resource IDs used by runtime state. Legacy display-name
+keys are atomically migrated when the configured VM is first loaded. Each record
 contains mode, optional desired power, reason, monotonically increasing
 generation, request timestamp, and caller identity when supplied by platform
-authentication.
+authentication. Conflicting legacy and stable controls also fail closed.
 
 No record implies `managed` generation 0. `suspended` requires a reason and is
 the only mode that accepts `desired_power: deallocated`. Repeating an identical
@@ -260,9 +265,8 @@ RunCommand:
 | `job_check: always` | Monitor process | Pending work |
 | `job_check: file` | Monitor host | No job if file is absent |
 | `job_check: http` | Monitor host | No job on request failure/non-2xx |
-| `job_check: command` | VM through RunCommand | No job if command fails |
 | `work_check: systemd_only` | Existing service observation | Working only when active |
-| `work_check: command` | VM through RunCommand | Indeterminate if command fails |
+| `work_check: command` | VM through RunCommand | Nonzero exit means not working; unconfirmed status is indeterminate |
 | `work_check: log_activity` | VM through RunCommand | Indeterminate if file/time cannot be read |
 
 This asymmetry is intentional: uncertainty suppresses VM start in the first
@@ -272,8 +276,8 @@ case and suppresses VM shutdown in the second.
 
 Validation occurs before Azure clients are used. It rejects invalid numeric
 intervals, maximum retry below initial retry, malformed hooks, duplicate VM
-state keys, unknown credential references, unsafe systemd unit names, and
-invalid observation/reset values.
+display names or Azure resource targets, unknown credential references, unsafe
+systemd unit names, and invalid observation/reset values.
 
 Function configuration is stored in an app setting and should contain resource
 identifiers and non-secret hook definitions only. Client secrets belong in
