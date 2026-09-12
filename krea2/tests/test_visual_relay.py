@@ -16,6 +16,23 @@ def test_source_dimensions_preserve_aspect_ratio_and_model_alignment():
     assert visual_relay.source_dimensions(768, 1024) == (768, 1024)
 
 
+def test_relay_presets_match_exact_prefixes_and_detect_custom_values():
+    assert (
+        visual_relay.matching_preset_id(
+            visual_relay.DEFAULT_SOURCE_PREFIX,
+            visual_relay.SOURCE_PRESETS,
+        )
+        == "editorial-caricature"
+    )
+    assert (
+        visual_relay.matching_preset_id(
+            "A custom intermediate.",
+            visual_relay.SOURCE_PRESETS,
+        )
+        == "custom"
+    )
+
+
 def test_validate_depth_model_requires_the_complete_snapshot(tmp_path):
     model = tmp_path / "depth_anything" / "depth"
     model.mkdir(parents=True)
@@ -113,6 +130,10 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
         "strength": 1.0,
     }
     assert relay["clean_latent"] is True
+    assert relay["source_preset"] == "editorial-caricature"
+    assert relay["source_prefix"] == visual_relay.DEFAULT_SOURCE_PREFIX
+    assert relay["target_preset"] == "cinematic-photo"
+    assert relay["target_prefix"] == visual_relay.DEFAULT_TARGET_PREFIX
     assert relay["source_prompt"].endswith("one unchanged prompt")
     assert relay["target_prompt"].endswith("one unchanged prompt")
     assert manifest["models"]["loras"] == [

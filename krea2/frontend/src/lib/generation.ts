@@ -19,6 +19,14 @@ export const MAX_DIMENSION = 4_096;
 export const MAX_PIXELS = 16_777_216;
 export const MAX_STEPS = 100;
 export const MAX_UINT64 = 18_446_744_073_709_551_615n;
+export const MAX_VISUAL_RELAY_PREFIX_LENGTH = 4_096;
+export const DEFAULT_VISUAL_RELAY_SOURCE_PREFIX =
+  "Flat 2D editorial satirical caricature, bold contours, deliberately " +
+  "distorted faces and bodies, muted print colors, minimal shading.";
+export const DEFAULT_VISUAL_RELAY_TARGET_PREFIX =
+  "A realistic cinematic photograph of the same scene, preserving the exact " +
+  "composition, character count, poses, gestures, expressions, framing, and " +
+  "deliberately exaggerated proportions from the reference.";
 
 /**
  * The composer offers a step slider rather than a number field, so it exposes
@@ -84,6 +92,10 @@ export interface GenerationFormValues {
   finalCleanupStrength: string;
   tonalBalance: boolean;
   visualRelayMode: VisualRelayMode;
+  visualRelaySourcePreset: string;
+  visualRelaySourcePrefix: string;
+  visualRelayTargetPreset: string;
+  visualRelayTargetPrefix: string;
   outputSubdir: string;
   outputFormat: OutputFormat;
   loras: LoraSelection[];
@@ -235,6 +247,10 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   finalCleanupStrength: "0.4",
   tonalBalance: false,
   visualRelayMode: "off",
+  visualRelaySourcePreset: "editorial-caricature",
+  visualRelaySourcePrefix: DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
+  visualRelayTargetPreset: "cinematic-photo",
+  visualRelayTargetPrefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
   outputSubdir: "",
   outputFormat: "jpg",
   loras: [],
@@ -349,6 +365,13 @@ function compatibleVisualRelayMode(
   return typeof value === "string" &&
       (VISUAL_RELAY_MODES as readonly string[]).includes(value)
     ? value as VisualRelayMode
+    : null;
+}
+
+function compatibleVisualRelayPrefix(value: unknown): string | null {
+  return typeof value === "string" &&
+      value.length <= MAX_VISUAL_RELAY_PREFIX_LENGTH
+    ? value
     : null;
 }
 
@@ -505,6 +528,20 @@ export function generationRemixFromMetadata(
     );
   if (visualRelayMode !== null) {
     values.visualRelayMode = visualRelayMode;
+  }
+  const sourcePrefix = compatibleVisualRelayPrefix(
+    visualRelay?.source_prefix,
+  );
+  if (sourcePrefix !== null) {
+    values.visualRelaySourcePreset = "custom";
+    values.visualRelaySourcePrefix = sourcePrefix;
+  }
+  const targetPrefix = compatibleVisualRelayPrefix(
+    visualRelay?.target_prefix,
+  );
+  if (targetPrefix !== null) {
+    values.visualRelayTargetPreset = "custom";
+    values.visualRelayTargetPrefix = targetPrefix;
   }
   const tonalBalance = isRecord(stages?.tonal_balance)
     ? stages.tonal_balance
@@ -736,6 +773,22 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   );
   if (visualRelayMode !== null) {
     values.visualRelayMode = visualRelayMode;
+  }
+  const sourcePrefix = compatibleVisualRelayPrefix(
+    requested?.visual_relay_source_prefix ??
+      effective?.visual_relay_source_prefix,
+  );
+  if (sourcePrefix !== null) {
+    values.visualRelaySourcePreset = "custom";
+    values.visualRelaySourcePrefix = sourcePrefix;
+  }
+  const targetPrefix = compatibleVisualRelayPrefix(
+    requested?.visual_relay_target_prefix ??
+      effective?.visual_relay_target_prefix,
+  );
+  if (targetPrefix !== null) {
+    values.visualRelayTargetPreset = "custom";
+    values.visualRelayTargetPrefix = targetPrefix;
   }
   const enhancement = job.request.enhancement ?? job.effective?.enhancement;
   if (enhancement) {
@@ -1246,6 +1299,10 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "启用负向引导时，请添加负向提示词。",
   "Visual Relay mode must be off, fast, or fidelity.":
     "Visual Relay 模式必须为 off、fast 或 fidelity。",
+  [`Visual Relay source instructions must be at most ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`]:
+    `视觉中继源媒介指令最多可包含 ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} 个字符。`,
+  [`Visual Relay target instructions must be at most ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`]:
+    `视觉中继目标媒介指令最多可包含 ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} 个字符。`,
   "Choose PNG, JPEG, or WebP.": "请选择 PNG、JPEG 或 WebP。",
   "Choose a framing before saving reusable settings.":
     "保存可复用设置前，请选择画幅。",
@@ -1291,6 +1348,8 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   "Negative guidance strength": "负向引导强度",
   "Negative guidance steps": "负向引导步数",
   "Visual Relay mode": "Visual Relay 模式",
+  "Visual Relay source instructions": "视觉中继源媒介指令",
+  "Visual Relay target instructions": "视觉中继目标媒介指令",
 };
 
 function localizeGenerationError(message: string, locale: Locale): string {
@@ -1481,6 +1540,24 @@ export function validateGenerationForm(
       "Visual Relay mode must be off, fast, or fidelity.";
   } else {
     params.visual_relay_mode = visualRelayMode;
+    if (visualRelayMode !== "off") {
+      const sourcePrefix = values.visualRelaySourcePrefix.trim();
+      const targetPrefix = values.visualRelayTargetPrefix.trim();
+      if (sourcePrefix.length > MAX_VISUAL_RELAY_PREFIX_LENGTH) {
+        errors.visualRelaySourcePrefix =
+          `Visual Relay source instructions must be at most ` +
+          `${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`;
+      } else {
+        params.visual_relay_source_prefix = sourcePrefix;
+      }
+      if (targetPrefix.length > MAX_VISUAL_RELAY_PREFIX_LENGTH) {
+        errors.visualRelayTargetPrefix =
+          `Visual Relay target instructions must be at most ` +
+          `${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`;
+      } else {
+        params.visual_relay_target_prefix = targetPrefix;
+      }
+    }
   }
   const finalCleanupStrength = parseFiniteNumber(
     values.finalCleanupStrength.trim(),
@@ -1656,6 +1733,18 @@ export function validateGenerationSettings(
         visual_relay_mode:
           (params.visual_relay_mode as VisualRelayMode | undefined) ??
           values.visualRelayMode,
+        ...(params.visual_relay_source_prefix !== undefined
+          ? {
+              visual_relay_source_prefix:
+                params.visual_relay_source_prefix,
+            }
+          : {}),
+        ...(params.visual_relay_target_prefix !== undefined
+          ? {
+              visual_relay_target_prefix:
+                params.visual_relay_target_prefix,
+            }
+          : {}),
         loras: params.loras ?? [],
       },
       enhancement: validation.payload.enhancement!,

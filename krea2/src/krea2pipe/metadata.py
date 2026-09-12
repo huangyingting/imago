@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 import torch
 from PIL import Image
 
-from . import __version__, enhancers
+from . import __version__, enhancers, visual_relay
 from .anatomy_review import AnatomyVerdict
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 7
-READABLE_SCHEMA_VERSIONS = frozenset({2, 3, 4, 5, 6, SCHEMA_VERSION})
+SCHEMA_VERSION = 8
+READABLE_SCHEMA_VERSIONS = frozenset({2, 3, 4, 5, 6, 7, SCHEMA_VERSION})
 PNG_KEY = "krea2pipe"
 
 
@@ -227,6 +227,16 @@ def build_generation_manifest(
             "visual_relay": {
                 "enabled": cfg.visual_relay_mode != "off",
                 "mode": cfg.visual_relay_mode,
+                "source_preset": visual_relay.matching_preset_id(
+                    cfg.visual_relay_source_prefix,
+                    visual_relay.SOURCE_PRESETS,
+                ),
+                "source_prefix": cfg.visual_relay_source_prefix,
+                "target_preset": visual_relay.matching_preset_id(
+                    cfg.visual_relay_target_prefix,
+                    visual_relay.TARGET_PRESETS,
+                ),
+                "target_prefix": cfg.visual_relay_target_prefix,
                 "source_prompt": (
                     f"{cfg.visual_relay_source_prefix.strip()} {prompt}".strip()
                     if cfg.visual_relay_mode != "off"

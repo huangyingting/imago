@@ -782,6 +782,15 @@ words, seed, step count, sampler, and scheduler. The default is
 `er_sde`/`simple` at 8 steps; Illustrator LoRA and prompt adherence are not
 added internally.
 
+Studio publishes separate source- and target-medium selectors. Built-in source
+templates include editorial caricature, graphic novel, and animation
+keyframe; target templates include cinematic photograph, cinematic 3D, and
+editorial illustration. The instruction text remains visible and editable.
+Editing either template changes that side to `Custom`. Jobs, recipes, retries,
+and remixes store the full source and target prefixes rather than only a
+preset ID, so a saved render remains reproducible if the built-in template
+catalog changes later. Each prefix is limited to 4,096 characters.
+
 ```toml
 config-schema = 3
 pipeline-profile = "visual-relay"

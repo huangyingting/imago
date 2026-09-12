@@ -1932,6 +1932,14 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["seed"] == 100
         assert payload["params"]["sampler"] == "er_sde"
         assert payload["params"]["visual_relay_mode"] == "off"
+        assert (
+            payload["params"]["visual_relay_source_prefix"]
+            == config.visual_relay_source_prefix
+        )
+        assert (
+            payload["params"]["visual_relay_target_prefix"]
+            == config.visual_relay_target_prefix
+        )
         assert payload["params"]["loras"] == [
             {
                 "name": "portrait-style.safetensors",
@@ -2766,6 +2774,22 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert relay_modes[0]["available"] is True
     assert relay_modes[1]["available"] is False
     assert relay_modes[2]["available"] is False
+    relay_presets = options["visual_relay_presets"]
+    assert [preset["id"] for preset in relay_presets["source"]] == [
+        "editorial-caricature",
+        "graphic-novel",
+        "animation-keyframe",
+    ]
+    assert [preset["id"] for preset in relay_presets["target"]] == [
+        "cinematic-photo",
+        "cinematic-3d",
+        "editorial-illustration",
+    ]
+    assert all(
+        preset["prefix"]
+        for presets in relay_presets.values()
+        for preset in presets
+    )
     assert all(
         preset["width"] * preset["height"] <= 2_000_000
         for preset in options["identity_edit"]["sizes"]

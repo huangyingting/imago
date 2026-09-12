@@ -21,7 +21,7 @@ from typing import Any
 import torch
 from safetensors import SafetensorError
 
-from . import loaders
+from . import loaders, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 from .profiles import (
@@ -61,7 +61,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 7
+JOB_REQUEST_SCHEMA_VERSION = 8
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -77,6 +77,8 @@ JOB_PARAMETER_NAMES = frozenset(
         "scheduler",
         "anatomy_review",
         "visual_relay_mode",
+        "visual_relay_source_prefix",
+        "visual_relay_target_prefix",
         "final_cleanup",
         "final_cleanup_strength",
         "tonal_balance",
@@ -916,6 +918,8 @@ class JobParameters:
     scheduler: str | None = None
     anatomy_review: bool | None = None
     visual_relay_mode: str | None = None
+    visual_relay_source_prefix: str | None = None
+    visual_relay_target_prefix: str | None = None
     final_cleanup: bool | None = None
     final_cleanup_strength: float | None = None
     tonal_balance: bool | None = None
@@ -1035,6 +1039,23 @@ class JobParameters:
                     "params.visual_relay_mode must be off, fast, or fidelity"
                 )
             normalized["visual_relay_mode"] = relay_mode
+        for name in (
+            "visual_relay_source_prefix",
+            "visual_relay_target_prefix",
+        ):
+            if name not in value:
+                continue
+            prefix = _text(
+                value[name],
+                f"params.{name}",
+                allow_empty=True,
+            )
+            if len(prefix) > visual_relay.MAX_PREFIX_LENGTH:
+                raise InvalidJobRequest(
+                    f"params.{name} must be at most "
+                    f"{visual_relay.MAX_PREFIX_LENGTH} characters"
+                )
+            normalized[name] = prefix
         if "final_cleanup" in value:
             normalized["final_cleanup"] = _boolean(
                 value["final_cleanup"],
@@ -1117,6 +1138,8 @@ class JobParameters:
             "scheduler",
             "anatomy_review",
             "visual_relay_mode",
+            "visual_relay_source_prefix",
+            "visual_relay_target_prefix",
         ):
             value = getattr(self, name)
             if value is not None:
@@ -1183,6 +1206,8 @@ class JobParameters:
             "scheduler": cfg.scheduler,
             "anatomy_review": cfg.anatomy_review,
             "visual_relay_mode": cfg.visual_relay_mode,
+            "visual_relay_source_prefix": cfg.visual_relay_source_prefix,
+            "visual_relay_target_prefix": cfg.visual_relay_target_prefix,
             "final_cleanup": cfg.run_final_cleanup,
             "final_cleanup_strength": cfg.final_cleanup_strength,
             "tonal_balance": cfg.run_tonal_balance,
@@ -2216,6 +2241,7 @@ class SubmittedJobQueue:
             4,
             5,
             6,
+            7,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
