@@ -2,6 +2,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
+import type { NotificationInput } from "../src/hooks/useNotifications";
 import type { ImageRecord } from "../src/types/api";
 import { GalleryView, type GalleryUpdate } from "../src/views/GalleryView";
 import { overlay, render, type RenderHarness } from "./harness";
@@ -115,12 +116,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(count = 1000) {
+async function mount(
+  count = 1000,
+  onNotify: (input: NotificationInput) => void = () => {},
+) {
   vi.spyOn(api, "images").mockResolvedValue({
     images: Array.from({ length: count }, (_, index) => image(index)),
     next_cursor: null, total: count,
   });
-  const harness = render(<GalleryView update={clean} onNotify={() => {}} />);
+  const harness = render(<GalleryView update={clean} onNotify={onNotify} />);
   harnesses.push(harness);
   await harness.act(async () => { await Promise.resolve(); });
   return harness;
@@ -214,8 +218,9 @@ describe("gallery row window", () => {
     expect(scroll).toBeCloseTo(originalScroll);
   });
 
-  it("selects across retired rows with shift and Select loaded still means every loaded image", async () => {
-    const harness = await mount();
+  it("caps selection at the bulk API limit across retired rows", async () => {
+    const notify = vi.fn();
+    const harness = await mount(1000, notify);
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>('[aria-label="Select images"]')!.click();
     });
@@ -229,10 +234,27 @@ describe("gallery row window", () => {
     expect(harness.container.querySelector(".gallery-selection__count")!.textContent).toBe("401 selected");
     await harness.act(async () => {
       [...harness.container.querySelectorAll<HTMLButtonElement>(".gallery-selection button")]
-        .find((button) => button.textContent === "Select loaded")!.click();
+        .find((button) => button.textContent === "Select first 500")!.click();
     });
-    expect(harness.container.querySelector(".gallery-selection__count")!.textContent).toBe("1,000 selected");
+    expect(harness.container.querySelector(".gallery-selection__count")!.textContent).toBe("500 selected");
     expect(cards(harness).every((card) => card.querySelector("button")!.getAttribute("aria-pressed") === "true")).toBe(true);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      title: "You can select up to 500 images at a time.",
+    }));
+
+    await scrollTo(harness, GRID_TOP + 150 * geometry().stride);
+    const beyondLimit = harness.container.querySelector<HTMLElement>(
+      '[data-gallery-id="600"]',
+    )!;
+    expect(beyondLimit.querySelector("button")?.getAttribute("aria-pressed"))
+      .toBe("false");
+    await harness.act(async () => {
+      beyondLimit.querySelector<HTMLButtonElement>("button")?.click();
+    });
+    expect(harness.container.querySelector(".gallery-selection__count")!.textContent)
+      .toBe("500 selected");
+    expect(beyondLimit.querySelector("button")?.getAttribute("aria-pressed"))
+      .toBe("false");
   });
 
   it("keeps keyboard navigation and drawer focus working across unmounted rows", async () => {

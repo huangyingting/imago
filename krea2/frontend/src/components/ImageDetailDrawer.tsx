@@ -80,6 +80,13 @@ function stringValue(value: unknown): string | null {
   return null;
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof Element
+    && target.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+    ) !== null;
+}
+
 function displayValue(value: unknown, locale: string, t: Translate): string {
   if (value === null || value === undefined || value === "") {
     return "—";
@@ -403,6 +410,12 @@ export function ImageDetailDrawer({
         close();
         return;
       }
+      if (
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+        && isEditableTarget(event.target)
+      ) {
+        return;
+      }
       if (event.key === "ArrowLeft" && previous) {
         event.preventDefault();
         previous();
@@ -599,6 +612,18 @@ export function ImageDetailDrawer({
                   aria-hidden="true"
                   decoding="async"
                   onLoad={() => setFullLoadedFor(imageRevision)}
+                  onError={() => {
+                    setFullRequestedFor((current) =>
+                      current === imageRevision ? null : current
+                    );
+                    setFullLoadedFor((current) =>
+                      current === imageRevision ? null : current
+                    );
+                    onNotify({
+                      tone: "error",
+                      title: t("Could not load the full-resolution image"),
+                    });
+                  }}
                 />
               )}
             </div>

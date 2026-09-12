@@ -378,6 +378,96 @@ describe("QueuePanel", () => {
     submit.mockRestore();
   });
 
+  it("keeps each concurrently retried job busy until its own request settles", async () => {
+    vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 0, failed: 2 },
+      next_cursor: null,
+    });
+    const first = job({
+      id: "failed-first",
+      state: "failed",
+      error: "first failed",
+      result: null,
+      created_at: "2026-01-01T00:00:02Z",
+      request: { prompt: "first prompt", params: { steps: 12 } },
+    });
+    const second = job({
+      id: "failed-second",
+      state: "failed",
+      error: "second failed",
+      result: null,
+      created_at: "2026-01-01T00:00:01Z",
+      request: { prompt: "second prompt", params: { steps: 12 } },
+    });
+    let finishFirst:
+      | ((value: Awaited<ReturnType<typeof api.submitJob>>) => void)
+      | undefined;
+    let finishSecond:
+      | ((value: Awaited<ReturnType<typeof api.submitJob>>) => void)
+      | undefined;
+    const submit = vi.spyOn(api, "submitJob")
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          finishFirst = resolve;
+        }),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          finishSecond = resolve;
+        }),
+      );
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[first, second]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+    const rows = () => [
+      ...harness.container.querySelectorAll<HTMLElement>(".job-row"),
+    ];
+    const retry = (row: HTMLElement) =>
+      row.querySelector<HTMLButtonElement>(".job-row__actions .button");
+
+    await harness.act(async () => {
+      rows()[0]?.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    await harness.act(async () => {
+      retry(rows()[0])?.click();
+    });
+    await harness.act(async () => {
+      rows()[1]?.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    await harness.act(async () => {
+      retry(rows()[1])?.click();
+    });
+    expect(submit).toHaveBeenCalledTimes(2);
+
+    await harness.act(async () => {
+      rows()[0]?.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    expect(retry(rows()[0])?.disabled).toBe(true);
+
+    await harness.act(async () => {
+      finishFirst?.({ job: job({ id: "retry-first", state: "queued" }) });
+      await Promise.resolve();
+    });
+    await harness.act(async () => {
+      rows()[1]?.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    expect(retry(rows()[1])?.disabled).toBe(true);
+
+    await harness.act(async () => {
+      finishSecond?.({ job: job({ id: "retry-second", state: "queued" }) });
+      await Promise.resolve();
+    });
+    expect(retry(rows()[1])?.disabled).toBe(false);
+    harness.unmount();
+  });
+
   it("loads a job back into the composer", async () => {
     const remix = vi.fn();
     const load = vi.spyOn(api, "jobs").mockResolvedValue({

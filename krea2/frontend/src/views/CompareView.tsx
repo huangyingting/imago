@@ -1091,6 +1091,7 @@ export function CompareView({
     setPreview(null);
     setPreviewDraftKey(null);
     setPreviewError(null);
+    setPreviewing(false);
     if (!draft || !draftKey) return;
     const requestKey = draftKey;
     const controller = new AbortController();
@@ -1265,7 +1266,14 @@ export function CompareView({
     setSamplingProfile(run.sampling_profile);
     setSize(run.width === 2048 && run.height === 2048 ? 2048 : 1024);
     setSteps(run.steps);
-    setOverrideSampling(false);
+    const firstCase = run.cases[0];
+    if (run.sampling_profile === "canonical" && firstCase) {
+      setSampler(firstCase.sampler);
+      setScheduler(firstCase.scheduler);
+      setOverrideSampling(true);
+    } else {
+      setOverrideSampling(false);
+    }
     const runRequiresSensitive = run.target_loras.some((target) =>
         target.sensitive || target.evaluation.profile?.requires_sensitive
       );
