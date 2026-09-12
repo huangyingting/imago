@@ -1623,7 +1623,7 @@ def _command_dispatch_stale(
         (
             vm
             for vm in config.get("vms", [])
-            if vm.get("name") == command.get("vm_name")
+            if azure_vm_resource_id(vm) == command.get("vm_resource_id")
         ),
         None,
     )
@@ -1867,8 +1867,68 @@ def run_once(
             limit=None,
         )
         commands.sort(key=lambda item: (item["requested_at"], item["id"]))
+        configured_targets = {
+            azure_vm_resource_id(vm): vm
+            for vm in vms
+        }
         configured_names = {vm["name"] for vm in vms}
         for command in commands:
+            target = configured_targets.get(command.get("vm_resource_id"))
+            if target is None:
+                if (
+                    command["status"] == "dispatching"
+                    and command.get("schema_version") == 1
+                ):
+                    if _command_dispatch_stale(
+                        command,
+                        config,
+                        command_now,
+                    ):
+                        command_store.complete(
+                            command["id"],
+                            status="indeterminate",
+                            completed_at=utc_now(),
+                            stdout=command.get("stdout", ""),
+                            stderr=command.get("stderr", ""),
+                            error=(
+                                "Legacy command dispatch exceeded its "
+                                "conservative timeout; the guest outcome "
+                                "is unknown"
+                            ),
+                        )
+                    busy_command_vms.update(configured_names)
+                    log.warning(
+                        "Legacy guest command %s has no durable Azure VM "
+                        "identity; suppressing VM automation until its "
+                        "dispatch window closes",
+                        command["id"],
+                    )
+                    continue
+                if command["status"] == "pending":
+                    command_store.mark_dispatching(
+                        command["id"],
+                        utc_now(),
+                    )
+                    terminal_status = "failed"
+                else:
+                    terminal_status = "indeterminate"
+                command_store.complete(
+                    command["id"],
+                    status=terminal_status,
+                    completed_at=utc_now(),
+                    error=(
+                        "Command target identity is missing or no longer "
+                        "matches a configured Azure VM; resubmit the command"
+                    ),
+                )
+                log.error(
+                    "[%s] Guest command %s rejected because its Azure VM "
+                    "identity cannot be matched",
+                    command["vm_name"],
+                    command["id"],
+                )
+                continue
+            target_name = target["name"]
             if command["status"] == "dispatching":
                 if _command_dispatch_stale(command, config, command_now):
                     command_store.complete(
@@ -1882,38 +1942,32 @@ def run_once(
                             "grace period; the guest outcome is unknown"
                         ),
                     )
-                    if command["vm_name"] in configured_names:
-                        busy_command_vms.add(command["vm_name"])
-                        log.warning(
-                            "[%s] Guest command %s exceeded its dispatch "
-                            "window; skipping VM processing for this cycle",
-                            command["vm_name"],
-                            command["id"],
-                        )
-                elif command["vm_name"] in configured_names:
-                    busy_command_vms.add(command["vm_name"])
+                    busy_command_vms.add(target_name)
+                    log.warning(
+                        "[%s] Guest command %s exceeded its dispatch "
+                        "window; skipping VM processing for this cycle",
+                        target_name,
+                        command["id"],
+                    )
+                else:
+                    busy_command_vms.add(target_name)
                     log.info(
                         "[%s] Guest command %s is still within its dispatch "
                         "window; skipping overlapping VM processing",
-                        command["vm_name"],
+                        target_name,
                         command["id"],
                     )
         for command in commands:
+            target = configured_targets.get(command.get("vm_resource_id"))
+            if target is None:
+                continue
+            target_name = target["name"]
             if (
                 command["status"] == "pending"
-                and command["vm_name"] in configured_names
-                and command["vm_name"] not in busy_command_vms
-                and command["vm_name"] not in pending_commands
+                and target_name not in busy_command_vms
+                and target_name not in pending_commands
             ):
-                pending_commands[command["vm_name"]] = command
-            elif command["status"] == "pending" and command["vm_name"] not in configured_names:
-                command_store.mark_dispatching(command["id"], utc_now())
-                command_store.complete(
-                    command["id"],
-                    status="failed",
-                    completed_at=utc_now(),
-                    error=f"VM {command['vm_name']!r} is no longer configured",
-                )
+                pending_commands[target_name] = command
     max_workers = min(int(global_cfg.get("max_concurrent_vms", 4)), len(vms))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
