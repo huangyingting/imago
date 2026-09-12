@@ -26,6 +26,10 @@ import tomllib
 
 FIZGIG_REPOSITORY = "https://github.com/shootthesound/Fizgig.git"
 FIZGIG_REVISION = "f320f2b301904114b4b7ebac8ff3ac068c079f01"
+PREPARATION_CONTRACT_VERSION = 2
+FACE_MODEL_NAME = "buffalo_l"
+FACE_MODEL_IDENTITY_PREFIX = "KREA2_FACE_MODEL_IDENTITY="
+RESUME_CONTRACT_FILENAME = "pipeline-contract.json"
 IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".webp"}
 FIZGIG_IMAGE_EXTENSIONS = IMAGE_EXTENSIONS | {".avif", ".jxl"}
 FIZGIG_EXACT_IMAGE_EXTENSIONS = {
@@ -768,9 +772,18 @@ def raw_images(config: Config, source: Path | None = None) -> list[Path]:
     )
 
 
+def preparation_implementation_identity(config: Config) -> dict[str, Any]:
+    return {
+        "preparer_sha256": sha256(Path(__file__).with_name("prepare_dataset.py")),
+        "fizgig_revision": config.tool_revision,
+    }
+
+
 def preparation_snapshot(
     config: Config,
     source: Path,
+    *,
+    face_identity: dict[str, Any] | None = None,
 ) -> tuple[str, list[Path], dict[str, Any]]:
     found = raw_images(config, source)
     maximum = integer(config.preparation, "maximum_source_images", 500)
@@ -786,14 +799,20 @@ def preparation_snapshot(
         }
         for path in found
     ]
+    implementation = preparation_implementation_identity(config)
+    current_face_identity = (
+        face_identity if face_identity is not None else face_model_identity()
+    )
     payload = {
-        "schema": 1,
+        "schema": PREPARATION_CONTRACT_VERSION,
         "source": str(source),
         "settings": config.preparation,
         "dataset_limits": {
             "minimum": config.minimum_images,
             "maximum": config.maximum_images,
         },
+        "implementation": implementation,
+        "face_model": current_face_identity,
         "files": entries,
     }
     encoded = json.dumps(
@@ -804,9 +823,11 @@ def preparation_snapshot(
     ).encode()
     fingerprint = hashlib.sha256(encoded).hexdigest()
     manifest = {
-        "schema": 1,
+        "schema": PREPARATION_CONTRACT_VERSION,
         "fingerprint": fingerprint,
         "source": str(source),
+        "implementation": implementation,
+        "face_model": current_face_identity,
         "files": entries,
     }
     return fingerprint, found, manifest
@@ -990,7 +1011,19 @@ def prepare_dataset(
             "automated and manually curated datasets cannot be mixed; "
             f"move unmanaged files out of {config.images} first ({sample})"
         )
-    fingerprint, found, source_manifest = preparation_snapshot(config, source)
+    if not dry_run:
+        if not config.tool_python.is_file():
+            raise PipelineError("Fizgig environment is missing; run setup first")
+        if git_output(config.tool_root, "rev-parse", "HEAD") != config.tool_revision:
+            raise PipelineError(
+                f"Fizgig checkout is not pinned to {config.tool_revision}"
+            )
+    face_identity = ensure_face_model_identity(config, dry_run=dry_run)
+    fingerprint, found, source_manifest = preparation_snapshot(
+        config,
+        source,
+        face_identity=face_identity,
+    )
     if not found:
         raise PipelineError(f"no supported raw images found in {source}")
     if preparation_is_current(config, fingerprint) and not force and not dry_run:
@@ -999,12 +1032,6 @@ def prepare_dataset(
             (config.generated / "preparation-report.json").read_text(encoding="utf-8")
         )
     if not dry_run:
-        if not config.tool_python.is_file():
-            raise PipelineError("Fizgig environment is missing; run setup first")
-        if git_output(config.tool_root, "rev-parse", "HEAD") != config.tool_revision:
-            raise PipelineError(
-                f"Fizgig checkout is not pinned to {config.tool_revision}"
-            )
         atomic_json(
             config.generated / "preparation-source-manifest.json",
             source_manifest,
@@ -1059,6 +1086,70 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def face_model_directory() -> Path:
+    root = Path(
+        os.environ.get(
+            "KREA2_INSIGHTFACE_ROOT",
+            str(Path.home() / ".insightface"),
+        )
+    ).expanduser()
+    return root.resolve() / "models" / FACE_MODEL_NAME
+
+
+def face_model_identity() -> dict[str, Any]:
+    directory = face_model_directory()
+    files = []
+    if directory.is_dir():
+        for path in sorted(directory.rglob("*")):
+            if path.is_file():
+                files.append(
+                    {
+                        "path": str(path.relative_to(directory)),
+                        "size": path.stat().st_size,
+                        "sha256": sha256(path),
+                    }
+                )
+    return {
+        "name": FACE_MODEL_NAME,
+        "files": files,
+    }
+
+
+def ensure_face_model_identity(config: Config, *, dry_run: bool) -> dict[str, Any]:
+    identity = face_model_identity()
+    if dry_run:
+        return identity
+    helper = Path(__file__).with_name("prepare_dataset.py")
+    try:
+        output = subprocess.check_output(
+            [str(config.tool_python), str(helper), "--print-face-model-identity"],
+            text=True,
+            stderr=subprocess.STDOUT,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = getattr(exc, "output", None)
+        suffix = f": {str(detail).strip()}" if detail else ""
+        raise PipelineError(f"could not initialize the InsightFace model{suffix}") from exc
+    marker = next(
+        (
+            line.removeprefix(FACE_MODEL_IDENTITY_PREFIX)
+            for line in reversed(output.splitlines())
+            if line.startswith(FACE_MODEL_IDENTITY_PREFIX)
+        ),
+        None,
+    )
+    if marker is None:
+        raise PipelineError("InsightFace helper did not report its model identity")
+    try:
+        reported = json.loads(marker)
+    except json.JSONDecodeError as exc:
+        raise PipelineError("InsightFace helper reported an invalid model identity") from exc
+    current = face_model_identity()
+    if reported != current or not current["files"]:
+        raise PipelineError("InsightFace model identity is empty or changed during inspection")
+    return current
 
 
 def dataset_report(config: Config, *, require_captions: bool) -> dict[str, Any]:
@@ -1430,12 +1521,22 @@ def file_identity(path: Path) -> dict[str, Any]:
 
 
 def cache_inputs(config: Config) -> dict[str, Any]:
+    def model_contract(key: str) -> dict[str, Any]:
+        spec = MODEL_SPECS[key]
+        return {
+            "path": str(config.models[key]),
+            "size": spec["size"],
+            "sha256": spec["sha256"],
+            "revision": spec["revision"],
+            "remote_path": spec["remote_path"],
+        }
+
     return {
         "schema": 1,
         "architecture": "krea2",
         "resolution": list(config.resolution),
-        "vae": file_identity(config.models["vae"]),
-        "text_encoder": file_identity(config.models["text_encoder"]),
+        "vae": model_contract("vae"),
+        "text_encoder": model_contract("text_encoder"),
         "items": {
             image.name: {
                 "stem": image.stem,
@@ -1540,7 +1641,7 @@ def run_command(
                     line_callback(line.rstrip("\r\n"))
                 if "[pause] state saved" in line and "exiting" in line:
                     paused = True
-        except KeyboardInterrupt:
+        except BaseException:
             if process.poll() is None:
                 try:
                     process.terminate()
@@ -1719,15 +1820,6 @@ def verify_models(
     required: Iterable[str] | None = None,
 ) -> list[str]:
     manifest_path = config.generated / "model-verification.json"
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        manifest = {}
-    if not isinstance(manifest, dict):
-        manifest = {}
-    previous = manifest.get("models")
-    if not isinstance(previous, dict):
-        previous = {}
 
     if required is None:
         required = ["raw_dit", "vae", "text_encoder"]
@@ -1749,16 +1841,8 @@ def verify_models(
                 f"{key}: expected {spec['size']} bytes, found {identity['size']} at {path}"
             )
             continue
-        cached = previous.get(key)
-        if (
-            isinstance(cached, dict)
-            and cached.get("identity") == identity
-            and cached.get("sha256") == spec["sha256"]
-        ):
-            digest = cached["sha256"]
-        else:
-            print(f"Hashing model once for reproducibility: {path}")
-            digest = sha256(path)
+        print(f"Hashing model for reproducibility: {path}")
+        digest = sha256(path)
         if digest != spec["sha256"]:
             errors.append(
                 f"{key}: SHA-256 mismatch at {path}; expected {spec['sha256']}, "
@@ -1990,14 +2074,130 @@ def automatic_epochs(config: Config, image_count: int) -> int:
     return max(minimum, min(maximum, math.ceil(target / presentations)))
 
 
-def latest_state(config: Config) -> Path | None:
-    candidates: list[tuple[int, Path]] = []
+def seal_contract(value: dict[str, Any]) -> dict[str, Any]:
+    payload = dict(value)
+    payload.pop("contract_sha256", None)
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    payload["contract_sha256"] = hashlib.sha256(encoded).hexdigest()
+    return payload
+
+
+def training_contract(
+    config: Config,
+    current_cache_inputs: dict[str, Any],
+) -> dict[str, Any]:
+    if not config.dataset_config.is_file():
+        raise PipelineError("dataset configuration is missing")
+    model_keys = ["raw_dit", "vae", "text_encoder"]
+    if boolean(config.preview, "enabled", True):
+        model_keys.append("turbo_lora")
+    models = {
+        key: {
+            "path": str(config.models[key]),
+            "size": MODEL_SPECS[key]["size"],
+            "sha256": MODEL_SPECS[key]["sha256"],
+            "revision": MODEL_SPECS[key]["revision"],
+            "remote_path": MODEL_SPECS[key]["remote_path"],
+        }
+        for key in model_keys
+    }
+    preparation_report = load_preparation_report(
+        config.generated / "preparation-report.json"
+    )
+    prompts_digest = (
+        sha256(config.prompts_file)
+        if boolean(config.preview, "enabled", True)
+        and config.prompts_file.is_file()
+        else None
+    )
+    return seal_contract(
+        {
+            "schema": 1,
+            "project": config.name,
+            "trigger": config.trigger,
+            "config_sha256": sha256(config.path),
+            "orchestrator_sha256": sha256(Path(__file__)),
+            "dataset_config_sha256": sha256(config.dataset_config),
+            "preparation_fingerprint": (
+                preparation_report.get("request_fingerprint")
+                if preparation_report is not None
+                else None
+            ),
+            "cache_inputs": current_cache_inputs,
+            "training": config.training,
+            "preview": config.preview,
+            "preview_prompts_sha256": prompts_digest,
+            "tool": {
+                "repository": config.tool_repository,
+                "revision": config.tool_revision,
+            },
+            "models": models,
+        }
+    )
+
+
+def read_resume_contract(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(
+            (path / RESUME_CONTRACT_FILENAME).read_text(encoding="utf-8")
+        )
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    expected = value.get("contract_sha256")
+    if not isinstance(expected, str) or seal_contract(value)["contract_sha256"] != expected:
+        return None
+    return value
+
+
+def bind_resume_contract(
+    config: Config,
+    state: Path,
+    contract: dict[str, Any],
+) -> None:
+    state = state.expanduser().resolve()
+    if state.parent != config.output or not state.name.startswith(f"{config.name}-"):
+        raise PipelineError(f"trainer reported an unsafe state path: {state}")
+    if not (state / "training_state.json").is_file():
+        raise PipelineError(f"trainer reported an incomplete state path: {state}")
+    atomic_json(state / RESUME_CONTRACT_FILENAME, contract)
+    atomic_json(config.generated / "training-contract.json", contract)
+
+
+def bind_reported_state_contract(config: Config, line: str) -> Path | None:
+    matched = re.search(r"\[state\] saved -> (.+)$", line)
+    if matched is None:
+        return None
+    state = Path(matched.group(1).strip())
+    if not state.is_absolute():
+        state = config.tool_root / state
+    bind_resume_contract(
+        config,
+        state,
+        training_contract(config, cache_inputs(config)),
+    )
+    return state.resolve()
+
+
+def latest_state(
+    config: Config,
+    *,
+    expected_contract: dict[str, Any] | None = None,
+) -> Path | None:
+    candidates: list[tuple[int, Path, dict[str, Any]]] = []
     for path in config.output.glob(f"{config.name}-*-state"):
         required = (
             path / "training_state.json",
             path / "lora.safetensors",
             path / "optimizer.pt",
             path / "rng.pt",
+            path / RESUME_CONTRACT_FILENAME,
         )
         if number(config.training, "ema_decay", 0.0) > 0:
             required += (path / "ema.pt",)
@@ -2011,10 +2211,24 @@ def latest_state(config: Config) -> Path | None:
             if not path.name.endswith(f"-{epoch:06d}-state"):
                 continue
             safetensors_header(path / "lora.safetensors")
+            contract = read_resume_contract(path)
+            if contract is None:
+                continue
         except (OSError, KeyError, json.JSONDecodeError, PipelineError):
             continue
-        candidates.append((epoch, path))
-    return max(candidates, default=(0, None), key=lambda item: item[0])[1]
+        candidates.append((epoch, path, contract))
+    if not candidates:
+        return None
+    _, latest, contract = max(candidates, key=lambda item: item[0])
+    if (
+        expected_contract is not None
+        and contract["contract_sha256"] != expected_contract["contract_sha256"]
+    ):
+        raise PipelineError(
+            f"latest resumable state {latest} was created with a different "
+            "training, dataset, model, or tool contract"
+        )
+    return latest
 
 
 def training_commands(
@@ -2424,9 +2638,24 @@ def run_training(
         assert_valid(captions)
         current_cache_inputs = cache_inputs(config)
         invalidate_stale_caches(config, current_cache_inputs, dry_run=False)
-        resume = latest_state(config) if resume_latest else None
+        current_training_contract = training_contract(
+            config,
+            current_cache_inputs,
+        )
+        resume = (
+            latest_state(config, expected_contract=current_training_contract)
+            if resume_latest
+            else None
+        )
         if resume_latest and resume is None:
-            raise PipelineError("no complete resumable state directory exists")
+            raise PipelineError(
+                "no complete resumable state directory with a pipeline contract exists"
+            )
+        atomic_json(
+            config.generated / "training-contract.json",
+            current_training_contract,
+        )
+
         for stage, command in training_commands(config, resume=resume):
             if not allow_busy_gpu:
                 gate = accelerator_report(config, enforce_availability=True)
@@ -2447,6 +2676,11 @@ def run_training(
                     cwd=config.tool_root,
                     log_path=config.workspace / "logs" / f"{stage}.log",
                     dry_run=False,
+                    line_callback=(
+                        lambda line: bind_reported_state_contract(config, line)
+                    )
+                    if stage == "train"
+                    else None,
                 )
             except Exception as exc:
                 update_journal(
@@ -2463,7 +2697,13 @@ def run_training(
                     cache_inputs(config),
                 )
             if stage == "train" and paused:
-                state = latest_state(config)
+                state = latest_state(
+                    config,
+                    expected_contract=training_contract(
+                        config,
+                        cache_inputs(config),
+                    ),
+                )
                 if state is None:
                     error = "trainer reported a pause but no complete state was saved"
                     update_journal(

@@ -4,14 +4,17 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import math
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +23,10 @@ from typing import Any, Iterable
 
 IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".webp"}
 FRAMINGS = ("portrait", "half_body", "full_body")
+FACE_MODEL_NAME = "buffalo_l"
+FACE_MODEL_IDENTITY_PREFIX = "KREA2_FACE_MODEL_IDENTITY="
+FACE_MODEL_REQUIRED_FILES = frozenset({"det_10g.onnx", "w600k_r50.onnx"})
+PREPARATION_CONTRACT_VERSION = 2
 MANAGED_IMAGE_PATTERN = re.compile(
     r"^prep-(?:portrait|half-body|full-body)-[0-9a-f]{16}-"
     r"[0-9a-f]{12}(?:-crop)?\.jpg$"
@@ -28,6 +35,10 @@ MANAGED_IMAGE_PATTERN = re.compile(
 
 class PreparationError(RuntimeError):
     """An actionable dataset-preparation failure."""
+
+
+class FaceModelLoadError(PreparationError):
+    """The installed InsightFace model bundle could not be loaded."""
 
 
 @dataclass
@@ -102,6 +113,35 @@ def file_sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def face_model_directory() -> Path:
+    root = Path(
+        os.environ.get(
+            "KREA2_INSIGHTFACE_ROOT",
+            str(Path.home() / ".insightface"),
+        )
+    ).expanduser()
+    return root.resolve() / "models" / FACE_MODEL_NAME
+
+
+def face_model_identity() -> dict[str, Any]:
+    directory = face_model_directory()
+    files = []
+    if directory.is_dir():
+        for path in sorted(directory.rglob("*")):
+            if path.is_file():
+                files.append(
+                    {
+                        "path": str(path.relative_to(directory)),
+                        "size": path.stat().st_size,
+                        "sha256": file_sha256(path),
+                    }
+                )
+    return {
+        "name": FACE_MODEL_NAME,
+        "files": files,
+    }
 
 
 def source_files(
@@ -260,13 +300,100 @@ def load_face_app() -> Any:
         raise PreparationError(
             "InsightFace is unavailable; run pipeline.py setup first"
         ) from exc
-    app = FaceAnalysis(
-        name="buffalo_l",
-        allowed_modules=["detection", "recognition"],
-        providers=["CPUExecutionProvider"],
-    )
-    app.prepare(ctx_id=-1)
+    try:
+        app = FaceAnalysis(
+            name=FACE_MODEL_NAME,
+            root=str(face_model_directory().parents[1]),
+            allowed_modules=["detection", "recognition"],
+            providers=["CPUExecutionProvider"],
+        )
+        app.prepare(ctx_id=-1)
+    except Exception as exc:
+        raise FaceModelLoadError(
+            f"InsightFace model {FACE_MODEL_NAME} could not be loaded: {exc}"
+        ) from exc
+    loaded_modules = set(getattr(app, "models", {}))
+    if not {"detection", "recognition"} <= loaded_modules:
+        raise FaceModelLoadError(
+            f"InsightFace model {FACE_MODEL_NAME} did not load detection "
+            "and recognition modules"
+        )
     return app
+
+
+def quarantine_face_model() -> Path | None:
+    directory = face_model_directory()
+    if not directory.exists():
+        return None
+    if directory.is_symlink() or not directory.is_dir():
+        raise PreparationError(
+            f"InsightFace model path is not a real directory: {directory}"
+        )
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    quarantine = directory.with_name(
+        f".{FACE_MODEL_NAME}.incomplete-{timestamp}"
+    )
+    os.replace(directory, quarantine)
+    return quarantine
+
+
+def quarantine_incomplete_face_model() -> Path | None:
+    directory = face_model_directory()
+    if not directory.exists():
+        return None
+    if directory.is_symlink() or not directory.is_dir():
+        raise PreparationError(
+            f"InsightFace model path is not a real directory: {directory}"
+        )
+    present = {
+        path.name
+        for path in directory.iterdir()
+        if path.is_file() and not path.is_symlink()
+    }
+    if FACE_MODEL_REQUIRED_FILES <= present:
+        return None
+    return quarantine_face_model()
+
+
+@contextmanager
+def face_model_lock() -> Iterable[None]:
+    directory = face_model_directory().parent
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f".{FACE_MODEL_NAME}.lock"
+    descriptor = os.open(
+        path,
+        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise PreparationError(
+                f"InsightFace model lock is not a regular file: {path}"
+            )
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+    finally:
+        os.close(descriptor)
+
+
+def load_validated_face_app() -> Any:
+    with face_model_lock():
+        quarantined = quarantine_incomplete_face_model()
+        try:
+            app = load_face_app()
+        except FaceModelLoadError:
+            if quarantined is not None:
+                raise
+            quarantined = quarantine_face_model()
+            if quarantined is None:
+                raise
+            app = load_face_app()
+        if quarantined is not None:
+            shutil.rmtree(quarantined)
+        return app
 
 
 def detected_faces(image: Any, app: Any, cv2: Any, np: Any) -> list[dict[str, Any]]:
@@ -978,7 +1105,7 @@ def load_source_manifest(
     manifest = load_json_object(path)
     if (
         manifest is None
-        or manifest.get("schema") != 1
+        or manifest.get("schema") != PREPARATION_CONTRACT_VERSION
         or manifest.get("fingerprint") != fingerprint
         or Path(str(manifest.get("source", ""))).resolve() != source
     ):
@@ -1366,6 +1493,14 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--print-face-model-identity"]:
+        load_validated_face_app()
+        identity = face_model_identity()
+        if not identity["files"]:
+            print("error: InsightFace model files are missing", file=sys.stderr)
+            return 2
+        print(FACE_MODEL_IDENTITY_PREFIX + json.dumps(identity, sort_keys=True))
+        return 0
     args = parser().parse_args()
     try:
         report = prepare(args)
