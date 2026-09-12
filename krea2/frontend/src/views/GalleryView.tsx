@@ -94,6 +94,7 @@ const DENSITIES: Array<{ id: Density; label: MessageKey; sizes: string }> = [
 
 const DENSITY_KEY = "krea2-studio-density";
 const SEARCH_DEBOUNCE_MS = 250;
+const MAX_BULK_IMAGE_IDS = 500;
 const ORIGINS: Array<{ id: GalleryOrigin; label: MessageKey }> = [
   { id: "all", label: "All" },
   { id: "job", label: "Studio" },
@@ -414,6 +415,14 @@ function GalleryViewComponent({
     selectedIndex >= 0 && selectedIndex < images.length - 1
       ? images[selectedIndex + 1]
       : null;
+  const notifySelectionLimit = useCallback(() => {
+    onNotify({
+      tone: "info",
+      title: t("You can select up to {count} images at a time.", {
+        count: MAX_BULK_IMAGE_IDS.toLocaleString(locale),
+      }),
+    });
+  }, [locale, onNotify, t]);
 
   const selectImage = useCallback((id: string | null) => {
     selectedIdRef.current = id;
@@ -443,6 +452,13 @@ function GalleryViewComponent({
           // A shift-click extends the run rather than replacing it, so
           // several ranges can be gathered before acting on them.
           for (const image of listed.slice(start, end + 1)) {
+            if (
+              !next.has(image.id)
+              && next.size >= MAX_BULK_IMAGE_IDS
+            ) {
+              notifySelectionLimit();
+              break;
+            }
             next.add(image.id);
           }
           selectedIdsRef.current = next;
@@ -453,13 +469,17 @@ function GalleryViewComponent({
       if (next.has(id)) {
         next.delete(id);
       } else {
+        if (next.size >= MAX_BULK_IMAGE_IDS) {
+          notifySelectionLimit();
+          return;
+        }
         next.add(id);
       }
       anchorRef.current = id;
       selectedIdsRef.current = next;
       setSelectedIds(next);
     },
-    [selectImage],
+    [notifySelectionLimit, selectImage],
   );
 
   /**
@@ -558,7 +578,11 @@ function GalleryViewComponent({
   );
 
   const replaceSelection = useCallback((ids: Iterable<string>) => {
-    const next = new Set(ids);
+    const next = new Set<string>();
+    for (const id of ids) {
+      next.add(id);
+      if (next.size === MAX_BULK_IMAGE_IDS) break;
+    }
     selectedIdsRef.current = next;
     setSelectedIds(next);
   }, []);
@@ -947,7 +971,7 @@ function GalleryViewComponent({
   };
 
   const handleBulkDelete = async () => {
-    const ids = [...selectedIds];
+    const ids = [...selectedIds].slice(0, MAX_BULK_IMAGE_IDS);
     if (ids.length === 0) {
       return;
     }
@@ -984,7 +1008,7 @@ function GalleryViewComponent({
   };
 
   const handleBulkDownload = async () => {
-    const ids = [...selectedIds];
+    const ids = [...selectedIds].slice(0, MAX_BULK_IMAGE_IDS);
     if (ids.length === 0) {
       return;
     }
@@ -1176,10 +1200,19 @@ function GalleryViewComponent({
           <button
             type="button"
             className="text-button"
-            onClick={() => replaceSelection(images.map((image) => image.id))}
+            onClick={() => {
+              replaceSelection(images.map((image) => image.id));
+              if (images.length > MAX_BULK_IMAGE_IDS) {
+                notifySelectionLimit();
+              }
+            }}
             disabled={images.length === 0}
           >
-            {t("Select loaded")}
+            {images.length > MAX_BULK_IMAGE_IDS
+              ? t("Select first {count}", {
+                  count: MAX_BULK_IMAGE_IDS.toLocaleString(locale),
+                })
+              : t("Select loaded")}
           </button>
           <button
             type="button"

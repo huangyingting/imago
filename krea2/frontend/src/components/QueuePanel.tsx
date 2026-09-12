@@ -448,7 +448,9 @@ export function QueuePanel({
   const { locale, t } = useI18n();
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [busyJob, setBusyJob] = useState<string | null>(null);
+  const [busyJobs, setBusyJobs] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cancelled, setCancelled] = useState<string[]>([]);
@@ -510,9 +512,19 @@ export function QueuePanel({
     setExpanded((current) => current === id ? null : id);
   }, []);
 
+  const setJobBusy = useCallback((id: string, busy: boolean) => {
+    setBusyJobs((current) => {
+      if (current.has(id) === busy) return current;
+      const next = new Set(current);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
   const handleCancel = useCallback(
     async (job: Job) => {
-      setBusyJob(job.id);
+      setJobBusy(job.id, true);
       try {
         await api.cancelJob(job.id);
         setCancelled((current) =>
@@ -530,11 +542,11 @@ export function QueuePanel({
           description: errorMessage(error, locale),
         });
       } finally {
-        setBusyJob(null);
+        setJobBusy(job.id, false);
         refresh();
       }
     },
-    [locale, onNotify, refresh, t],
+    [locale, onNotify, refresh, setJobBusy, t],
   );
 
   const handleRetry = useCallback(
@@ -547,7 +559,7 @@ export function QueuePanel({
         });
         return;
       }
-      setBusyJob(job.id);
+      setJobBusy(job.id, true);
       try {
         const response = await api.submitJob(submission);
         onAccepted?.(response.job);
@@ -562,11 +574,11 @@ export function QueuePanel({
           description: errorMessage(error, locale),
         });
       } finally {
-        setBusyJob(null);
+        setJobBusy(job.id, false);
         refresh();
       }
     },
-    [locale, onAccepted, onNotify, refresh, t],
+    [locale, onAccepted, onNotify, refresh, setJobBusy, t],
   );
 
   const handleReuse = useCallback(
@@ -746,7 +758,7 @@ export function QueuePanel({
               onCancel={job.state === "queued" ? handleCancel : null}
               onRetry={job.state === "failed" ? handleRetry : null}
               onReuse={onRemix ? handleReuse : null}
-              busy={busyJob === job.id}
+              busy={busyJobs.has(job.id)}
             />
           ))}
         </ul>
