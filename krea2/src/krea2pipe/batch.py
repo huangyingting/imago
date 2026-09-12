@@ -11,6 +11,7 @@ import fcntl
 import glob
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -23,6 +24,7 @@ from pathlib import Path
 from pathspec import PathSpec
 from watchfiles import watch
 
+from .profiles import get_profile
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .state import atomic_write_text, resolve_sqlite_state
 
@@ -32,6 +34,15 @@ PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")
 SOURCE_QUEUE_DATABASE_NAME = ".krea2pipe-source-queue.sqlite3"
 _LEGACY_SOURCE_QUEUE_DATABASE_NAMES = (".krea2pipe-source.sqlite3",)
 THEME_PROGRESS_NAME = ".krea2pipe-theme-progress.json"
+_PROFILE_DIRECTIVE = re.compile(
+    r"^#\s*krea2-profile\s*:\s*"
+    r"(?P<name>[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)"
+    r"(?:@(?P<revision>[1-9][0-9]*))?\s*$"
+)
+_PROFILE_DIRECTIVE_PREFIX = re.compile(
+    r"^#\s*krea2-profile\b",
+    re.IGNORECASE,
+)
 
 LOCK_NAME = ".krea2pipe.lock"
 PromptRow = tuple[bytes, bytes, int, int, int, int, bytes, int]
@@ -114,6 +125,8 @@ class Prompt:
     line: int          # 1-based, matching what an editor shows
     text: str
     durable_id: bytes | None = None
+    profile_name: str | None = None
+    profile_revision: int | None = None
 
     @property
     def key(self) -> str:
@@ -124,6 +137,13 @@ class Prompt:
     def identifier(self) -> bytes:
         """Compact durable identity, optionally supplied by the source queue."""
         return self.durable_id or blake2b(self.key.encode(), digest_size=16).digest()
+
+    @property
+    def profile_reference(self) -> str | None:
+        """Pinned service profile selected by the source file, if any."""
+        if self.profile_name is None:
+            return None
+        return f"{self.profile_name}@{self.profile_revision}"
 
     @property
     def seed_offset(self) -> int:
@@ -150,14 +170,71 @@ def prompt_files(path: str | os.PathLike) -> list[Path]:
 def iter_prompts(path: str | os.PathLike) -> Iterator[Prompt]:
     """Yield every non-empty, non-comment line of every prompt file under ``path``."""
     for file in prompt_files(path):
+        profile_name: str | None = None
+        profile_revision: int | None = None
+        found_prompt = False
         with open(file, encoding="utf-8", errors="replace") as fh:
             for number, raw in enumerate(fh, start=1):
-                text = raw.strip()
+                text = _normalize_prompt_text(raw)
+                profile = _parse_profile_directive(file, number, text)
+                if profile is not None:
+                    if found_prompt:
+                        raise ValueError(
+                            f"{file}:{number}: krea2-profile must appear "
+                            "before the first prompt"
+                        )
+                    if profile_name is not None:
+                        raise ValueError(
+                            f"{file}:{number}: duplicate krea2-profile directive"
+                        )
+                    profile_name, profile_revision = profile
+                    continue
                 if text and not text.startswith("#"):
-                    yield Prompt(file.resolve(), number, text)
+                    found_prompt = True
+                    yield Prompt(
+                        file.resolve(),
+                        number,
+                        text,
+                        profile_name=profile_name,
+                        profile_revision=profile_revision,
+                    )
+
+
+def _normalize_prompt_text(raw: bytes | str) -> str:
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", errors="replace")
+    return raw.strip().lstrip("\ufeff")
+
+
+def _parse_profile_directive(
+    file: Path,
+    line: int,
+    text: str,
+) -> tuple[str, int] | None:
+    match = _PROFILE_DIRECTIVE.fullmatch(text)
+    if match is None:
+        if _PROFILE_DIRECTIVE_PREFIX.match(text):
+            raise ValueError(
+                f"{file}:{line}: invalid krea2-profile directive; "
+                "expected '# krea2-profile: NAME@REVISION'"
+            )
+        return None
+    raw_revision = match.group("revision")
+    try:
+        profile = get_profile(
+            match.group("name"),
+            int(raw_revision) if raw_revision is not None else None,
+        )
+    except ValueError as exc:
+        raise ValueError(f"{file}:{line}: {exc}") from exc
+    return profile.name, profile.revision
 
 
 class _FileChangedDuringIndex(RuntimeError):
+    pass
+
+
+class _ProfileDirectiveRequiresFullIndex(RuntimeError):
     pass
 
 
@@ -351,7 +428,7 @@ class SourceQueue:
     """Compact incremental SQLite index backed by immutable source-file ranges."""
 
     # Bump this for every table or index change so incompatible state is rejected.
-    _SCHEMA_VERSION = 4
+    _SCHEMA_VERSION = 5
     _TAIL_BYTES = 4096
     _INSERT_BATCH = 1000
     _PROMPT_UPSERT = """
@@ -429,7 +506,7 @@ class SourceQueue:
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, 2, 3, self._SCHEMA_VERSION}:
+        if version not in {0, 2, 3, 4, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -449,6 +526,20 @@ class SourceQueue:
                     WHERE prompt_id IN (
                         SELECT prompt_id FROM source_prompt_completions
                     )
+                    """
+                )
+            if version in {2, 3, 4}:
+                self._db.execute(
+                    "ALTER TABLE source_files ADD COLUMN profile_name TEXT"
+                )
+                self._db.execute(
+                    "ALTER TABLE source_files "
+                    "ADD COLUMN profile_revision INTEGER"
+                )
+                self._db.execute(
+                    """
+                    UPDATE source_files
+                    SET mtime_ns = -1, ends_newline = 0
                     """
                 )
             self._create_schema()
@@ -486,6 +577,8 @@ class SourceQueue:
                 ends_newline INTEGER NOT NULL,
                 tail_hash BLOB NOT NULL,
                 content_hash BLOB NOT NULL,
+                profile_name TEXT,
+                profile_revision INTEGER,
                 seen_scan INTEGER NOT NULL,
                 active INTEGER NOT NULL DEFAULT 1,
                 UNIQUE(source_id, path)
@@ -601,11 +694,18 @@ class SourceQueue:
         file_key: bytes,
         text_hash: bytes,
         occurrence: int,
+        profile_name: str | None = None,
+        profile_revision: int | None = None,
     ) -> bytes:
         digest = blake2b(digest_size=16)
         digest.update(file_key)
         digest.update(text_hash)
         digest.update(occurrence.to_bytes(8, "big"))
+        if profile_name is not None:
+            digest.update(b"\0krea2-profile\0")
+            digest.update(profile_name.encode())
+            digest.update(b"@")
+            digest.update(str(profile_revision).encode())
         return digest.digest()
 
     def _stored_file(self, path: str) -> sqlite3.Row | None:
@@ -624,7 +724,7 @@ class SourceQueue:
         with file.open("rb") as fh:
             for raw in fh:
                 digest = self._extend_content_hash(digest, raw)
-                text = raw.decode("utf-8", errors="replace").strip()
+                text = _normalize_prompt_text(raw)
                 if text and not text.startswith("#"):
                     prompts[self._text_hash(text)] += 1
         if self._snapshot(before) != self._snapshot(file.stat()):
@@ -746,7 +846,13 @@ class SourceQueue:
     ) -> PromptRow:
         return (
             self.source_id,
-            self._prompt_identifier(file_key, text_hash, occurrence),
+            self._prompt_identifier(
+                file_key,
+                text_hash,
+                occurrence,
+                prompt.profile_name,
+                prompt.profile_revision,
+            ),
             file_id,
             prompt.line,
             byte_offset,
@@ -769,13 +875,16 @@ class SourceQueue:
         tail_hash: bytes,
         content_hash: bytes,
         seen_scan: int,
+        profile_name: str | None,
+        profile_revision: int | None,
     ) -> None:
         self._db.execute(
             """
             UPDATE source_files
             SET device = ?, inode = ?, size = ?, mtime_ns = ?,
                 line_count = ?, ends_newline = ?, tail_hash = ?,
-                content_hash = ?, seen_scan = ?, active = 1
+                content_hash = ?, profile_name = ?, profile_revision = ?,
+                seen_scan = ?, active = 1
             WHERE file_id = ?
             """,
             (
@@ -787,6 +896,8 @@ class SourceQueue:
                 int(ends_newline),
                 tail_hash,
                 content_hash,
+                profile_name,
+                profile_revision,
                 seen_scan,
                 file_id,
             ),
@@ -839,6 +950,9 @@ class SourceQueue:
         last_line = b""
         occurrences: Counter[bytes] = Counter()
         rows: list[PromptRow] = []
+        profile_name: str | None = None
+        profile_revision: int | None = None
+        found_prompt = False
         with self._db:
             stored = (
                 stored
@@ -858,13 +972,33 @@ class SourceQueue:
                     last_line = raw
                     tail = (tail + raw)[-self._TAIL_BYTES:]
                     content_hash = self._extend_content_hash(content_hash, raw)
-                    text = raw.decode("utf-8", errors="replace").strip()
-                    if text and not text.startswith("#"):
+                    text = _normalize_prompt_text(raw)
+                    profile = _parse_profile_directive(file, line_count, text)
+                    if profile is not None:
+                        if found_prompt:
+                            raise ValueError(
+                                f"{file}:{line_count}: krea2-profile must "
+                                "appear before the first prompt"
+                            )
+                        if profile_name is not None:
+                            raise ValueError(
+                                f"{file}:{line_count}: duplicate "
+                                "krea2-profile directive"
+                            )
+                        profile_name, profile_revision = profile
+                    elif text and not text.startswith("#"):
+                        found_prompt = True
                         text_hash = self._text_hash(text)
                         occurrences[text_hash] += 1
                         rows.append(
                             self._prompt_row(
-                                Prompt(file, line_count, text),
+                                Prompt(
+                                    file,
+                                    line_count,
+                                    text,
+                                    profile_name=profile_name,
+                                    profile_revision=profile_revision,
+                                ),
                                 file_id,
                                 file_key,
                                 text_hash,
@@ -893,6 +1027,8 @@ class SourceQueue:
                 self._tail_hash(tail),
                 content_hash,
                 seen_scan,
+                profile_name,
+                profile_revision,
             )
 
     def _can_append(
@@ -939,7 +1075,12 @@ class SourceQueue:
                     byte_length = len(raw)
                     last_line = raw
                     content_hash = self._extend_content_hash(content_hash, raw)
-                    text = raw.decode("utf-8", errors="replace").strip()
+                    text = _normalize_prompt_text(raw)
+                    if (
+                        _parse_profile_directive(file, line_count, text)
+                        is not None
+                    ):
+                        raise _ProfileDirectiveRequiresFullIndex
                     if text and not text.startswith("#"):
                         text_hash = self._text_hash(text)
                         if text_hash not in occurrences:
@@ -956,7 +1097,13 @@ class SourceQueue:
                         occurrences[text_hash] += 1
                         rows.append(
                             self._prompt_row(
-                                Prompt(file, line_count, text),
+                                Prompt(
+                                    file,
+                                    line_count,
+                                    text,
+                                    profile_name=stored["profile_name"],
+                                    profile_revision=stored["profile_revision"],
+                                ),
                                 file_id,
                                 file_key,
                                 text_hash,
@@ -984,6 +1131,8 @@ class SourceQueue:
                 self._tail_hash(tail),
                 content_hash,
                 seen_scan,
+                stored["profile_name"],
+                stored["profile_revision"],
             )
 
     def index_file(self, file: Path, seen_scan: int = 0) -> bool:
@@ -1027,6 +1176,12 @@ class SourceQueue:
                 else:
                     self._full_index(file, before, seen_scan, stored)
                 return True
+            except _ProfileDirectiveRequiresFullIndex:
+                try:
+                    self._full_index(file, before, seen_scan, stored)
+                    return True
+                except _FileChangedDuringIndex:
+                    continue
             except _FileChangedDuringIndex:
                 continue
         raise OSError(f"prompt file kept changing while indexing: {file}")
@@ -1111,7 +1266,8 @@ class SourceQueue:
                 """
                 SELECT f.path, f.file_id, f.file_key, q.line_number,
                        q.byte_offset, q.byte_length, q.text_hash,
-                       q.occurrence, q.prompt_id
+                       q.occurrence, q.prompt_id,
+                       f.profile_name, f.profile_revision
                 FROM source_prompts AS q INDEXED BY source_prompts_ready
                 JOIN source_files AS f ON f.file_id = q.file_id
                 WHERE q.source_id = ? AND q.active = 1
@@ -1143,17 +1299,28 @@ class SourceQueue:
             except OSError:
                 self._remove_path(file)
                 continue
-            text = raw.decode("utf-8", errors="replace").strip()
+            text = _normalize_prompt_text(raw)
             text_hash = self._text_hash(text)
             identifier = self._prompt_identifier(
-                bytes(row["file_key"]), text_hash, row["occurrence"]
+                bytes(row["file_key"]),
+                text_hash,
+                row["occurrence"],
+                row["profile_name"],
+                row["profile_revision"],
             )
             if (
                 len(raw) == row["byte_length"]
                 and text_hash == row["text_hash"]
                 and identifier == row["prompt_id"]
             ):
-                return Prompt(file, row["line_number"], text, identifier)
+                return Prompt(
+                    file,
+                    row["line_number"],
+                    text,
+                    identifier,
+                    row["profile_name"],
+                    row["profile_revision"],
+                )
             if file == unstable_file:
                 unstable_attempts += 1
             else:

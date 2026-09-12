@@ -1189,6 +1189,116 @@ def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
     assert rendered[0].extension == "png"
 
 
+def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
+    tmp_path,
+    monkeypatch,
+):
+    from krea2pipe import batch
+    from krea2pipe.seedvr2 import SeedVR2Config
+    from krea2pipe.workflow import WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text(
+        "# krea2-profile: visual-relay-4k@1\n"
+        "relay this scene\n"
+    )
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+    )
+    cfg = WorkflowConfig(
+        pipeline_profile="balanced",
+        profile_revision=1,
+        prompt="recipe prompt",
+        state_dir=str(tmp_path / "state"),
+        output_dir=str(tmp_path / "source-output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        subdir="source-layout",
+        extension="png",
+        seed=42,
+        steps=99,
+        sampler_name="euler",
+        loras=[("recipe.safetensors", 0.7)],
+        width=512,
+        height=768,
+        edit_subject_image="/recipe/subject.png",
+        run_final_cleanup=True,
+        final_cleanup_strength=0.25,
+        seedvr2=SeedVR2Config(
+            dit_model="recipe-seedvr.safetensors",
+            resolution=2048,
+            max_resolution=2048,
+        ),
+    )
+
+    with batch.SourceQueue(source, cfg.state_dir) as queue:
+        queue.reconcile()
+        prompt = queue.next_pending()
+        assert cli._render_pending(cfg, queue) == 1
+
+    result = rendered[0]
+    assert result.prompt == "relay this scene"
+    assert result.pipeline_profile == "visual-relay-4k"
+    assert result.profile_revision == 1
+    assert result.visual_relay_mode == "fast"
+    assert result.dit_model_name == "moodyKrea2Mix_v70BF16.safetensors"
+    assert result.steps == 8
+    assert result.sampler_name == "er_sde"
+    assert result.resolve_lora_entries() == []
+    assert result.width is None and result.height is None
+    assert result.run_seedvr2 and result.run_blend
+    assert result.seedvr2.resolution == 4096
+    assert result.seedvr2.max_resolution == 4096
+    assert result.edit_subject_image is None
+    assert result.seed == (cfg.seed + prompt.seed_offset) & cli.MAX_SEED
+    assert result.output_dir == cfg.output_dir
+    assert result.job_output_dir == cfg.job_output_dir
+    assert result.subdir == "source-layout"
+    assert result.extension == "png"
+    assert result.run_final_cleanup
+    assert result.final_cleanup_strength == 0.25
+
+
+def test_source_files_route_to_independent_service_profiles(tmp_path, monkeypatch):
+    from krea2pipe import batch
+    from krea2pipe.workflow import WorkflowConfig
+
+    source = tmp_path / "prompts"
+    source.mkdir()
+    (source / "a-fast.txt").write_text(
+        "# krea2-profile: fast@1\nfast prompt\n"
+    )
+    (source / "b-relay.txt").write_text(
+        "# krea2-profile: visual-relay@1\nrelay prompt\n"
+    )
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg) or SimpleNamespace(paths=["image.png"]),
+    )
+    cfg = WorkflowConfig(
+        state_dir=str(tmp_path / "state"),
+        output_dir=str(tmp_path / "output"),
+        steps=23,
+    )
+
+    with batch.SourceQueue(source, cfg.state_dir) as queue:
+        queue.reconcile()
+        assert cli._render_pending(cfg, queue) == 2
+
+    assert [
+        (item.prompt, item.pipeline_profile, item.visual_relay_mode)
+        for item in rendered
+    ] == [
+        ("fast prompt", "fast", "off"),
+        ("relay prompt", "visual-relay", "fast"),
+    ]
+    assert {item.steps for item in rendered} == {8}
+
+
 def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
     from krea2pipe import batch
     from krea2pipe.http_api import RuntimeStatus

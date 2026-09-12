@@ -32,6 +32,8 @@ def _remove_v4_indexes(db):
         ON source_prompts (source_id, active, file_id, line_number, prompt_id)
         """
     )
+    db.execute("ALTER TABLE source_files DROP COLUMN profile_name")
+    db.execute("ALTER TABLE source_files DROP COLUMN profile_revision")
 
 
 def _legacy_v2_source_database(state):
@@ -72,6 +74,59 @@ def test_iter_prompts_skips_blank_and_comment_lines(tmp_path):
     f.write_text("first\n\n# a comment\n  second  \n")
     prompts = list(batch.iter_prompts(f))
     assert [(p.line, p.text) for p in prompts] == [(1, "first"), (4, "second")]
+
+
+def test_iter_prompts_pins_file_profile_before_first_prompt(tmp_path):
+    file = tmp_path / "profiled.txt"
+    file.write_text(
+        "\ufeff# ordinary comment\n"
+        "# krea2-profile: visual-relay\n"
+        "\n"
+        "first\n"
+        "second\n"
+    )
+
+    prompts = list(batch.iter_prompts(file))
+
+    assert [prompt.profile_reference for prompt in prompts] == [
+        "visual-relay@1",
+        "visual-relay@1",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("contents", "message"),
+    [
+        (
+            "# krea2-profile: visual-relay@1\n"
+            "# krea2-profile: fast@1\n"
+            "prompt\n",
+            "duplicate krea2-profile",
+        ),
+        (
+            "prompt\n# krea2-profile: visual-relay@1\n",
+            "must appear before the first prompt",
+        ),
+        (
+            "# krea2-profile visual-relay@1\nprompt\n",
+            "invalid krea2-profile directive",
+        ),
+        (
+            "# krea2-profile: missing@1\nprompt\n",
+            "unknown pipeline profile",
+        ),
+    ],
+)
+def test_iter_prompts_rejects_invalid_profile_directives(
+    tmp_path,
+    contents,
+    message,
+):
+    file = tmp_path / "invalid.txt"
+    file.write_text(contents)
+
+    with pytest.raises(ValueError, match=message):
+        list(batch.iter_prompts(file))
 
 
 def test_iter_prompts_walks_a_folder_in_a_stable_order(tmp_path):
@@ -176,7 +231,7 @@ def test_source_queue_rejects_an_older_version(tmp_path):
     with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
         db.execute("PRAGMA user_version=1")
 
-    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 4"):
+    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 5"):
         batch.SourceQueue(source, state)
 
 
@@ -196,7 +251,7 @@ def test_source_queue_migrates_legacy_database_and_v2_tables(tmp_path):
         assert queue.path == current
         assert queue.counts() == (2, 1, 1)
         assert queue.next_pending().text == "two"
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
         tables = {
             row["name"]
             for row in queue._db.execute(
@@ -327,7 +382,7 @@ def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
 
     with batch.SourceQueue(source, state) as queue:
         assert queue.counts() == (1, 0, 1)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
 
 
 def test_source_queue_rejects_current_and_legacy_database_conflict(tmp_path):
@@ -374,7 +429,7 @@ def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):
         }
 
     with batch.SourceQueue(source, state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
 
 
 def test_source_queue_state_survives_deleted_image_output(tmp_path):
@@ -410,7 +465,7 @@ def test_compact_source_queue_does_not_store_large_prompt_text(tmp_path):
         queue._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         queue._db.execute("VACUUM")
         assert queue.counts() == (1000, 1000, 0)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
         columns = {
             row["name"]
             for row in queue._db.execute("PRAGMA table_info(source_prompts)")
@@ -433,6 +488,15 @@ def test_source_queue_hash_verifies_prompt_read_by_byte_offset(tmp_path):
         os.utime(source, ns=(original.st_atime_ns, original.st_mtime_ns))
 
         assert queue.next_pending().text == "two"
+
+
+def test_source_queue_reads_a_bom_prefixed_first_prompt(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("\ufefffirst prompt\n")
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        assert queue.next_pending().text == "first prompt"
 
 
 def test_source_queue_migrates_v3_pending_state_atomically(tmp_path, monkeypatch):
@@ -463,6 +527,50 @@ def test_source_queue_migrates_v3_pending_state_atomically(tmp_path, monkeypatch
         assert queue.counts() == (2, 1, 1)
         assert queue.reset() == 1
         assert queue.next_pending().text == "one"
+
+
+def test_source_queue_migrates_v4_profile_columns_without_requeueing(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\ntwo\n")
+    state = tmp_path / "state"
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        queue.mark(queue.next_pending())
+    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
+        db.execute("ALTER TABLE source_files DROP COLUMN profile_name")
+        db.execute("ALTER TABLE source_files DROP COLUMN profile_revision")
+        db.execute("PRAGMA user_version=4")
+
+    with batch.SourceQueue(source, state) as queue:
+        assert queue.counts() == (2, 1, 1)
+        assert queue.next_pending().text == "two"
+        assert queue.reconcile() == 1
+        assert queue.counts() == (2, 1, 1)
+        columns = {
+            row["name"]
+            for row in queue._db.execute("PRAGMA table_info(source_files)")
+        }
+        assert {"profile_name", "profile_revision"} <= columns
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
+
+
+def test_source_queue_migration_reindexes_existing_profile_directives(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("# legacy comment\none\n")
+    state = tmp_path / "state"
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        queue.mark(queue.next_pending())
+    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
+        db.execute("ALTER TABLE source_files DROP COLUMN profile_name")
+        db.execute("ALTER TABLE source_files DROP COLUMN profile_revision")
+        db.execute("PRAGMA user_version=4")
+    source.write_text("# krea2-profile: visual-relay@1\none\n")
+
+    with batch.SourceQueue(source, state) as queue:
+        assert queue.reconcile() == 1
+        assert queue.counts() == (1, 0, 1)
+        assert queue.next_pending().profile_reference == "visual-relay@1"
 
 
 def test_pending_lookup_does_not_scan_completed_prompt_history(tmp_path):
@@ -591,6 +699,61 @@ def test_source_queue_indexes_only_appended_lines(tmp_path):
         assert queue.update_paths({source}) == 1
         assert queue.counts() == (3, 2, 1)
         assert queue.next_pending().text == "three"
+
+
+def test_source_queue_persists_profile_and_applies_it_to_appended_lines(tmp_path):
+    source = tmp_path / "prompts.txt"
+    state = tmp_path / "state"
+    source.write_text("# krea2-profile: visual-relay@1\none\n")
+
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        first = queue.next_pending()
+        assert first.profile_reference == "visual-relay@1"
+        queue.mark(first)
+        source.write_text(
+            "# krea2-profile: visual-relay@1\none\ntwo\n"
+        )
+        assert queue.update_paths({source}) == 1
+        second = queue.next_pending()
+        assert second.text == "two"
+        assert second.profile_reference == "visual-relay@1"
+
+    with batch.SourceQueue(source, state) as queue:
+        second = queue.next_pending()
+        assert second.profile_reference == "visual-relay@1"
+
+
+def test_source_queue_profile_change_requeues_unchanged_prompts(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("# krea2-profile: fast@1\nsame prompt\n")
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        first = queue.next_pending()
+        queue.mark(first)
+        source.write_text(
+            "# krea2-profile: visual-relay@1\nsame prompt\n"
+        )
+        assert queue.update_paths({source}) == 1
+
+        assert queue.counts() == (1, 0, 1)
+        changed = queue.next_pending()
+        assert changed.text == "same prompt"
+        assert changed.profile_reference == "visual-relay@1"
+        assert changed.identifier != first.identifier
+
+
+def test_source_queue_rejects_profile_directive_appended_after_prompt(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\n")
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        source.write_text("one\n# krea2-profile: fast@1\n")
+
+        with pytest.raises(ValueError, match="before the first prompt"):
+            queue.update_paths({source})
 
 
 def test_source_queue_preserves_status_across_rename_and_line_edits(tmp_path):
