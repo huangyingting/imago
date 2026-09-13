@@ -14,7 +14,7 @@ LOCATION=""
 ENVIRONMENT_NAME=""
 FUNCTION_APP_NAME=""
 CONFIG_FILE=""
-SCHEDULE="0 */5 * * * *"
+SCHEDULE="0 */10 * * * *"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in

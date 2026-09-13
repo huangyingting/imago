@@ -36,7 +36,7 @@ jobs:
       AZURE_LOCATION: southeastasia
       ENVIRONMENT_NAME: prod
       FUNCTION_APP_NAME: krea2-monitor
-      MONITOR_SCHEDULE: '0 */5 * * * *'
+      MONITOR_SCHEDULE: '0 */10 * * * *'
 
     defaults:
       run:

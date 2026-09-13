@@ -67,7 +67,7 @@ that intent pending. Later timer invocations retry the idempotent start with
 capped backoff: 900 seconds after the first failure, then 1800 seconds for
 later failures by default. This works even if the failed allocation
 temporarily leaves Azure reporting no power state or `PowerState/unknown`.
-The five-minute timer can continue health polling without issuing a start on
+The ten-minute timer can continue health polling without issuing a start on
 every cycle. Unknown power states without a previously persisted retryable
 intent remain fail-closed. Recovery lockout, permanent disable, and a
 `job_check` that no longer reports work cancel or block the retry.
@@ -138,8 +138,9 @@ Administrator` at these resource-group scopes only:
 
 - `KREA2`, to update infrastructure, app settings, identity-backed deployment
   storage, Function code, and the Function identity's storage roles;
-- `VM08`, `VM09`, `VM07`, and `VM04`, to deploy the nested VM-role module and
-  maintain the Function identity's VM Contributor assignment.
+- `VM08`, `VM09`, `VM07`, `VM04`, `VM10`, and `VM11`, to deploy the nested
+  VM-role module and maintain the Function identity's VM Contributor
+  assignment.
 
 Production inventory is checked in as
 `function.config.production.json`. It contains no credential secret. Pushes to
@@ -199,7 +200,7 @@ grants one recovery per incident:
 
 ```json
 "global": {
-  "poll_interval_seconds": 300,
+  "poll_interval_seconds": 600,
   "start_retry_interval_seconds": 900,
   "start_retry_max_interval_seconds": 1800,
   "recovery_timeout_seconds": 900,
@@ -415,10 +416,10 @@ Run:
   --config ./function.config.json
 ```
 
-The default schedule is once every five minutes:
+The default schedule is once every ten minutes:
 
 ```text
-0 */5 * * * *
+0 */10 * * * *
 ```
 
 To use another six-field NCRONTAB schedule:
@@ -434,7 +435,7 @@ PowerShell:
   -EnvironmentName restricted-tenant `
   -FunctionAppName krea2-monitor `
   -ConfigFile .\function.config.json `
-  -Schedule "0 */5 * * * *"
+  -Schedule "0 */10 * * * *"
 ```
 
 Bash:
@@ -448,7 +449,7 @@ Bash:
   --environment-name restricted-tenant \
   --function-app-name krea2-monitor \
   --config ./function.config.json \
-  --schedule "0 */5 * * * *"
+  --schedule "0 */10 * * * *"
 ```
 
 The script:
@@ -631,6 +632,6 @@ future lockout.
   the invocation instead of allowing unsafe VM actions.
 - A stopped recovery-locked VM never runs `job_check`, including when its hook
   is `always`, so containment cannot become an automatic start/deallocate loop.
-- With a five-minute timer and serial VM processing, detection and verification
+- With a ten-minute timer and serial VM processing, detection and verification
   happen on later invocations; `recovery_timeout_seconds` is elapsed wall-clock
   time, not a poll count.
