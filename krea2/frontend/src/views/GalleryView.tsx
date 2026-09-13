@@ -16,6 +16,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -365,6 +366,13 @@ function GalleryViewComponent({
   );
   const [bulkBusy, setBulkBusy] = useState<"delete" | "download" | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const bulkDeleteQuestionId = useId();
+  const bulkDeleteKeepRef = useRef<HTMLButtonElement>(null);
+  const bulkDeleteTriggerRef = useRef<HTMLButtonElement>(null);
+  const selectionModeButtonRef = useRef<HTMLButtonElement>(null);
+  const bulkDeleteOriginRef = useRef<HTMLElement | null>(null);
+  const restoreBulkDeleteFocusRef = useRef(false);
+  const focusAfterSelectionExitRef = useRef(false);
   const selectionModeRef = useRef(selectionMode);
   selectionModeRef.current = selectionMode;
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
@@ -597,6 +605,41 @@ function GalleryViewComponent({
     setSelectionMode(false);
     replaceSelection([]);
   }, [replaceSelection]);
+
+  const requestBulkDelete = useCallback((origin?: HTMLElement | null) => {
+    bulkDeleteOriginRef.current =
+      origin
+      ?? (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    setConfirmBulkDelete(true);
+  }, []);
+
+  const cancelBulkDelete = useCallback(() => {
+    restoreBulkDeleteFocusRef.current = true;
+    setConfirmBulkDelete(false);
+  }, []);
+
+  useEffect(() => {
+    if (confirmBulkDelete) {
+      bulkDeleteKeepRef.current?.focus({ preventScroll: true });
+    } else if (restoreBulkDeleteFocusRef.current) {
+      restoreBulkDeleteFocusRef.current = false;
+      const origin = bulkDeleteOriginRef.current;
+      if (origin?.isConnected) {
+        origin.focus({ preventScroll: true });
+      } else {
+        bulkDeleteTriggerRef.current?.focus({ preventScroll: true });
+      }
+    }
+  }, [confirmBulkDelete]);
+
+  useEffect(() => {
+    if (!selectionMode && focusAfterSelectionExitRef.current) {
+      focusAfterSelectionExitRef.current = false;
+      selectionModeButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [selectionMode]);
 
   useEffect(() => {
     const loaded = new Set(images.map((image) => image.id));
@@ -983,15 +1026,23 @@ function GalleryViewComponent({
     try {
       const response = await api.deleteImages(ids);
       removeImages(new Set([...response.deleted, ...response.missing]));
-      exitSelection();
+      if (response.failed.length > 0) {
+        replaceSelection(response.failed);
+      } else {
+        focusAfterSelectionExitRef.current = true;
+        exitSelection();
+      }
       onNotify({
         tone: response.failed.length > 0 ? "error" : "success",
-        title: t(
-          response.deleted.length === 1
-            ? "Deleted {count} image"
-            : "Deleted {count} images",
-          { count: response.deleted.length.toLocaleString(locale) },
-        ),
+        title:
+          response.deleted.length > 0
+            ? t(
+                response.deleted.length === 1
+                  ? "Deleted {count} image"
+                  : "Deleted {count} images",
+                { count: response.deleted.length.toLocaleString(locale) },
+              )
+            : t("Could not delete the selection"),
         description:
           response.failed.length > 0
             ? t("{count} could not be removed.", {
@@ -1007,7 +1058,6 @@ function GalleryViewComponent({
       });
     } finally {
       setBulkBusy(null);
-      setConfirmBulkDelete(false);
     }
   };
 
@@ -1063,14 +1113,16 @@ function GalleryViewComponent({
       event.preventDefault();
       if (selectionModeRef.current) {
         if (selectedIdsRef.current.size > 0) {
-          setConfirmBulkDelete(true);
+          requestBulkDelete(
+            event.target instanceof HTMLElement ? event.target : null,
+          );
         }
         return;
       }
       setKeyboardDeleteId(imageId);
       selectImage(imageId);
     },
-    [selectImage, windowing],
+    [requestBulkDelete, selectImage, windowing],
   );
 
   return (
@@ -1191,6 +1243,7 @@ function GalleryViewComponent({
                     ? t("Leave selection mode")
                     : t("Select images")
                 }
+                ref={selectionModeButtonRef}
               >
                 <CheckSquare size={17} aria-hidden="true" />
               </button>
@@ -1254,7 +1307,10 @@ function GalleryViewComponent({
           <span className="gallery-selection__spacer" />
           {confirmBulkDelete ? (
             <>
-              <span className="gallery-selection__confirm">
+              <span
+                className="gallery-selection__confirm"
+                id={bulkDeleteQuestionId}
+              >
                 {t("Delete {count} permanently?", {
                   count: selectedIds.size.toLocaleString(locale),
                 })}
@@ -1262,8 +1318,10 @@ function GalleryViewComponent({
               <button
                 type="button"
                 className="button button--secondary button--small"
-                onClick={() => setConfirmBulkDelete(false)}
+                onClick={cancelBulkDelete}
                 disabled={bulkBusy !== null}
+                aria-describedby={bulkDeleteQuestionId}
+                ref={bulkDeleteKeepRef}
               >
                 {t("Keep")}
               </button>
@@ -1273,6 +1331,7 @@ function GalleryViewComponent({
                 onClick={() => void handleBulkDelete()}
                 disabled={bulkBusy !== null}
                 aria-busy={bulkBusy === "delete"}
+                aria-describedby={bulkDeleteQuestionId}
               >
                 {bulkBusy === "delete" ? (
                   <LoaderCircle size={14} className="spin" aria-hidden="true" />
@@ -1301,8 +1360,9 @@ function GalleryViewComponent({
               <button
                 type="button"
                 className="button button--danger-quiet button--small"
-                onClick={() => setConfirmBulkDelete(true)}
+                onClick={(event) => requestBulkDelete(event.currentTarget)}
                 disabled={selectedIds.size === 0 || bulkBusy !== null}
+                ref={bulkDeleteTriggerRef}
               >
                 <Trash2 size={14} aria-hidden="true" />
                 {t("Delete")}

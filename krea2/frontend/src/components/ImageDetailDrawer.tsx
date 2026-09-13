@@ -235,6 +235,7 @@ export function ImageDetailDrawer({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [previewLoadedFor, setPreviewLoadedFor] = useState<string | null>(null);
+  const [previewFailedFor, setPreviewFailedFor] = useState<string | null>(null);
   const [fullRequestedFor, setFullRequestedFor] = useState<string | null>(null);
   const [fullLoadedFor, setFullLoadedFor] = useState<string | null>(null);
   const [describing, setDescribing] = useState(false);
@@ -275,6 +276,7 @@ export function ImageDetailDrawer({
   const offersFullResolution = hasFullResolution(image);
   const imageRevision = `${image.id}:${image.revision}`;
   const previewLoaded = previewLoadedFor === imageRevision;
+  const previewFailed = previewFailedFor === imageRevision;
   const fullRequested = fullRequestedFor === imageRevision;
   const fullLoaded = fullLoadedFor === imageRevision;
   const hasDescription =
@@ -609,6 +611,10 @@ export function ImageDetailDrawer({
             className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
               fullLoaded ? "is-full-ready" : ""
             }`}
+            aria-busy={
+              (!previewLoaded && !previewFailed && !fullLoaded)
+              || (fullRequested && !fullLoaded)
+            }
           >
             <div className="viewer__frame">
               <img
@@ -629,7 +635,13 @@ export function ImageDetailDrawer({
                 height={preview.height}
                 alt={summary.positivePrompt ?? image.path}
                 decoding="async"
-                onLoad={() => setPreviewLoadedFor(imageRevision)}
+                onLoad={() => {
+                  setPreviewFailedFor((current) =>
+                    current === imageRevision ? null : current
+                  );
+                  setPreviewLoadedFor(imageRevision);
+                }}
+                onError={() => setPreviewFailedFor(imageRevision)}
               />
               {fullRequested && (
                 <img
@@ -655,6 +667,28 @@ export function ImageDetailDrawer({
                     });
                   }}
                 />
+              )}
+              {previewFailed && !fullLoaded && (
+                <div className="viewer__error" role="alert">
+                  <CircleAlert size={22} aria-hidden="true" />
+                  <p>{t("Could not load image preview")}</p>
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    onClick={() => setFullRequestedFor(imageRevision)}
+                    disabled={fullRequested}
+                    aria-busy={fullRequested}
+                  >
+                    {fullRequested && (
+                      <LoaderCircle
+                        size={14}
+                        className="spin"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {t("Load original")}
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -725,7 +759,7 @@ export function ImageDetailDrawer({
                   )}
                 </button>
               </Tooltip>
-              {offersFullResolution && !fullLoaded && (
+              {(offersFullResolution || previewFailed) && !fullLoaded && (
                 <Tooltip
                   label={t("Load full resolution · {size}", {
                     size: formatBytes(image.size),

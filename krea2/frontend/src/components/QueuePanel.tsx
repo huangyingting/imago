@@ -14,7 +14,15 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { SourceLane } from "./SourceLane";
 import { StateBadge } from "./StateBadge";
@@ -454,6 +462,12 @@ export function QueuePanel({
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cancelled, setCancelled] = useState<string[]>([]);
+  const clearQuestionId = useId();
+  const clearTriggerRef = useRef<HTMLButtonElement>(null);
+  const clearKeepRef = useRef<HTMLButtonElement>(null);
+  const queueFallbackFocusRef = useRef<HTMLButtonElement>(null);
+  const restoreClearFocusRef = useRef(false);
+  const focusQueueAfterClearRef = useRef(false);
   const lastRevision = useRef(revision);
   const liveCountsRef = useRef(liveCounts);
   liveCountsRef.current = liveCounts;
@@ -496,9 +510,24 @@ export function QueuePanel({
 
   useEffect(() => {
     if (counts.queued === 0) {
+      if (confirmClear) {
+        focusQueueAfterClearRef.current = true;
+      }
       setConfirmClear(false);
     }
-  }, [counts.queued]);
+  }, [confirmClear, counts.queued]);
+
+  useEffect(() => {
+    if (confirmClear) {
+      clearKeepRef.current?.focus({ preventScroll: true });
+    } else if (restoreClearFocusRef.current) {
+      restoreClearFocusRef.current = false;
+      clearTriggerRef.current?.focus({ preventScroll: true });
+    } else if (focusQueueAfterClearRef.current) {
+      focusQueueAfterClearRef.current = false;
+      queueFallbackFocusRef.current?.focus({ preventScroll: true });
+    }
+  }, [confirmClear]);
 
   useEffect(() => {
     if (!polling.data) return;
@@ -600,6 +629,7 @@ export function QueuePanel({
     setClearing(true);
     try {
       const response = await api.clearQueuedJobs();
+      focusQueueAfterClearRef.current = true;
       setConfirmClear(false);
       onNotify?.({
         tone: response.cleared > 0 ? "success" : "info",
@@ -638,6 +668,7 @@ export function QueuePanel({
               }`}
               onClick={() => setFilter(option.id)}
               aria-pressed={filter === option.id}
+              ref={option.id === "all" ? queueFallbackFocusRef : undefined}
             >
               {t(option.label)}
               <small>
@@ -668,7 +699,10 @@ export function QueuePanel({
         <div className="queue-panel__backlog">
           {confirmClear ? (
             <>
-              <span className="queue-panel__backlog-text">
+              <span
+                className="queue-panel__backlog-text"
+                id={clearQuestionId}
+              >
                 {t(
                   counts.queued === 1
                     ? "Drop {count} queued job? Running work finishes."
@@ -679,8 +713,13 @@ export function QueuePanel({
               <button
                 type="button"
                 className="button button--secondary button--small"
-                onClick={() => setConfirmClear(false)}
+                onClick={() => {
+                  restoreClearFocusRef.current = true;
+                  setConfirmClear(false);
+                }}
                 disabled={clearing}
+                aria-describedby={clearQuestionId}
+                ref={clearKeepRef}
               >
                 {t("Keep")}
               </button>
@@ -690,6 +729,7 @@ export function QueuePanel({
                 onClick={handleClearQueued}
                 disabled={clearing}
                 aria-busy={clearing}
+                aria-describedby={clearQuestionId}
               >
                 {clearing ? (
                   <LoaderCircle size={14} className="spin" aria-hidden="true" />
@@ -713,6 +753,7 @@ export function QueuePanel({
                 type="button"
                 className="button button--secondary button--small"
                 onClick={() => setConfirmClear(true)}
+                ref={clearTriggerRef}
               >
                 <Trash2 size={14} aria-hidden="true" />
                 {t("Clear queue")}

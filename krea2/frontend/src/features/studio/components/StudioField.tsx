@@ -11,6 +11,8 @@ export interface StudioFieldProps {
   error?: string;
   hint?: string;
   optional?: boolean;
+  /** Use an ID-based label for a composite control instead of htmlFor. */
+  groupLabel?: boolean;
   /** Put the label beside the control instead of above it. */
   inline?: boolean;
   action?: ReactNode;
@@ -24,6 +26,7 @@ export function StudioField({
   error,
   hint,
   optional = false,
+  groupLabel = false,
   inline = false,
   action,
   children,
@@ -39,7 +42,11 @@ export function StudioField({
     >
       <div className="field__label-row">
         <span className="field__label">
-          <label htmlFor={id}>{label}</label>
+          {groupLabel ? (
+            <span id={`${id}-label`}>{label}</span>
+          ) : (
+            <label htmlFor={id}>{label}</label>
+          )}
           {hint && (
             <Tooltip label={hint} placement="top">
               <button

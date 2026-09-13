@@ -143,7 +143,13 @@ describe("shared theme styles", () => {
     );
     expect(styles).not.toContain(".image-detail__stage-info");
     expect(styles).toMatch(
-      /@media \(max-width: 820px\) and \(orientation: portrait\),[\s\S]*\.image-detail__scroll\s*\{[^}]*display:\s*none/s,
+      /@media \(max-width: 820px\) and \(orientation: portrait\),[\s\S]*\.image-detail\s*\{[^}]*grid-template-rows:\s*minmax\(140px,\s*3fr\)\s+minmax\(180px,\s*2fr\)[\s\S]*\.image-detail__drawer\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\) auto[\s\S]*\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow-y:\s*auto[\s\S]*\.image-detail__section\.is-open\s*\{[^}]*flex:\s*0 0 auto/s,
+    );
+  });
+
+  it("keeps a visible keyboard focus ring on Studio textareas", () => {
+    expect(styles).toMatch(
+      /\.composer \.field textarea:focus-visible,[\s\S]*?\.composer \.image-description__result textarea:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)[^}]*outline-offset:\s*2px/s,
     );
   });
 });

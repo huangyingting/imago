@@ -1748,11 +1748,12 @@ export function validateGenerationSettings(
 ): GenerationSettingsValidation {
   const validation = validateGenerationForm({
     ...values,
-    // A recipe may intentionally leave the prompt empty. Parameter
-    // validation should not invent a prompt requirement.
-    prompt: values.prompt.trim() || "recipe settings",
+    // Prompts are not persisted in recipes, so they must never block saving
+    // an otherwise reusable settings snapshot.
+    prompt: "recipe settings",
   });
   const errors = { ...validation.errors };
+  delete errors.prompt;
   if (!values.width.trim() || !values.height.trim()) {
     errors.dimensions =
       "Choose a framing before saving reusable settings.";

@@ -9,6 +9,7 @@ import {
   INITIAL_GENERATION_FORM,
   MAX_LORAS,
   MAX_LORA_STRENGTH,
+  MAX_PROMPT_LENGTH,
   MAX_UINT64,
   jobResubmission,
   validateGenerationForm,
@@ -1027,6 +1028,16 @@ describe("validateGenerationSettings", () => {
         format: "jpg",
       },
     });
+  });
+
+  it("ignores positive prompt length because recipes do not store prompts", () => {
+    const result = validateGenerationSettings({
+      ...COMPLETE_FORM,
+      prompt: "x".repeat(MAX_PROMPT_LENGTH + 1),
+    });
+
+    expect(result.errors.prompt).toBeUndefined();
+    expect(result.settings).not.toBeNull();
   });
 
   it("requires complete fields before settings can be persisted", () => {
