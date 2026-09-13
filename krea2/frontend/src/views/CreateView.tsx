@@ -57,6 +57,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n, type Locale, type Translate } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
+import { planPromptQueue } from "../features/studio/domain/promptQueue";
 import {
   formFromDefaults,
   formFromRecipe,
@@ -94,7 +95,6 @@ import {
   type GenerationField,
   type GenerationFormValues,
   type PendingGenerationRemix,
-  validateGenerationForm,
   validateGenerationSettings,
 } from "../lib/generation";
 import type {
@@ -304,6 +304,7 @@ function CreateViewComponent({
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
   const [submitting, setSubmitting] = useState(false);
+  const [queueEachLine, setQueueEachLine] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
@@ -321,10 +322,11 @@ function CreateViewComponent({
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
   latestValuesRef.current = values;
-  const validation = useMemo(
-    () => validateGenerationForm(values, locale),
-    [values, locale],
+  const promptQueue = useMemo(
+    () => planPromptQueue(values, queueEachLine, locale),
+    [locale, queueEachLine, values],
   );
+  const validation = promptQueue.validation;
   const settingsValidation = useMemo(
     () => validateGenerationSettings(values, locale),
     [values, locale],
@@ -1203,9 +1205,9 @@ function CreateViewComponent({
     event.preventDefault();
     setAttempted(true);
     setSubmitError(null);
-    const nextValidation = validateGenerationForm(values, locale);
-    if (!nextValidation.payload) {
-      revealInvalidSettings(nextValidation.errors);
+    const nextPlan = planPromptQueue(values, queueEachLine, locale);
+    if (nextPlan.payloads.length === 0) {
+      revealInvalidSettings(nextPlan.validation.errors);
       window.requestAnimationFrame(() => {
         const invalid = formRef.current?.querySelector<HTMLElement>(
           '[aria-invalid="true"]',
@@ -1215,32 +1217,90 @@ function CreateViewComponent({
       return;
     }
     setSubmitting(true);
-    try {
-      const response = await api.submitJob(nextValidation.payload);
+    if (!queueEachLine) {
+      try {
+        const response = await api.submitJob(nextPlan.payloads[0]);
+        onNotify({
+          key: `job:${response.job.id}`,
+          tone: "success",
+          title: c("Queued for generation"),
+        });
+        onAccepted(response.job);
+      } catch (error) {
+        const message = errorMessage(error);
+        setSubmitError(message);
+        onNotify({
+          tone: "error",
+          title: c("Could not queue that prompt"),
+          description: message,
+        });
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    const failures: unknown[] = [];
+    let queued = 0;
+    for (const payload of nextPlan.payloads) {
+      try {
+        const response = await api.submitJob(payload);
+        queued += 1;
+        onAccepted(response.job);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length === 0) {
       onNotify({
-        key: `job:${response.job.id}`,
         tone: "success",
-        title: c("Queued for generation"),
+        title: c(
+          queued === 1
+            ? "Queued {count} prompt"
+            : "Queued {count} prompts",
+          { count: queued.toLocaleString(locale) },
+        ),
       });
-      onAccepted(response.job);
-    } catch (error) {
-      const message = errorMessage(error);
+    } else {
+      const firstError = errorMessage(failures[0]);
+      const failureDetail = c(
+        failures.length === 1
+          ? "{count} prompt could not be queued. {error}"
+          : "{count} prompts could not be queued. {error}",
+        {
+          count: failures.length.toLocaleString(locale),
+          error: firstError,
+        },
+      );
+      const title = queued > 0
+        ? c("Queued {queued} of {total} prompts", {
+            queued: queued.toLocaleString(locale),
+            total: nextPlan.payloads.length.toLocaleString(locale),
+          })
+        : c("Could not queue these prompts");
+      const message = queued > 0 ? `${title}. ${failureDetail}` : firstError;
       setSubmitError(message);
       onNotify({
         tone: "error",
-        title: c("Could not queue that prompt"),
-        description: message,
+        title,
+        description: queued > 0 ? failureDetail : firstError,
       });
-    } finally {
-      setSubmitting(false);
     }
+    setSubmitting(false);
   };
 
   const dimensionsError =
     displayedError("dimensions") ??
     displayedError("width") ??
     displayedError("height");
-  const promptError = displayedError("prompt");
+  const basePromptError = displayedError("prompt");
+  const promptError =
+    basePromptError && queueEachLine && promptQueue.invalidLine !== null
+      ? c("Line {line}: {error}", {
+          line: promptQueue.invalidLine,
+          error: basePromptError,
+        })
+      : basePromptError;
   const serviceWarning = statusError
     ? c("The local service is unreachable. Prompts cannot be queued right now.")
     : status && !status.ready && status.state !== "running"
@@ -1558,6 +1618,38 @@ function CreateViewComponent({
                 {values.prompt.length.toLocaleString()}
               </span>
             </div>
+            <div className="prompt-queue-control">
+              <label htmlFor="prompt-queue-each-line">
+                <input
+                  id="prompt-queue-each-line"
+                  type="checkbox"
+                  checked={queueEachLine}
+                  disabled={submitting}
+                  aria-describedby="prompt-queue-each-line-hint"
+                  onChange={(event) => {
+                    setQueueEachLine(event.target.checked);
+                    setAttempted(false);
+                    setSubmitError(null);
+                  }}
+                />
+                <span>{c("Queue each non-empty line separately")}</span>
+              </label>
+              {queueEachLine && (
+                <span className="prompt-queue-control__count" role="status">
+                  {c(
+                    promptQueue.prompts.length === 1
+                      ? "{count} prompt ready"
+                      : "{count} prompts ready",
+                    {
+                      count: promptQueue.prompts.length.toLocaleString(locale),
+                    },
+                  )}
+                </span>
+              )}
+              <span className="sr-only" id="prompt-queue-each-line-hint">
+                {c("Each line uses the same generation settings.")}
+              </span>
+            </div>
           </Field>
 
           {descriptionDialog.open && (
@@ -1646,7 +1738,17 @@ function CreateViewComponent({
                   ) : (
                     <Sparkles size={15} aria-hidden="true" />
                   )}
-                  {c("Generate")}
+                  {queueEachLine
+                    ? c(
+                        promptQueue.prompts.length === 1
+                          ? "Queue {count} prompt"
+                          : "Queue {count} prompts",
+                        {
+                          count:
+                            promptQueue.prompts.length.toLocaleString(locale),
+                        },
+                      )
+                    : c("Generate")}
                 </button>
               </div>
             </div>
