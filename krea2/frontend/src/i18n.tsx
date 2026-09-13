@@ -362,6 +362,8 @@ const EN_US = {
   "Load full resolution, {size}": "Load full resolution, {size}",
   "Could not load the full-resolution image":
     "Could not load the full-resolution image",
+  "Could not load image preview": "Could not load image preview",
+  "Load original": "Load original",
   "Delete image": "Delete image",
   "Close (Esc)": "Close (Esc)",
   "Close image detail": "Close image detail",
@@ -841,6 +843,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Load full resolution · {size}": "加载完整分辨率 · {size}",
   "Load full resolution, {size}": "加载完整分辨率，{size}",
   "Could not load the full-resolution image": "无法加载完整分辨率图像",
+  "Could not load image preview": "无法加载图像预览",
+  "Load original": "加载原图",
   "Delete image": "删除图像",
   "Close (Esc)": "关闭（Esc）",
   "Close image detail": "关闭图像详情",

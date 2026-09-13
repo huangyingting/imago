@@ -1397,6 +1397,10 @@ describe("Composer multiline prompt queue", () => {
       toggle.click();
     });
     expect(harness.container.textContent).toContain("3 prompts ready");
+    expect(
+      harness.container.querySelector("#prompt-queue-each-line-hint")
+        ?.textContent,
+    ).toContain("up to 2 MB total");
 
     await harness.act(async () => {
       harness.container
@@ -1430,7 +1434,7 @@ describe("Composer multiline prompt queue", () => {
     )!;
 
     await harness.act(() => {
-      setNativeValue(prompt, "first\nsecond\nthird");
+      setNativeValue(prompt, "first\n\nsecond\nthird");
       harness.container
         .querySelector<HTMLInputElement>("#prompt-queue-each-line")
         ?.click();
@@ -1448,7 +1452,30 @@ describe("Composer multiline prompt queue", () => {
     expect(
       harness.container.querySelector(".composer__error-summary")?.textContent,
     ).toContain("Queued 2 of 3 prompts");
+    expect(harness.container.textContent).toContain("Failed line 3");
     expect(harness.container.textContent).toContain("queue unavailable");
+    harness.unmount();
+  });
+
+  it("labels the style stack as a composite control", async () => {
+    const harness = await mount();
+    const stack = harness.container.querySelector<HTMLElement>("#style-stack")!;
+    const label = harness.container.querySelector<HTMLElement>(
+      "#style-stack-label",
+    )!;
+
+    expect(stack.getAttribute("role")).toBe("group");
+    expect(stack.getAttribute("aria-labelledby")).toBe(label.id);
+    expect(label.textContent).toBe("Style stack");
+    expect(stack.getAttribute("aria-describedby")).toBe("style-stack-hint");
+    harness.unmount();
+  });
+
+  it("does not force focus into the prompt when Studio opens", async () => {
+    const harness = await mount(DEFAULTS, false);
+    expect(document.activeElement).not.toBe(
+      harness.container.querySelector("#prompt"),
+    );
     harness.unmount();
   });
 

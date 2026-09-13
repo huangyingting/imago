@@ -1,4 +1,5 @@
 import { renderToString } from "react-dom/server";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SourceLane } from "../src/components/SourceLane";
@@ -118,6 +119,46 @@ describe("SourceLane", () => {
 });
 
 describe("QueuePanel", () => {
+  it("restores toolbar focus when a confirmed queue drains naturally", async () => {
+    function DrainingQueue() {
+      const [queued, setQueued] = useState(1);
+      return (
+        <>
+          <button type="button" onClick={() => setQueued(0)}>Drain</button>
+          <QueuePanel
+            acceptedJobs={[]}
+            revision={0}
+            live
+            liveCounts={{ queued, running: 0, succeeded: 0, failed: 0 }}
+            status={status()}
+            onOpenGallery={() => {}}
+          />
+        </>
+      );
+    }
+    vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 1, running: 0, succeeded: 0, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(<DrainingQueue />);
+    await harness.act(async () => {
+      await Promise.resolve();
+      harness.container.querySelector<HTMLButtonElement>(
+        ".queue-panel__backlog .button",
+      )?.click();
+    });
+    expect(document.activeElement?.textContent?.trim()).toBe("Keep");
+
+    await harness.act(async () => {
+      [...harness.container.querySelectorAll<HTMLButtonElement>("button")]
+        .find((candidate) => candidate.textContent === "Drain")
+        ?.click();
+    });
+    expect(document.activeElement?.textContent).toContain("All");
+    harness.unmount();
+  });
+
   it("lists jobs as dense collapsed rows instead of cards", () => {
     const html = renderToString(
       <QueuePanel
@@ -308,6 +349,25 @@ describe("QueuePanel", () => {
     });
     expect(clear).not.toHaveBeenCalled();
     expect(harness.container.textContent).toContain("Drop 9,085 queued jobs?");
+    const question = harness.container.querySelector<HTMLElement>(
+      ".queue-panel__backlog-text",
+    )!;
+    const keep = [...harness.container.querySelectorAll<HTMLButtonElement>(
+      ".queue-panel__backlog button",
+    )].find((candidate) => candidate.textContent?.trim() === "Keep")!;
+    expect(document.activeElement).toBe(keep);
+    expect(keep.getAttribute("aria-describedby")).toBe(question.id);
+
+    await harness.act(async () => {
+      keep.click();
+    });
+    expect(document.activeElement?.textContent?.trim()).toBe("Clear queue");
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".queue-panel__backlog .button")
+        ?.click();
+    });
 
     await harness.act(async () => {
       harness.container
@@ -319,6 +379,7 @@ describe("QueuePanel", () => {
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Cleared 9,085 queued jobs" }),
     );
+    expect(document.activeElement?.textContent).toContain("All");
     harness.unmount();
     load.mockRestore();
     clear.mockRestore();

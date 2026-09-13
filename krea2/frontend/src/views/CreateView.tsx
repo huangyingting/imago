@@ -57,7 +57,10 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n, type Locale, type Translate } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
-import { planPromptQueue } from "../features/studio/domain/promptQueue";
+import {
+  MAX_MULTILINE_PROMPT_BYTES,
+  planPromptQueue,
+} from "../features/studio/domain/promptQueue";
 import {
   formFromDefaults,
   formFromRecipe,
@@ -73,7 +76,7 @@ import {
   studioFormReducer,
 } from "../features/studio/state/studioFormReducer";
 import { api, errorMessage } from "../lib/api";
-import { fileName } from "../lib/format";
+import { fileName, formatBytes } from "../lib/format";
 import { clipboardImage, descriptionImageError } from "../lib/imageDescription";
 import {
   DEFAULT_COMPOSER_STEPS,
@@ -191,6 +194,8 @@ interface CreateViewProps {
   onRemixHandled?: (token: number) => void;
   onAccepted: (job: Job) => void;
   onNotify: (input: NotificationInput) => void;
+  queueEachLine?: boolean;
+  onQueueEachLineChange?: (enabled: boolean) => void;
 }
 
 /** Pixels remain internal while still providing a stable value for the ratio
@@ -246,6 +251,8 @@ function CreateViewComponent({
   onRemixHandled,
   onAccepted,
   onNotify,
+  queueEachLine: controlledQueueEachLine,
+  onQueueEachLineChange,
 }: CreateViewProps) {
   const { locale, t } = useI18n();
   const c = useCallback(
@@ -304,7 +311,8 @@ function CreateViewComponent({
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<Set<GenerationField>>(new Set());
   const [submitting, setSubmitting] = useState(false);
-  const [queueEachLine, setQueueEachLine] = useState(false);
+  const [localQueueEachLine, setLocalQueueEachLine] = useState(false);
+  const queueEachLine = controlledQueueEachLine ?? localQueueEachLine;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
@@ -326,6 +334,9 @@ function CreateViewComponent({
     () => planPromptQueue(values, queueEachLine, locale),
     [locale, queueEachLine, values],
   );
+  const promptQueueOverLimit =
+    queueEachLine &&
+    promptQueue.totalBytes > MAX_MULTILINE_PROMPT_BYTES;
   const validation = promptQueue.validation;
   const settingsValidation = useMemo(
     () => validateGenerationSettings(values, locale),
@@ -832,13 +843,33 @@ function CreateViewComponent({
   }, [matchingSavedRecipe?.id, recipeDataReady, selectedRecipeId]);
 
   const revealSettingsErrors = () => {
-    setAttempted(true);
+    setTouched((current) => {
+      const next = new Set(current);
+      for (const [field, error] of Object.entries(settingsValidation.errors)) {
+        if (error) {
+          next.add(field as GenerationField);
+        }
+      }
+      return next;
+    });
     revealInvalidSettings(settingsValidation.errors);
     window.requestAnimationFrame(() => {
       formRef.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.querySelector<HTMLElement>(
+          '.composer__rail [aria-invalid="true"]',
+        )
         ?.focus();
     });
+  };
+
+  const leaveRecipeDialogsForInvalidSettings = () => {
+    restoreRecipeFocusRef.current = false;
+    setRecipeEditorOpen(false);
+    setSwitchCopyEditorOpen(false);
+    setConfirmingRecipeAction(null);
+    setPendingRecipeId(null);
+    setRecipeError(null);
+    revealSettingsErrors();
   };
 
   const recipeDraft = (
@@ -846,7 +877,7 @@ function CreateViewComponent({
     description: string,
   ): RecipeDraft | null => {
     if (!settingsValidation.settings) {
-      revealSettingsErrors();
+      leaveRecipeDialogsForInvalidSettings();
       return null;
     }
     return {
@@ -921,6 +952,14 @@ function CreateViewComponent({
     continuePendingSwitch = false,
     returnTarget: "save" | "more" = "save",
   ) => {
+    if (!settingsValidation.settings) {
+      if (continuePendingSwitch) {
+        leaveRecipeDialogsForInvalidSettings();
+      } else {
+        revealSettingsErrors();
+      }
+      return;
+    }
     setRecipeError(null);
     setRecipeMenuOpen(false);
     setRecipeName(
@@ -1240,15 +1279,18 @@ function CreateViewComponent({
       return;
     }
 
-    const failures: unknown[] = [];
+    const failures: Array<{ line: number; error: unknown }> = [];
     let queued = 0;
-    for (const payload of nextPlan.payloads) {
+    for (const [index, payload] of nextPlan.payloads.entries()) {
       try {
         const response = await api.submitJob(payload);
         queued += 1;
         onAccepted(response.job);
       } catch (error) {
-        failures.push(error);
+        failures.push({
+          line: nextPlan.sourceLines[index] ?? index + 1,
+          error,
+        });
       }
     }
     if (failures.length === 0) {
@@ -1262,14 +1304,23 @@ function CreateViewComponent({
         ),
       });
     } else {
-      const firstError = errorMessage(failures[0]);
+      const firstError = errorMessage(failures[0].error);
+      const failedLines = failures
+        .map(({ line }) => line.toLocaleString(locale))
+        .join(", ");
+      const lineDetail = c(
+        failures.length === 1
+          ? "Failed line {lines}: {error}"
+          : "Failed lines {lines}: {error}",
+        { lines: failedLines, error: firstError },
+      );
       const failureDetail = c(
         failures.length === 1
           ? "{count} prompt could not be queued. {error}"
           : "{count} prompts could not be queued. {error}",
         {
           count: failures.length.toLocaleString(locale),
-          error: firstError,
+          error: lineDetail,
         },
       );
       const title = queued > 0
@@ -1278,12 +1329,12 @@ function CreateViewComponent({
             total: nextPlan.payloads.length.toLocaleString(locale),
           })
         : c("Could not queue these prompts");
-      const message = queued > 0 ? `${title}. ${failureDetail}` : firstError;
+      const message = queued > 0 ? `${title}. ${failureDetail}` : lineDetail;
       setSubmitError(message);
       onNotify({
         tone: "error",
         title,
-        description: queued > 0 ? failureDetail : firstError,
+        description: queued > 0 ? failureDetail : lineDetail,
       });
     }
     setSubmitting(false);
@@ -1612,7 +1663,6 @@ function CreateViewComponent({
                 )}
                 aria-invalid={Boolean(promptError)}
                 aria-describedby={controlDescription("prompt", promptError)}
-                autoFocus
               />
               <span className="prompt-input__count" aria-hidden="true">
                 {values.prompt.length.toLocaleString()}
@@ -1627,7 +1677,9 @@ function CreateViewComponent({
                   disabled={submitting}
                   aria-describedby="prompt-queue-each-line-hint"
                   onChange={(event) => {
-                    setQueueEachLine(event.target.checked);
+                    const enabled = event.target.checked;
+                    setLocalQueueEachLine(enabled);
+                    onQueueEachLineChange?.(enabled);
                     setAttempted(false);
                     setSubmitError(null);
                   }}
@@ -1635,19 +1687,31 @@ function CreateViewComponent({
                 <span>{c("Queue each non-empty line separately")}</span>
               </label>
               {queueEachLine && (
-                <span className="prompt-queue-control__count" role="status">
-                  {c(
-                    promptQueue.prompts.length === 1
-                      ? "{count} prompt ready"
-                      : "{count} prompts ready",
-                    {
-                      count: promptQueue.prompts.length.toLocaleString(locale),
-                    },
-                  )}
+                <span
+                  className={`prompt-queue-control__count ${
+                    promptQueueOverLimit ? "is-error" : ""
+                  }`.trim()}
+                  role="status"
+                >
+                  {promptQueueOverLimit
+                    ? c("Over the 2 MB limit")
+                    : c(
+                        promptQueue.prompts.length === 1
+                          ? "{count} prompt ready"
+                          : "{count} prompts ready",
+                        {
+                          count:
+                            promptQueue.prompts.length.toLocaleString(locale),
+                        },
+                      )}{" · "}
+                  {formatBytes(promptQueue.totalBytes)} /{" "}
+                  {formatBytes(MAX_MULTILINE_PROMPT_BYTES)}
                 </span>
               )}
               <span className="sr-only" id="prompt-queue-each-line-hint">
-                {c("Each line uses the same generation settings.")}
+                {c(
+                  "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to 32,768 characters.",
+                )}
               </span>
             </div>
           </Field>
@@ -1739,15 +1803,17 @@ function CreateViewComponent({
                     <Sparkles size={15} aria-hidden="true" />
                   )}
                   {queueEachLine
-                    ? c(
-                        promptQueue.prompts.length === 1
-                          ? "Queue {count} prompt"
-                          : "Queue {count} prompts",
-                        {
-                          count:
-                            promptQueue.prompts.length.toLocaleString(locale),
-                        },
-                      )
+                    ? promptQueueOverLimit
+                      ? c("Review prompt size")
+                      : c(
+                          promptQueue.prompts.length === 1
+                            ? "Queue {count} prompt"
+                            : "Queue {count} prompts",
+                          {
+                            count:
+                              promptQueue.prompts.length.toLocaleString(locale),
+                          },
+                        )
                     : c("Generate")}
                 </button>
               </div>
@@ -2133,6 +2199,7 @@ function CreateViewComponent({
                       id="style-stack"
                       label={c("Style stack")}
                       optional
+                      groupLabel
                       error={displayedError("loras")}
                       hint={styleHint}
                       className="field--wide"
@@ -2140,6 +2207,8 @@ function CreateViewComponent({
                       <div
                         className="lora-stack"
                         id="style-stack"
+                        role="group"
+                        aria-labelledby="style-stack-label"
                         tabIndex={-1}
                         aria-invalid={Boolean(displayedError("loras"))}
                         aria-describedby={controlDescription(
@@ -2805,6 +2874,8 @@ export const CreateView = memo(
     previous.onRemixHandled === next.onRemixHandled &&
     previous.onDraftChange === next.onDraftChange &&
     previous.onDraftFlush === next.onDraftFlush &&
+    previous.queueEachLine === next.queueEachLine &&
+    previous.onQueueEachLineChange === next.onQueueEachLineChange &&
     previous.onAccepted === next.onAccepted &&
     previous.onNotify === next.onNotify,
 );

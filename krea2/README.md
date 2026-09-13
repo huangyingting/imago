@@ -1649,7 +1649,10 @@ label info affordance keeps its glyph size while its pressable area extends
 past it, so the inspector rows keep their alignment. Nothing floats over the canvas, so the
 workspace below the bar is entirely content. Every hint uses an in-app tooltip
 instead of the platform `title` bubble, so hints appear instantly and share the
-interface typography. **Describe image** opens an inline panel within the
+interface typography. Studio can optionally queue every non-empty prompt line
+as a separate job with the same generation settings. This multiline mode
+accepts up to 2 MiB of UTF-8 text in total while retaining the submitted-job
+limit of 32,768 characters for each individual line. **Describe image** opens an inline panel within the
 prompt workspace, without a modal, focus trap, or page scroll lock. It accepts a PNG,
 JPEG, or WebP from the file picker, drag and drop, or an image pasted directly
 into the prompt field. The service passes it in memory to the resident

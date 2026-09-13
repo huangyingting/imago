@@ -11,11 +11,25 @@ interface PromptQueueEntry {
   prompt: string;
 }
 
+export const MAX_MULTILINE_PROMPT_BYTES = 2 * 1_024 * 1_024;
+
 export interface PromptQueuePlan {
   prompts: string[];
   payloads: JobSubmission[];
+  sourceLines: number[];
+  totalBytes: number;
   validation: GenerationValidation;
   invalidLine: number | null;
+}
+
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+function multilineSizeError(locale: Locale): string {
+  return locale === "zh-CN"
+    ? "多行提示词文本总大小最多为 2 MB。"
+    : "Multiline prompt text must be at most 2 MB.";
 }
 
 function promptQueueEntries(value: string): PromptQueueEntry[] {
@@ -30,26 +44,53 @@ export function planPromptQueue(
   enabled: boolean,
   locale: Locale,
 ): PromptQueuePlan {
-  const wholePromptValidation = validateGenerationForm(values, locale);
+  const totalBytes = utf8ByteLength(values.prompt);
   if (!enabled) {
+    const validation = validateGenerationForm(values, locale);
     return {
-      prompts: wholePromptValidation.payload
-        ? [wholePromptValidation.payload.prompt]
+      prompts: validation.payload
+        ? [validation.payload.prompt]
         : [],
-      payloads: wholePromptValidation.payload
-        ? [wholePromptValidation.payload]
+      payloads: validation.payload
+        ? [validation.payload]
         : [],
-      validation: wholePromptValidation,
+      sourceLines: validation.payload ? [1] : [],
+      totalBytes,
+      validation,
+      invalidLine: null,
+    };
+  }
+
+  if (totalBytes > MAX_MULTILINE_PROMPT_BYTES) {
+    const validation = validateGenerationForm(
+      { ...values, prompt: "multiline prompt" },
+      locale,
+    );
+    return {
+      prompts: [],
+      payloads: [],
+      sourceLines: [],
+      totalBytes,
+      validation: {
+        errors: {
+          ...validation.errors,
+          prompt: multilineSizeError(locale),
+        },
+        payload: null,
+      },
       invalidLine: null,
     };
   }
 
   const entries = promptQueueEntries(values.prompt);
   if (entries.length === 0) {
+    const validation = validateGenerationForm(values, locale);
     return {
       prompts: entries.map((entry) => entry.prompt),
       payloads: [],
-      validation: wholePromptValidation,
+      sourceLines: [],
+      totalBytes,
+      validation,
       invalidLine: null,
     };
   }
@@ -66,6 +107,8 @@ export function planPromptQueue(
     return {
       prompts: entries.map((entry) => entry.prompt),
       payloads: [],
+      sourceLines: [],
+      totalBytes,
       validation: invalid.result,
       invalidLine: invalid.entry.line,
     };
@@ -74,6 +117,8 @@ export function planPromptQueue(
   return {
     prompts: entries.map((entry) => entry.prompt),
     payloads: validations.map(({ result }) => result.payload!),
+    sourceLines: entries.map((entry) => entry.line),
+    totalBytes,
     validation: validations[0].result,
     invalidLine: null,
   };
