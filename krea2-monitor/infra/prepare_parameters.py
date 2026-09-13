@@ -21,7 +21,7 @@ def main() -> int:
     parser.add_argument("--environment-name", required=True)
     parser.add_argument("--function-app-name", required=True)
     parser.add_argument("--location", required=True)
-    parser.add_argument("--schedule", default="0 */5 * * * *")
+    parser.add_argument("--schedule", default="0 */10 * * * *")
     args = parser.parse_args()
 
     if not re.fullmatch(

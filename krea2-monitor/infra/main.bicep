@@ -17,8 +17,8 @@ param monitorConfig object
 @description('Resource groups whose VMs the Function managed identity can control.')
 param monitoredVmScopes array
 
-@description('Six-field NCRONTAB schedule. The default runs every five minutes.')
-param monitorSchedule string = '0 */5 * * * *'
+@description('Six-field NCRONTAB schedule. The default runs every ten minutes.')
+param monitorSchedule string = '0 */10 * * * *'
 
 @description('Name of the dedicated VNet used for Flex outbound integration and Storage private endpoints.')
 param virtualNetworkName string = 'vnet-krea2-${take(environmentName, 12)}-${take(toLower(uniqueString(subscription().id, resourceGroup().id, environmentName)), 8)}'

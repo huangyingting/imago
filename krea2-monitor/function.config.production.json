@@ -1,6 +1,6 @@
 {
   "global": {
-    "poll_interval_seconds": 300,
+    "poll_interval_seconds": 600,
     "recovery_timeout_seconds": 900,
     "max_concurrent_vms": 1,
     "service_name": "krea2pipe",
@@ -102,6 +102,62 @@
       "subscription_id": "***REMOVED-SUBSCRIPTION***",
       "resource_group": "VM04",
       "vm_name": "VM04",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "krea2pipe",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-krea2pipe",
+        "restart-krea2pipe",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    },
+    {
+      "name": "VM10",
+      "credential": "local-tenant",
+      "subscription_id": "***REMOVED-SUBSCRIPTION***",
+      "resource_group": "VM10",
+      "vm_name": "VM10",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "krea2pipe",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-krea2pipe",
+        "restart-krea2pipe",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    },
+    {
+      "name": "VM11",
+      "credential": "local-tenant",
+      "subscription_id": "***REMOVED-SUBSCRIPTION***",
+      "resource_group": "VM11",
+      "vm_name": "VM11",
       "observe_only": false,
       "job_check": {
         "type": "always"

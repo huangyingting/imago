@@ -176,7 +176,7 @@ With default values:
 | 2 | 30 minutes |
 | 3 and later | 30 minutes |
 
-The Function may still poll every five minutes. Polling observes health and
+The Function may still poll every ten minutes. Polling observes health and
 state without sending an allocation request until elapsed time reaches the
 backoff.
 
