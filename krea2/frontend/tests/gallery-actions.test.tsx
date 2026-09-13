@@ -131,6 +131,9 @@ describe("Gallery selection", () => {
     expect(cards(harness)).toHaveLength(1);
     expect(harness.container.textContent).toContain("four.jpg");
     expect(harness.container.querySelector(".gallery-selection")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Select images",
+    );
     expect(notes[0]?.title).toBe("Deleted 3 images");
     harness.unmount();
   });
@@ -150,15 +153,92 @@ describe("Gallery selection", () => {
     });
 
     expect(harness.container.textContent).toContain("Delete 1 permanently?");
+    const question = harness.container.querySelector<HTMLElement>(
+      ".gallery-selection__confirm",
+    )!;
+    const keep = selectionButton(harness, "Keep")!;
+    expect(document.activeElement).toBe(keep);
+    expect(keep.getAttribute("aria-describedby")).toBe(question.id);
     await harness.act(async () => {
-      selectionButton(harness, "Keep")?.click();
+      keep.click();
       await Promise.resolve();
     });
 
     expect(remove).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent?.trim()).toBe("Delete");
     expect(
       harness.container.querySelector(".gallery-selection__count")?.textContent,
     ).toBe("1 selected");
+
+    const selectedCard = cards(harness)[0]!;
+    await harness.act(async () => {
+      selectedCard.focus();
+      selectedCard.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Delete",
+        bubbles: true,
+        cancelable: true,
+      }));
+    });
+    expect(document.activeElement?.textContent?.trim()).toBe("Keep");
+    await harness.act(async () => {
+      selectionButton(harness, "Keep")?.click();
+    });
+    expect(document.activeElement).toBe(selectedCard);
+    harness.unmount();
+  });
+
+  it("keeps a failed bulk deletion actionable and focused", async () => {
+    const harness = await mount([image("one")]);
+    vi.spyOn(api, "deleteImages").mockRejectedValue(new Error("disk is busy"));
+
+    await enterSelection(harness);
+    await harness.act(async () => {
+      cards(harness)[0]?.click();
+      selectionButton(harness, "Delete")?.click();
+    });
+    const confirmDelete = selectionButton(harness, "Delete")!;
+    await harness.act(async () => {
+      confirmDelete.focus();
+      confirmDelete.click();
+      await Promise.resolve();
+    });
+
+    expect(harness.container.textContent).toContain("Delete 1 permanently?");
+    expect(document.activeElement).toBe(confirmDelete);
+    expect(confirmDelete.disabled).toBe(false);
+    harness.unmount();
+  });
+
+  it("keeps only partial bulk-delete failures selected for retry", async () => {
+    const harness = await mount([
+      image("one"),
+      image("two"),
+      image("three"),
+    ]);
+    vi.spyOn(api, "deleteImages").mockResolvedValue({
+      deleted: ["one"],
+      missing: [],
+      failed: ["two", "three"],
+    });
+
+    await enterSelection(harness);
+    await harness.act(async () => {
+      selectionButton(harness, "Select loaded")?.click();
+    });
+    await harness.act(async () => {
+      selectionButton(harness, "Delete")?.click();
+    });
+    const confirmDelete = selectionButton(harness, "Delete")!;
+    await harness.act(async () => {
+      confirmDelete.focus();
+      confirmDelete.click();
+      await Promise.resolve();
+    });
+
+    expect(cards(harness)).toHaveLength(2);
+    expect(harness.container.textContent).toContain("2 selected");
+    expect(harness.container.textContent).toContain("Delete 2 permanently?");
+    expect(document.activeElement).toBe(confirmDelete);
     harness.unmount();
   });
 

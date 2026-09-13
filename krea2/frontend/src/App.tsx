@@ -75,6 +75,7 @@ export default function App() {
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [queueEachPromptLine, setQueueEachPromptLine] = useState(false);
   const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
     token: 0,
     pending: false,
@@ -438,6 +439,8 @@ export default function App() {
           onRemixHandled={handleRemixHandled}
           onAccepted={handleAccepted}
           onNotify={notify}
+          queueEachLine={queueEachPromptLine}
+          onQueueEachLineChange={setQueueEachPromptLine}
         />
       )}
       {view === "gallery" && (

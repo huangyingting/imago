@@ -11,6 +11,10 @@ import {
   STUDIO_GENERATION_SPEC_VERSION,
 } from "../src/features/studio/domain/generationSpec";
 import {
+  MAX_MULTILINE_PROMPT_BYTES,
+  planPromptQueue,
+} from "../src/features/studio/domain/promptQueue";
+import {
   INITIAL_GENERATION_FORM,
   type GenerationFormValues,
 } from "../src/lib/generation";
@@ -149,5 +153,64 @@ describe("canonicalRecipeFingerprint", () => {
       ...FORM,
       enhancementRevision: "2",
     })).not.toBe(canonicalRecipeFingerprint(FORM));
+  });
+});
+
+describe("planPromptQueue", () => {
+  const queueForm: GenerationFormValues = {
+    ...FORM,
+    visualRelayMode: "off",
+    anatomyReview: false,
+    loras: [],
+  };
+
+  it("accepts exactly 2 MiB of UTF-8 text across valid prompt lines", () => {
+    const lines = Array.from(
+      { length: 64 },
+      (_, index) => "x".repeat(index === 63 ? 32_768 : 32_767),
+    );
+    const prompt = lines.join("\n");
+
+    const plan = planPromptQueue({ ...queueForm, prompt }, true, "en-US");
+
+    expect(plan.totalBytes).toBe(MAX_MULTILINE_PROMPT_BYTES);
+    expect(plan.payloads).toHaveLength(64);
+    expect(plan.validation.errors.prompt).toBeUndefined();
+  });
+
+  it("rejects aggregate text above 2 MiB before creating job payloads", () => {
+    const lines = Array.from(
+      { length: 64 },
+      (_, index) => "x".repeat(index === 63 ? 32_768 : 32_767),
+    );
+    lines[0] += "x";
+
+    const plan = planPromptQueue(
+      { ...queueForm, prompt: lines.join("\n") },
+      true,
+      "en-US",
+    );
+
+    expect(plan.totalBytes).toBe(MAX_MULTILINE_PROMPT_BYTES + 1);
+    expect(plan.payloads).toEqual([]);
+    expect(plan.validation.errors.prompt).toBe(
+      "Multiline prompt text must be at most 2 MB.",
+    );
+  });
+
+  it("measures the multiline limit in UTF-8 bytes", () => {
+    const prompt = Array.from(
+      { length: 700 },
+      () => "你".repeat(1_000),
+    ).join("\n");
+    expect(prompt.length).toBeLessThan(MAX_MULTILINE_PROMPT_BYTES);
+
+    const plan = planPromptQueue({ ...queueForm, prompt }, true, "zh-CN");
+
+    expect(plan.totalBytes).toBeGreaterThan(MAX_MULTILINE_PROMPT_BYTES);
+    expect(plan.payloads).toEqual([]);
+    expect(plan.validation.errors.prompt).toBe(
+      "多行提示词文本总大小最多为 2 MB。",
+    );
   });
 });

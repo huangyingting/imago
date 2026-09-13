@@ -399,6 +399,36 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
+  it("surfaces preview failures and can fall back to the original image", async () => {
+    const harness = render(drawer());
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    await harness.act(async () => {
+      overlay().querySelector<HTMLImageElement>(".viewer__layer--preview")
+        ?.dispatchEvent(new Event("error", { bubbles: true }));
+    });
+
+    const alert = overlay().querySelector<HTMLElement>(".viewer__error");
+    expect(alert?.getAttribute("role")).toBe("alert");
+    expect(alert?.textContent).toContain("Could not load image preview");
+    expect(overlay().querySelector(".viewer")?.getAttribute("aria-busy"))
+      .toBe("false");
+
+    await harness.act(async () => {
+      alert?.querySelector<HTMLButtonElement>("button")?.click();
+    });
+    expect(overlay().querySelector(".viewer__layer--full")).not.toBeNull();
+
+    await harness.act(async () => {
+      overlay().querySelector<HTMLImageElement>(".viewer__layer--full")
+        ?.dispatchEvent(new Event("load", { bubbles: true }));
+    });
+    expect(overlay().querySelector(".viewer__error")).toBeNull();
+    harness.unmount();
+  });
+
   it("opens deletion in a focused confirmation dialog", async () => {
     const harness = render(drawer());
     await harness.act(async () => {

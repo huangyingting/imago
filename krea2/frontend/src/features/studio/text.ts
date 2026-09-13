@@ -38,10 +38,12 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Queued for generation": "已加入生成队列",
   "Could not queue that prompt": "无法将该提示词加入队列",
   "Queue each non-empty line separately": "将每个非空行分别加入队列",
-  "Each line uses the same generation settings.":
-    "每一行都使用相同的生成设置。",
+  "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to 32,768 characters.":
+    "每一行都使用相同的生成设置。多行模式总大小最多为 2 MB；每个非空行仍最多包含 32,768 个字符。",
   "{count} prompt ready": "已准备 {count} 条提示词",
   "{count} prompts ready": "已准备 {count} 条提示词",
+  "Over the 2 MB limit": "已超过 2 MB 上限",
+  "Review prompt size": "检查提示词大小",
   "Queue {count} prompt": "将 {count} 条提示词加入队列",
   "Queue {count} prompts": "将 {count} 条提示词加入队列",
   "Queued {count} prompt": "已将 {count} 条提示词加入队列",
@@ -52,6 +54,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "有 {count} 条提示词无法加入队列。{error}",
   "{count} prompts could not be queued. {error}":
     "有 {count} 条提示词无法加入队列。{error}",
+  "Failed line {lines}: {error}": "第 {lines} 行提交失败：{error}",
+  "Failed lines {lines}: {error}": "第 {lines} 行提交失败：{error}",
   "Could not queue these prompts": "无法将这些提示词加入队列",
   "Line {line}: {error}": "第 {line} 行：{error}",
   "The local service is unreachable. Prompts cannot be queued right now.":

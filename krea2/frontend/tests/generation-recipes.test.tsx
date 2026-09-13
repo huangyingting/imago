@@ -593,6 +593,28 @@ describe("Studio recipes", () => {
     harness.unmount();
   });
 
+  it("reveals invalid settings before opening the recipe editor", async () => {
+    const { harness } = await mount();
+    await openSection(harness, "settings-sampling");
+    const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
+    await harness.act(() => {
+      setNativeValue(cfg, "invalid");
+    });
+    await openRecipeActions(harness);
+    await harness.act(async () => {
+      button(harness.container, "Save as new recipe").click();
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+
+    expect(document.querySelector(".recipe-editor-dialog")).toBeNull();
+    expect(cfg.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      harness.container.querySelector("#prompt")?.getAttribute("aria-invalid"),
+    ).toBe("false");
+    expect(document.activeElement).toBe(cfg);
+    harness.unmount();
+  });
+
   it("keeps the name and description after a failed save so it can be retried", async () => {
     vi.spyOn(api, "createRecipe").mockRejectedValue(new Error("Name already exists"));
     const { harness } = await mount();
@@ -778,6 +800,49 @@ describe("Studio recipes", () => {
       harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
     ).toBe("An unsaved portrait change");
     expect(harness.container.textContent).not.toContain("Reset settings");
+    harness.unmount();
+  });
+
+  it("closes the switch dialog before focusing invalid recipe settings", async () => {
+    const { harness } = await mount();
+    await chooseRecipe(harness);
+    await openSection(harness, "settings-sampling");
+    const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
+    await harness.act(() => {
+      setNativeValue(cfg, "invalid");
+    });
+    await chooseOriginalRecipe(harness);
+    expect(document.querySelector(".recipe-switch-dialog")).not.toBeNull();
+
+    await harness.act(async () => {
+      button(document, "Save & switch").click();
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+
+    expect(document.querySelector(".recipe-switch-dialog")).toBeNull();
+    expect(cfg.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(cfg);
+    harness.unmount();
+  });
+
+  it("closes Save copy & switch before focusing invalid settings", async () => {
+    const { harness } = await mount();
+    await openSection(harness, "settings-sampling");
+    const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
+    await harness.act(() => {
+      setNativeValue(cfg, "invalid");
+    });
+    await chooseRecipe(harness);
+    expect(document.querySelector(".recipe-switch-dialog")).not.toBeNull();
+
+    await harness.act(async () => {
+      button(document, "Save copy & switch").click();
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+
+    expect(document.querySelector(".recipe-switch-dialog")).toBeNull();
+    expect(cfg.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(cfg);
     harness.unmount();
   });
 

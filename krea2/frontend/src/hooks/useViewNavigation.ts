@@ -44,27 +44,44 @@ export function useViewNavigation() {
   const [view, setViewState] = useState<ViewId>(initialView);
 
   const setView = useCallback((next: ViewId) => {
+    if (next === view) {
+      if (viewFromHash() !== next) {
+        window.history.replaceState(null, "", `#${next}`);
+      }
+      return;
+    }
     setViewState(next);
-    window.history.replaceState(null, "", `#${next}`);
+    window.history.pushState(null, "", `#${next}`);
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Ignore unavailable local storage.
     }
-  }, []);
+  }, [view]);
 
   useEffect(() => {
-    const handleHashChange = () => {
+    const handleLocationChange = () => {
       const next = viewFromHash();
       if (next) {
         setViewState(next);
+        try {
+          window.localStorage.setItem(STORAGE_KEY, next);
+        } catch {
+          // Ignore unavailable local storage.
+        }
+      } else {
+        window.history.replaceState(null, "", `#${view}`);
       }
     };
-    window.addEventListener("hashchange", handleHashChange);
+    window.addEventListener("hashchange", handleLocationChange);
+    window.addEventListener("popstate", handleLocationChange);
     if (!VIEWS.has(readHash() as ViewId)) {
       window.history.replaceState(null, "", `#${view}`);
     }
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    return () => {
+      window.removeEventListener("hashchange", handleLocationChange);
+      window.removeEventListener("popstate", handleLocationChange);
+    };
   }, [view]);
 
   return { view, setView };

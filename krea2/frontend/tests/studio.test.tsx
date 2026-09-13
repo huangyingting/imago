@@ -305,6 +305,50 @@ describe("studio shell", () => {
     harness.unmount();
   });
 
+  it("keeps multiline queue mode when navigating between workspaces", async () => {
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [],
+      next_cursor: null,
+    });
+    const submit = vi.spyOn(api, "submitJob")
+      .mockImplementation(async () => ({
+        job: { id: `job-${submit.mock.calls.length}` },
+      }) as never);
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "#prompt",
+    )!;
+
+    await harness.act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")
+        ?.set?.call(prompt, "first scene\nsecond scene");
+      prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      harness.container.querySelector<HTMLInputElement>(
+        "#prompt-queue-each-line",
+      )?.click();
+    });
+    for (const label of ["Gallery", "Studio"]) {
+      await harness.act(async () => {
+        [...harness.container.querySelectorAll<HTMLButtonElement>(
+          ".topnav__item",
+        )].find((button) => button.textContent === label)?.click();
+        await Promise.resolve();
+      });
+    }
+
+    expect(harness.container.querySelector<HTMLInputElement>(
+      "#prompt-queue-each-line",
+    )?.checked).toBe(true);
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(submit).toHaveBeenCalledTimes(2);
+    harness.unmount();
+  });
+
   it("keeps a single workspace with the queue off the primary nav", () => {
     window.history.replaceState(null, "", "#studio");
 
