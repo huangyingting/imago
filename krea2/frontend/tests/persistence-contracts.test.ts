@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  INITIAL_GENERATION_FORM,
+  validateGenerationForm,
+} from "../src/lib/generation";
+import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
+
+describe("persistence contracts", () => {
+  it("keeps the Studio draft key and legacy stored envelope", () => {
+    expect(STUDIO_DRAFT_KEY).toBe("krea2-studio-draft-v7");
+    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(49);
+    expect(INITIAL_GENERATION_FORM).not.toHaveProperty("version");
+    const draft = {
+      recipeId: "portrait",
+      values: { prompt: "A portrait", cfg: "1" },
+      identityEnabled: false,
+      identity: { subject: null, scene: null },
+    };
+
+    expect(JSON.parse(JSON.stringify(draft))).toEqual(draft);
+    expect(Object.keys(draft).sort()).toEqual([
+      "identity",
+      "identityEnabled",
+      "recipeId",
+      "values",
+    ]);
+  });
+
+  it("keeps the existing job request JSON envelope and field names", () => {
+    const result = validateGenerationForm({
+      ...INITIAL_GENERATION_FORM,
+      prompt: "A portrait",
+      width: "2048",
+      height: "2048",
+      model: "base.safetensors",
+      cfg: "1",
+      sampler: "er_sde",
+      scheduler: "simple",
+      negativeGuidanceStrength: "0",
+      negativeGuidanceSteps: "5",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(Object.keys(result.payload!).sort()).toEqual([
+      "enhancement",
+      "output",
+      "params",
+      "prompt",
+    ]);
+    expect(result.payload).not.toHaveProperty("version");
+    expect(result.payload?.params).toHaveProperty("negative_prompt");
+    expect(result.payload?.params).toHaveProperty("visual_relay_mode");
+    expect(result.payload?.enhancement).toHaveProperty("tiled_redraw");
+    expect(result.payload?.output).toEqual({ subdir: "", format: "jpg" });
+  });
+});

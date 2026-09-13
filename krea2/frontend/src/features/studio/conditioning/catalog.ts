@@ -1,0 +1,161 @@
+import type { Locale } from "../../../i18n";
+import type {
+  LoraCollection,
+  LoraCollectionItem,
+  LoraSelection,
+} from "../../../types/api";
+import { composerText } from "../text";
+
+const LORA_CATEGORY_ORDER = [
+  "Global",
+  "Women",
+  "Men",
+  "Face & hair",
+  "Skin & appearance",
+  "Body proportions",
+  "Adult anatomy",
+  "Framing & composition",
+  "Lighting & color",
+  "Detail",
+];
+
+export type LocalizedLoraItem = LoraCollectionItem & {
+  categoryOrder?: string;
+  topCategory?: string;
+  topCategoryLabel?: string;
+  collectionDescription?: string;
+  collectionGuidance?: string;
+  kind: LoraCollection["kind"];
+};
+
+export interface LoraItemGroup {
+  category: string;
+  order: string;
+  items: LocalizedLoraItem[];
+}
+
+export interface LocalizedLoraCatalog {
+  items: LocalizedLoraItem[];
+  itemsByPath: Map<string, LocalizedLoraItem>;
+  characterItems: LocalizedLoraItem[];
+  controlItems: LocalizedLoraItem[];
+  imageControlItems: LocalizedLoraItem[];
+  styleItems: LocalizedLoraItem[];
+  characterPaths: Set<string>;
+  controlPaths: Set<string>;
+  humanControlPaths: Set<string>;
+  imageControlPaths: Set<string>;
+  stylePaths: Set<string>;
+  controlGroups: LoraItemGroup[];
+  imageControlGroups: LoraItemGroup[];
+}
+
+export function localizedLoraItem(
+  item: LoraCollectionItem,
+  locale: Locale,
+  inheritedGuidance?: string,
+): LoraCollectionItem {
+  const translation = item.translations?.[locale];
+  return {
+    ...item,
+    label: translation?.label ?? item.label,
+    description: translation?.description ?? item.description,
+    category: translation?.category ?? item.category,
+    low_label: translation?.low_label ?? item.low_label,
+    high_label: translation?.high_label ?? item.high_label,
+    guidance: translation?.guidance ?? inheritedGuidance ?? item.guidance,
+  };
+}
+
+export function groupLoraItems(
+  items: LocalizedLoraItem[],
+  locale: Locale,
+): LoraItemGroup[] {
+  const groups = new Map<string, LoraItemGroup>();
+  for (const item of items) {
+    const order = item.categoryOrder ?? "Other";
+    const category = item.category ?? composerText(locale, "Other");
+    const current = groups.get(order);
+    groups.set(order, {
+      category,
+      order,
+      items: [...(current?.items ?? []), item],
+    });
+  }
+  return [...groups.values()].sort((left, right) => {
+    const leftIndex = LORA_CATEGORY_ORDER.indexOf(left.order);
+    const rightIndex = LORA_CATEGORY_ORDER.indexOf(right.order);
+    return (
+      (leftIndex < 0 ? LORA_CATEGORY_ORDER.length : leftIndex) -
+        (rightIndex < 0 ? LORA_CATEGORY_ORDER.length : rightIndex) ||
+      left.order.localeCompare(right.order)
+    );
+  });
+}
+
+export function createLocalizedLoraCatalog(
+  collections: LoraCollection[],
+  locale: Locale,
+): LocalizedLoraCatalog {
+  const items = collections.flatMap((collection) => {
+    const translation = collection.translations?.[locale];
+    const localizedCollection = {
+      ...collection,
+      label: translation?.label ?? collection.label,
+      category: translation?.category ?? collection.category,
+      description: translation?.description ?? collection.description,
+    };
+    return collection.items.map((item) => ({
+      ...localizedLoraItem(item, locale, translation?.guidance),
+      kind: collection.kind,
+      topCategory: collection.category ?? collection.label,
+      topCategoryLabel:
+        localizedCollection.category ?? localizedCollection.label,
+      collectionDescription: localizedCollection.description,
+      collectionGuidance: translation?.guidance,
+      categoryOrder: item.category ?? "Other",
+    }));
+  });
+  const characterItems = items.filter((item) => item.kind === "character");
+  const allControlItems = items.filter((item) => item.kind === "control");
+  const imageControlItems = allControlItems.filter(
+    (item) => item.topCategory === "Image controls",
+  );
+  const controlItems = allControlItems.filter(
+    (item) => item.topCategory !== "Image controls",
+  );
+  const styleItems = items.filter((item) => item.kind === "style");
+  const characterPaths = new Set(characterItems.map((item) => item.path));
+  const imageControlPaths = new Set(
+    imageControlItems.map((item) => item.path),
+  );
+  const humanControlPaths = new Set(controlItems.map((item) => item.path));
+  const controlPaths = new Set(allControlItems.map((item) => item.path));
+  const stylePaths = new Set(styleItems.map((item) => item.path));
+
+  return {
+    items,
+    itemsByPath: new Map(items.map((item) => [item.path, item])),
+    characterItems,
+    controlItems,
+    imageControlItems,
+    styleItems,
+    characterPaths,
+    controlPaths,
+    humanControlPaths,
+    imageControlPaths,
+    stylePaths,
+    controlGroups: groupLoraItems(controlItems, locale),
+    imageControlGroups: groupLoraItems(imageControlItems, locale),
+  };
+}
+
+export function loraTriggerBuckets(
+  stack: LoraSelection[],
+  itemsByPath: Map<string, LocalizedLoraItem>,
+): Array<{ entry: LoraSelection; item: LocalizedLoraItem }> {
+  return stack.flatMap((entry) => {
+    const item = itemsByPath.get(entry.name);
+    return item?.trigger_words?.length ? [{ entry, item }] : [];
+  });
+}
