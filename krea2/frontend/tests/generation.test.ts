@@ -243,6 +243,7 @@ describe("validateGenerationForm", () => {
       finalCleanup: false,
       tonalBalance: false,
     });
+
     const on = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
@@ -258,6 +259,70 @@ describe("validateGenerationForm", () => {
     expect(on.payload?.params?.anatomy_review).toBe(true);
     expect(on.payload?.params?.final_cleanup).toBe(true);
     expect(on.payload?.params?.tonal_balance).toBe(true);
+  });
+
+  it.each([
+    ["cfg", { cfg: "1.5" }, "Visual Relay requires CFG 1."],
+    [
+      "negativeGuidanceStrength",
+      { negativeGuidanceStrength: "0.2", negativePrompt: "blur" },
+      "Visual Relay does not support negative guidance.",
+    ],
+    [
+      "anatomyReview",
+      { anatomyReview: true },
+      "Visual Relay does not support anatomy review.",
+    ],
+    [
+      "tiledRedrawEnabled",
+      { tiledRedrawEnabled: true },
+      "Visual Relay does not support tiled redraw.",
+    ],
+  ] as const)(
+    "reports the Visual Relay conflict on %s",
+    (field, conflicting, message) => {
+      const result = validateGenerationForm({
+        ...COMPLETE_FORM,
+        prompt: "A quiet street",
+        visualRelayMode: "fast",
+        ...conflicting,
+      });
+
+      expect(result.errors[field]).toBe(message);
+      expect(result.payload).toBeNull();
+    },
+  );
+
+  it("reports uploaded Identity Edit as a Visual Relay conflict", () => {
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A quiet street",
+        visualRelayMode: "fidelity",
+      },
+      "en-US",
+      { identityEnabled: true },
+    );
+
+    expect(result.errors.identity).toBe(
+      "Visual Relay cannot be combined with uploaded Identity Edit references.",
+    );
+    expect(result.payload).toBeNull();
+  });
+
+  it("rejects Visual Relay canvases above the runtime pixel limit", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      width: "4096",
+      height: "4096",
+      visualRelayMode: "fast",
+    });
+
+    expect(result.errors.dimensions).toBe(
+      "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.",
+    );
+    expect(result.payload).toBeNull();
   });
 
   it("validates final cleanup strength", () => {
@@ -293,9 +358,9 @@ describe("validateGenerationForm", () => {
       cfg: "1",
       sampler: "er_sde",
       scheduler: "simple",
-      negativeGuidanceStrength: "0.35",
+      negativeGuidanceStrength: "0",
       negativeGuidanceSteps: "5",
-      anatomyReview: true,
+      anatomyReview: false,
       visualRelayMode: "fast",
       outputSubdir: "editorial/dusk",
       loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
@@ -314,9 +379,9 @@ describe("validateGenerationForm", () => {
         cfg: 1,
         sampler: "er_sde",
         scheduler: "simple",
-        negative_guidance_strength: 0.35,
+        negative_guidance_strength: 0,
         negative_guidance_steps: 5,
-        anatomy_review: true,
+        anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         tonal_balance: false,
@@ -646,7 +711,7 @@ describe("generationRemixFromMetadata", () => {
         sampler: "er_sde",
         scheduler: "simple",
         model: "moodyKrea2Mix_v50BF16.safetensors",
-        negativeGuidanceStrength: "0.35",
+        negativeGuidanceStrength: "0",
         negativeGuidanceSteps: "5",
         anatomyReview: false,
         finalCleanup: true,
@@ -665,6 +730,70 @@ describe("generationRemixFromMetadata", () => {
         ...remix?.values,
       }).errors,
     ).toEqual({});
+  });
+
+  it("normalizes imported Visual Relay settings that the runtime rejects", () => {
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: { positive: "A quiet street" },
+        base: {
+          width: 4096,
+          height: 4096,
+          cfg: 1.5,
+          negative_guidance: { strength: 0.3, steps: 5 },
+          visual_relay: { mode: "fast" },
+        },
+        stages: {
+          tiled_redraw: {
+            enabled: true,
+            upscale_by: 2,
+            steps: 2,
+            denoise: 0.1,
+            sampler: "euler",
+            scheduler: "simple",
+            traversal: "checkerboard",
+            seed: 1,
+          },
+          color_match: {
+            enabled: true,
+            method: "hm-mkl-hm",
+            strength: 0.22,
+          },
+          seedvr2: {
+            enabled: false,
+            resolution: 4096,
+            max_resolution: 4096,
+            color_correction: "lab",
+            seed: 1,
+          },
+          blend: {
+            enabled: false,
+            factor: 0.4,
+            mode: "normal",
+          },
+        },
+        models: {
+          tiled_redraw_upscaler: "upscale.pth",
+          seedvr2_dit: "seedvr2.safetensors",
+          blend_upscaler: "upscale.pth",
+          blend_refiner: null,
+        },
+      },
+      "source.png",
+    );
+
+    expect(remix?.values).toMatchObject({
+      cfg: "1",
+      negativeGuidanceStrength: "0",
+      anatomyReview: false,
+      enhancementPreset: "custom",
+      enhancementRevision: "",
+      tiledRedrawEnabled: false,
+      colorMatchEnabled: false,
+      visualRelayMode: "fast",
+    });
+    expect(remix?.values).not.toHaveProperty("width");
+    expect(remix?.values).not.toHaveProperty("height");
   });
 
   it("omits invalid metadata values instead of creating an invalid form", () => {

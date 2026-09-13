@@ -111,7 +111,7 @@ const RECIPE: Recipe = {
     cfg: 1,
     sampler: "euler",
     scheduler: "simple",
-    anatomy_review: true,
+    anatomy_review: false,
     tonal_balance: false,
     visual_relay_mode: "fidelity",
     loras: [{ name: "grain.safetensors", strength: -0.4, triggers: [] }],

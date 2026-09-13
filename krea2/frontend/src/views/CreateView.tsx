@@ -1,29 +1,23 @@
 import {
-  BookmarkPlus,
   Check,
   CircleAlert,
   Dices,
-  Ellipsis,
   ImagePlus,
   Info,
   LoaderCircle,
-  RotateCcw,
-  Save,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import {
   memo,
   type ClipboardEvent,
-  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
-  type ReactNode,
   useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -32,13 +26,51 @@ import {
   ImageDescriptionPanel,
   type ImageDescriptionSession,
 } from "../components/ImageDescriptionPanel";
-import { Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { Tooltip } from "../components/Tooltip";
+import {
+  StudioField as Field,
+  studioControlDescription as controlDescription,
+} from "../features/studio/components/StudioField";
+import {
+  createLocalizedLoraCatalog,
+  loraTriggerBuckets,
+} from "../features/studio/conditioning/catalog";
+import { SemanticControlGroupList } from "../features/studio/conditioning/SemanticControlGroupList";
+import {
+  selectCharacterInStack,
+  setSemanticStrengthInStack,
+} from "../features/studio/conditioning/stack";
+import {
+  initialLoraTriggers,
+  loraMetadataHint,
+  styleOptionHint,
+} from "../features/studio/conditioning/triggers";
+import { RecipeBar } from "../features/studio/recipes/RecipeBar";
+import {
+  RecipeDialogs,
+  type RecipeConfirmation,
+} from "../features/studio/recipes/RecipeDialogs";
 import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n, type Locale, type Translate } from "../i18n";
+import { composerText, type ComposerTextParams } from "../features/studio/text";
+import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
+import {
+  formFromDefaults,
+  formFromRecipe,
+  matchingVisualRelayPreset,
+} from "../features/studio/domain/hydration";
+import {
+  STUDIO_SETTINGS_FIELDS,
+  STUDIO_SETTINGS_GROUPS,
+  type StudioSettingsGroup,
+} from "../features/studio/domain/sections";
+import {
+  initialStudioFormState,
+  studioFormReducer,
+} from "../features/studio/state/studioFormReducer";
 import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
 import { clipboardImage, descriptionImageError } from "../lib/imageDescription";
@@ -74,316 +106,10 @@ import type {
   Job,
   LoraCollectionItem,
   LoraSelection,
-  VisualRelayPresetOption,
   VisualRelayMode,
   ServiceStatus,
   SizePresetOption,
 } from "../types/api";
-
-type ComposerTextParams = Record<string, string | number>;
-
-const ZH_COMPOSER_TEXT: Record<string, string> = {
-  "About {label}": "关于{label}",
-  Optional: "可选",
-  "Neutral 0": "中性 0",
-  "Off 0": "关闭 0",
-  "Automatic prompt trigger": "自动提示词触发短语",
-  "Choose one required prompt trigger": "请选择一个必需的提示词触发短语",
-  "Optional trigger": "可选触发短语",
-  "Optional triggers": "可选触发短语",
-  "Automatic LoRA triggers": "自动 LoRA 触发词",
-  "These prefixes are added only when you generate. Your prompt stays unchanged.":
-    "这些前缀只在生成时添加；你输入的提示词保持不变。",
-  "Required trigger": "必需触发词",
-  "Available triggers": "可选触发词",
-  "Enable {trigger}": "启用触发词 {trigger}",
-  "Disable {trigger}": "停用触发词 {trigger}",
-  "Trigger: {trigger}": "触发短语：{trigger}",
-  "Concept trigger required": "需要选择概念触发短语",
-  Other: "其他",
-  "Could not load {surface} configuration: {error}":
-    "无法加载{surface}配置：{error}",
-  "Could not load recipes": "无法加载配方",
-  "Recipe saved": "配方已保存",
-  "Recipe updated": "配方已更新",
-  "Could not update recipe": "无法更新配方",
-  "Recipe deleted": "配方已删除",
-  "Could not delete recipe": "无法删除配方",
-  "Default recipe changed": "默认配方已更改",
-  "Could not change default recipe": "无法更改默认配方",
-  "Queued for generation": "已加入生成队列",
-  "Could not queue that prompt": "无法将该提示词加入队列",
-  "The local service is unreachable. Prompts cannot be queued right now.":
-    "无法连接本地服务，目前不能提交生成任务。",
-  "The service is not ready yet. Prompts will queue until it recovers.":
-    "服务尚未就绪；任务会先进入队列并等待服务恢复。",
-  "8 is the tuned default for this pipeline.": "8 步是此流程调优后的默认值。",
-  "Fewer steps render sooner with looser detail.":
-    "减少步数可更快渲染，但细节会更宽松。",
-  "More steps sharpen detail and take longer.":
-    "增加步数可强化细节，但耗时更长。",
-  "{width} × {height} · the long side is always 2048.":
-    "{width} × {height} · 长边固定为 2048。",
-  "{width} × {height} · carried over from a remix.":
-    "{width} × {height} · 从再创作设置中保留。",
-  "Pick a framing; the long side is always 2048.":
-    "请选择画幅；长边固定为 2048。",
-  Custom: "自定义",
-  "{count} checkpoint in the model library.": "模型库中有 {count} 个检查点。",
-  "{count} checkpoints in the model library.": "模型库中有 {count} 个检查点。",
-  "Filename or model ID only; paths are not accepted.":
-    "只能使用文件名或模型 ID，不接受路径。",
-  "Adapter stack full at {count}.": "适配器堆栈已达到 {count} 个上限。",
-  "Selected visual styles are blended after character controls.":
-    "所选视觉风格会在角色控制之后混合。",
-  "Custom controls": "自定义控制",
-  "No character": "无角色",
-  "Select one named character. Strength is tuned by the collection.":
-    "选择一个具名角色；强度由该集合调优。",
-  "Base image": "基础图像",
-  "{count} control": "{count} 个控制",
-  "{count} controls": "{count} 个控制",
-  "Base model": "基础模型",
-  "{count} style": "{count} 个风格",
-  "{count} styles": "{count} 个风格",
-  "Loading guidance": "正在加载引导设置",
-  "Negative guidance {strength}": "负向引导 {strength}",
-  "Negative guidance off": "负向引导已关闭",
-  "Prompt set": "已设置提示词",
-  "No negative prompt": "无负向提示词",
-  "Review on": "审查已开启",
-  "Review off": "审查已关闭",
-  "Cleanup on": "清理已开启",
-  "Cleanup off": "清理已关闭",
-  "Tonal balance on": "中性色阶已开启",
-  "Tonal balance off": "中性色阶已关闭",
-  "Base only": "仅基础生成",
-  Off: "关闭",
-  On: "开启",
-  Studio: "创作",
-  "Generation recipes": "生成配方",
-  Recipe: "配方",
-  "Choose recipe": "选择配方",
-  "Saved recipe": "已保存配方",
-  "Built-in recovery point": "内置恢复点",
-  Original: "初始配方",
-  Default: "默认",
-  Modified: "已修改",
-  Temporary: "临时配置",
-  "Discard changes": "放弃修改",
-  "Discard temporary settings": "放弃临时设置",
-  "Save changes": "保存修改",
-  "Save changes to {name} before switching to {target}?":
-    "切换到 {target} 前，是否保存对 {name} 的修改？",
-  "Save temporary settings before switching to {target}?":
-    "切换到 {target} 前，是否保存当前临时配置？",
-  "Unsaved recipe changes": "未保存的配方修改",
-  "Save a copy before switching": "切换前另存副本",
-  "Close recipe switch dialog": "关闭配方切换对话框",
-  Back: "返回",
-  "Save & switch": "保存并切换",
-  "Save copy & switch": "另存并切换",
-  "Discard & switch": "放弃并切换",
-  "Delete {name}?": "删除 {name}？",
-  "Delete recipe": "删除配方",
-  "This removes the saved recipe. Current settings and prompt will stay on the canvas.":
-    "这会移除已保存的配方；当前设置和提示词会保留在画布中。",
-  "Set default recipe": "设置默认配方",
-  "Close recipe dialog": "关闭配方对话框",
-  Delete: "删除",
-  Cancel: "取消",
-  "Use {name} for new renders?": "将 {name} 用于新的渲染任务？",
-  "Set default": "设为默认",
-  "Save as": "另存为",
-  "Save as new recipe": "另存为新配方",
-  "Duplicate recipe": "复制配方",
-  "More recipe actions": "更多配方操作",
-  "Close recipe editor": "关闭配方编辑器",
-  "{name} copy": "{name} 副本",
-  "Set as default": "设为默认",
-  "Delete {name}": "删除 {name}",
-  "Save recipe": "保存配方",
-  "Recipe name": "配方名称",
-  Description: "说明",
-  "Saving…": "正在保存…",
-  "Description (optional)": "说明（可选）",
-  "Remixing {name}": "正在再创作 {name}",
-  Prompt: "提示词",
-  "Describing…": "正在描述…",
-  "Describe image": "描述图像",
-  "Describe the portrait, clothing, lighting, and scene...":
-    "描述人像、服装、光照和场景…",
-  "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...":
-    "电影感编辑人像，柔和窗光，富有质感的面料，从容自信…",
-  "Review the highlighted fields before generating.": "生成前请检查高亮字段。",
-  "Submitting…": "正在提交…",
-  Generate: "生成",
-  "Generation settings": "生成设置",
-  "Generation setup": "生成设置",
-  "Collapse all": "全部收起",
-  "Expand all": "全部展开",
-  Image: "图像",
-  Framing: "画幅",
-  "Framing & upscale": "画幅与放大",
-  "Choose framing": "选择画幅",
-  "This service does not publish framings; the configured size is used.":
-    "此服务未提供画幅选项，将使用已配置的尺寸。",
-  Model: "模型",
-  "Service checkpoint": "服务检查点",
-  "Loading checkpoints…": "正在加载检查点…",
-  Character: "角色",
-  "Human controls": "人物控制",
-  "Show all": "显示全部",
-  "Extreme range": "极限范围",
-  "No controls": "无控制",
-  Style: "风格",
-  "Style stack": "风格堆栈",
-  "No visual style — the base checkpoint renders on its own.":
-    "未选择视觉风格，将仅使用基础检查点渲染。",
-  "Remove {label}": "移除{label}",
-  "Automatic prompt trigger:": "自动提示词触发短语：",
-  "Prompt concept": "提示词概念",
-  "Prompt concept for {label}": "{label} 的提示词概念",
-  "{label} strength": "{label}强度",
-  "Add a style": "添加风格",
-  "Add a style…": "添加风格…",
-  Sampling: "采样",
-  "{count} steps": "{count} 步",
-  loading: "加载中",
-  Sampler: "采样器",
-  Scheduler: "调度器",
-  "Base steps": "基础步数",
-  "Faster · Finer": "更快 · 更精细",
-  "Seed {seed} restored from the source.": "已从来源恢复种子 {seed}。",
-  Randomize: "改为随机",
-  "Negative prompt": "负向提示词",
-  "What to steer away from, and how hard. The prompt is only applied when CFG is above 1 or negative guidance has a strength.":
-    "设置需要避开的内容及引导强度。仅当 CFG 大于 1 或负向引导强度大于零时应用。",
-  "About negative prompting": "关于负向提示词",
-  "Artifacts, text, blur": "伪影、文字、模糊",
-  "Must be 1 when negative guidance is enabled.": "启用负向引导时必须为 1。",
-  Required: "必填",
-  Strength: "强度",
-  "Negative guidance strength, 0–1. Values above zero require a negative prompt.":
-    "负向引导强度范围为 0–1；大于零时需要负向提示词。",
-  "Range 0–1. Values above zero require a negative prompt.":
-    "范围为 0–1；大于零时需要负向提示词。",
-  "Lead steps": "前导步数",
-  "How many leading sampling steps evaluate negative guidance.":
-    "使用负向引导的前导采样步数。",
-  "Delivery & safety": "交付与安全",
-  "Anatomy review": "人体结构审查",
-  "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
-    "使用视觉模型检查基础渲染；发现明显人体结构错误时会更换种子重试或中止。",
-  "Visual Relay": "视觉中继",
-  "Translates a generated flat/illustrated intermediate into the profile's target medium.":
-    "将生成的扁平/插画中间结果转译为当前配置的目标媒介。",
-  "Generate the requested image directly.":
-    "直接生成所请求的图像。",
-  "Faster, using grounded reference + Depth.":
-    "更快，使用 grounded reference + Depth。",
-  "Slower, adding Identity + 1024 clean-latent.":
-    "更慢，增加 Identity + 1024 clean-latent。",
-  "Source medium": "源媒介",
-  "Target medium": "目标媒介",
-  "Source instructions": "源媒介指令",
-  "Target instructions": "目标媒介指令",
-  "The first stage generates this intermediate medium. Editing the instructions switches the preset to Custom.":
-    "第一阶段生成此中间媒介；编辑指令会自动切换为“自定义”。",
-  "The second stage translates the intermediate into this medium. Editing the instructions switches the preset to Custom.":
-    "第二阶段将中间结果转译为此媒介；编辑指令会自动切换为“自定义”。",
-  "Use an exact built-in source template": "使用精确的内置源媒介模板",
-  "Use an exact built-in target template": "使用精确的内置目标媒介模板",
-  "Write custom source-medium instructions": "编写自定义源媒介指令",
-  "Write custom target-medium instructions": "编写自定义目标媒介指令",
-  "Editorial caricature": "编辑讽刺画",
-  "Bold flat shapes and exaggerated anatomy for strong pose transfer.":
-    "使用醒目的平面造型和夸张人体结构，增强姿势传递。",
-  "Graphic novel": "图像小说",
-  "Inked contours, readable silhouettes, and expressive panel staging.":
-    "墨线轮廓、清晰剪影和富有表现力的分镜调度。",
-  "Animation keyframe": "动画关键帧",
-  "Clean animated shapes with expressive poses and coherent staging.":
-    "干净的动画造型、富有表现力的姿势和连贯的场景调度。",
-  "Cinematic photograph": "电影感摄影",
-  "Realistic live-action rendering while preserving the source geometry.":
-    "在保留源图几何结构的同时生成写实真人画面。",
-  "Cinematic 3D": "电影感 3D",
-  "Physically based 3D character rendering with dimensional lighting.":
-    "使用物理材质与立体光照生成 3D 角色画面。",
-  "Editorial illustration": "编辑插画",
-  "Refined print-ready illustration with dimensional color and linework.":
-    "使用立体色彩和精细线稿生成可印刷插画。",
-  "Final cleanup": "最终画面清理",
-  "Cleanup strength": "清理强度",
-  "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.":
-    "抑制平坦区域中的低对比度杂纹，同时保护发丝、五官、衣料和结构边缘。",
-  "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.":
-    "0.4 已通过 4096 像素输出验证；更高数值可能软化细微纹理。",
-  "Storage format": "存储格式",
-  "Neutral tonal range": "中性色阶",
-  "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.":
-    "保留图像色彩，同时保守校正整体偏色，并将感知端点映射到深黑与真白。",
-  "Pipeline preset": "流程预设",
-  "Selects a complete built-in enhancement flow.": "选择一套完整的内置增强流程。",
-  "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.":
-    "将分块重绘后的色彩匹配回基础图；未启用分块重绘时此选项不可用。",
-  "Final image: {width} × {height}": "最终图像：{width} × {height}",
-  "{percent}% conventional detail": "{percent}% 常规细节",
-  "Copies a versioned fixed-order enhancement configuration. Editing any stage changes the selection to Custom.":
-    "复制带版本、顺序固定的增强配置；编辑任一阶段后将切换为自定义。",
-  "Stage settings differ from every preset": "阶段设置与所有预设均不同",
-  "Tiled redraw": "分块重绘",
-  "Native tiled redraw. It runs before SeedVR2.":
-    "原生分块重绘，在 SeedVR2 之前运行。",
-  "Tiled redraw settings": "分块重绘设置",
-  Upscaler: "放大模型",
-  Scale: "倍率",
-  Steps: "步数",
-  Denoise: "降噪",
-  Traversal: "遍历方式",
-  "Color method": "色彩方法",
-  "Color strength": "色彩强度",
-  "SeedVR2 settings": "SeedVR2 设置",
-  Checkpoint: "检查点",
-  Target: "目标尺寸",
-  "Long-edge cap": "长边上限",
-  "Color correction": "色彩校正",
-  Blend: "混合",
-  "Final blend": "最终混合",
-  "Blends a conventional model upscale into SeedVR2 output.":
-    "将常规模型放大结果混合到 SeedVR2 输出中。",
-  Refiner: "精修模型",
-  "No refiner": "无精修模型",
-  Mode: "模式",
-  None: "无",
-  "Return the base render without enhancement": "直接返回基础渲染，不进行增强",
-  "Upscale the base render with SeedVR2": "使用 SeedVR2 放大基础渲染",
-  "SeedVR2 + Blend": "SeedVR2 + 混合",
-  "Upscale with SeedVR2, then blend conventional detail":
-    "先用 SeedVR2 放大，再混合常规细节",
-  "Use the native tiled redraw stage": "使用原生分块重绘阶段",
-  "Redraw fine detail while preserving the framing":
-    "在保留画幅的同时重绘精细细节",
-  "Maximum detail": "最高细节",
-  "Apply the complete high-detail enhancement flow":
-    "应用完整的高细节增强流程",
-  "2x tiled redraw, then ColorMatch": "2 倍分块重绘，然后执行 ColorMatch",
-  "Tiled redraw, ColorMatch, SeedVR2, then conventional blend":
-    "依次执行分块重绘、ColorMatch、SeedVR2 和常规混合",
-};
-
-function composerText(
-  locale: Locale,
-  key: string,
-  params: ComposerTextParams = {},
-): string {
-  const recipe = locale === "zh-CN" ? (ZH_COMPOSER_TEXT[key] ?? key) : key;
-  return Object.entries(params).reduce(
-    (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
-    recipe,
-  );
-}
 
 function fallbackVisualRelayLabel(mode: VisualRelayMode): string {
   switch (mode) {
@@ -441,58 +167,6 @@ function composeVisualRelayModes(
     }));
 }
 
-function normalizeVisualRelayMode(value: unknown): VisualRelayMode {
-  return typeof value === "string" &&
-      (VISUAL_RELAY_MODES as readonly string[]).includes(value)
-    ? value as VisualRelayMode
-    : "off";
-}
-
-function matchingVisualRelayPreset(
-  prefix: string,
-  presets: VisualRelayPresetOption[] | undefined,
-): string {
-  return presets?.find((preset) => preset.prefix === prefix.trim())?.id ??
-    "custom";
-}
-
-function restoreVisualRelayPresetSelections(
-  values: Partial<GenerationFormValues>,
-  presets: ComposerOptions["visual_relay_presets"],
-): Partial<GenerationFormValues> {
-  const restored = { ...values };
-  if (typeof values.visualRelaySourcePrefix === "string") {
-    restored.visualRelaySourcePreset = matchingVisualRelayPreset(
-      values.visualRelaySourcePrefix,
-      presets?.source,
-    );
-  }
-  if (typeof values.visualRelayTargetPrefix === "string") {
-    restored.visualRelayTargetPreset = matchingVisualRelayPreset(
-      values.visualRelayTargetPrefix,
-      presets?.target,
-    );
-  }
-  return restored;
-}
-
-function localizedLoraItem(
-  item: LoraCollectionItem,
-  locale: Locale,
-  inheritedGuidance?: string,
-): LoraCollectionItem {
-  const translation = item.translations?.[locale];
-  return {
-    ...item,
-    label: translation?.label ?? item.label,
-    description: translation?.description ?? item.description,
-    category: translation?.category ?? item.category,
-    low_label: translation?.low_label ?? item.low_label,
-    high_label: translation?.high_label ?? item.high_label,
-    guidance: translation?.guidance ?? inheritedGuidance ?? item.guidance,
-  };
-}
-
 function localizedImageError(
   error: string | null,
   t: Translate,
@@ -517,20 +191,6 @@ interface CreateViewProps {
   onRemixHandled?: (token: number) => void;
   onAccepted: (job: Job) => void;
   onNotify: (input: NotificationInput) => void;
-}
-
-interface FieldProps {
-  id: string;
-  label: string;
-  error?: string;
-  hint?: string;
-  optional?: boolean;
-  /** Put the label beside the control instead of above it, so short controls
-   * share one baseline and cost a single row of rail. */
-  inline?: boolean;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
 }
 
 /** Pixels remain internal while still providing a stable value for the ratio
@@ -575,591 +235,7 @@ function remapFraming(
   };
 }
 
-/** Service defaults become concrete field values so nothing reads "Default". */
-function formFromDefaults(
-  current: GenerationFormValues,
-  defaults: GenerationDefaults,
-): GenerationFormValues {
-  const params = defaults.params;
-  const sourcePrefix =
-    params.visual_relay_source_prefix ??
-    current.visualRelaySourcePrefix;
-  const targetPrefix =
-    params.visual_relay_target_prefix ??
-    current.visualRelayTargetPrefix;
-  return {
-    ...current,
-    prompt: defaults.prompt,
-    width: String(params.width),
-    height: String(params.height),
-    seed: String(params.seed),
-    // The slider cannot represent a service default outside its band, so the
-    // form clamps rather than carrying a value it cannot show or submit.
-    steps: String(clampSteps(params.steps)),
-    model: params.model,
-    negativePrompt: params.negative_prompt,
-    cfg: String(params.cfg),
-    sampler: params.sampler,
-    scheduler: params.scheduler,
-    negativeGuidanceStrength: String(params.negative_guidance_strength),
-    negativeGuidanceSteps: String(params.negative_guidance_steps),
-    anatomyReview: params.anatomy_review,
-    finalCleanup: params.final_cleanup ?? false,
-    finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
-    tonalBalance: params.tonal_balance ?? false,
-    visualRelayMode: normalizeVisualRelayMode(
-      params.visual_relay_mode,
-    ),
-    visualRelaySourcePreset: matchingVisualRelayPreset(
-      sourcePrefix,
-      defaults.options.visual_relay_presets?.source,
-    ),
-    visualRelaySourcePrefix: sourcePrefix,
-    visualRelayTargetPreset: matchingVisualRelayPreset(
-      targetPrefix,
-      defaults.options.visual_relay_presets?.target,
-    ),
-    visualRelayTargetPrefix: targetPrefix,
-    outputSubdir: defaults.output.subdir,
-    outputFormat: defaults.output.format,
-    loras: params.loras,
-    ...(defaults.enhancement
-      ? generationFormFromEnhancement(defaults.enhancement)
-      : {}),
-  };
-}
-
-function formFromRecipe(
-  current: GenerationFormValues,
-  recipe: Recipe,
-  presets?: ComposerOptions["visual_relay_presets"],
-): GenerationFormValues {
-  const params = recipe.params;
-  const sourcePrefix =
-    params.visual_relay_source_prefix ??
-    current.visualRelaySourcePrefix;
-  const targetPrefix =
-    params.visual_relay_target_prefix ??
-    current.visualRelayTargetPrefix;
-  return {
-    ...current,
-    width: String(params.width),
-    height: String(params.height),
-    steps: String(clampSteps(params.steps)),
-    seed: String(params.seed),
-    model: params.model,
-    negativePrompt: params.negative_prompt,
-    cfg: String(params.cfg),
-    sampler: params.sampler,
-    scheduler: params.scheduler,
-    negativeGuidanceStrength: String(params.negative_guidance_strength),
-    negativeGuidanceSteps: String(params.negative_guidance_steps),
-    anatomyReview: params.anatomy_review,
-    finalCleanup: params.final_cleanup ?? false,
-    finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
-    tonalBalance: params.tonal_balance ?? false,
-    visualRelayMode: normalizeVisualRelayMode(
-      params.visual_relay_mode,
-    ),
-    visualRelaySourcePreset: matchingVisualRelayPreset(
-      sourcePrefix,
-      presets?.source,
-    ),
-    visualRelaySourcePrefix: sourcePrefix,
-    visualRelayTargetPreset: matchingVisualRelayPreset(
-      targetPrefix,
-      presets?.target,
-    ),
-    visualRelayTargetPrefix: targetPrefix,
-    outputSubdir: recipe.output.subdir,
-    outputFormat: recipe.output.format ?? current.outputFormat,
-    loras: params.loras,
-    ...(recipe.enhancement
-      ? generationFormFromEnhancement(recipe.enhancement)
-      : {}),
-  };
-}
-
-function recipeFormSnapshot(values: GenerationFormValues): string {
-  return JSON.stringify({ ...values, prompt: "" });
-}
-
 const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
-const SETTINGS_GROUPS = [
-  "upscale",
-  "model",
-  "sampling",
-  "style",
-  "image",
-  "character",
-  "human",
-  "negative",
-  "delivery",
-] as const;
-type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
-
-const SETTINGS_FIELDS: Record<SettingsGroup, readonly GenerationField[]> = {
-  model: ["model"],
-  character: ["loras"],
-  human: ["loras"],
-  image: ["loras"],
-  style: ["loras"],
-  negative: [
-    "negativePrompt",
-    "negativeGuidanceStrength",
-    "negativeGuidanceSteps",
-  ],
-  sampling: ["steps", "sampler", "scheduler", "cfg"],
-  delivery: [
-    "anatomyReview",
-    "finalCleanup",
-    "finalCleanupStrength",
-    "tonalBalance",
-    "outputSubdir",
-    "outputFormat",
-  ],
-  upscale: [
-    "dimensions",
-    "width",
-    "height",
-    "visualRelayMode",
-    "visualRelaySourcePreset",
-    "visualRelaySourcePrefix",
-    "visualRelayTargetPreset",
-    "visualRelayTargetPrefix",
-    "enhancementPreset",
-    "enhancementRevision",
-    "tiledRedrawEnabled",
-    "tiledRedrawUpscaleModel",
-    "tiledRedrawUpscaleBy",
-    "tiledRedrawSteps",
-    "tiledRedrawSampler",
-    "tiledRedrawScheduler",
-    "tiledRedrawDenoise",
-    "tiledRedrawTraversal",
-    "colorMatchEnabled",
-    "colorMatchMethod",
-    "colorMatchStrength",
-    "seedvr2Enabled",
-    "seedvr2Model",
-    "seedvr2Resolution",
-    "seedvr2MaxResolution",
-    "seedvr2ColorCorrection",
-  ],
-};
-
-function Field({
-  id,
-  label,
-  error,
-  hint,
-  optional = false,
-  inline = false,
-  action,
-  children,
-  className = "",
-}: FieldProps) {
-  const { locale } = useI18n();
-  const c = (key: string, params?: ComposerTextParams) =>
-    composerText(locale, key, params);
-  return (
-    <div
-      className={`field ${inline ? "field--inline" : ""} ${
-        error ? "field--error" : ""
-      } ${className}`}
-    >
-      <div className="field__label-row">
-        <span className="field__label">
-          <label htmlFor={id}>{label}</label>
-          {hint && (
-            <Tooltip label={hint} placement="top">
-              <button
-                type="button"
-                className="field__info"
-                aria-label={c("About {label}", { label })}
-              >
-                <Info size={13} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          )}
-        </span>
-        {action ?? (optional && !inline && <span>{c("Optional")}</span>)}
-      </div>
-      {children}
-      {/* Errors have to be seen, but a standing line of hint prose under every
-          control costs more rail than the guidance is worth; the hint moves to
-          the label tooltip and stays readable to assistive technology. */}
-      {error ? (
-        <p className="field__error" id={`${id}-error`}>
-          <CircleAlert size={14} aria-hidden="true" />
-          {error}
-        </p>
-      ) : hint ? (
-        <p className="sr-only" id={`${id}-hint`}>
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function controlDescription(id: string, error?: string, hint?: string) {
-  if (error) {
-    return `${id}-error`;
-  }
-  return hint ? `${id}-hint` : undefined;
-}
-
-function formatStrengthEndpoint(value: number): string {
-  return `${value > 0 ? "+" : ""}${value}`;
-}
-
-function zeroStrengthLabel(
-  minimum: number,
-  maximum: number,
-  locale: Locale,
-): string {
-  return composerText(
-    locale,
-    minimum < 0 && maximum > 0 ? "Neutral 0" : "Off 0",
-  );
-}
-
-function loraMetadataHint(
-  item: LoraCollectionItem | undefined,
-  locale: Locale,
-): string | null {
-  if (!item) {
-    return null;
-  }
-  const parts: string[] = [];
-  if (item.description) {
-    parts.push(item.description);
-  }
-  if (item.trigger_words?.length) {
-    const prefix =
-      item.trigger_policy === "required_one"
-        ? item.trigger_words.length === 1
-          ? composerText(locale, "Automatic prompt trigger")
-          : composerText(locale, "Choose one required prompt trigger")
-        : composerText(
-            locale,
-            item.trigger_words.length === 1
-              ? "Optional trigger"
-              : "Optional triggers",
-          );
-    parts.push(`${prefix}: ${item.trigger_words.join("; ")}.`);
-  }
-  if (item.guidance) {
-    parts.push(item.guidance);
-  }
-  return parts.length > 0 ? parts.join(" ") : null;
-}
-
-function initialLoraTriggers(item: LoraCollectionItem): string[] {
-  return item.trigger_policy === "required_one" && item.trigger_words?.[0]
-    ? [item.trigger_words[0]]
-    : [];
-}
-
-const LORA_CATEGORY_ORDER = [
-  "Global",
-  "Women",
-  "Men",
-  "Face & hair",
-  "Skin & appearance",
-  "Body proportions",
-  "Adult anatomy",
-  "Framing & composition",
-  "Lighting & color",
-  "Detail",
-];
-
-type LocalizedLoraItem = LoraCollectionItem & {
-  categoryOrder?: string;
-  topCategory?: string;
-};
-
-function groupLoraItems(items: LocalizedLoraItem[], locale: Locale) {
-  const groups = new Map<
-    string,
-    { category: string; order: string; items: LocalizedLoraItem[] }
-  >();
-  for (const item of items) {
-    const order = item.categoryOrder ?? "Other";
-    const category = item.category ?? composerText(locale, "Other");
-    const current = groups.get(order);
-    groups.set(order, {
-      category,
-      order,
-      items: [...(current?.items ?? []), item],
-    });
-  }
-  return [...groups.values()].sort((left, right) => {
-    const leftIndex = LORA_CATEGORY_ORDER.indexOf(left.order);
-    const rightIndex = LORA_CATEGORY_ORDER.indexOf(right.order);
-    return (
-      (leftIndex < 0 ? LORA_CATEGORY_ORDER.length : leftIndex) -
-        (rightIndex < 0 ? LORA_CATEGORY_ORDER.length : rightIndex) ||
-      left.order.localeCompare(right.order)
-    );
-  });
-}
-
-interface SemanticControlGroupListProps {
-  groups: Array<{
-    category: string;
-    order: string;
-    items: LocalizedLoraItem[];
-  }>;
-  idPrefix: string;
-  stack: LoraSelection[];
-  onStrengthChange: (item: LoraCollectionItem, strength: number) => void;
-}
-
-type SemanticSliderStyle = CSSProperties & {
-  "--recommended-start": string;
-  "--recommended-end": string;
-};
-
-function toggleSetItem(current: Set<string>, key: string): Set<string> {
-  const next = new Set(current);
-  if (next.has(key)) {
-    next.delete(key);
-  } else {
-    next.add(key);
-  }
-  return next;
-}
-
-function recommendedStrengthRange(
-  item: LoraCollectionItem,
-): [number, number] {
-  return [
-    item.recommended_min_strength ?? item.min_strength,
-    item.recommended_max_strength ?? item.max_strength,
-  ];
-}
-
-function SemanticControlGroupList({
-  groups,
-  idPrefix,
-  stack,
-  onStrengthChange,
-}: SemanticControlGroupListProps) {
-  const { locale } = useI18n();
-  const c = (key: string, params?: ComposerTextParams) =>
-    composerText(locale, key, params);
-  const [showAllCategories, setShowAllCategories] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [extremeRangeCategories, setExtremeRangeCategories] = useState<
-    Set<string>
-  >(() => new Set());
-
-  useEffect(() => {
-    const activeExtremeCategories = groups
-      .filter(({ items }) =>
-        items.some((item) => {
-          const strength = stack.find(
-            (entry) => entry.name === item.path,
-          )?.strength;
-          const [recommendedMinimum, recommendedMaximum] =
-            recommendedStrengthRange(item);
-          return (
-            strength !== undefined &&
-            (strength < recommendedMinimum || strength > recommendedMaximum)
-          );
-        }),
-      )
-      .map(({ category, order }) => `${order}:${category}`);
-    if (activeExtremeCategories.length === 0) return;
-    setExtremeRangeCategories((current) => {
-      const next = new Set(current);
-      activeExtremeCategories.forEach((key) => next.add(key));
-      return next.size === current.size ? current : next;
-    });
-  }, [groups, stack]);
-
-  return groups.map(({ category, order, items }) => {
-    const categoryKey = `${order}:${category}`;
-    const showAll = showAllCategories.has(categoryKey);
-    const useExtremeRange = extremeRangeCategories.has(categoryKey);
-    const hasUncommon = items.some((item) => item.default_visible === false);
-    const hasExtendedRange = items.some((item) => {
-      const [recommendedMinimum, recommendedMaximum] =
-        recommendedStrengthRange(item);
-      return (
-        recommendedMinimum > item.min_strength ||
-        recommendedMaximum < item.max_strength
-      );
-    });
-    const visibleItems = items.filter(
-      (item) =>
-        item.default_visible !== false ||
-        showAll ||
-        stack.some((entry) => entry.name === item.path),
-    );
-
-    return (
-      <div className="semantic-controls__group" key={order}>
-        <div className="semantic-controls__group-heading">
-          <span className="semantic-controls__category">{category}</span>
-          <span className="semantic-controls__switches">
-            {hasUncommon && (
-              <button
-                type="button"
-                className="semantic-controls__switch"
-                role="switch"
-                aria-checked={showAll}
-                aria-label={`${c("Show all")}: ${category}`}
-                onClick={() =>
-                  setShowAllCategories((current) =>
-                    toggleSetItem(current, categoryKey),
-                  )
-                }
-              >
-                <span
-                  className="semantic-controls__switch-track"
-                  aria-hidden="true"
-                />
-                <span>{c("Show all")}</span>
-              </button>
-            )}
-            {hasExtendedRange && (
-              <button
-                type="button"
-                className="semantic-controls__switch semantic-controls__switch--extreme"
-                role="switch"
-                aria-checked={useExtremeRange}
-                aria-label={`${c("Extreme range")}: ${category}`}
-                onClick={() =>
-                  setExtremeRangeCategories((current) =>
-                    toggleSetItem(current, categoryKey),
-                  )
-                }
-              >
-                <span
-                  className="semantic-controls__switch-track"
-                  aria-hidden="true"
-                />
-                <span>{c("Extreme range")}</span>
-              </button>
-            )}
-          </span>
-        </div>
-        {visibleItems.map((item) => {
-          const strength =
-            stack.find((entry) => entry.name === item.path)?.strength ?? 0;
-          const inputId = `${idPrefix}-${item.id}`;
-          const [recommendedMinimum, recommendedMaximum] =
-            recommendedStrengthRange(item);
-          const sliderMinimum = useExtremeRange
-            ? item.min_strength
-            : recommendedMinimum;
-          const sliderMaximum = useExtremeRange
-            ? item.max_strength
-            : recommendedMaximum;
-          const rangeSpan = item.max_strength - item.min_strength;
-          const sliderStyle: SemanticSliderStyle = {
-            "--recommended-start": `${
-              ((recommendedMinimum - item.min_strength) / rangeSpan) *
-              100
-            }%`,
-            "--recommended-end": `${
-              ((recommendedMaximum - item.min_strength) / rangeSpan) *
-              100
-            }%`,
-          };
-
-          return (
-            <label
-              className="semantic-control"
-              key={item.path}
-              htmlFor={inputId}
-            >
-              <span className="semantic-control__label">
-                <span>{item.label}</span>
-                {item.guidance && (
-                  <Tooltip label={item.guidance} placement="top">
-                    <span
-                      className="field__info"
-                      role="img"
-                      tabIndex={0}
-                      aria-label={c("About {label}", { label: item.label })}
-                    >
-                      <Info size={13} aria-hidden="true" />
-                    </span>
-                  </Tooltip>
-                )}
-              </span>
-              <span
-                className={
-                  sliderMinimum < recommendedMinimum
-                    ? "semantic-control__endpoint semantic-control__endpoint--extreme"
-                    : "semantic-control__endpoint"
-                }
-              >
-                {formatStrengthEndpoint(sliderMinimum)}
-              </span>
-              <input
-                id={inputId}
-                className={
-                  useExtremeRange
-                    ? "slider semantic-control__slider semantic-control__slider--extreme"
-                    : "slider semantic-control__slider"
-                }
-                type="range"
-                min={sliderMinimum}
-                max={sliderMaximum}
-                step={item.step}
-                value={strength}
-                style={sliderStyle}
-                list={`${inputId}-ticks`}
-                disabled={strength === 0 && stack.length >= MAX_LORAS}
-                onChange={(event) =>
-                  onStrengthChange(item, Number(event.target.value))
-                }
-              />
-              <datalist id={`${inputId}-ticks`}>
-                <option
-                  value={0}
-                  label={zeroStrengthLabel(
-                    item.min_strength,
-                    item.max_strength,
-                    locale,
-                  )}
-                />
-              </datalist>
-              <span
-                className={
-                  sliderMaximum > recommendedMaximum
-                    ? "semantic-control__endpoint semantic-control__endpoint--extreme"
-                    : "semantic-control__endpoint"
-                }
-              >
-                {formatStrengthEndpoint(sliderMaximum)}
-              </span>
-              <output>{strength.toFixed(1)}</output>
-            </label>
-          );
-        })}
-      </div>
-    );
-  });
-}
-
-function styleOptionHint(
-  item: LoraCollectionItem,
-  locale: Locale,
-): string | undefined {
-  const trigger =
-    item.trigger_policy === "required_one" && item.trigger_words?.length
-      ? composerText(locale, "Concept trigger required")
-      : undefined;
-  return [item.category, trigger].filter(Boolean).join(" · ") || undefined;
-}
-
 function CreateViewComponent({
   status,
   statusError,
@@ -1188,11 +264,11 @@ function CreateViewComponent({
       ? initialOverrides.seed
       : null,
   );
-  const overridesRef = useRef<Partial<GenerationFormValues>>(initialOverrides);
-  const [values, setValues] = useState<GenerationFormValues>(() => ({
-    ...INITIAL_GENERATION_FORM,
-    ...overridesRef.current,
-  }));
+  const [{ values, overrides }, dispatchForm] = useReducer(
+    studioFormReducer,
+    initialOverrides,
+    initialStudioFormState,
+  );
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -1210,19 +286,18 @@ function CreateViewComponent({
   const [recipeDescription, setRecipeDescription] = useState("");
   const [recipeBusy, setRecipeBusy] = useState(false);
   const [recipeError, setRecipeError] = useState<string | null>(null);
-  const [confirmingRecipeAction, setConfirmingRecipeAction] = useState<
-    "defaults" | "delete" | "switch" | null
-  >(null);
+  const [confirmingRecipeAction, setConfirmingRecipeAction] =
+    useState<RecipeConfirmation>(null);
   const [pendingRecipeId, setPendingRecipeId] = useState<string | null>(
     null,
   );
   const [switchCopyEditorOpen, setSwitchCopyEditorOpen] = useState(false);
   const [recipeMenuOpen, setRecipeMenuOpen] = useState(false);
-  const [openSettings, setOpenSettings] = useState<Set<SettingsGroup>>(
+  const [openSettings, setOpenSettings] = useState<Set<StudioSettingsGroup>>(
     () =>
       new Set(
         initialRemix
-          ? SETTINGS_GROUPS
+          ? STUDIO_SETTINGS_GROUPS
           : ["upscale"],
       ),
   );
@@ -1292,7 +367,7 @@ function CreateViewComponent({
   const sizes =
     selectedEnhancementPreset?.sizes ?? carriedPresetSizes ?? standardSizes;
   const selectedSize = matchingSize(sizes, values.width, values.height);
-  const toggleSettings = (group: SettingsGroup) => {
+  const toggleSettings = (group: StudioSettingsGroup) => {
     setOpenSettings((current) => {
       const next = new Set(current);
       if (next.has(group)) next.delete(group);
@@ -1304,8 +379,8 @@ function CreateViewComponent({
   const revealInvalidSettings = (errors: GenerationErrors) => {
     setOpenSettings((current) => {
       const next = new Set(current);
-      for (const group of SETTINGS_GROUPS) {
-        if (SETTINGS_FIELDS[group].some((field) => errors[field])) {
+      for (const group of STUDIO_SETTINGS_GROUPS) {
+        if (STUDIO_SETTINGS_FIELDS[group].some((field) => errors[field])) {
           next.add(group);
         }
       }
@@ -1315,7 +390,7 @@ function CreateViewComponent({
 
   useEffect(() => {
     onDraftChange?.({
-      values: { ...overridesRef.current },
+      values: { ...overrides },
       recipeId: selectedRecipeId,
       identityEnabled: false,
       identity: {
@@ -1323,7 +398,7 @@ function CreateViewComponent({
         scene: null,
       },
     });
-  }, [values, selectedRecipeId, onDraftChange]);
+  }, [overrides, selectedRecipeId, onDraftChange]);
 
   useEffect(() => onDraftFlush, [onDraftFlush]);
 
@@ -1373,17 +448,10 @@ function CreateViewComponent({
           recipeSelectionEstablishedRef.current = true;
           setSelectedRecipeId(response.default_recipe_id);
         }
-        if (initialRemix) {
-          overridesRef.current = restoreVisualRelayPresetSelections(
-            overridesRef.current,
-            response.options.visual_relay_presets,
-          );
-        }
-        setValues((current) => {
-          return {
-            ...formFromDefaults(current, response),
-            ...overridesRef.current,
-          };
+        dispatchForm({
+          type: "hydrate-defaults",
+          values: formFromDefaults(INITIAL_GENERATION_FORM, response),
+          visualRelayPresets: response.options.visual_relay_presets,
         });
       })
       .catch((error) => {
@@ -1435,8 +503,7 @@ function CreateViewComponent({
       field: K,
       value: GenerationFormValues[K],
     ) => {
-      overridesRef.current = { ...overridesRef.current, [field]: value };
-      setValues((current) => ({ ...current, [field]: value }));
+      dispatchForm({ type: "patch-fields", values: { [field]: value } });
       setSubmitError(null);
     },
     [],
@@ -1458,8 +525,7 @@ function CreateViewComponent({
           visualRelayTargetPreset: presetId,
           ...(preset ? { visualRelayTargetPrefix: preset.prefix } : {}),
         };
-    overridesRef.current = { ...overridesRef.current, ...updates };
-    setValues((current) => ({ ...current, ...updates }));
+    dispatchForm({ type: "patch-fields", values: updates });
     setSubmitError(null);
   };
 
@@ -1482,8 +548,7 @@ function CreateViewComponent({
           ),
           visualRelayTargetPrefix: prefix,
         };
-    overridesRef.current = { ...overridesRef.current, ...updates };
-    setValues((current) => ({ ...current, ...updates }));
+    dispatchForm({ type: "patch-fields", values: updates });
     setSubmitError(null);
   };
 
@@ -1501,8 +566,7 @@ function CreateViewComponent({
       sizes,
       targetSizes,
     );
-    overridesRef.current = { ...overridesRef.current, ...next };
-    setValues(next);
+    dispatchForm({ type: "replace-values", values: next });
     setSubmitError(null);
   };
 
@@ -1512,8 +576,7 @@ function CreateViewComponent({
       enhancementPreset: "custom",
       enhancementRevision: "",
     } satisfies Partial<GenerationFormValues>;
-    overridesRef.current = { ...overridesRef.current, ...updates };
-    setValues((current) => ({ ...current, ...updates }));
+    dispatchForm({ type: "patch-fields", values: updates });
     setSubmitError(null);
   };
 
@@ -1521,11 +584,11 @@ function CreateViewComponent({
     if (
       defaults &&
       !values.negativePrompt &&
-      overridesRef.current.negativePrompt === undefined
+      overrides.negativePrompt === undefined
     ) {
       setField("negativePrompt", c(NEGATIVE_PROMPT_SUGGESTION));
     }
-  }, [defaults, values.negativePrompt, setField, c]);
+  }, [defaults, overrides.negativePrompt, values.negativePrompt, setField, c]);
 
   useEffect(() => {
     if (
@@ -1642,76 +705,41 @@ function CreateViewComponent({
       (option) => sizeKey(option.width, option.height) === key,
     );
     if (!preset) return;
-    overridesRef.current = {
-      ...overridesRef.current,
-      width: String(preset.width),
-      height: String(preset.height),
-    };
-    setValues((current) => ({
-      ...current,
-      width: String(preset.width),
-      height: String(preset.height),
-    }));
-    setSubmitError(null);
-  };
-
-  const setLoras = (update: (stack: LoraSelection[]) => LoraSelection[]) => {
-    setValues((current) => {
-      const loras = update(current.loras ?? []);
-      overridesRef.current = { ...overridesRef.current, loras };
-      return { ...current, loras };
+    dispatchForm({
+      type: "patch-fields",
+      values: {
+        width: String(preset.width),
+        height: String(preset.height),
+      },
     });
     setSubmitError(null);
   };
 
+  const setLoras = (update: (stack: LoraSelection[]) => LoraSelection[]) => {
+    dispatchForm({ type: "update-loras", update });
+    setSubmitError(null);
+  };
+
   const stack = values.loras;
-  const semanticItems = useMemo(
+  const loraCatalog = useMemo(
     () =>
-      (options?.lora_collections ?? []).flatMap((collection) => {
-        const translation = collection.translations?.[locale];
-        const localizedCollection = {
-          ...collection,
-          label: translation?.label ?? collection.label,
-          category: translation?.category ?? collection.category,
-          description: translation?.description ?? collection.description,
-        };
-        return collection.items.map((item) => ({
-          ...localizedLoraItem(item, locale, translation?.guidance),
-          kind: collection.kind,
-          topCategory: collection.category ?? collection.label,
-          topCategoryLabel:
-            localizedCollection.category ?? localizedCollection.label,
-          collectionDescription: localizedCollection.description,
-          collectionGuidance: translation?.guidance,
-          categoryOrder: item.category ?? "Other",
-        }));
-      }),
+      createLocalizedLoraCatalog(options?.lora_collections ?? [], locale),
     [options?.lora_collections, locale],
   );
-  const semanticItemsByPath = useMemo(
-    () => new Map(semanticItems.map((item) => [item.path, item])),
-    [semanticItems],
-  );
-  const characterItems = semanticItems.filter(
-    (item) => item.kind === "character",
-  );
-  const allControlItems = semanticItems.filter(
-    (item) => item.kind === "control",
-  );
-  const imageControlItems = allControlItems.filter(
-    (item) => item.topCategory === "Image controls",
-  );
-  const controlItems = allControlItems.filter(
-    (item) => item.topCategory !== "Image controls",
-  );
-  const styleItems = semanticItems.filter(
-    (item) => item.kind === "style",
-  );
-  const characterPaths = new Set(characterItems.map((item) => item.path));
-  const imageControlPaths = new Set(imageControlItems.map((item) => item.path));
-  const humanControlPaths = new Set(controlItems.map((item) => item.path));
-  const controlPaths = new Set(allControlItems.map((item) => item.path));
-  const stylePaths = new Set(styleItems.map((item) => item.path));
+  const {
+    itemsByPath: semanticItemsByPath,
+    characterItems,
+    controlItems,
+    imageControlItems,
+    styleItems,
+    characterPaths,
+    imageControlPaths,
+    humanControlPaths,
+    controlPaths,
+    stylePaths,
+    controlGroups,
+    imageControlGroups,
+  } = loraCatalog;
   const selectedCharacter =
     stack.find((entry) => characterPaths.has(entry.name)) ?? null;
   const styleStack = stack.filter(
@@ -1722,12 +750,7 @@ function CreateViewComponent({
   const unusedStyles = styleItems.filter(
     (item) => !stack.some((entry) => entry.name === item.path),
   );
-  const triggerBuckets = stack.flatMap((entry) => {
-    const item = semanticItemsByPath.get(entry.name);
-    return item?.trigger_words?.length ? [{ entry, item }] : [];
-  });
-  const controlGroups = groupLoraItems(controlItems, locale);
-  const imageControlGroups = groupLoraItems(imageControlItems, locale);
+  const triggerBuckets = loraTriggerBuckets(stack, semanticItemsByPath);
 
   const setLoraTriggers = (path: string, triggers: string[]) => {
     setLoras((current) =>
@@ -1739,55 +762,19 @@ function CreateViewComponent({
 
   const setCharacter = (path: string) => {
     const selected = characterItems.find((item) => item.path === path);
-    setLoras((current) => {
-      const withoutCharacters = current.filter(
-        (entry) => !characterPaths.has(entry.name),
-      );
-      return selected
-        ? [
-            {
-              name: selected.path,
-              strength: selected.default_strength,
-              triggers: initialLoraTriggers(selected),
-            },
-            ...withoutCharacters,
-          ]
-        : withoutCharacters;
-    });
+    setLoras((current) =>
+      selectCharacterInStack(current, selected, characterPaths),
+    );
   };
 
   const setSemanticStrength = (item: LoraCollectionItem, strength: number) => {
-    setLoras((current) => {
-      const index = current.findIndex((entry) => entry.name === item.path);
-      if (strength === 0) {
-        return index < 0
-          ? current
-          : current.filter((_, position) => position !== index);
-      }
-      if (index >= 0) {
-        return current.map((entry, position) =>
-          position === index ? { ...entry, strength } : entry,
-        );
-      }
-      if (current.length >= MAX_LORAS) return current;
-      const targetRank = imageControlPaths.has(item.path) ? 2 : 1;
-      const insertionIndex = current.findIndex((entry) => {
-        if (characterPaths.has(entry.name)) return 0 > targetRank;
-        if (humanControlPaths.has(entry.name)) return 1 > targetRank;
-        if (imageControlPaths.has(entry.name)) return 2 > targetRank;
-        return 3 > targetRank;
-      });
-      const insertion = insertionIndex < 0 ? current.length : insertionIndex;
-      return [
-        ...current.slice(0, insertion),
-        {
-          name: item.path,
-          strength,
-          triggers: initialLoraTriggers(item),
-        },
-        ...current.slice(insertion),
-      ];
-    });
+    setLoras((current) =>
+      setSemanticStrengthInStack(current, item, strength, {
+        characterPaths,
+        humanControlPaths,
+        imageControlPaths,
+      }),
+    );
   };
 
   const selectedRecipe =
@@ -1811,18 +798,20 @@ function CreateViewComponent({
     : null;
   const recipeDirty =
     selectedRecipeForm !== null &&
-    recipeFormSnapshot(selectedRecipeForm) !==
-      recipeFormSnapshot(values);
-  const currentRecipeSnapshot = recipeFormSnapshot(values);
+    canonicalRecipeFingerprint(selectedRecipeForm) !==
+      canonicalRecipeFingerprint(values);
+  const currentRecipeSnapshot = canonicalRecipeFingerprint(values);
   const matchingSavedRecipe =
     recipes.find(
       (recipe) =>
         recipe.id === defaultRecipeId &&
-        recipeFormSnapshot(formForRecipe(recipe)) === currentRecipeSnapshot,
+        canonicalRecipeFingerprint(formForRecipe(recipe)) ===
+          currentRecipeSnapshot,
     ) ??
     recipes.find(
       (recipe) =>
-        recipeFormSnapshot(formForRecipe(recipe)) === currentRecipeSnapshot,
+        canonicalRecipeFingerprint(formForRecipe(recipe)) ===
+          currentRecipeSnapshot,
     ) ??
     null;
   const matchesSavedRecipe = matchingSavedRecipe !== null;
@@ -1900,8 +889,7 @@ function CreateViewComponent({
         ? { seed: restoredSeedRef.current }
         : {}),
     };
-    overridesRef.current = recipeValues;
-    setValues(recipeValues);
+    dispatchForm({ type: "apply-recipe", values: recipeValues });
     setTouched(new Set());
     setAttempted(false);
     setSubmitError(null);
@@ -1959,7 +947,7 @@ function CreateViewComponent({
     if (!draft) {
       return;
     }
-    const submittedValues = recipeFormSnapshot(values);
+    const submittedValues = canonicalRecipeFingerprint(values);
     setRecipeBusy(true);
     setRecipeError(null);
     try {
@@ -1973,7 +961,7 @@ function CreateViewComponent({
       setSwitchCopyEditorOpen(false);
       if (switchTargetId) {
         if (
-          recipeFormSnapshot(latestValuesRef.current) ===
+          canonicalRecipeFingerprint(latestValuesRef.current) ===
           submittedValues
         ) {
           applyRecipe(switchTargetId, true);
@@ -1985,7 +973,7 @@ function CreateViewComponent({
         }
         restoreRecipeFocusRef.current = false;
       } else {
-        overridesRef.current = { ...values, ...overridesRef.current };
+        dispatchForm({ type: "sync-overrides" });
         recipeSelectionEstablishedRef.current = true;
         setSelectedRecipeId(response.recipe.id);
         recipeEditorReturnTargetRef.current = "more";
@@ -2087,12 +1075,12 @@ function CreateViewComponent({
 
   const saveAndSwitchRecipe = async () => {
     const targetId = pendingRecipeId;
-    const submittedValues = recipeFormSnapshot(values);
+    const submittedValues = canonicalRecipeFingerprint(values);
     if (!targetId || !(await updateRecipe())) {
       return;
     }
     if (
-      recipeFormSnapshot(latestValuesRef.current) !== submittedValues
+      canonicalRecipeFingerprint(latestValuesRef.current) !== submittedValues
     ) {
       return;
     }
@@ -2145,18 +1133,20 @@ function CreateViewComponent({
         (item) => item.id !== deletedRecipe.id,
       );
       await api.deleteRecipe(selectedRecipe.id);
-      const currentSnapshot = recipeFormSnapshot(
+      const currentSnapshot = canonicalRecipeFingerprint(
         latestValuesRef.current,
       );
       const matchingRecipe =
         nextRecipes.find(
           (recipe) =>
             recipe.id === defaultRecipeId &&
-            recipeFormSnapshot(formForRecipe(recipe)) === currentSnapshot,
+            canonicalRecipeFingerprint(formForRecipe(recipe)) ===
+              currentSnapshot,
         ) ??
         nextRecipes.find(
           (recipe) =>
-            recipeFormSnapshot(formForRecipe(recipe)) === currentSnapshot,
+            canonicalRecipeFingerprint(formForRecipe(recipe)) ===
+              currentSnapshot,
         ) ??
         null;
       setRecipes(nextRecipes);
@@ -2361,7 +1351,7 @@ function CreateViewComponent({
         : c("Negative guidance off");
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
-  const visibleSettingsGroups = SETTINGS_GROUPS.filter((group) => {
+  const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return controlItems.length > 0;
     if (group === "image") return imageControlItems.length > 0;
@@ -2376,119 +1366,6 @@ function CreateViewComponent({
   } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
     finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""
   }`;
-  const recipeEditor = (switching: boolean) => {
-    const nameId = switching ? "recipe-switch-name" : "recipe-name";
-    const descriptionId = switching
-      ? "recipe-switch-description"
-      : "recipe-description";
-    const errorId = switching ? "recipe-switch-error" : "recipe-save-error";
-    return (
-      <div className="recipe-editor-dialog">
-        {switching && (
-          <p className="recipe-switch-dialog__message">
-            {selectedRecipe
-              ? c(
-                  "Save changes to {name} before switching to {target}?",
-                  {
-                    name: recipeDisplayName(selectedRecipe),
-                    target: pendingRecipe
-                      ? recipeDisplayName(pendingRecipe)
-                      : "",
-                  },
-                )
-              : c(
-                  "Save temporary settings before switching to {target}?",
-                  {
-                    target: pendingRecipe
-                      ? recipeDisplayName(pendingRecipe)
-                      : "",
-                  },
-                )}
-          </p>
-        )}
-        <label className="recipe-switch-dialog__field">
-          <span>{c("Recipe name")}</span>
-          <input
-            id={nameId}
-            ref={recipeNameRef}
-            value={recipeName}
-            maxLength={80}
-            onChange={(event) => {
-              setRecipeName(event.target.value);
-              setRecipeError(null);
-            }}
-            onKeyDown={saveRecipeOnEnter}
-            disabled={recipeBusy}
-            aria-invalid={Boolean(recipeError)}
-            aria-describedby={recipeError ? errorId : undefined}
-            required
-          />
-        </label>
-        <label className="recipe-switch-dialog__field">
-          <span>{c("Description (optional)")}</span>
-          <input
-            id={descriptionId}
-            value={recipeDescription}
-            maxLength={280}
-            disabled={recipeBusy}
-            onChange={(event) => setRecipeDescription(event.target.value)}
-            onKeyDown={saveRecipeOnEnter}
-          />
-        </label>
-        {recipeError && (
-          <p
-            className="recipe-switch-dialog__error"
-            id={errorId}
-            role="alert"
-          >
-            {recipeError}
-          </p>
-        )}
-        <div className="recipe-switch-dialog__actions">
-          {switching && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={returnToRecipeSwitch}
-              disabled={recipeBusy}
-            >
-              {c("Back")}
-            </button>
-          )}
-          <button
-            type="button"
-            className="button button--secondary"
-            ref={switching ? recipeSwitchCancelRef : undefined}
-            onClick={
-              switching ? cancelRecipeSwitch : closeRecipeEditor
-            }
-            disabled={recipeBusy}
-          >
-            {c("Cancel")}
-          </button>
-          <button
-            type="button"
-            className="button button--primary"
-            disabled={recipeBusy || !recipeName.trim()}
-            aria-busy={recipeBusy}
-            onClick={() =>
-              void createRecipe(
-                recipeName.trim(),
-                recipeDescription.trim(),
-              )
-            }
-          >
-            {recipeBusy ? (
-              <LoaderCircle className="spin" size={15} aria-hidden="true" />
-            ) : (
-              <Save size={15} aria-hidden="true" />
-            )}
-            {c(switching ? "Save & switch" : "Save recipe")}
-          </button>
-        </div>
-      </div>
-    );
-  };
 
   return (
     <div className="view create-view">
@@ -2500,191 +1377,51 @@ function CreateViewComponent({
         ref={formRef}
       >
         <section className="composer__canvas">
-          <section
-            className="recipe-bar"
-            aria-label={c("Generation recipes")}
-          >
-            <div className="recipe-bar__identity">
-              <span className="recipe-bar__mark">
-                <BookmarkPlus size={17} aria-hidden="true" />
-              </span>
-              <div>
-                <label htmlFor="generation-recipe">
-                  {c("Recipe")}
-                </label>
-              </div>
-            </div>
-            {(
-              <>
-                <div className="recipe-bar__picker">
-                  <Select
-                    id="generation-recipe"
-                    compact
-                    disabled={recipeBusy || !recipeDataReady}
-                    value={selectedRecipeId}
-                    onChange={requestRecipeSelection}
-                    placeholder={c("Choose recipe")}
-                    options={recipes.map((recipe) => ({
-                      value: recipe.id,
-                      label: recipeDisplayName(recipe),
-                      hint:
-                        recipe.id === originalRecipeId
-                          ? c("Built-in recovery point")
-                          : recipe.description || c("Saved recipe"),
-                    }))}
-                  />
-                  {selectedRecipe &&
-                    (!recipeDirty ||
-                      selectedRecipe.id !== originalRecipeId) && (
-                      <div
-                        className="recipe-actions-menu"
-                        ref={recipeMenuRef}
-                        onBlur={recipeMenu.onBlur}
-                      >
-                        <button
-                          type="button"
-                          className="icon-button"
-                          ref={recipeMenuButtonRef}
-                          onClick={() =>
-                            setRecipeMenuOpen((current) => !current)
-                          }
-                          disabled={recipeBusy || !recipeDataReady}
-                          aria-label={c("More recipe actions")}
-                          aria-expanded={recipeMenuOpen}
-                          aria-controls="recipe-actions-menu"
-                        >
-                          <Ellipsis size={17} aria-hidden="true" />
-                        </button>
-                        {recipeMenuOpen && (
-                          <div
-                            className="recipe-actions-menu__popover"
-                            id="recipe-actions-menu"
-                            role="group"
-                            aria-label={c("More recipe actions")}
-                          >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openRecipeEditor(false, "more")
-                              }
-                            >
-                              <BookmarkPlus size={15} aria-hidden="true" />
-                              {c(
-                                recipeDirty
-                                  ? "Save as new recipe"
-                                  : "Duplicate recipe",
-                              )}
-                            </button>
-                            {!recipeDirty &&
-                              selectedRecipe.id !== defaultRecipeId && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRecipeMenuOpen(false);
-                                  setConfirmingRecipeAction("defaults");
-                                }}
-                              >
-                                <Check size={15} aria-hidden="true" />
-                                {c("Set as default")}
-                              </button>
-                            )}
-                            {!recipeDirty &&
-                              selectedRecipe.id !== originalRecipeId &&
-                              selectedRecipe.id !== defaultRecipeId && (
-                              <button
-                                type="button"
-                                className="is-danger"
-                                onClick={() => {
-                                  setRecipeMenuOpen(false);
-                                  setConfirmingRecipeAction("delete");
-                                }}
-                              >
-                                <Trash2 size={15} aria-hidden="true" />
-                                {c("Delete")}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  {selectedRecipe?.id === defaultRecipeId && (
-                    <span className="recipe-bar__state" role="status">
-                      {c("Default")}
-                    </span>
-                  )}
-                  {recipeDirty && (
-                    <span
-                      className="recipe-bar__state is-dirty"
-                      role="status"
-                    >
-                      {c("Modified")}
-                    </span>
-                  )}
-                  {!selectedRecipe && hasUnsavedRecipeChanges && (
-                    <span
-                      className="recipe-bar__state is-temporary"
-                      role="status"
-                    >
-                      {c("Temporary")}
-                    </span>
-                  )}
-                </div>
-                <div className="recipe-bar__actions">
-                  {selectedRecipe && recipeDirty && (
-                    <>
-                      <button
-                        type="button"
-                        className="button button--secondary button--small"
-                        onClick={() =>
-                          applyRecipe(selectedRecipe.id, true)
-                        }
-                        disabled={recipeBusy || !recipeDataReady}
-                      >
-                        <RotateCcw size={15} aria-hidden="true" />
-                        {c("Discard changes")}
-                      </button>
-                      {selectedRecipe.id !== originalRecipeId && (
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={updateRecipe}
-                          disabled={recipeBusy || !recipeDataReady}
-                        >
-                          <Save size={15} aria-hidden="true" />
-                          {c("Save changes")}
-                        </button>
-                      )}
-                    </>
-                  )}
-                  {!selectedRecipe && hasUnsavedRecipeChanges && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={() => applyRecipe(defaultRecipeId, true)}
-                      disabled={recipeBusy || !recipeDataReady}
-                    >
-                      <RotateCcw size={15} aria-hidden="true" />
-                      {c("Discard temporary settings")}
-                    </button>
-                  )}
-                  {((selectedRecipe?.id === originalRecipeId &&
-                    recipeDirty) ||
-                    (!selectedRecipe && hasUnsavedRecipeChanges)) && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small"
-                      ref={saveRecipeRef}
-                      onClick={() => openRecipeEditor()}
-                      disabled={recipeBusy || !recipeDataReady}
-                    >
-                      <BookmarkPlus size={15} aria-hidden="true" />
-                      {c("Save as new recipe")}
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </section>
+          <RecipeBar
+            state={{
+              recipes,
+              selectedRecipe,
+              selectedRecipeId,
+              originalRecipeId,
+              defaultRecipeId,
+              recipeDirty,
+              hasUnsavedRecipeChanges,
+              busy: recipeBusy,
+              ready: recipeDataReady,
+              menuOpen: recipeMenuOpen,
+            }}
+            actions={{
+              selectRecipe: requestRecipeSelection,
+              toggleMenu: () =>
+                setRecipeMenuOpen((current) => !current),
+              openCopyEditor: (returnTarget = "save") =>
+                openRecipeEditor(false, returnTarget),
+              confirmDefault: () => {
+                setRecipeMenuOpen(false);
+                setConfirmingRecipeAction("defaults");
+              },
+              confirmDelete: () => {
+                setRecipeMenuOpen(false);
+                setConfirmingRecipeAction("delete");
+              },
+              discardSelectedChanges: () => {
+                if (selectedRecipe) {
+                  applyRecipe(selectedRecipe.id, true);
+                }
+              },
+              saveSelectedChanges: updateRecipe,
+              discardTemporaryChanges: () =>
+                applyRecipe(defaultRecipeId, true),
+            }}
+            focus={{
+              menuRef: recipeMenuRef,
+              menuButtonRef: recipeMenuButtonRef,
+              saveButtonRef: saveRecipeRef,
+              onMenuBlur: recipeMenu.onBlur,
+            }}
+            displayName={recipeDisplayName}
+            text={c}
+          />
 
           {initialRemix && (
             <div className="composer__remix" role="status">
@@ -2980,8 +1717,9 @@ function CreateViewComponent({
                   </Field>
                   <Field
                     id="pipeline-preset"
-                    label={c("Pipeline preset")}
+                    label={c("Finish preset")}
                     inline
+                    error={displayedError("tiledRedrawEnabled")}
                     hint={c(
                       "Selects a complete built-in enhancement flow.",
                     )}
@@ -2991,6 +1729,13 @@ function CreateViewComponent({
                       id="pipeline-preset"
                       compact
                       value={values.enhancementPreset}
+                      invalid={Boolean(
+                        displayedError("tiledRedrawEnabled"),
+                      )}
+                      describedBy={controlDescription(
+                        "pipeline-preset",
+                        displayedError("tiledRedrawEnabled"),
+                      )}
                       onChange={selectEnhancementPreset}
                       options={[
                         ...(values.enhancementPreset === "custom"
@@ -3743,6 +2488,7 @@ function CreateViewComponent({
                     label={c("Anatomy review")}
                     inline
                     optional
+                    error={displayedError("anatomyReview")}
                     hint={c(
                       "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.",
                     )}
@@ -3756,9 +2502,12 @@ function CreateViewComponent({
                         onChange={(event) =>
                           setField("anatomyReview", event.target.checked)
                         }
+                        aria-invalid={Boolean(
+                          displayedError("anatomyReview"),
+                        )}
                         aria-describedby={controlDescription(
                           "anatomy-review",
-                          undefined,
+                          displayedError("anatomyReview"),
                           c(
                             "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.",
                           ),
@@ -3891,181 +2640,51 @@ function CreateViewComponent({
           </div>
         </aside>
       </form>
-      {recipeEditorOpen && (
-        <Modal
-          title={c(
-            selectedRecipe && !recipeDirty
-              ? "Duplicate recipe"
-              : "Save as new recipe",
-          )}
-          onClose={closeRecipeEditor}
-          closeLabel={c("Close recipe editor")}
-          closeDisabled={recipeBusy}
-          className="recipe-switch-modal"
-          initialFocusRef={recipeNameRef}
-        >
-          {recipeEditor(false)}
-        </Modal>
-      )}
-      {confirmingRecipeAction === "defaults" && selectedRecipe && (
-        <Modal
-          title={c("Set default recipe")}
-          onClose={closeRecipeManagementDialog}
-          closeLabel={c("Close recipe dialog")}
-          closeDisabled={recipeBusy}
-          className="recipe-switch-modal"
-          initialFocusRef={recipeManagementCancelRef}
-        >
-          <div className="recipe-switch-dialog">
-            <p className="recipe-switch-dialog__message">
-              {c("Use {name} for new renders?", {
-                name: recipeDisplayName(selectedRecipe),
-              })}
-            </p>
-            <div className="recipe-switch-dialog__actions">
-              <button
-                type="button"
-                className="button button--secondary"
-                ref={recipeManagementCancelRef}
-                onClick={closeRecipeManagementDialog}
-                disabled={recipeBusy}
-              >
-                {c("Cancel")}
-              </button>
-              <button
-                type="button"
-                className="button button--primary"
-                onClick={() => void setAsDefault()}
-                disabled={recipeBusy || !recipeDataReady}
-              >
-                {c("Set default")}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {confirmingRecipeAction === "delete" && selectedRecipe && (
-        <Modal
-          title={c("Delete recipe")}
-          onClose={closeRecipeManagementDialog}
-          closeLabel={c("Close recipe dialog")}
-          closeDisabled={recipeBusy}
-          className="recipe-switch-modal"
-          initialFocusRef={recipeManagementCancelRef}
-        >
-          <div className="recipe-switch-dialog">
-            <p className="recipe-switch-dialog__message">
-              {c("Delete {name}?", {
-                name: recipeDisplayName(selectedRecipe),
-              })}
-            </p>
-            <p className="recipe-switch-dialog__message">
-              {c(
-                "This removes the saved recipe. Current settings and prompt will stay on the canvas.",
-              )}
-            </p>
-            <div className="recipe-switch-dialog__actions">
-              <button
-                type="button"
-                className="button button--secondary"
-                ref={recipeManagementCancelRef}
-                onClick={closeRecipeManagementDialog}
-                disabled={recipeBusy}
-              >
-                {c("Cancel")}
-              </button>
-              <button
-                type="button"
-                className="button button--danger"
-                onClick={() => void deleteRecipe()}
-                disabled={recipeBusy || !recipeDataReady}
-              >
-                {c("Delete")}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-      {confirmingRecipeAction === "switch" && pendingRecipe && (
-        <Modal
-          title={c(
-            switchCopyEditorOpen
-              ? "Save a copy before switching"
-              : "Unsaved recipe changes",
-          )}
-          onClose={cancelRecipeSwitch}
-          closeLabel={c("Close recipe switch dialog")}
-          closeDisabled={recipeBusy}
-          className="recipe-switch-modal"
-          initialFocusRef={recipeSwitchCancelRef}
-        >
-          {switchCopyEditorOpen ? (
-            recipeEditor(true)
-          ) : (
-            <div className="recipe-switch-dialog">
-              <>
-                <p className="recipe-switch-dialog__message">
-                  {selectedRecipe
-                    ? c(
-                        "Save changes to {name} before switching to {target}?",
-                        {
-                          name: recipeDisplayName(selectedRecipe),
-                          target: recipeDisplayName(pendingRecipe),
-                        },
-                      )
-                    : c(
-                        "Save temporary settings before switching to {target}?",
-                        {
-                          target: recipeDisplayName(pendingRecipe),
-                        },
-                      )}
-                </p>
-                <div className="recipe-switch-dialog__actions">
-                  <button
-                    type="button"
-                    className="button button--secondary"
-                    ref={recipeSwitchCancelRef}
-                    onClick={cancelRecipeSwitch}
-                    disabled={recipeBusy}
-                  >
-                    {c("Cancel")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--danger-quiet"
-                    onClick={discardAndSwitchRecipe}
-                    disabled={recipeBusy || !recipeDataReady}
-                  >
-                    {c("Discard & switch")}
-                  </button>
-                  {selectedRecipe &&
-                  selectedRecipe.id !== originalRecipeId ? (
-                    <button
-                      type="button"
-                      className="button button--primary"
-                      onClick={() => void saveAndSwitchRecipe()}
-                      disabled={recipeBusy || !recipeDataReady}
-                    >
-                      <Save size={15} aria-hidden="true" />
-                      {c("Save & switch")}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="button button--primary"
-                      onClick={() => openRecipeEditor(true)}
-                      disabled={recipeBusy || !recipeDataReady}
-                    >
-                      <BookmarkPlus size={15} aria-hidden="true" />
-                      {c("Save copy & switch")}
-                    </button>
-                  )}
-                </div>
-              </>
-            </div>
-          )}
-        </Modal>
-      )}
+      <RecipeDialogs
+        state={{
+          editorOpen: recipeEditorOpen,
+          switchCopyEditorOpen,
+          confirmingAction: confirmingRecipeAction,
+          selectedRecipe,
+          pendingRecipe,
+          originalRecipeId,
+          recipeDirty,
+          name: recipeName,
+          description: recipeDescription,
+          error: recipeError,
+          busy: recipeBusy,
+          ready: recipeDataReady,
+        }}
+        actions={{
+          closeEditor: closeRecipeEditor,
+          changeName: (value) => {
+            setRecipeName(value);
+            setRecipeError(null);
+          },
+          changeDescription: setRecipeDescription,
+          saveOnEnter: saveRecipeOnEnter,
+          saveRecipe: () =>
+            void createRecipe(
+              recipeName.trim(),
+              recipeDescription.trim(),
+            ),
+          returnToSwitch: returnToRecipeSwitch,
+          cancelSwitch: cancelRecipeSwitch,
+          closeManagement: closeRecipeManagementDialog,
+          setAsDefault: () => void setAsDefault(),
+          deleteRecipe: () => void deleteRecipe(),
+          discardAndSwitch: discardAndSwitchRecipe,
+          saveAndSwitch: () => void saveAndSwitchRecipe(),
+          openSwitchCopyEditor: () => openRecipeEditor(true),
+        }}
+        focus={{
+          nameRef: recipeNameRef,
+          switchCancelRef: recipeSwitchCancelRef,
+          managementCancelRef: recipeManagementCancelRef,
+        }}
+        displayName={recipeDisplayName}
+        text={c}
+      />
     </div>
   );
 }
