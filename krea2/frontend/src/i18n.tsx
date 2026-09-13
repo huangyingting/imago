@@ -446,8 +446,8 @@ const EN_US = {
   "The gallery may be incomplete. {error}":
     "The gallery may be incomplete. {error}",
   "Loading gallery": "Loading gallery",
-  "Use arrow keys to move between images, or Home and End to reach the first and last loaded images.":
-    "Use arrow keys to move between images, or Home and End to reach the first and last loaded images.",
+  "Use arrow keys to move between images, Page Up and Page Down to move by a screen, Home and End to reach the first and last loaded images, or Delete to remove the focused image.":
+    "Use arrow keys to move between images, Page Up and Page Down to move by a screen, Home and End to reach the first and last loaded images, or Delete to remove the focused image.",
   "Image gallery": "Image gallery",
   "Loading more": "Loading more",
   "End of library": "End of library",
@@ -919,8 +919,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Download": "下载",
   "The gallery may be incomplete. {error}": "图库内容可能不完整。{error}",
   "Loading gallery": "正在加载图库",
-  "Use arrow keys to move between images, or Home and End to reach the first and last loaded images.":
-    "使用方向键在图像间移动，或按 Home 和 End 跳到已加载的第一张和最后一张图像。",
+  "Use arrow keys to move between images, Page Up and Page Down to move by a screen, Home and End to reach the first and last loaded images, or Delete to remove the focused image.":
+    "使用方向键在图像间移动，按 Page Up 和 Page Down 翻动一屏，按 Home 和 End 跳到已加载的第一张和最后一张图像，或按 Delete 删除当前聚焦的图像。",
   "Image gallery": "图像图库",
   "Loading more": "正在加载更多",
   "End of library": "已到图库末尾",

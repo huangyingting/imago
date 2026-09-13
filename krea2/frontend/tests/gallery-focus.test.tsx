@@ -321,6 +321,52 @@ describe("GalleryView focus", () => {
     harness.unmount();
   });
 
+  it("opens the existing delete confirmation from a focused library tile", async () => {
+    const first = makeImage({ id: "first", path: "first.jpg" });
+    const second = makeImage({ id: "second", path: "second.jpg" });
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [first, second],
+      next_cursor: null,
+    });
+    vi.spyOn(api, "generationData").mockResolvedValue({});
+    const remove = vi.spyOn(api, "deleteImage").mockResolvedValue();
+
+    const harness = render(
+      <GalleryView
+        update={{
+          token: 0,
+          pending: false,
+          preserveTail: true,
+          deletedIds: [],
+        }}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+    const opener = harness.container.querySelector<HTMLButtonElement>(
+      '[data-gallery-id="first"] .gallery-card__button',
+    )!;
+
+    await harness.act(async () => {
+      opener.focus();
+      opener.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Delete",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    expect(overlay().querySelector(".image-delete-modal")).not.toBeNull();
+    expect(overlay().textContent).toContain("first.jpg");
+    expect(remove).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
+    harness.unmount();
+  });
+
   it("resets loaded layers when the same image id gets a new revision", async () => {
     const original = makeImage({
       id: "same-path",
