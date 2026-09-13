@@ -1570,6 +1570,40 @@ textarea {
   pointer-events: none;
 }
 
+.prompt-queue-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: var(--step-1);
+}
+
+.prompt-queue-control label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.prompt-queue-control input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  flex: none;
+  accent-color: var(--accent-fill);
+}
+
+.prompt-queue-control__count {
+  flex: none;
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+}
+
 .prompt-trigger-buckets {
   display: flex;
   align-items: center;

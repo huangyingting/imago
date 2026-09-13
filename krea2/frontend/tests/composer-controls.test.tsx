@@ -7,6 +7,7 @@ import {
   DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
   DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
   MAX_LORA_STRENGTH,
+  MAX_PROMPT_LENGTH,
 } from "../src/lib/generation";
 import type {
   ComposerOptions,
@@ -1345,6 +1346,138 @@ describe("Composer LoRA stack", () => {
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([]);
+    harness.unmount();
+  });
+});
+
+describe("Composer multiline prompt queue", () => {
+  it("keeps multiline text as one prompt while the mode is disabled", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: { id: "single" } } as never);
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "textarea#prompt",
+    )!;
+
+    await harness.act(() => {
+      setNativeValue(prompt, "first scene\nsecond scene");
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0]?.[0].prompt).toBe(
+      "first scene\nsecond scene",
+    );
+    harness.unmount();
+  });
+
+  it("queues each non-empty trimmed line with the same settings", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockImplementation(async () => ({
+        job: { id: `job-${submit.mock.calls.length}` },
+      }) as never);
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "textarea#prompt",
+    )!;
+    const toggle = harness.container.querySelector<HTMLInputElement>(
+      "#prompt-queue-each-line",
+    )!;
+
+    await harness.act(() => {
+      setNativeValue(
+        prompt,
+        "  first scene  \n\nsecond scene\r\n  third scene",
+      );
+      toggle.click();
+    });
+    expect(harness.container.textContent).toContain("3 prompts ready");
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(submit).toHaveBeenCalledTimes(3);
+    expect(submit.mock.calls.map(([payload]) => payload.prompt)).toEqual([
+      "first scene",
+      "second scene",
+      "third scene",
+    ]);
+    const settings = submit.mock.calls.map(([payload]) => payload.params);
+    expect(settings[1]).toEqual(settings[0]);
+    expect(settings[2]).toEqual(settings[0]);
+    harness.unmount();
+  });
+
+  it("reports partial queue failures after attempting every line", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValueOnce({ job: { id: "first" } } as never)
+      .mockRejectedValueOnce(new Error("queue unavailable"))
+      .mockResolvedValueOnce({ job: { id: "third" } } as never);
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "textarea#prompt",
+    )!;
+
+    await harness.act(() => {
+      setNativeValue(prompt, "first\nsecond\nthird");
+      harness.container
+        .querySelector<HTMLInputElement>("#prompt-queue-each-line")
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(submit).toHaveBeenCalledTimes(3);
+    expect(
+      harness.container.querySelector(".composer__error-summary")?.textContent,
+    ).toContain("Queued 2 of 3 prompts");
+    expect(harness.container.textContent).toContain("queue unavailable");
+    harness.unmount();
+  });
+
+  it("validates every line before queueing any prompt", async () => {
+    const submit = vi.spyOn(api, "submitJob");
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+      "textarea#prompt",
+    )!;
+
+    await harness.act(() => {
+      setNativeValue(
+        prompt,
+        `valid first prompt\n${"x".repeat(MAX_PROMPT_LENGTH + 1)}`,
+      );
+      harness.container
+        .querySelector<HTMLInputElement>("#prompt-queue-each-line")
+        ?.click();
+    });
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect(submit).not.toHaveBeenCalled();
+    expect(harness.container.querySelector("#prompt-error")?.textContent)
+      .toContain("Line 2");
     harness.unmount();
   });
 });
