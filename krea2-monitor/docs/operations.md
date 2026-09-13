@@ -34,11 +34,11 @@ Before enabling actions, confirm:
 - secrets are injected through environment variables or a secret manager, not
   committed into YAML or Function settings.
 
-Recommended production timing with a five-minute Function schedule:
+Recommended production timing with a ten-minute Function schedule:
 
 ```json
 {
-  "poll_interval_seconds": 300,
+  "poll_interval_seconds": 600,
   "start_retry_interval_seconds": 900,
   "start_retry_max_interval_seconds": 1800,
   "recovery_timeout_seconds": 900
@@ -287,7 +287,7 @@ next poll. Defaults produce:
 - 15 minutes from the first failure to the second attempt;
 - 30 minutes between subsequent attempts.
 
-The five-minute timer still observes the fleet between attempts. Do not shorten
+The ten-minute timer still observes the fleet between attempts. Do not shorten
 backoff merely to make the logs more active; repeated requests do not create
 capacity and increase control-plane noise.
 

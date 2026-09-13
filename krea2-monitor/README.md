@@ -301,7 +301,7 @@ containers, governance-compatible private networking, managed-identity RBAC,
 and VM resource-group RBAC. It does not create Log Analytics or Application
 Insights. Storage public network access, shared keys, and anonymous Blob access
 remain disabled; the Function reaches Blob, Queue, and Table services through
-private endpoints. The default monitor cadence is five minutes. Native
+private endpoints. The default monitor cadence is ten minutes. Native
 deployment scripts are provided for PowerShell (`infra/deploy.ps1`) and Bash
 (`infra/deploy.sh`), and the Function configuration example includes two VMs.
 

@@ -2255,7 +2255,7 @@ class DeploymentParameterTests(unittest.TestCase):
         )
         self.assertIs(monitor.validate_config(config), config)
 
-    def test_parameter_generator_defaults_to_five_minutes(self):
+    def test_parameter_generator_defaults_to_ten_minutes(self):
         config = valid_config()
         config["credentials"]["account-one"] = {
             "auth_type": "managed_identity"
@@ -2288,7 +2288,7 @@ class DeploymentParameterTests(unittest.TestCase):
 
         self.assertEqual(
             parameters["parameters"]["monitorSchedule"]["value"],
-            "0 */5 * * * *",
+            "0 */10 * * * *",
         )
         self.assertEqual(
             parameters["parameters"]["functionAppName"]["value"],

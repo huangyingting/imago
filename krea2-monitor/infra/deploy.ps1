@@ -28,7 +28,7 @@ param(
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$ConfigFile,
 
-    [string]$Schedule = '0 */5 * * * *'
+    [string]$Schedule = '0 */10 * * * *'
 )
 
 Set-StrictMode -Version Latest

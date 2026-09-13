@@ -63,7 +63,7 @@ The module-level `TenantCredentialCache` may be reused by warm Function worker
 processes. Durable decisions do not depend on process reuse.
 
 The production template uses Python 3.12 on Azure Functions Flex Consumption.
-The default NCRONTAB schedule is every five minutes, while VM start retry
+The default NCRONTAB schedule is every ten minutes, while VM start retry
 cadence is independently controlled by elapsed wall-clock time.
 
 ## Runtime components
