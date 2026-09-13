@@ -58,6 +58,8 @@ interface ImageDetailDrawerProps {
   image: ImageRecord;
   onClose: () => void;
   onRestoreFocus?: () => void;
+  deleteRequested?: boolean;
+  onDeleteRequestHandled?: () => void;
   onDeleted: (image: ImageRecord) => void;
   onToggleFavorite?: (image: ImageRecord) => void;
   favoritePending?: boolean;
@@ -212,6 +214,8 @@ export function ImageDetailDrawer({
   image,
   onClose,
   onRestoreFocus,
+  deleteRequested = false,
+  onDeleteRequestHandled,
   onDeleted,
   onToggleFavorite,
   favoritePending = false,
@@ -302,6 +306,14 @@ export function ImageDetailDrawer({
       descriptionControllerRef.current = null;
     };
   }, [imageRevision]);
+
+  useEffect(() => {
+    if (!deleteRequested) {
+      return;
+    }
+    setConfirmingDelete(true);
+    onDeleteRequestHandled?.();
+  }, [deleteRequested, onDeleteRequestHandled]);
 
   const copyText = (value: string, label: string) => {
     void navigator.clipboard
@@ -410,20 +422,38 @@ export function ImageDetailDrawer({
         close();
         return;
       }
+      const editable = isEditableTarget(event.target);
       if (
-        (event.key === "ArrowLeft" || event.key === "ArrowRight")
-        && isEditableTarget(event.target)
+        (
+          event.key === "ArrowLeft"
+          || event.key === "ArrowRight"
+          || event.key === "PageUp"
+          || event.key === "PageDown"
+          || event.key === "Delete"
+        )
+        && editable
       ) {
         return;
       }
-      if (event.key === "ArrowLeft" && previous) {
+      if (
+        (event.key === "ArrowLeft" || event.key === "PageUp")
+        && previous
+      ) {
         event.preventDefault();
         previous();
         return;
       }
-      if (event.key === "ArrowRight" && next) {
+      if (
+        (event.key === "ArrowRight" || event.key === "PageDown")
+        && next
+      ) {
         event.preventDefault();
         next();
+        return;
+      }
+      if (event.key === "Delete") {
+        event.preventDefault();
+        setConfirmingDelete(true);
         return;
       }
       if (event.key !== "Tab") {
@@ -731,6 +761,7 @@ export function ImageDetailDrawer({
                   onClick={() => setConfirmingDelete(true)}
                   disabled={deleting}
                   aria-label={t("Delete image")}
+                  aria-keyshortcuts="Delete"
                 >
                   <Trash2 size={17} aria-hidden="true" />
                 </button>
@@ -1107,6 +1138,7 @@ export function ImageDetailDrawer({
                 onClick={() => onPrevious?.()}
                 disabled={!onPrevious || deleting}
                 aria-label={t("Previous image")}
+                aria-keyshortcuts="ArrowLeft PageUp"
               >
                 <ChevronLeft size={18} aria-hidden="true" />
               </button>
@@ -1121,6 +1153,7 @@ export function ImageDetailDrawer({
                 onClick={() => onNext?.()}
                 disabled={!onNext || deleting}
                 aria-label={t("Next image")}
+                aria-keyshortcuts="ArrowRight PageDown"
               >
                 <ChevronRight size={18} aria-hidden="true" />
               </button>

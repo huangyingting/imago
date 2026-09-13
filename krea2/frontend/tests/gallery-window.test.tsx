@@ -283,6 +283,47 @@ describe("gallery row window", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("moves keyboard focus by one visible page with Page Up and Page Down", async () => {
+    const harness = await mount();
+    const first = cards(harness)[0].querySelector<HTMLButtonElement>("button")!;
+    const pageSize =
+      geometry().columns * Math.max(
+        1,
+        Math.floor(window.innerHeight / geometry().stride),
+      );
+
+    await harness.act(async () => {
+      first.focus();
+      first.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "PageDown",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(
+      document.activeElement
+        ?.closest<HTMLElement>("[data-gallery-id]")
+        ?.dataset.galleryId,
+    ).toBe(String(pageSize));
+
+    await harness.act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "PageUp",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(
+      document.activeElement
+        ?.closest<HTMLElement>("[data-gallery-id]")
+        ?.dataset.galleryId,
+    ).toBe("0");
+  });
+
   it("tabs across window edges in logical order without losing focus", async () => {
     const harness = await mount();
     const last = cards(harness).at(-1)!;
