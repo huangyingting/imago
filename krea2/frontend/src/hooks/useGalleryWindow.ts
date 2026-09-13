@@ -298,9 +298,10 @@ export function useGalleryWindow(
     const favorite = target?.classList.contains("gallery-card__favorite") ?? false;
     let next = index;
     let nextFavorite = favorite;
-    const columns = geometryRef.current.columns;
+    const { columns, stride } = geometryRef.current;
     const boundary = breakAfterRef.current;
     const padding = breakPadding(listed.length, columns, boundary);
+    const pageRows = Math.max(1, Math.floor(window.innerHeight / stride));
     switch (event.key) {
       case "ArrowRight": next += 1; break;
       case "ArrowLeft": next -= 1; break;
@@ -315,6 +316,23 @@ export function useGalleryWindow(
       case "ArrowUp":
         next = physicalIndex(
           visualIndex(index, boundary, padding) - columns,
+          listed.length,
+          boundary,
+          padding,
+          -1,
+        );
+        break;
+      case "PageDown":
+        next = physicalIndex(
+          visualIndex(index, boundary, padding) + pageRows * columns,
+          listed.length,
+          boundary,
+          padding,
+        );
+        break;
+      case "PageUp":
+        next = physicalIndex(
+          visualIndex(index, boundary, padding) - pageRows * columns,
           listed.length,
           boundary,
           padding,

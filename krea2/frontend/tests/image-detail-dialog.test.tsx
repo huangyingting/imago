@@ -279,8 +279,23 @@ describe("Image detail dialog", () => {
           cancelable: true,
         }),
       );
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "PageDown",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Delete",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     });
     expect(next).not.toHaveBeenCalled();
+    expect(overlay().querySelector(".image-delete-modal")).toBeNull();
 
     await harness.act(async () => {
       document.dispatchEvent(
@@ -292,6 +307,56 @@ describe("Image detail dialog", () => {
       );
     });
     expect(next).toHaveBeenCalledOnce();
+    harness.unmount();
+  });
+
+  it("supports page navigation and guarded keyboard deletion", async () => {
+    const previous = vi.fn();
+    const next = vi.fn();
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onNotify={() => {}}
+        onPrevious={previous}
+        onNext={next}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "PageDown",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "PageUp",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(next).toHaveBeenCalledOnce();
+    expect(previous).toHaveBeenCalledOnce();
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Delete",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(overlay().querySelector(".image-delete-modal")).not.toBeNull();
+    expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
     harness.unmount();
   });
 

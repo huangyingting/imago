@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  type KeyboardEvent,
   memo,
   useCallback,
   useEffect,
@@ -334,6 +335,9 @@ function GalleryViewComponent({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [keyboardDeleteId, setKeyboardDeleteId] = useState<string | null>(
+    null,
+  );
   const [density, setDensity] = useState<Density>(initialDensity);
   const [windowReplacement, setWindowReplacement] = useState(0);
   const [gridBreakId, setGridBreakId] = useState<string | null>(null);
@@ -1044,6 +1048,31 @@ function GalleryViewComponent({
     }
   };
 
+  const handleGridKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key !== "Delete") {
+        windowing.onKeyDown(event);
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      const card = target?.closest<HTMLElement>("[data-gallery-id]");
+      const imageId = card?.dataset.galleryId;
+      if (!imageId) {
+        return;
+      }
+      event.preventDefault();
+      if (selectionModeRef.current) {
+        if (selectedIdsRef.current.size > 0) {
+          setConfirmBulkDelete(true);
+        }
+        return;
+      }
+      setKeyboardDeleteId(imageId);
+      selectImage(imageId);
+    },
+    [selectImage, windowing],
+  );
+
   return (
     <div className="view gallery-view" aria-busy={loading}>
       <h1 className="sr-only">{t("Gallery")}</h1>
@@ -1318,7 +1347,7 @@ function GalleryViewComponent({
         <>
           <p className="sr-only" id="gallery-keyboard-help">
             {t(
-              "Use arrow keys to move between images, or Home and End to reach the first and last loaded images.",
+              "Use arrow keys to move between images, Page Up and Page Down to move by a screen, Home and End to reach the first and last loaded images, or Delete to remove the focused image.",
             )}
           </p>
           <section
@@ -1328,7 +1357,8 @@ function GalleryViewComponent({
             role="list"
             aria-label={t("Image gallery")}
             aria-describedby="gallery-keyboard-help"
-            onKeyDown={windowing.onKeyDown}
+            aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight PageUp PageDown Home End Delete"
+            onKeyDown={handleGridKeyDown}
           >
             {windowing.segments.flatMap((segment) => {
               if (segment.kind === "space") {
@@ -1441,12 +1471,17 @@ function GalleryViewComponent({
       {selected && (
         <ImageDetailDrawer
           image={selected}
-          onClose={() => selectImage(null)}
+          onClose={() => {
+            setKeyboardDeleteId(null);
+            selectImage(null);
+          }}
           onRestoreFocus={() => {
             if (!windowing.focusImage(selected.id)) {
               searchRef.current?.focus({ preventScroll: true });
             }
           }}
+          deleteRequested={keyboardDeleteId === selected.id}
+          onDeleteRequestHandled={() => setKeyboardDeleteId(null)}
           onDeleted={handleDeleted}
           onToggleFavorite={handleToggleFavorite}
           favoritePending={favoritePendingIds.has(selected.id)}
