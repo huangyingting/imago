@@ -37,6 +37,23 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Could not change default recipe": "无法更改默认配方",
   "Queued for generation": "已加入生成队列",
   "Could not queue that prompt": "无法将该提示词加入队列",
+  "Queue each non-empty line separately": "将每个非空行分别加入队列",
+  "Each line uses the same generation settings.":
+    "每一行都使用相同的生成设置。",
+  "{count} prompt ready": "已准备 {count} 条提示词",
+  "{count} prompts ready": "已准备 {count} 条提示词",
+  "Queue {count} prompt": "将 {count} 条提示词加入队列",
+  "Queue {count} prompts": "将 {count} 条提示词加入队列",
+  "Queued {count} prompt": "已将 {count} 条提示词加入队列",
+  "Queued {count} prompts": "已将 {count} 条提示词加入队列",
+  "Queued {queued} of {total} prompts":
+    "已将 {queued}/{total} 条提示词加入队列",
+  "{count} prompt could not be queued. {error}":
+    "有 {count} 条提示词无法加入队列。{error}",
+  "{count} prompts could not be queued. {error}":
+    "有 {count} 条提示词无法加入队列。{error}",
+  "Could not queue these prompts": "无法将这些提示词加入队列",
+  "Line {line}: {error}": "第 {line} 行：{error}",
   "The local service is unreachable. Prompts cannot be queued right now.":
     "无法连接本地服务，目前不能提交生成任务。",
   "The service is not ready yet. Prompts will queue until it recovers.":
