@@ -866,7 +866,11 @@ export function ImageDetailDrawer({
                     <span
                       className={`origin-badge origin-badge--${image.origin}`}
                     >
-                      {image.origin === "job" ? t("Studio") : t("Source")}
+                      {image.origin === "job"
+                        ? t("Studio")
+                        : image.origin === "idle"
+                          ? t("Idle")
+                          : t("Source")}
                     </span>
                     <Tooltip
                       label={

@@ -20,6 +20,7 @@
 # Operational state:
 #   - Source queue: STATE_DIR/.krea2pipe-source-queue.sqlite3.
 #   - Submitted-job queue: STATE_DIR/.krea2pipe-submitted-job-queue.sqlite3.
+#   - Idle-job queue: STATE_DIR/.krea2pipe-idle-job-queue.sqlite3.
 #   - Theme progress: STATE_DIR/.krea2pipe-theme-progress.json.
 #   - Idle retry state: STATE_DIR/.krea2pipe-idle-generation.json.
 #   - Recipes: STATE_DIR/recipes.json.
@@ -105,8 +106,10 @@ negative-prompt = ""
 # --- Idle generation ---
 # Idle generation is opt-in and uses the bundled wldga seed archive and wildcard
 # catalogs. Submitted jobs and source/theme work always take priority; one idle job
-# is queued at a time under job-output-dir/idle. Failed idle jobs use exponential
-# backoff instead of creating a tight retry loop.
+# is held in a separate lowest-priority queue and written under idle-output-dir. A
+# running render finishes safely, then newly arrived foreground work runs before the
+# next idle job. Failed idle jobs use exponential backoff instead of creating a tight
+# retry loop.
 #
 # SERVICE MODE ONLY: generate one bundled wildcard job whenever both source/theme
 # work and submitted jobs are empty
@@ -114,6 +117,9 @@ idle-generation = true
 # Random seed for the wildcard/template sequence; use an integer for repeatable
 # prompt order or 'random' at each service start
 idle-prompt-seed = "random"
+# Generated idle image output root; it must not overlap output-dir or job-output-dir,
+# and relative paths resolve from the working directory
+idle-output-dir = "idle-output"
 
 # --- Resolution ---
 # Width and height override aspect-ratio and megapixels only when both are set.
@@ -169,10 +175,11 @@ seedvr2-seed = "random"
 # --- Output ---
 # PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
 # parameters.
-# Source/theme images use output-dir; submitted jobs use job-output-dir.
-# The two output roots must be separate and neither may contain the other.
+# Source/theme images use output-dir; submitted jobs use job-output-dir; generated
+# idle images use idle-output-dir. The three output roots must be pairwise separate
+# and none may contain another.
 # Probe and benchmark tools write to /data/krea2/probe-output, which is kept
-# outside both catalogued roots so their evidence never appears in Studio.
+# outside all catalogued roots so their evidence never appears in Studio.
 # Relative state and output paths resolve from the process working directory, not
 # from the TOML file location.
 #

@@ -201,7 +201,7 @@ Validation is split so inexpensive errors fail first:
 | Settings | types, ranges, choices, incompatible combinations |
 | Models | enabled-stage checkpoint presence, readability, checkpoint structure |
 | Device | CUDA/device capability and requested dtype/backend constraints |
-| Output | writable state/source-output/job-output/probe-output directories and service port |
+| Output | writable state/source-output/job-output/idle-output/probe-output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
 with tiled redraw, and exact width/height must be supplied together as multiples of
@@ -216,14 +216,17 @@ eight.
 | `.krea2pipe.lock` | Single process ownership | Held with `flock` |
 | `.krea2pipe-source-queue.sqlite3` | Source file index and completion | SQLite WAL |
 | `.krea2pipe-submitted-job-queue.sqlite3` | Submitted prompt jobs and results | SQLite WAL |
+| `.krea2pipe-idle-job-queue.sqlite3` | Lowest-priority generated prompt jobs and results | SQLite WAL |
+| `.krea2pipe-idle-generation.json` | Idle retry and generator ownership state | Atomic replace |
 | `.krea2pipe-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
 | `recipes.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
-Source/theme and submitted-job images use separate configured roots. Both are
-deliberately outside operational state; deleting either while idle does not
-reset queue completion. The roots must be distinct and non-overlapping so every
-catalog record has one unambiguous `source` or `job` namespace.
+Source/theme, submitted-job, and generated idle images use separate configured
+roots. All are deliberately outside operational state; deleting an image root
+while the worker is idle does not reset queue completion. The roots must be
+pairwise distinct and non-overlapping so every catalog record has one
+unambiguous `source`, `job`, or `idle` namespace.
 
 Startup checkpoints and atomically renames legacy queue databases. It rejects
 a state directory containing both a legacy and canonical name so divergent
@@ -405,6 +408,7 @@ The supplied installer targets a Debian/Ubuntu systemd host:
   prompts/               default source root
   output/                source/theme images
   job-output/            submitted-job images
+  idle-output/           lowest-priority generated images
   probe-output/          uncatalogued probe and benchmark evidence
 
 /usr/local/libexec/krea2pipe-service
@@ -421,8 +425,8 @@ The installer preserves shared config, state, cache, prompts, and outputs. It
 builds the inactive release at its final path from `uv.lock`, validates the
 effective config, drains the old worker, atomically changes `current`, starts
 the service, and waits for HTTP health. A failed deployment selects the
-previous release and restores its configuration, submitted-job queue, driver,
-and unit. The lock therefore upgrades PyTorch and every other dependency as
+previous release and restores its configuration, submitted-job and idle-job
+queues, driver, and unit. The lock therefore upgrades PyTorch and every other dependency as
 one reviewed release rather than mutating the active environment in place. A
 fsynced transaction journal preserves rollback intent across an interrupted
 installer or host; the next invocation restores the recorded snapshot before

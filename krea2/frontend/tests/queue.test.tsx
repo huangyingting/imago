@@ -2,7 +2,7 @@ import { renderToString } from "react-dom/server";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { SourceLane } from "../src/components/SourceLane";
+import { IdleLane, SourceLane } from "../src/components/SourceLane";
 import { QueuePanel } from "../src/components/QueuePanel";
 import { api } from "../src/lib/api";
 import type { Job, ServiceStatus } from "../src/types/api";
@@ -110,11 +110,47 @@ describe("SourceLane", () => {
     expect(html).toContain("Paused for a submitted job");
   });
 
+  it("shows that pending source work waits for the active idle render", () => {
+    const html = renderToString(
+      <SourceLane
+        status={status({
+          current: { source: "idle", job_id: "abc", prompt: "background" },
+        })}
+      />,
+    );
+
+    expect(html).toContain("Waiting for the current idle image");
+    expect(html).not.toContain("background");
+  });
+
   it("renders nothing when the service reports no lane", () => {
     expect(renderToString(<SourceLane status={status({ queue: null })} />)).toBe(
       "",
     );
     expect(renderToString(<SourceLane status={null} />)).toBe("");
+  });
+
+  describe("IdleLane", () => {
+    it("reports dedicated idle queue activity separately", () => {
+      const html = renderToString(
+        <IdleLane
+          status={status({
+            current: { source: "idle", job_id: "abc", prompt: "wild portrait" },
+            idle_queue: {
+              queued: 0,
+              running: 1,
+              succeeded: 12,
+              failed: 1,
+            },
+          })}
+        />,
+      );
+
+      expect(html).toContain('aria-label="Idle queue"');
+      expect(html).toContain("Generating idle image");
+      expect(html).toContain("wild portrait");
+      expect(html).toContain("12");
+    });
   });
 });
 

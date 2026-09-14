@@ -142,11 +142,13 @@ def test_image_catalog_lists_only_safe_supported_images(tmp_path):
     assert payload["origin"] == "source"
 
 
-def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
+def test_image_catalog_separates_source_job_and_idle_output_roots(tmp_path):
     source_output = tmp_path / "source-output"
     job_output = tmp_path / "job-output"
+    idle_output = tmp_path / "idle-output"
     _image(source_output / "same.png")
     _image(job_output / "same.png")
+    _image(idle_output / "same.png")
     _image(job_output / "client-a" / "job.png")
     _image(job_output / "comparisons" / "legacy.png")
     comparison = (
@@ -162,6 +164,7 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
         source_output,
         tmp_path / "state",
         job_output,
+        idle_output,
     )
     records, cursor = catalog.list()
 
@@ -169,15 +172,25 @@ def test_image_catalog_separates_source_and_job_output_roots(tmp_path):
     assert {(item.origin, item.relative_path) for item in records} == {
         ("source", "same.png"),
         ("job", "same.png"),
+        ("idle", "same.png"),
         ("job", "client-a/job.png"),
         ("job", "comparisons/legacy.png"),
     }
     same = [item for item in records if item.relative_path == "same.png"]
-    assert len({item.image_id for item in same}) == 2
+    assert len({item.image_id for item in same}) == 3
     assert (
         catalog.resolve_output_path(str(job_output / "same.png")).origin
         == "job"
     )
+    assert (
+        catalog.resolve_output_path(str(idle_output / "same.png")).origin
+        == "idle"
+    )
+    assert {
+        item.relative_path
+        for item in catalog.search(origin="idle")[0]
+    } == {"same.png"}
+    assert catalog.search(query="source", origin="idle")[2] == 0
     resolved_comparison = catalog.resolve_output_path(str(comparison))
     assert resolved_comparison.relative_path.startswith("comparisons/")
     assert catalog.get(resolved_comparison.image_id) == resolved_comparison
@@ -221,6 +234,16 @@ def test_image_catalog_rejects_overlapping_roots(tmp_path, source, jobs):
             tmp_path / source,
             tmp_path / "state",
             tmp_path / jobs,
+        )
+
+
+def test_image_catalog_rejects_idle_root_overlapping_another_root(tmp_path):
+    with pytest.raises(ValueError, match="separate, non-overlapping"):
+        ImageCatalog(
+            tmp_path / "source",
+            tmp_path / "state",
+            tmp_path / "jobs",
+            tmp_path / "jobs" / "idle",
         )
 
 
@@ -364,7 +387,7 @@ def test_image_catalog_rejects_invalid_search_filters(tmp_path):
 
     with pytest.raises(InvalidImageRequest, match="at most 256"):
         catalog.search(query="x" * 257)
-    with pytest.raises(InvalidImageRequest, match="source or job"):
+    with pytest.raises(InvalidImageRequest, match="source, job, or idle"):
         catalog.search(origin="external")
 
 
@@ -1086,6 +1109,12 @@ def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
 
         runtime.ready()
         runtime.set_queue(total=4, completed=3, pending=1)
+        runtime.set_idle_queue(
+            queued=1,
+            running=0,
+            succeeded=12,
+            failed=1,
+        )
         code, content_type, body = _request(base, "/health")
         assert (code, content_type) == (HTTPStatus.OK, "application/json")
         assert json.loads(body) == {"status": "ok", "ready": True}
@@ -1094,6 +1123,12 @@ def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
         status = json.loads(body)
         assert status["mode"] == "source"
         assert status["queue"]["pending"] == 1
+        assert status["idle_queue"] == {
+            "queued": 1,
+            "running": 0,
+            "succeeded": 12,
+            "failed": 1,
+        }
 
         runtime.begin(
             {"source": "file", "file": "/data/prompts/a.txt", "line": 4},

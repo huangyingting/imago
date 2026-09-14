@@ -14,6 +14,8 @@ from krea2pipe import batch, cli, jobs as jobs_module
 from krea2pipe.comparisons import ComparisonNotFoundError, ComparisonStore
 from krea2pipe.identity_references import IdentityReferenceStore
 from krea2pipe.jobs import (
+    IDLE_JOB_QUEUE_DATABASE_NAME,
+    IdleJobQueue,
     InvalidJobRequest,
     JobNotCancellableError,
     JobNotFoundError,
@@ -261,6 +263,26 @@ def test_submitted_job_queue_rejects_database_name_conflict(tmp_path):
 
     with pytest.raises(OSError, match="both current and legacy"):
         SubmittedJobQueue(state)
+
+
+def test_idle_job_queue_is_persisted_separately_from_submitted_jobs(tmp_path):
+    state = tmp_path / "state"
+    with (
+        SubmittedJobQueue(state) as submitted,
+        IdleJobQueue(state) as idle,
+    ):
+        submitted_job = submitted.submit("foreground")
+        idle_job = idle.submit("background")
+
+        assert submitted.path.name == SUBMITTED_JOB_QUEUE_DATABASE_NAME
+        assert idle.path.name == IDLE_JOB_QUEUE_DATABASE_NAME
+        assert submitted.path != idle.path
+        assert submitted.get(submitted_job.job_id).prompt == "foreground"
+        assert idle.get(idle_job.job_id).prompt == "background"
+        with pytest.raises(JobNotFoundError):
+            submitted.get(idle_job.job_id)
+        with pytest.raises(JobNotFoundError):
+            idle.get(submitted_job.job_id)
 
 
 def test_submitted_job_queue_validates_and_serializes_concurrent_submissions(
@@ -1017,22 +1039,47 @@ def test_idle_scheduler_queues_one_reproducible_job_at_a_time(
         "load_bundled_generator",
         lambda seed: generator if seed == 7 else None,
     )
-    scheduler = cli.IdleJobScheduler(7, tmp_path / "state")
+    idle_output = tmp_path / "idle-output"
+    scheduler = cli.IdleJobScheduler(7, tmp_path / "state", idle_output)
     base = WorkflowConfig(
         output_dir=str(tmp_path / "source"),
         job_output_dir=str(tmp_path / "jobs"),
     )
 
-    with SubmittedJobQueue(tmp_path / "state") as queue:
+    with (
+        IdleJobQueue(tmp_path / "state") as queue,
+        SubmittedJobQueue(tmp_path / "state") as submitted,
+    ):
         assert scheduler.submit_next(base, queue)
         assert not scheduler.submit_next(base, queue)
 
-        queued = queue.claim_next()
-        assert queued is not None
+        queued = queue.list_recent(limit=1)[0][0]
         assert queued.prompt == "idle prompt 1"
         assert queued.parameters.seed == 123
-        assert queued.output_subdir == "idle"
-        queue.complete(queued.job_id, ["idle.png"])
+        assert queued.output_subdir == ""
+        rendered = []
+        runtime = cli.RuntimeStatus("source")
+        cli._update_idle_status(queue, runtime)
+
+        def render_idle(render_cfg, _runtime=None):
+            rendered.append(render_cfg)
+            assert runtime.snapshot()["idle_queue"]["queued"] == 0
+            assert runtime.snapshot()["idle_queue"]["running"] == 1
+            return SimpleNamespace(paths=["idle.png"])
+
+        monkeypatch.setattr(
+            cli,
+            "_render",
+            render_idle,
+        )
+        assert cli._render_next_idle(
+            base,
+            queue,
+            idle_output,
+            submitted,
+            runtime,
+        )
+        assert rendered[0].output_dir == str(idle_output)
 
         assert scheduler.submit_next(base, queue)
         next_job = queue.claim_next()
@@ -1052,13 +1099,17 @@ def test_idle_scheduler_backs_off_after_a_failed_job(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
     monkeypatch.setattr(cli.time, "time", lambda: clock[0])
     monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
-    scheduler = cli.IdleJobScheduler(7, tmp_path / "state")
+    scheduler = cli.IdleJobScheduler(
+        7,
+        tmp_path / "state",
+        tmp_path / "idle-output",
+    )
     base = WorkflowConfig(
         output_dir=str(tmp_path / "source"),
         job_output_dir=str(tmp_path / "jobs"),
     )
 
-    with SubmittedJobQueue(tmp_path / "state") as queue:
+    with IdleJobQueue(tmp_path / "state") as queue:
         assert scheduler.submit_next(base, queue)
         failed = queue.claim_next()
         assert failed is not None
@@ -1092,17 +1143,18 @@ def test_idle_scheduler_restores_failure_backoff_after_restart(
         job_output_dir=str(tmp_path / "jobs"),
     )
 
-    with SubmittedJobQueue(state) as queue:
-        first_scheduler = cli.IdleJobScheduler(7, state)
+    idle_output = tmp_path / "idle-output"
+    with IdleJobQueue(state) as queue:
+        first_scheduler = cli.IdleJobScheduler(7, state, idle_output)
         assert first_scheduler.submit_next(base, queue)
         failed = queue.claim_next()
         assert failed is not None
         queue.fail(failed.job_id, "render failed")
 
-        restarted = cli.IdleJobScheduler(7, state)
+        restarted = cli.IdleJobScheduler(7, state, idle_output)
         assert not restarted.submit_next(base, queue)
         clock[0] += cli.IDLE_FAILURE_RETRY_SECONDS - 1
-        restarted_again = cli.IdleJobScheduler(7, state)
+        restarted_again = cli.IdleJobScheduler(7, state, idle_output)
         assert not restarted_again.submit_next(base, queue)
         clock[0] += 1
         assert restarted_again.submit_next(base, queue)
@@ -1129,8 +1181,9 @@ def test_idle_scheduler_preserves_cancel_backoff_across_restart(
         job_output_dir=str(tmp_path / "jobs"),
     )
 
-    with SubmittedJobQueue(state) as queue:
-        scheduler = cli.IdleJobScheduler(7, state)
+    idle_output = tmp_path / "idle-output"
+    with IdleJobQueue(state) as queue:
+        scheduler = cli.IdleJobScheduler(7, state, idle_output)
         assert scheduler.submit_next(base, queue)
         first = queue.claim_next()
         assert first is not None
@@ -1139,10 +1192,10 @@ def test_idle_scheduler_preserves_cancel_backoff_across_restart(
         second = queue.list_recent(limit=1)[0][0]
         queue.cancel(second.job_id)
 
-        restarted = cli.IdleJobScheduler(7, state)
+        restarted = cli.IdleJobScheduler(7, state, idle_output)
         assert not restarted.submit_next(base, queue)
         clock[0] += cli.IDLE_CANCEL_RETRY_SECONDS - 1
-        restarted_again = cli.IdleJobScheduler(7, state)
+        restarted_again = cli.IdleJobScheduler(7, state, idle_output)
         assert not restarted_again.submit_next(base, queue)
         clock[0] += 1
         assert restarted_again.submit_next(base, queue)
@@ -1169,8 +1222,9 @@ def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
         job_output_dir=str(tmp_path / "jobs"),
     )
 
-    with SubmittedJobQueue(state) as queue:
-        scheduler = cli.IdleJobScheduler(7, state)
+    idle_output = tmp_path / "idle-output"
+    with IdleJobQueue(state) as queue:
+        scheduler = cli.IdleJobScheduler(7, state, idle_output)
         assert scheduler.submit_next(base, queue)
         cancelled = queue.list_recent(limit=1)[0][0]
         queue.cancel(cancelled.job_id)
@@ -1180,20 +1234,365 @@ def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
         replacement = queue.submit_if_idle(
             {
                 "prompt": "replacement idle prompt",
-                "output": {"subdir": "idle"},
+                "output": {"subdir": ""},
             },
-            base,
-            allow_reserved_output=True,
+            replace(base, job_output_dir=str(idle_output)),
         )
         assert replacement is not None
         claimed = queue.claim_next()
         assert claimed is not None
         queue.fail(claimed.job_id, "replacement failed")
 
-        restarted = cli.IdleJobScheduler(7, state)
+        restarted = cli.IdleJobScheduler(7, state, idle_output)
         assert not restarted.submit_next(base, queue)
         assert restarted._last_job_id == replacement.job_id
         assert restarted._last_job_sequence == replacement.sequence
+
+
+def test_idle_scheduler_migrates_state_from_the_shared_queue(
+    tmp_path,
+    monkeypatch,
+):
+    class Generator:
+        random = SimpleNamespace(getrandbits=lambda _bits: 123)
+
+        @staticmethod
+        def generate(_count):
+            yield "idle prompt"
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / cli.IDLE_STATE_FILE).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "last_job_id": "a" * 32,
+                "last_job_sequence": 99,
+                "terminal_job_id": None,
+                "consecutive_failures": 0,
+                "next_eligible_at": 0.0,
+            }
+        )
+    )
+    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
+    scheduler = cli.IdleJobScheduler(
+        7,
+        state,
+        tmp_path / "idle-output",
+    )
+
+    with IdleJobQueue(state) as queue:
+        assert scheduler.submit_next(WorkflowConfig(), queue)
+
+    migrated = json.loads((state / cli.IDLE_STATE_FILE).read_text())
+    assert migrated["schema"] == 2
+    assert migrated["queue_database"] == IDLE_JOB_QUEUE_DATABASE_NAME
+
+
+def test_idle_scheduler_preserves_legacy_failure_backoff(
+    tmp_path,
+    monkeypatch,
+):
+    class Generator:
+        random = SimpleNamespace(getrandbits=lambda _bits: 123)
+
+        @staticmethod
+        def generate(_count):
+            yield "idle prompt"
+
+    now = 1_000.0
+    retry_at = now + 60
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / cli.IDLE_STATE_FILE).write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "last_job_id": "a" * 32,
+                "last_job_sequence": 99,
+                "terminal_job_id": "a" * 32,
+                "consecutive_failures": 3,
+                "next_eligible_at": retry_at,
+            }
+        )
+    )
+    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(cli.time, "time", lambda: now)
+    scheduler = cli.IdleJobScheduler(
+        7,
+        state,
+        tmp_path / "idle-output",
+    )
+
+    with IdleJobQueue(state) as queue:
+        assert not scheduler.submit_next(WorkflowConfig(), queue)
+        assert queue.list_recent(limit=1)[0] == []
+
+    migrated = json.loads((state / cli.IDLE_STATE_FILE).read_text())
+    assert migrated["schema"] == 2
+    assert migrated["last_job_id"] is None
+    assert migrated["last_job_sequence"] is None
+    assert migrated["terminal_job_id"] is None
+    assert migrated["consecutive_failures"] == 3
+    assert migrated["next_eligible_at"] == retry_at
+
+
+def test_idle_migration_finds_a_queued_job_missing_from_the_checkpoint(
+    tmp_path,
+    monkeypatch,
+):
+    class Generator:
+        random = SimpleNamespace(getrandbits=lambda _bits: 123)
+
+        @staticmethod
+        def generate(_count):
+            yield "next idle prompt"
+
+    state = tmp_path / "state"
+    base = WorkflowConfig(
+        state_dir=str(state),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+    with (
+        SubmittedJobQueue(state) as submitted,
+        IdleJobQueue(state) as idle,
+    ):
+        legacy = submitted.submit_many(
+            [
+                {
+                    "prompt": "preserved idle prompt",
+                    "params": {"seed": 987},
+                    "output": {"subdir": "idle"},
+                }
+            ],
+            base,
+            allow_reserved_output=True,
+        )[0]
+        (state / cli.IDLE_STATE_FILE).write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "last_job_id": "a" * 32,
+                    "last_job_sequence": max(1, legacy.sequence - 1),
+                    "terminal_job_id": None,
+                    "consecutive_failures": 0,
+                    "next_eligible_at": 0.0,
+                }
+            )
+        )
+        monkeypatch.setattr(
+            cli,
+            "load_bundled_generator",
+            lambda _seed: Generator(),
+        )
+        scheduler = cli.IdleJobScheduler(
+            7,
+            state,
+            tmp_path / "idle-output",
+        )
+
+        assert cli._migrate_legacy_idle_jobs(submitted, idle) == 1
+        assert not scheduler.submit_next(base, idle)
+        with pytest.raises(JobNotFoundError):
+            submitted.get(legacy.job_id)
+        moved = idle.list_recent(limit=1)[0][0]
+        assert moved.prompt == "preserved idle prompt"
+        assert moved.parameters.seed == 987
+        assert moved.output_subdir == ""
+        assert scheduler._last_job_id == moved.job_id
+
+
+def test_submitted_jobs_run_before_queued_idle_jobs(tmp_path, monkeypatch):
+    cfg = WorkflowConfig(state_dir=str(tmp_path / "state"))
+    runtime = cli.RuntimeStatus("source")
+    stop_event = threading.Event()
+    rendered = []
+
+    with (
+        SubmittedJobQueue(cfg.state_dir) as submitted,
+        IdleJobQueue(cfg.state_dir) as idle,
+    ):
+        submitted.submit("foreground prompt")
+        idle.submit("idle prompt")
+
+        def render(render_cfg, _runtime=None):
+            rendered.append(render_cfg.prompt)
+            if len(rendered) == 2:
+                stop_event.set()
+            return SimpleNamespace(paths=[f"{len(rendered)}.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+        cli._run_submitted_idle(
+            cfg,
+            submitted,
+            runtime,
+            stop_event,
+            idle_scheduler=SimpleNamespace(
+                output_dir=str(tmp_path / "idle-output"),
+                submit_next=lambda *_args: False,
+            ),
+            idle_queue=idle,
+        )
+
+    assert rendered == ["foreground prompt", "idle prompt"]
+
+
+def test_submitted_job_waits_for_active_idle_render_then_runs_next(
+    tmp_path,
+    monkeypatch,
+):
+    cfg = WorkflowConfig(state_dir=str(tmp_path / "state"))
+    runtime = cli.RuntimeStatus("source")
+    stop_event = threading.Event()
+    rendered = []
+
+    with (
+        SubmittedJobQueue(cfg.state_dir) as submitted,
+        IdleJobQueue(cfg.state_dir) as idle,
+    ):
+        idle.submit("active idle prompt")
+
+        def render(render_cfg, _runtime=None):
+            rendered.append(render_cfg.prompt)
+            if render_cfg.prompt == "active idle prompt":
+                submitted.submit("new foreground prompt")
+            else:
+                stop_event.set()
+            return SimpleNamespace(paths=[f"{len(rendered)}.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+        cli._run_submitted_idle(
+            cfg,
+            submitted,
+            runtime,
+            stop_event,
+            idle_scheduler=SimpleNamespace(
+                output_dir=str(tmp_path / "idle-output"),
+                submit_next=lambda *_args: False,
+            ),
+            idle_queue=idle,
+        )
+
+    assert rendered == ["active idle prompt", "new foreground prompt"]
+
+
+def test_foreground_submission_wins_the_idle_claim_race(
+    tmp_path,
+    monkeypatch,
+):
+    cfg = WorkflowConfig(state_dir=str(tmp_path / "state"))
+    runtime = cli.RuntimeStatus("source")
+    stop_event = threading.Event()
+    rendered = []
+
+    with (
+        SubmittedJobQueue(cfg.state_dir) as submitted,
+        IdleJobQueue(cfg.state_dir) as idle,
+    ):
+        idle.submit("idle prompt")
+        original_has_queued = submitted.has_queued
+        checks = 0
+
+        def submit_between_checks():
+            nonlocal checks
+            checks += 1
+            queued = original_has_queued()
+            if checks == 1 and not queued:
+                submitted.submit("racing foreground prompt")
+            return queued
+
+        monkeypatch.setattr(submitted, "has_queued", submit_between_checks)
+
+        def render(render_cfg, _runtime=None):
+            rendered.append(render_cfg.prompt)
+            if len(rendered) == 2:
+                stop_event.set()
+            return SimpleNamespace(paths=[f"{len(rendered)}.png"])
+
+        monkeypatch.setattr(cli, "_render", render)
+        cli._run_submitted_idle(
+            cfg,
+            submitted,
+            runtime,
+            stop_event,
+            idle_scheduler=SimpleNamespace(
+                output_dir=str(tmp_path / "idle-output"),
+                submit_next=lambda *_args: False,
+            ),
+            idle_queue=idle,
+        )
+
+    assert rendered == ["racing foreground prompt", "idle prompt"]
+
+
+def test_foreground_commit_and_availability_signal_are_atomic_for_idle_claims(
+    tmp_path,
+    monkeypatch,
+):
+    class BlockingAvailability:
+        def __init__(self):
+            self.commit_reached = threading.Event()
+            self.release = threading.Event()
+            self.available = False
+
+        def set(self):
+            self.commit_reached.set()
+            assert self.release.wait(2)
+            self.available = True
+
+        def clear(self):
+            self.available = False
+
+        def is_set(self):
+            return self.available
+
+    cfg = WorkflowConfig(state_dir=str(tmp_path / "state"))
+    availability = BlockingAvailability()
+    guard_checked = threading.Event()
+    idle_result = []
+
+    with (
+        SubmittedJobQueue(cfg.state_dir) as submitted,
+        IdleJobQueue(cfg.state_dir) as idle,
+    ):
+        idle.submit("idle prompt")
+        submitted._available = availability
+        original_has_queued = submitted.has_queued
+
+        def has_queued():
+            guard_checked.set()
+            return original_has_queued()
+
+        monkeypatch.setattr(submitted, "has_queued", has_queued)
+        submit_thread = threading.Thread(
+            target=lambda: submitted.submit("foreground prompt"),
+        )
+        submit_thread.start()
+        assert availability.commit_reached.wait(2)
+
+        idle_thread = threading.Thread(
+            target=lambda: idle_result.append(
+                cli._render_next_idle(
+                    cfg,
+                    idle,
+                    tmp_path / "idle-output",
+                    submitted,
+                )
+            ),
+        )
+        idle_thread.start()
+        assert not guard_checked.wait(0.25)
+
+        availability.release.set()
+        submit_thread.join(2)
+        idle_thread.join(2)
+
+        assert not submit_thread.is_alive()
+        assert not idle_thread.is_alive()
+        assert guard_checked.is_set()
+        assert idle_result == [False]
+        assert submitted.has_queued()
+        assert idle.has_queued()
 
 
 def test_submitted_job_wakes_source_waiter(tmp_path):
@@ -1264,6 +1663,8 @@ def test_source_fallback_only_schedules_idle_work_after_source_is_empty(
             return 0
 
     class IdleScheduler:
+        output_dir = "idle-output"
+
         def submit_next(self, _cfg, _submitted):
             events.append("idle")
             raise IdleScheduled
@@ -1280,14 +1681,18 @@ def test_source_fallback_only_schedules_idle_work_after_source_is_empty(
     monkeypatch.setattr(cli, "_render_pending", render_pending)
     monkeypatch.setattr(cli.time, "monotonic", lambda: 0.0)
 
-    with SubmittedJobQueue(cfg.state_dir) as submitted:
+    with (
+        SubmittedJobQueue(cfg.state_dir) as submitted,
+        IdleJobQueue(cfg.state_dir) as idle_queue,
+    ):
         with pytest.raises(IdleScheduled):
             cli._run_reconciliation_fallback(
                 cfg,
                 SourceQueue(),
                 10,
                 submitted_jobs=submitted,
-                idle_jobs=IdleScheduler(),
+                idle_scheduler=IdleScheduler(),
+                idle_queue=idle_queue,
             )
 
     assert events == ["source:1", "source:0", "idle"]
@@ -1332,6 +1737,8 @@ def test_source_watcher_reconciles_before_scheduling_more_idle_work(
             return set()
 
     class IdleScheduler:
+        output_dir = "idle-output"
+
         def submit_next(self, _cfg, _submitted):
             events.append("idle")
             return True
@@ -1348,7 +1755,10 @@ def test_source_watcher_reconciles_before_scheduling_more_idle_work(
     )
     monkeypatch.setattr(cli.time, "monotonic", lambda: next(clock))
 
-    with SubmittedJobQueue(cfg.state_dir) as submitted:
+    with (
+        SubmittedJobQueue(cfg.state_dir) as submitted,
+        IdleJobQueue(cfg.state_dir) as idle_queue,
+    ):
         with pytest.raises(Reconciled):
             cli._run_source_queue(
                 cfg,
@@ -1356,7 +1766,8 @@ def test_source_watcher_reconciles_before_scheduling_more_idle_work(
                 10,
                 submitted_jobs=submitted,
                 prepared_queue=queue,
-                idle_jobs=IdleScheduler(),
+                idle_scheduler=IdleScheduler(),
+                idle_queue=idle_queue,
             )
 
     assert events == ["reconcile", "source:0", "poll", "reconcile"]

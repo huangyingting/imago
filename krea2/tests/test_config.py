@@ -301,6 +301,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert generated["api-port"] == 8787
     assert generated["idle-generation"] is False
     assert generated["idle-prompt-seed"] == "random"
+    assert generated["idle-output-dir"] == "idle-output"
 
     args = parse_args(["--config", str(file)])
     assert args.config_schema == 3
@@ -819,6 +820,23 @@ def test_toml_configures_idle_generation(tmp_path):
 
     assert args.idle_generation is True
     assert args.idle_prompt_seed == 42
+    assert args.idle_output_dir == "idle-output"
+
+
+def test_service_rejects_an_overlapping_idle_output_root(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "service-mode = true\n"
+        'output-dir = "renders"\n'
+        'job-output-dir = "jobs"\n'
+        'idle-output-dir = "renders/idle"\n',
+    )
+    args = parse_args(["--config", str(file)])
+    cfg = config_from_args(args)
+
+    with pytest.raises(SystemExit, match="non-overlapping"):
+        cli._idle_output_dir_from_args(args, cfg)
 
 
 def test_idle_generation_requires_service_mode(tmp_path):
@@ -1284,6 +1302,9 @@ def test_service_reconciles_source_before_reporting_ready(
         def recover_running(self):
             return 0
 
+        def queued_with_output_subdir(self, _subdir):
+            return ()
+
     class ApiServer:
         def __init__(self, *_args, **_kwargs):
             events.append("api-init")
@@ -1313,7 +1334,8 @@ def test_service_reconciles_source_before_reporting_ready(
         _submitted,
         stop_event,
         prepared_queue,
-        _idle_jobs,
+        _idle_scheduler,
+        _idle_queue,
     ):
         events.append("dispatch")
         assert prepared_queue is prepared
