@@ -1190,6 +1190,12 @@ contract under `job-output-dir/idle`. An integer `idle-prompt-seed` makes the
 prompt and image-seed sequence repeatable within a service run; `"random"`
 starts a new sequence after each restart.
 
+The built-in generator applies the original mappings
+`composition=composition`, `main.camera_angle=viewpoints`, and
+`main.pose=suggestive_poses` to every idle prompt. These are equivalent to the
+three corresponding `promptgen.py --wildcard` arguments; no external command
+or repository is invoked.
+
 Only one idle job is queued at a time. Submitted jobs take priority before a
 new idle job is created, and source-file events are checked first; work that
 arrives during an active render starts after that render because GPU calls are
