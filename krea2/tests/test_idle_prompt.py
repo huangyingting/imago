@@ -67,10 +67,57 @@ def test_prompt_generator_is_repeatable_with_a_fixed_seed(tmp_path):
     assert generate() == generate()
 
 
+def test_original_composition_viewpoint_and_pose_mappings(tmp_path):
+    seed_file = tmp_path / "seeds.jsonl"
+    wildcard_dir = tmp_path / "wildcards"
+    wildcard_dir.mkdir()
+    seed_file.write_text(
+        json.dumps(
+            {
+                "style": "painting",
+                "subject": [{"subject": "a person"}],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (wildcard_dir / "composition.txt").write_text(
+        "centered portrait\n",
+        encoding="utf-8",
+    )
+    (wildcard_dir / "viewpoints.txt").write_text(
+        "a low angle\n",
+        encoding="utf-8",
+    )
+    (wildcard_dir / "suggestive_poses.txt").write_text(
+        "one hand on her hip\n",
+        encoding="utf-8",
+    )
+    generator = PromptGenerator(
+        [seed_file],
+        wildcard_dir,
+        replacements={
+            "composition": "composition",
+            "main.camera_angle": "viewpoints",
+            "main.pose": "suggestive_poses",
+        },
+        seed=7,
+    )
+
+    prompt = next(generator.generate(1))
+
+    assert "The composition uses centered portrait." in prompt
+    assert "She is photographed from a low angle." in prompt
+    assert "She poses with one hand on her hip." in prompt
+
+
 def test_bundled_idle_archive_is_complete_and_generates_a_prompt():
     generator = load_bundled_generator(seed=7)
 
     assert len(generator.seeds.references) == 87_680
+    assert generator.replacements["composition"] == "composition"
+    assert generator.replacements["main.camera_angle"] == "viewpoints"
+    assert generator.replacements["main.pose"] == "suggestive_poses"
     prompt = next(generator.generate(1))
     assert prompt.startswith(
         "Photography portrays an adult East Asian woman as the main subject."
