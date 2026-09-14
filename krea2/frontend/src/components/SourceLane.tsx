@@ -1,4 +1,4 @@
-import { Activity, FileText, Palette, Pause } from "lucide-react";
+import { Activity, FileText, Palette, Pause, Sparkles } from "lucide-react";
 
 import { fileName } from "../lib/format";
 import { useI18n } from "../i18n";
@@ -67,9 +67,13 @@ export function SourceLane({ status }: SourceLaneProps) {
 
   const current = (status.current as CurrentItem | null) ?? null;
   const preempted = current?.source === "submitted";
-  const running = status.state === "running" && !preempted;
+  const waitingForIdle =
+    current?.source === "idle" && pending !== null && pending > 0;
+  const running =
+    status.state === "running" &&
+    (current?.source === "file" || current?.source === "theme");
   const item = describeItem(current);
-  const prompt = preempted ? null : current?.prompt;
+  const prompt = running ? current?.prompt : null;
 
   return (
     <section
@@ -86,10 +90,12 @@ export function SourceLane({ status }: SourceLaneProps) {
           {theme ? t("Theme queue") : t("Source queue")}
         </span>
 
-        {preempted ? (
+        {preempted || waitingForIdle ? (
           <span className="lane__item lane__item--paused">
             <Pause size={12} aria-hidden="true" />
-            {t("Paused for a submitted job")}
+            {preempted
+              ? t("Paused for a submitted job")
+              : t("Waiting for the current idle image")}
           </span>
         ) : item ? (
           <Tooltip label={item.title}>
@@ -129,6 +135,80 @@ export function SourceLane({ status }: SourceLaneProps) {
           })}
         />
       )}
+
+      {running && status.stage && (
+        <Tooltip label={status.stage}>
+          <p className="lane__stage">
+            <Activity size={12} aria-hidden="true" />
+            {status.stage}
+          </p>
+        </Tooltip>
+      )}
+
+      {prompt && (
+        <Tooltip label={prompt}>
+          <p className="lane__prompt">{prompt}</p>
+        </Tooltip>
+      )}
+    </section>
+  );
+}
+
+export function IdleLane({ status }: SourceLaneProps) {
+  const { locale, t } = useI18n();
+  const queue = status?.idle_queue ?? null;
+  if (!status || !queue) {
+    return null;
+  }
+
+  const queued = numeric(queue.queued) ?? 0;
+  const runningCount = numeric(queue.running) ?? 0;
+  const generated = numeric(queue.succeeded) ?? 0;
+  const failed = numeric(queue.failed) ?? 0;
+  const current = (status.current as CurrentItem | null) ?? null;
+  const running = status.state === "running" && current?.source === "idle";
+  const waiting = queued > 0 && !running;
+  const prompt = running ? current.prompt : null;
+
+  return (
+    <section
+      className={`lane ${running ? "is-live" : ""}`}
+      aria-label={t("Idle queue")}
+    >
+      <div className="lane__head">
+        <span className="lane__title">
+          <Sparkles size={13} aria-hidden="true" />
+          {t("Idle queue")}
+        </span>
+
+        <span className={`lane__item ${waiting ? "lane__item--paused" : ""}`}>
+          {waiting && <Pause size={12} aria-hidden="true" />}
+          {running
+            ? t("Generating idle image")
+            : waiting
+              ? t("Waiting for foreground work")
+              : t("Ready when other queues are empty")}
+        </span>
+
+        <span className="lane__stats">
+          <span>
+            <strong>{generated.toLocaleString(locale)}</strong>{" "}
+            {t("generated")}
+          </span>
+          {failed > 0 && (
+            <span>
+              <strong>{failed.toLocaleString(locale)}</strong> {t("failed")}
+            </span>
+          )}
+          {(queued > 0 || runningCount > 0) && (
+            <span className="lane__percent">
+              {runningCount > 0 ? t("running") : t("queued")}
+            </span>
+          )}
+        </span>
+      </div>
+
+      <span className="lane__meter lane__meter--open" aria-hidden="true" />
 
       {running && status.stage && (
         <Tooltip label={status.stage}>

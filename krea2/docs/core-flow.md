@@ -362,6 +362,7 @@ flowchart TD
     H -->|health or status| S[RuntimeStatus snapshot]
     H -->|normalize overrides and snapshot config| Q[(Submitted-job SQLite FIFO)]
     H -->|job status| Q
+    I[(Idle-job SQLite FIFO)] -->|claim only after foreground drains| W
     H -->|list or get| C[Filesystem catalog]
     H -->|thumbnail| T[Validated cached derivative]
     H -->|generation data| M[Embedded manifest reader]
@@ -369,9 +370,9 @@ flowchart TD
     Q -->|wake and claim in main thread| W[Generation workflow]
 ```
 
-The catalog reconciles both configured output roots on demand. Image IDs hash
-the `source` or `job` origin together with the relative path, so equal paths in
-the two roots remain distinct.
+The catalog reconciles all three configured output roots on demand. Image IDs
+hash the `source`, `job`, or `idle` origin together with the relative path, so
+equal paths in different roots remain distinct.
 
 The scheduler checks the submitted FIFO before each source/theme item. It lets
 the current render finish, drains queued submitted jobs in arrival order, and
@@ -385,6 +386,12 @@ changed `job-output-dir` remains inside the active catalog. An optional safe
 relative subdirectory is appended below the job root. Their state transitions are
 `queued -> running -> succeeded|failed`; startup changes stale `running` rows
 back to `queued`.
+
+Built-in wildcard generation persists at most one item in a separate idle-job
+SQLite FIFO. The worker claims that lane only after submitted and source/theme
+work are empty. A render already using the GPU finishes safely, then any newly
+arrived foreground work runs before another idle item. Idle images use the
+separate `idle-output-dir` root and never enter submitted-job history.
 
 ## Shutdown and failure flow
 
@@ -402,7 +409,7 @@ back to `queued`.
 - Context managers stop the API, watcher, database, and lock.
 - systemd restarts transient service failures according to its bounded policy.
 - A failed deployment health check atomically selects the previous release and
-  restores its config, service assets, and submitted-job queue.
+  restores its config, service assets, and both persistent job queues.
 
 ## Observability
 

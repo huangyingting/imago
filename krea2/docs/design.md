@@ -275,8 +275,8 @@ opening an image renders the cached 512 px frame immediately and fetches a
 1024 px WebP preview, and the original file is transferred only for an explicit
 full-resolution view or download.
 
-The catalog treats both `output-dir` and `job-output-dir` as untrusted mutable
-storage. Probe and benchmark evidence lives in the separate
+The catalog treats `output-dir`, `job-output-dir`, and `idle-output-dir` as
+untrusted mutable storage. Probe and benchmark evidence lives in the separate
 `/data/krea2/probe-output` root and is intentionally outside the catalog:
 
 - symlinks, hidden files, incomplete files, and unsupported formats are
@@ -285,11 +285,11 @@ storage. Probe and benchmark evidence lives in the separate
 - cached inode and timestamp data are revalidated before use;
 - thumbnail cache data stays under `state-dir`, not among original outputs.
 
-Requests cannot replace either output root. Jobs may select only a normalized
+Requests cannot replace any output root. Jobs may select only a normalized
 relative `output.subdir` below `job-output-dir`; traversal and absolute paths
 are rejected before persistence and output resolution rechecks containment
-before every save. The source and job roots must be distinct and non-overlapping.
-Catalog IDs include the source/job namespace.
+before every save. The source, submitted-job, and idle roots must be pairwise
+distinct and non-overlapping. Catalog IDs include the source/job/idle namespace.
 
 Job generation overrides are an explicit API allowlist rather than arbitrary
 TOML keys. Type/range validation runs before insertion, model values are

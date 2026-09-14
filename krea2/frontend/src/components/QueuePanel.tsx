@@ -24,7 +24,7 @@ import {
   useState,
 } from "react";
 
-import { SourceLane } from "./SourceLane";
+import { IdleLane, SourceLane } from "./SourceLane";
 import { StateBadge } from "./StateBadge";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
@@ -764,6 +764,7 @@ export function QueuePanel({
       )}
 
       <SourceLane status={status} />
+      <IdleLane status={status} />
 
       {Boolean(polling.error) && jobs.length > 0 && (
         <div className="notice notice--warning">

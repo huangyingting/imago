@@ -425,21 +425,28 @@ class ImageCatalog:
         output_dir: str | os.PathLike,
         state_dir: str | os.PathLike,
         job_output_dir: str | os.PathLike | None = None,
+        idle_output_dir: str | os.PathLike | None = None,
     ):
         self.output_root = Path(output_dir).expanduser().resolve()
         self.output_roots = {"source": self.output_root}
-        if job_output_dir is not None:
-            job_root = Path(job_output_dir).expanduser().resolve()
-            if (
-                job_root == self.output_root
-                or job_root.is_relative_to(self.output_root)
-                or self.output_root.is_relative_to(job_root)
-            ):
-                raise ValueError(
-                    "source and job output roots must be separate, "
-                    "non-overlapping directories"
-                )
-            self.output_roots["job"] = job_root
+        for origin, configured_root in (
+            ("job", job_output_dir),
+            ("idle", idle_output_dir),
+        ):
+            if configured_root is None:
+                continue
+            root = Path(configured_root).expanduser().resolve()
+            for existing_origin, existing_root in self.output_roots.items():
+                if (
+                    root == existing_root
+                    or root.is_relative_to(existing_root)
+                    or existing_root.is_relative_to(root)
+                ):
+                    raise ValueError(
+                        f"{existing_origin} and {origin} output roots must be "
+                        "separate, non-overlapping directories"
+                    )
+            self.output_roots[origin] = root
         self.thumbnail_root = (
             Path(state_dir).expanduser().resolve() / "thumbnails"
         )
@@ -1007,7 +1014,11 @@ class ImageCatalog:
             record.relative_path,
             record.image_format,
             record.origin,
-            "studio" if record.origin == "job" else "source",
+            {
+                "source": "source",
+                "job": "studio",
+                "idle": "idle",
+            }[record.origin],
             f"{record.width}x{record.height}",
         ]
         if manifest is not None:
@@ -1065,8 +1076,10 @@ class ImageCatalog:
                 "image search must be at most "
                 f"{MAX_IMAGE_SEARCH_LENGTH} characters"
             )
-        if origin not in {None, "", "source", "job"}:
-            raise InvalidImageRequest("origin must be source or job")
+        if origin not in {None, "", "source", "job", "idle"}:
+            raise InvalidImageRequest(
+                "origin must be source, job, or idle"
+            )
         normalized_origin = origin or None
         terms = tuple(normalized_query.casefold().split())
 
@@ -1586,6 +1599,7 @@ class RuntimeStatus:
         self._stage: str | None = None
         self._current: dict[str, Any] | None = None
         self._queue: dict[str, Any] | None = None
+        self._idle_queue: dict[str, Any] | None = None
         self._last_error: str | None = None
         self._last_outputs: list[str] = []
         self._observer: Callable[[str, dict[str, Any]], None] | None = None
@@ -1668,6 +1682,11 @@ class RuntimeStatus:
             self._queue = dict(values)
         self._notify("queue")
 
+    def set_idle_queue(self, **values: Any) -> None:
+        with self._lock:
+            self._idle_queue = dict(values)
+        self._notify("idle_queue")
+
     def decrement_pending(self) -> None:
         with self._lock:
             if self._queue is None:
@@ -1697,6 +1716,11 @@ class RuntimeStatus:
                 "stage": self._stage,
                 "current": dict(self._current) if self._current is not None else None,
                 "queue": dict(self._queue) if self._queue is not None else None,
+                "idle_queue": (
+                    dict(self._idle_queue)
+                    if self._idle_queue is not None
+                    else None
+                ),
                 "last_error": self._last_error,
                 "last_outputs": list(self._last_outputs),
             }

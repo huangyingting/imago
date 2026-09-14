@@ -65,6 +65,7 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert "backup_queue_state" in script
     assert "restore_queue_state" in script
     assert 'RECIPES_NAME="recipes.json"' in script
+    assert 'IDLE_STATE_NAME=".krea2pipe-idle-generation.json"' in script
     assert '".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"' in script
     assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
     assert 'KREA2PIPE_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
@@ -73,7 +74,10 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert "install -d -m 2770" in script
     assert '"${UNIT_STATE_DIR}"' in script
     assert '"${UNIT_JOB_OUTPUT_DIR}"' in script
+    assert '"${UNIT_IDLE_OUTPUT_DIR}"' in script
     assert '"${UNIT_PROBE_OUTPUT_DIR}"' in script
+    assert '".krea2pipe-idle-job-queue.sqlite3"' in script
+    assert "Idle output directory:" in script
     assert "Probe output directory:" in script
     assert "set_config_value" not in script
     assert "require_approved_runtime_path" in script
@@ -442,6 +446,8 @@ STATE_DIR="$1"
 DEPLOY_BACKUP="$2"
 QUEUE_NAMES=("queue.sqlite3")
 RECIPES_NAME="recipes.json"
+IDLE_STATE_NAME=".krea2pipe-idle-generation.json"
+STATE_FILE_NAMES=("${RECIPES_NAME}" "${IDLE_STATE_NAME}")
 SERVICE_USER="$(id -un)"
 SERVICE_GROUP="$(id -gn)"
 mkdir -p "${DEPLOY_BACKUP}"
@@ -466,6 +472,7 @@ mark_transaction_state() {
 backup_queue_state
 printf 'mutated queue' >"${STATE_DIR}/queue.sqlite3"
 printf 'new recipes' >"${STATE_DIR}/${RECIPES_NAME}"
+printf 'new idle state' >"${STATE_DIR}/${IDLE_STATE_NAME}"
 restore_queue_state
 '''
     )
@@ -480,6 +487,8 @@ restore_queue_state
             database.execute("CREATE TABLE marker (value TEXT)")
             database.execute("INSERT INTO marker VALUES ('before')")
         recipe_path = state_dir / "recipes.json"
+        idle_state_path = state_dir / ".krea2pipe-idle-generation.json"
+        idle_state_path.write_text("previous idle state")
         if had_recipe:
             recipe_path.write_text("previous recipes")
 
@@ -503,6 +512,7 @@ restore_queue_state
             assert recipe_path.read_text() == "previous recipes"
         else:
             assert not recipe_path.exists()
+        assert idle_state_path.read_text() == "previous idle state"
 
 
 def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
@@ -566,6 +576,7 @@ UNIT_MODEL_ROOT="/data/models configured"
 UNIT_STATE_DIR="/data/srv/krea state"
 UNIT_OUTPUT_DIR="/data/srv/krea output"
 UNIT_JOB_OUTPUT_DIR="/data/srv/krea jobs"
+UNIT_IDLE_OUTPUT_DIR="/data/srv/krea idle"
 UNIT_PROBE_OUTPUT_DIR="/data/srv/krea probes"
 UNIT_LOG_FILE="/data/log/krea custom/service.log"
 render_unit
@@ -583,6 +594,7 @@ render_unit
     assert 'ReadWritePaths=-"/data/srv/krea state"' in unit
     assert 'ReadWritePaths=-"/data/srv/krea output"' in unit
     assert 'ReadWritePaths=-"/data/srv/krea jobs"' in unit
+    assert 'ReadWritePaths=-"/data/srv/krea idle"' in unit
     assert 'ReadWritePaths=-"/data/srv/krea probes"' in unit
     assert 'ReadWritePaths=-"/data/log/krea custom"' in unit
     assert 'ReadWritePaths=-"/data/log/krea custom/service.log"' in unit
@@ -592,6 +604,7 @@ render_unit
     assert 'configured_path("state-dir", args.state_dir)' in script
     assert 'configured_path("output-dir", args.output_dir)' in script
     assert 'configured_path("job-output-dir", args.job_output_dir)' in script
+    assert 'configured_path("idle-output-dir", args.idle_output_dir)' in script
 
 
 def test_installer_runtime_paths_must_be_strict_data_descendants():

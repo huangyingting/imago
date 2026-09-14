@@ -100,6 +100,7 @@ const MAX_BULK_IMAGE_IDS = 500;
 const ORIGINS: Array<{ id: GalleryOrigin; label: MessageKey }> = [
   { id: "all", label: "All" },
   { id: "job", label: "Studio" },
+  { id: "idle", label: "Idle" },
   { id: "source", label: "Source" },
 ];
 
@@ -241,7 +242,11 @@ const GalleryCard = memo(function GalleryCard({
             </span>
           )}
           <span className={`origin-badge origin-badge--${image.origin}`}>
-            {image.origin === "job" ? t("Studio") : t("Source")}
+            {image.origin === "job"
+              ? t("Studio")
+              : image.origin === "idle"
+                ? t("Idle")
+                : t("Source")}
           </span>
           <span className="gallery-card__meta">
             <strong>{fileName(image.path)}</strong>
