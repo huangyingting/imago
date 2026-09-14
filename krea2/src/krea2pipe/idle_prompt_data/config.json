@@ -3,6 +3,9 @@
   "wildcards": "wildcards",
   "replacements": {
     "subject.age": "age",
+    "composition": "composition",
+    "main.camera_angle": "viewpoints",
+    "main.pose": "suggestive_poses",
     "supporting_women.clothing": "wardrobe",
     "men.clothing": "mens_wardrobe",
     "supporting.pose": "pose",
