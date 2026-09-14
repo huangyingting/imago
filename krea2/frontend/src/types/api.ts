@@ -20,6 +20,7 @@ export interface ServiceStatus {
   stage: string | null;
   current: Record<string, unknown> | null;
   queue: StatusQueue | null;
+  idle_queue?: StatusQueue | null;
   last_error: string | null;
   last_outputs: string[];
 }
@@ -450,7 +451,7 @@ export interface ImageUrls {
   generation_data: string;
 }
 
-export type ImageOrigin = "source" | "job";
+export type ImageOrigin = "source" | "job" | "idle";
 
 export interface ImageRecord {
   id: string;

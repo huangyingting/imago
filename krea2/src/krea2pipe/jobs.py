@@ -51,6 +51,8 @@ SUBMITTED_JOB_QUEUE_DATABASE_NAME = (
     ".krea2pipe-submitted-job-queue.sqlite3"
 )
 _LEGACY_SUBMITTED_JOB_QUEUE_DATABASE_NAMES = ("submitted-jobs.sqlite3",)
+IDLE_JOB_QUEUE_DATABASE_NAME = ".krea2pipe-idle-job-queue.sqlite3"
+JOB_DISPATCH_LOCK = threading.RLock()
 JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 MAX_PROMPT_CHARS = MAX_PROMPT_LENGTH
 MAX_ERROR_CHARS = 4_000
@@ -1524,14 +1526,16 @@ class SubmittedJobQueue:
 
     _SCHEMA_VERSION = 2
     _STATES = {"queued", "running", "succeeded", "failed"}
+    _DATABASE_NAME = SUBMITTED_JOB_QUEUE_DATABASE_NAME
+    _LEGACY_DATABASE_NAMES = _LEGACY_SUBMITTED_JOB_QUEUE_DATABASE_NAMES
 
     def __init__(self, state_dir: str | os.PathLike):
         state = Path(state_dir).expanduser()
         state.mkdir(parents=True, exist_ok=True)
         self.path = resolve_sqlite_state(
             state,
-            SUBMITTED_JOB_QUEUE_DATABASE_NAME,
-            _LEGACY_SUBMITTED_JOB_QUEUE_DATABASE_NAMES,
+            self._DATABASE_NAME,
+            self._LEGACY_DATABASE_NAMES,
         )
         self._lock = threading.RLock()
         self._available = threading.Event()
@@ -1751,7 +1755,7 @@ class SubmittedJobQueue:
     ) -> SubmittedJob | None:
         """Submit one job only if no queued or running job already exists."""
 
-        with self._lock:
+        with JOB_DISPATCH_LOCK, self._lock:
             active = self._db.execute(
                 """
                 SELECT 1
@@ -1924,7 +1928,7 @@ class SubmittedJobQueue:
         ]
         created_at = self._now()
         jobs: list[SubmittedJob] = []
-        with self._lock, self._db:
+        with JOB_DISPATCH_LOCK, self._lock, self._db:
             for item in prepared:
                 job_id = uuid.uuid4().hex
                 cursor = self._db.execute(
@@ -1959,7 +1963,7 @@ class SubmittedJobQueue:
             if before_commit is not None:
                 before_commit(jobs, self._db)
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
-        self._available.set()
+            self._available.set()
         self._counts_changed(len(jobs), queued=len(jobs))
         self._notify_worker()
         for job in jobs:
@@ -2107,8 +2111,117 @@ class SubmittedJobQueue:
                     return job
         return None
 
-    def claim_next(self) -> SubmittedJob | None:
+    def queued_with_output_subdir(
+        self,
+        output_subdir: str,
+    ) -> tuple[SubmittedJob, ...]:
+        """Return queued jobs routed to an exact output subdirectory."""
+
         with self._lock:
+            rows = self._db.execute(
+                """
+                SELECT *
+                FROM submitted_jobs
+                WHERE state = 'queued'
+                ORDER BY sequence
+                """
+            )
+            return tuple(
+                job
+                for row in rows
+                if (job := self._record(row)).output_subdir == output_subdir
+            )
+
+    def transfer_queued_to(
+        self,
+        target: SubmittedJobQueue,
+        job_id: str,
+        *,
+        output_subdir: str,
+    ) -> SubmittedJob | None:
+        """Idempotently move one queued job to another queue database."""
+
+        if target is self:
+            raise ValueError("job transfer requires a different target queue")
+        normalized_subdir, _format = normalize_job_output(
+            {"subdir": output_subdir},
+            allow_reserved_output=True,
+        )
+        inserted = False
+        removed: SubmittedJob | None = None
+        with JOB_DISPATCH_LOCK, self._lock, target._lock:
+            row = self._db.execute(
+                """
+                SELECT *
+                FROM submitted_jobs
+                WHERE job_id = ? AND state = 'queued'
+                """,
+                (job_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            removed = self._record(row)
+            request = json.loads(row["request_json"])
+            raw_output = request.get("output")
+            output = {"subdir": normalized_subdir}
+            if isinstance(raw_output, dict) and raw_output.get("format"):
+                output["format"] = raw_output["format"]
+            request["output"] = output
+            request_json = json.dumps(
+                request,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            existing = target._db.execute(
+                "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+            if existing is None:
+                with target._db:
+                    target._db.execute(
+                        """
+                        INSERT INTO submitted_jobs(
+                            job_id, request_json, state, attempts, created_at
+                        ) VALUES (?, ?, 'queued', ?, ?)
+                        """,
+                        (
+                            job_id,
+                            request_json,
+                            int(row["attempts"]),
+                            int(row["created_at"]),
+                        ),
+                    )
+                inserted = True
+            elif str(existing["request_json"]) != request_json:
+                raise RuntimeError(
+                    f"target queue contains conflicting job {job_id}"
+                )
+            with self._db:
+                cursor = self._db.execute(
+                    """
+                    DELETE FROM submitted_jobs
+                    WHERE job_id = ? AND state = 'queued'
+                    """,
+                    (job_id,),
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError(
+                        f"submitted job {job_id} is no longer queued"
+                    )
+            self._sync_available_locked()
+            target._sync_available_locked()
+        self._counts_changed(1, queued=-1)
+        if inserted:
+            target._counts_changed(1, queued=1)
+        moved = target.get(job_id)
+        self._notify_change("cancelled", removed)
+        if inserted:
+            target._notify_worker()
+            target._notify_change("queued", moved)
+        return moved
+
+    def claim_next(self) -> SubmittedJob | None:
+        with JOB_DISPATCH_LOCK, self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 row = self._db.execute(
@@ -2372,3 +2485,10 @@ class SubmittedJobQueue:
             error=row["error"],
             request_schema_version=schema_version,
         )
+
+
+class IdleJobQueue(SubmittedJobQueue):
+    """Persistent queue reserved for lowest-priority generated work."""
+
+    _DATABASE_NAME = IDLE_JOB_QUEUE_DATABASE_NAME
+    _LEGACY_DATABASE_NAMES: tuple[str, ...] = ()

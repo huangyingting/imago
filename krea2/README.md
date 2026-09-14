@@ -1044,6 +1044,7 @@ batch-size = 2
 state-dir = "/data/krea2/state"
 output-dir = "/data/krea2/output"
 job-output-dir = "/data/krea2/job-output"
+idle-output-dir = "/data/krea2/idle-output"
 subdir = "%hostname"
 ```
 
@@ -1118,9 +1119,10 @@ outside the configured `sources` patterns are inactive until they return.
 
 SQLite uses WAL with `synchronous=NORMAL`, so status commits do not fsync every
 image. Process crashes remain transactional; an abrupt power loss may replay a
-recent prompt rather than incorrectly skipping unfinished work. Keep `state-dir` persistent. `output-dir` and `job-output-dir` contain
-catalogued images only, while `/data/krea2/probe-output` contains uncatalogued
-probe evidence. Any image root may be removed while the service is idle
+recent prompt rather than incorrectly skipping unfinished work. Keep
+`state-dir` persistent. `output-dir`, `job-output-dir`, and `idle-output-dir`
+contain catalogued images only, while `/data/krea2/probe-output` contains
+uncatalogued probe evidence. Any image root may be removed while the service is idle
 without losing queue completion state.
 
 Normal `sources` entries include files and leading-`!` entries exclude them.
@@ -1180,15 +1182,19 @@ lane and the submitted-job lane are empty:
 service-mode = true
 idle-generation = true
 idle-prompt-seed = "random"
+idle-output-dir = "/data/krea2/idle-output"
 ```
 
 The packaged archive contains all 18 `wldga` JSONL seed batches (87,680
 templates) and its wildcard catalogs. It does not depend on a checkout under a
 user home directory. Each idle prompt is assembled locally, assigned a
 concrete 64-bit image seed, and submitted through the existing durable job
-contract under `job-output-dir/idle`. An integer `idle-prompt-seed` makes the
-prompt and image-seed sequence repeatable within a service run; `"random"`
-starts a new sequence after each restart.
+contract into the dedicated
+`state-dir/.krea2pipe-idle-job-queue.sqlite3` FIFO. Its images are written
+directly below `idle-output-dir`, so they do not appear in Studio's submitted
+job history. An integer `idle-prompt-seed` makes the prompt and image-seed
+sequence repeatable within a service run; `"random"` starts a new sequence
+after each restart.
 
 The built-in generator applies the original mappings
 `composition=composition`, `main.camera_angle=viewpoints`, and
@@ -1196,17 +1202,17 @@ The built-in generator applies the original mappings
 three corresponding `promptgen.py --wildcard` arguments; no external command
 or repository is invoked.
 
-Only one idle job is queued at a time. Submitted jobs take priority before a
-new idle job is created, and source-file events are checked first; work that
-arrives during an active render starts after that render because GPU calls are
-never interrupted. Failed idle jobs back off exponentially from one minute to
-one hour, and cancelling a queued idle job pauses automatic submission for
-five minutes. Retry ownership and deadlines survive restarts in
+Only one idle job is queued at a time. Submitted jobs and source/theme work
+always take priority over a queued idle job. Work that arrives during an active
+idle render starts immediately after that render because GPU calls are never
+force-interrupted. Failed idle jobs back off exponentially from one minute to
+one hour. Retry ownership and deadlines survive restarts in
 `state-dir/.krea2pipe-idle-generation.json`. The feature is disabled by
 default, requires `service-mode`, and can run after source mode is empty or
 after a finite theme completes. It is rejected for an unbounded theme because
 that lane never becomes idle. One-shot `--prompt` runs ignore the idle setting.
-The submitted-job, source-queue, recipe, and draft schemas are unchanged.
+The existing submitted-job, source-queue, recipe, and draft schemas and saved
+records are unchanged.
 
 Completion advances only after every output image is durably saved. Source mode
 then commits the prompt ID transactionally to SQLite; theme mode atomically
@@ -1237,11 +1243,12 @@ state, prompts, outputs, caches, and the application-local `uv` binary stay
 outside those replaceable slots. Prompt files placed under
 `/data/krea2/prompts` are consumed recursively and images are written under
 `/data/krea2/output/<hostname>`; submitted jobs default to the separate
-`/data/krea2/job-output` root. The portable `%hostname` subdirectory token is
+`/data/krea2/job-output` root, and idle generation uses
+`/data/krea2/idle-output`. The portable `%hostname` subdirectory token is
 resolved when each source/theme image is saved. Existing configuration and
-outputs are preserved when the installer is rerun. Pass `--no-start` to install
-or update the service without starting it. The deployment script targets a
-Debian/Ubuntu systemd host; the `azadmin` account and
+outputs are preserved when the installer is rerun. Pass `--no-start` to
+install or update the service without starting it. The deployment script
+targets a Debian/Ubuntu systemd host; the `azadmin` account and
 `/data/ComfyUI/models` must already exist.
 
 Deployment does not change the selected pipeline unless requested. To switch
@@ -1357,6 +1364,7 @@ service-mode = true
 api-host = "127.0.0.1"
 api-port = 8787
 job-output-dir = "/data/krea2/job-output"
+idle-output-dir = "/data/krea2/idle-output"
 default-recipe-id = "default"
 ```
 
@@ -1370,6 +1378,7 @@ catalog root, so probe images never appear in Gallery or the labelling API.
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
 | `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
+| `idle-output-dir` | `"idle-output"` | Separate catalogued root for lowest-priority generated idle images. |
 | `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `recipes.json`. |
 
 There is intentionally no authentication or TLS. Loopback-only binding is
@@ -2022,11 +2031,11 @@ can temporarily return HTTP 503 while a deployment health check is in
 progress.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
-`output-dir` and `job-output-dir`, so manual additions and deletions are
-reflected without a second database. Each image record includes
-`origin: "source" | "job"` plus an opaque `revision`; IDs include the origin
-namespace so equal relative paths cannot collide, while revisions change when
-the file behind an ID is replaced. Hidden files, unsupported files, unsafe symlinks, and
+`output-dir`, `job-output-dir`, and `idle-output-dir`, so manual additions and
+deletions are reflected without a second database. Each image record includes
+`origin: "source" | "job" | "idle"` plus an opaque `revision`; IDs include the
+origin namespace so equal relative paths cannot collide, while revisions
+change when the file behind an ID is replaced. Hidden files, unsupported files, unsafe symlinks, and
 incomplete atomic-save temporary files are excluded. Generated thumbnails are
 cached under `state-dir/thumbnails`; deleting either output root while idle
 remains safe. Image IDs are opaque hashes of origin and relative output path

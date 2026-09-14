@@ -127,6 +127,13 @@ describe("Gallery search", () => {
     expect(harness.container.querySelector(".count-chip")?.textContent).toBe(
       "1",
     );
+    expect(
+      [
+        ...harness.container.querySelectorAll<HTMLButtonElement>(
+          '[aria-label="Filter gallery by origin"] button',
+        ),
+      ].some((button) => button.textContent === "Idle"),
+    ).toBe(true);
 
     await harness.act(async () => {
       [

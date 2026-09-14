@@ -23,12 +23,16 @@ TRANSACTION_JOURNAL="${APP_HOME}/.krea2pipe-deploy-transaction"
 TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
 CURRENT_LINK_NEXT="${APP_HOME}/.current.next"
 SUBMITTED_QUEUE_NAME=".krea2pipe-submitted-job-queue.sqlite3"
+IDLE_QUEUE_NAME=".krea2pipe-idle-job-queue.sqlite3"
 LEGACY_SUBMITTED_QUEUE_NAME="submitted-jobs.sqlite3"
 RECIPES_NAME="recipes.json"
+IDLE_STATE_NAME=".krea2pipe-idle-generation.json"
 QUEUE_NAMES=(
-    "${SUBMITTED_QUEUE_NAME}" "${LEGACY_SUBMITTED_QUEUE_NAME}"
+    "${SUBMITTED_QUEUE_NAME}" "${IDLE_QUEUE_NAME}"
+    "${LEGACY_SUBMITTED_QUEUE_NAME}"
     ".krea2pipe-source-queue.sqlite3" ".krea2pipe-source.sqlite3"
 )
+STATE_FILE_NAMES=("${RECIPES_NAME}" "${IDLE_STATE_NAME}")
 RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
@@ -54,6 +58,7 @@ UNIT_MODEL_ROOT="${MODEL_ROOT}"
 UNIT_STATE_DIR="${APP_HOME}/state"
 UNIT_OUTPUT_DIR="${APP_HOME}/output"
 UNIT_JOB_OUTPUT_DIR="${APP_HOME}/job-output"
+UNIT_IDLE_OUTPUT_DIR="${APP_HOME}/idle-output"
 UNIT_PROBE_OUTPUT_DIR="${APP_HOME}/probe-output"
 UNIT_LOG_FILE=""
 
@@ -389,6 +394,7 @@ model_root = configured_path("model-root", args.model_root, absolute_required=Tr
 state_dir = configured_path("state-dir", args.state_dir)
 output_dir = configured_path("output-dir", args.output_dir)
 job_output_dir = configured_path("job-output-dir", args.job_output_dir)
+idle_output_dir = configured_path("idle-output-dir", args.idle_output_dir)
 probe_output_dir = configured_path(
     "probe-output-dir",
     getattr(args, "probe_output_dir", str(app_home / "probe-output")),
@@ -404,6 +410,7 @@ for value in (
     state_dir,
     output_dir,
     job_output_dir,
+    idle_output_dir,
     probe_output_dir,
     log_file,
 ):
@@ -411,23 +418,25 @@ for value in (
             "${CONFIG_PATH}" \
             "${APP_HOME}"
     )
-    [[ "${#paths[@]}" -eq 6 ]] || fail \
+    [[ "${#paths[@]}" -eq 7 ]] || fail \
         "Could not read effective runtime paths from ${CONFIG_PATH}."
 
     UNIT_MODEL_ROOT="${paths[0]}"
     UNIT_STATE_DIR="${paths[1]}"
     UNIT_OUTPUT_DIR="${paths[2]}"
     UNIT_JOB_OUTPUT_DIR="${paths[3]}"
-    UNIT_PROBE_OUTPUT_DIR="${paths[4]}"
-    if [[ "${paths[5]}" == "-" ]]; then
+    UNIT_IDLE_OUTPUT_DIR="${paths[4]}"
+    UNIT_PROBE_OUTPUT_DIR="${paths[5]}"
+    if [[ "${paths[6]}" == "-" ]]; then
         UNIT_LOG_FILE=""
     else
-        UNIT_LOG_FILE="${paths[5]}"
+        UNIT_LOG_FILE="${paths[6]}"
     fi
     require_approved_runtime_path "model-root" "${UNIT_MODEL_ROOT}"
     require_approved_runtime_path "state-dir" "${UNIT_STATE_DIR}"
     require_approved_runtime_path "output-dir" "${UNIT_OUTPUT_DIR}"
     require_approved_runtime_path "job-output-dir" "${UNIT_JOB_OUTPUT_DIR}"
+    require_approved_runtime_path "idle-output-dir" "${UNIT_IDLE_OUTPUT_DIR}"
     require_approved_runtime_path "probe-output-dir" "${UNIT_PROBE_OUTPUT_DIR}"
     if [[ -n "${UNIT_LOG_FILE}" ]]; then
         require_approved_runtime_path \
@@ -505,6 +514,7 @@ EOF
         "${UNIT_STATE_DIR}" \
         "${UNIT_OUTPUT_DIR}" \
         "${UNIT_JOB_OUTPUT_DIR}" \
+        "${UNIT_IDLE_OUTPUT_DIR}" \
         "${UNIT_PROBE_OUTPUT_DIR}" \
         "${APP_HOME}/prompts"; do
         printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${path}")"
@@ -695,11 +705,10 @@ finally:
             "${database}"
         cp -a "${database}" "${pending_dir}/${name}"
     done
-    if [[ -f "${state_dir}/${RECIPES_NAME}" ]]; then
-        cp -a \
-            "${state_dir}/${RECIPES_NAME}" \
-            "${pending_dir}/${RECIPES_NAME}"
-    fi
+    for name in "${STATE_FILE_NAMES[@]}"; do
+        [[ -f "${state_dir}/${name}" ]] || continue
+        cp -a "${state_dir}/${name}" "${pending_dir}/${name}"
+    done
     mv "${pending_dir}" "${backup_dir}"
     sync -f "${backup_dir}"
     QUEUE_BACKUP_READY=1
@@ -711,9 +720,7 @@ restore_queue_state() {
     local database
     local name
     local state_dir
-    local recipe_temporary
     local temporary
-    local recipes="${RECIPES_NAME}"
 
     [[ -f "${backup_dir}/state-dir" ]] || return 0
     state_dir="$(cat "${backup_dir}/state-dir")"
@@ -726,12 +733,11 @@ restore_queue_state() {
         temporary="${state_dir}/.${name}.rollback.$$"
         cp -a "${backup_dir}/${name}" "${temporary}" || return 1
     done
-    recipe_temporary="${state_dir}/.${recipes}.rollback.$$"
-    if [[ -f "${backup_dir}/${recipes}" ]]; then
-        cp -a \
-            "${backup_dir}/${recipes}" \
-            "${recipe_temporary}" || return 1
-    fi
+    for name in "${STATE_FILE_NAMES[@]}"; do
+        [[ -f "${backup_dir}/${name}" ]] || continue
+        temporary="${state_dir}/.${name}.rollback.$$"
+        cp -a "${backup_dir}/${name}" "${temporary}" || return 1
+    done
     for name in "${QUEUE_NAMES[@]}"; do
         database="${state_dir}/${name}"
         rm -f "${database}" "${database}-wal" "${database}-shm" || return 1
@@ -740,12 +746,13 @@ restore_queue_state() {
             mv -f "${temporary}" "${database}" || return 1
         fi
     done
-    rm -f "${state_dir}/${recipes}" || return 1
-    if [[ -f "${backup_dir}/${recipes}" ]]; then
-        mv -f \
-            "${recipe_temporary}" \
-            "${state_dir}/${recipes}" || return 1
-    fi
+    for name in "${STATE_FILE_NAMES[@]}"; do
+        rm -f "${state_dir}/${name}" || return 1
+        if [[ -f "${backup_dir}/${name}" ]]; then
+            temporary="${state_dir}/.${name}.rollback.$$"
+            mv -f "${temporary}" "${state_dir}/${name}" || return 1
+        fi
+    done
 }
 
 snapshot_existing_installation() {
@@ -853,6 +860,7 @@ configure_runtime_directories() {
         "${UNIT_STATE_DIR}" \
         "${UNIT_OUTPUT_DIR}" \
         "${UNIT_JOB_OUTPUT_DIR}" \
+        "${UNIT_IDLE_OUTPUT_DIR}" \
         "${UNIT_PROBE_OUTPUT_DIR}"
     if [[ -n "${UNIT_LOG_FILE}" ]]; then
         log_parent="$(dirname -- "${UNIT_LOG_FILE}")"
@@ -1233,4 +1241,5 @@ printf 'State directory: %s\n' "${UNIT_STATE_DIR}"
 printf 'Prompt directory: %s\n' "${APP_HOME}/prompts"
 printf 'Output directory: %s\n' "${UNIT_OUTPUT_DIR}"
 printf 'Job output directory: %s\n' "${UNIT_JOB_OUTPUT_DIR}"
+printf 'Idle output directory: %s\n' "${UNIT_IDLE_OUTPUT_DIR}"
 printf 'Probe output directory: %s\n' "${UNIT_PROBE_OUTPUT_DIR}"

@@ -4089,6 +4089,11 @@ textarea {
   color: var(--accent-contrast);
 }
 
+.origin-badge--idle {
+  background: var(--ink);
+  color: var(--paper);
+}
+
 .gallery-sentinel {
   display: flex;
   justify-content: center;
