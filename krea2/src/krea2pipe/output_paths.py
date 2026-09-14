@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 COMPARISON_OUTPUT_DIRECTORY = "comparisons"
+IDLE_OUTPUT_DIRECTORY = "idle"
 COMPARISON_RUN_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
 
 

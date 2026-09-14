@@ -1171,6 +1171,37 @@ finite `prompt-count` continues it. The expanded prompt, original theme, index,
 prompt seed, and expansion-system source are also stored inside every image's
 reproducibility manifest.
 
+### Idle wildcard generation
+
+Service mode can keep the GPU productive after both the selected source/theme
+lane and the submitted-job lane are empty:
+
+```toml
+service-mode = true
+idle-generation = true
+idle-prompt-seed = "random"
+```
+
+The packaged archive contains all 18 `wldga` JSONL seed batches (87,680
+templates) and its wildcard catalogs. It does not depend on a checkout under a
+user home directory. Each idle prompt is assembled locally, assigned a
+concrete 64-bit image seed, and submitted through the existing durable job
+contract under `job-output-dir/idle`. An integer `idle-prompt-seed` makes the
+prompt and image-seed sequence repeatable within a service run; `"random"`
+starts a new sequence after each restart.
+
+Only one idle job is queued at a time. Submitted jobs take priority before a
+new idle job is created, and source-file events are checked first; work that
+arrives during an active render starts after that render because GPU calls are
+never interrupted. Failed idle jobs back off exponentially from one minute to
+one hour, and cancelling a queued idle job pauses automatic submission for
+five minutes. Retry ownership and deadlines survive restarts in
+`state-dir/.krea2pipe-idle-generation.json`. The feature is disabled by
+default, requires `service-mode`, and can run after source mode is empty or
+after a finite theme completes. It is rejected for an unbounded theme because
+that lane never becomes idle. One-shot `--prompt` runs ignore the idle setting.
+The submitted-job, source-queue, recipe, and draft schemas are unchanged.
+
 Completion advances only after every output image is durably saved. Source mode
 then commits the prompt ID transactionally to SQLite; theme mode atomically
 advances its JSON progress file. If the process or machine stops mid-image, the

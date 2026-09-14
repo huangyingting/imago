@@ -21,6 +21,7 @@
 #   - Source queue: STATE_DIR/.krea2pipe-source-queue.sqlite3.
 #   - Submitted-job queue: STATE_DIR/.krea2pipe-submitted-job-queue.sqlite3.
 #   - Theme progress: STATE_DIR/.krea2pipe-theme-progress.json.
+#   - Idle retry state: STATE_DIR/.krea2pipe-idle-generation.json.
 #   - Recipes: STATE_DIR/recipes.json.
 #   - Process lock: STATE_DIR/.krea2pipe.lock.
 #   - Thumbnail cache: STATE_DIR/thumbnails/.
@@ -100,6 +101,19 @@ Follow these rules strictly:
 # Global weighted negative concepts applied to every prompt; comma, semicolon, or
 # newline separates concepts
 negative-prompt = ""
+
+# --- Idle generation ---
+# Idle generation is opt-in and uses the bundled wldga seed archive and wildcard
+# catalogs. Submitted jobs and source/theme work always take priority; one idle job
+# is queued at a time under job-output-dir/idle. Failed idle jobs use exponential
+# backoff instead of creating a tight retry loop.
+#
+# SERVICE MODE ONLY: generate one bundled wildcard job whenever both source/theme
+# work and submitted jobs are empty
+idle-generation = true
+# Random seed for the wildcard/template sequence; use an integer for repeatable
+# prompt order or 'random' at each service start
+idle-prompt-seed = "random"
 
 # --- Resolution ---
 # Width and height override aspect-ratio and megapixels only when both are set.
