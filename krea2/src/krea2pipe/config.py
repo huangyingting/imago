@@ -159,6 +159,8 @@ _TEMPLATE_DEFAULTS: dict[str, Any] = {
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
+    "idle_generation": "SERVICE MODE ONLY: generate one bundled wildcard job whenever both source/theme work and submitted jobs are empty",
+    "idle_prompt_seed": "Random seed for the wildcard/template sequence; use an integer for repeatable prompt order or 'random' at each service start",
     "sources": "SOURCE MODE: Git-style glob list where normal entries include and leading ! entries exclude; supports *, **, ?, and character classes; regex is not supported; concrete folders recursively include .txt, .text, .prompt, and .prompts files; concrete files are included regardless of extension; relative entries resolve from the process working directory",
     "reconcile_interval": "SOURCE MODE ONLY: filesystem events ingest new files immediately; this full metadata scan recovers missed events, and 0 consumes current files then exits",
     "theme": "THEME MODE: subject and requirements that resident Qwen expands into image prompts",
@@ -207,6 +209,11 @@ _GROUP_INTROS = {
         "Source entries include paths; entries beginning with ! exclude paths and never re-include them.",
         "Source mode stores its queue in state-dir/.krea2pipe-source-queue.sqlite3 using WAL synchronous=NORMAL.",
         "Use `krea2pipe --config FILE --reset-status` to clear completion state without deleting images.",
+    ),
+    "idle generation": (
+        "Idle generation is opt-in and uses the bundled wldga seed archive and wildcard catalogs.",
+        "Submitted jobs and source/theme work always take priority; one idle job is queued at a time under job-output-dir/idle.",
+        "Failed idle jobs use exponential backoff instead of creating a tight retry loop.",
     ),
     "anatomy review": (
         "The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so it costs a short generation rather than a model load.",
@@ -336,6 +343,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
         "#   - Source queue: STATE_DIR/.krea2pipe-source-queue.sqlite3.",
         "#   - Submitted-job queue: STATE_DIR/.krea2pipe-submitted-job-queue.sqlite3.",
         "#   - Theme progress: STATE_DIR/.krea2pipe-theme-progress.json.",
+        "#   - Idle retry state: STATE_DIR/.krea2pipe-idle-generation.json.",
         "#   - Process lock: STATE_DIR/.krea2pipe.lock.",
         "#   - Thumbnail cache: STATE_DIR/thumbnails/.",
         "#   - WAL NORMAL avoids per-image fsync; abrupt power loss may replay work.",

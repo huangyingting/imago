@@ -45,9 +45,11 @@ from .http_api import (
     ImageCatalog,
     RuntimeStatus,
 )
+from .idle_prompt import PromptGenerator, load_bundled_generator
 from .int8 import INT8_BACKENDS
 from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .output_paths import IDLE_OUTPUT_DIRECTORY
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
     DEFAULT_PROFILE,
@@ -59,6 +61,7 @@ from .profiles import (
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .recipes import RecipeStore, InvalidRecipeRequest
+from .state import atomic_write_text
 from .validation import DeviceConfigurationError, validate_settings
 from .workflow import (
     AnatomyReviewRejected,
@@ -75,6 +78,10 @@ MAX_SEED = (1 << 64) - 1
 MAX_SEEDVR2 = (1 << 32) - 1
 DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 DEFAULT_THEME_PROMPT_COUNT = 0
+IDLE_FAILURE_RETRY_SECONDS = 60.0
+IDLE_CANCEL_RETRY_SECONDS = 300.0
+IDLE_MAX_RETRY_SECONDS = 3600.0
+IDLE_STATE_FILE = ".krea2pipe-idle-generation.json"
 logger = logging.getLogger(__name__)
 
 
@@ -148,6 +155,220 @@ def _resolve_seed(value: object, option: str, max_seed: int = MAX_SEED) -> int:
     if parsed > max_seed:
         raise SystemExit(f"{option}: must be between 0 and {max_seed}")
     return parsed
+
+
+class IdleJobScheduler:
+    """Submit one bundled wildcard job whenever every foreground lane is idle."""
+
+    def __init__(
+        self,
+        prompt_seed: int,
+        state_dir: str | os.PathLike,
+    ) -> None:
+        self._generator: PromptGenerator = load_bundled_generator(prompt_seed)
+        self._state_path = Path(state_dir).expanduser() / IDLE_STATE_FILE
+        self._last_job_id: str | None = None
+        self._last_job_sequence: int | None = None
+        self._terminal_job_id: str | None = None
+        self._consecutive_failures = 0
+        self._next_eligible_at = 0.0
+        self._adopted_existing = False
+        self._load_state()
+
+    def _load_state(self) -> None:
+        try:
+            raw = json.loads(self._state_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"cannot read idle generation state {self._state_path}: {exc}"
+            ) from exc
+        if not isinstance(raw, dict) or set(raw) != {
+            "schema",
+            "last_job_id",
+            "last_job_sequence",
+            "terminal_job_id",
+            "consecutive_failures",
+            "next_eligible_at",
+        }:
+            raise ValueError(
+                f"invalid idle generation state in {self._state_path}"
+            )
+        last_job_id = raw["last_job_id"]
+        last_job_sequence = raw["last_job_sequence"]
+        terminal_job_id = raw["terminal_job_id"]
+        failures = raw["consecutive_failures"]
+        next_eligible_at = raw["next_eligible_at"]
+        if (
+            raw["schema"] != 1
+            or (
+                last_job_id is not None
+                and (
+                    not isinstance(last_job_id, str)
+                    or jobs.JOB_ID_PATTERN.fullmatch(last_job_id) is None
+                )
+            )
+            or (
+                terminal_job_id is not None
+                and (
+                    not isinstance(terminal_job_id, str)
+                    or jobs.JOB_ID_PATTERN.fullmatch(terminal_job_id) is None
+                )
+            )
+            or (last_job_id is None) != (last_job_sequence is None)
+            or (
+                last_job_sequence is not None
+                and (
+                    isinstance(last_job_sequence, bool)
+                    or not isinstance(last_job_sequence, int)
+                    or last_job_sequence < 1
+                )
+            )
+            or isinstance(failures, bool)
+            or not isinstance(failures, int)
+            or failures < 0
+            or isinstance(next_eligible_at, bool)
+            or not isinstance(next_eligible_at, (int, float))
+            or not math.isfinite(next_eligible_at)
+            or next_eligible_at < 0
+        ):
+            raise ValueError(
+                f"invalid idle generation state in {self._state_path}"
+            )
+        self._last_job_id = last_job_id
+        self._last_job_sequence = last_job_sequence
+        self._terminal_job_id = terminal_job_id
+        self._consecutive_failures = failures
+        self._next_eligible_at = float(next_eligible_at)
+
+    def _save_state(self) -> None:
+        atomic_write_text(
+            self._state_path,
+            json.dumps(
+                {
+                    "schema": 1,
+                    "last_job_id": self._last_job_id,
+                    "last_job_sequence": self._last_job_sequence,
+                    "terminal_job_id": self._terminal_job_id,
+                    "consecutive_failures": self._consecutive_failures,
+                    "next_eligible_at": self._next_eligible_at,
+                },
+                ensure_ascii=True,
+                separators=(",", ":"),
+            )
+            + "\n",
+            mode=0o600,
+        )
+
+    def _adopt_existing(
+        self,
+        submitted_jobs: jobs.SubmittedJobQueue,
+    ) -> None:
+        if self._adopted_existing:
+            return
+        self._adopted_existing = True
+        latest = submitted_jobs.latest_with_output_subdir(
+            IDLE_OUTPUT_DIRECTORY
+        )
+        if latest is None:
+            return
+        if (
+            self._last_job_sequence is None
+            or latest.sequence > self._last_job_sequence
+        ):
+            self._last_job_id = latest.job_id
+            self._last_job_sequence = latest.sequence
+            self._save_state()
+
+    def _last_job_finished(
+        self,
+        submitted_jobs: jobs.SubmittedJobQueue,
+        now: float,
+    ) -> bool:
+        if self._last_job_id is None:
+            return True
+        try:
+            job = submitted_jobs.get(self._last_job_id)
+        except jobs.JobNotFoundError:
+            if self._terminal_job_id != self._last_job_id:
+                self._terminal_job_id = self._last_job_id
+                self._next_eligible_at = now + IDLE_CANCEL_RETRY_SECONDS
+                self._save_state()
+                logger.info(
+                    "idle generation paused for %.0fs after its queued job was cancelled",
+                    IDLE_CANCEL_RETRY_SECONDS,
+                )
+            return now >= self._next_eligible_at
+        if job.state in {"queued", "running"}:
+            return False
+        if self._terminal_job_id == job.job_id:
+            return now >= self._next_eligible_at
+        self._terminal_job_id = job.job_id
+        if job.state == "failed":
+            self._consecutive_failures += 1
+            delay = min(
+                IDLE_FAILURE_RETRY_SECONDS
+                * (2 ** min(self._consecutive_failures - 1, 6)),
+                IDLE_MAX_RETRY_SECONDS,
+            )
+            finished_at = (
+                job.finished_at / 1000
+                if job.finished_at is not None
+                else now
+            )
+            self._next_eligible_at = finished_at + delay
+            self._save_state()
+            logger.warning(
+                "idle generation backing off for %.0fs after job %s failed: %s",
+                delay,
+                job.job_id,
+                job.error or "unknown error",
+            )
+            return now >= self._next_eligible_at
+        self._consecutive_failures = 0
+        self._next_eligible_at = 0.0
+        self._save_state()
+        return True
+
+    def submit_next(
+        self,
+        cfg: WorkflowConfig,
+        submitted_jobs: jobs.SubmittedJobQueue,
+    ) -> bool:
+        """Atomically append one random prompt if the submitted lane is empty."""
+
+        now = time.time()
+        self._adopt_existing(submitted_jobs)
+        if now < self._next_eligible_at:
+            return False
+        if not self._last_job_finished(submitted_jobs, now):
+            return False
+        if submitted_jobs.has_queued():
+            return False
+        prompt = next(self._generator.generate(1))
+        image_seed = self._generator.random.getrandbits(64)
+        submitted = submitted_jobs.submit_if_idle(
+            {
+                "prompt": prompt,
+                "params": {"seed": image_seed},
+                "output": {"subdir": IDLE_OUTPUT_DIRECTORY},
+            },
+            _generation_config_snapshot(cfg),
+            allow_reserved_output=True,
+        )
+        if submitted is None:
+            return False
+        self._last_job_id = submitted.job_id
+        self._last_job_sequence = submitted.sequence
+        self._next_eligible_at = 0.0
+        self._save_state()
+        logger.info(
+            "queued idle wildcard job %s with seed %d",
+            submitted.job_id,
+            image_seed,
+        )
+        return True
 
 
 def _parse_lora_config(
@@ -285,6 +506,19 @@ def build_config_parser() -> argparse.ArgumentParser:
         "--negative-prompt",
         default=d.negative_prompt,
         help="weighted concepts for negative conditioning",
+    )
+
+    g = p.add_argument_group("idle generation")
+    g.add_argument(
+        "--idle-generation",
+        action="store_true",
+        help="generate bundled wildcard prompts only while every work queue is empty",
+    )
+    g.add_argument(
+        "--idle-prompt-seed",
+        type=_seed_argument,
+        default="random",
+        help="integer seed or 'random' for the reproducible wildcard prompt sequence",
     )
 
     g = p.add_argument_group("resolution")
@@ -1203,6 +1437,7 @@ def _run_source_queue(
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
     stop_event: threading.Event | None = None,
     prepared_queue: batch.SourceQueue | None = None,
+    idle_jobs: IdleJobScheduler | None = None,
 ) -> int:
     """Run an event-driven source queue with periodic full reconciliation."""
     queue_context = (
@@ -1263,6 +1498,34 @@ def _run_source_queue(
                         if _shutdown_requested(stop_event):
                             break
                         announce = False
+                        if (
+                            not rendered
+                            and submitted_jobs is not None
+                            and idle_jobs is not None
+                        ):
+                            changed_paths = watcher.wait(0)
+                            if changed_paths:
+                                queue.update_paths(changed_paths)
+                                _update_source_status(queue, runtime)
+                                continue
+                            if submitted_jobs.has_queued():
+                                continue
+                            if (
+                                time.monotonic() - last_reconcile
+                                >= reconcile_interval
+                            ):
+                                _reconcile_source_with_priority(
+                                    cfg,
+                                    queue,
+                                    submitted_jobs,
+                                    runtime,
+                                    stop_event,
+                                )
+                                _update_source_status(queue, runtime)
+                                last_reconcile = time.monotonic()
+                                continue
+                            if idle_jobs.submit_next(cfg, submitted_jobs):
+                                continue
                         remaining = max(
                             0.1,
                             reconcile_interval
@@ -1306,6 +1569,7 @@ def _run_source_queue(
                 runtime,
                 submitted_jobs,
                 stop_event,
+                idle_jobs,
             )
 
 
@@ -1356,6 +1620,7 @@ def _run_reconciliation_fallback(
     runtime: RuntimeStatus | None = None,
     submitted_jobs: jobs.SubmittedJobQueue | None = None,
     stop_event: threading.Event | None = None,
+    idle_jobs: IdleJobScheduler | None = None,
 ) -> None:
     """Keep reconciliation periodic when filesystem events are unavailable."""
     _reconcile_source_with_priority(
@@ -1397,6 +1662,12 @@ def _run_reconciliation_fallback(
             _update_source_status(queue, runtime)
             last_reconcile = time.monotonic()
         elif not rendered:
+            if (
+                submitted_jobs is not None
+                and idle_jobs is not None
+                and idle_jobs.submit_next(cfg, submitted_jobs)
+            ):
+                continue
             delay = reconcile_interval - (now - last_reconcile)
             wait_seconds = min(delay, 1.0) if stop_event is not None else delay
             if submitted_jobs is not None and submitted_jobs.wait(wait_seconds):
@@ -1570,6 +1841,7 @@ def _run_submitted_idle(
     submitted_jobs: jobs.SubmittedJobQueue,
     runtime: RuntimeStatus,
     stop_event: threading.Event | None = None,
+    idle_jobs: IdleJobScheduler | None = None,
 ) -> None:
     """Keep a finite service available for future submitted prompts."""
     while not _shutdown_requested(stop_event):
@@ -1579,6 +1851,8 @@ def _run_submitted_idle(
             runtime,
             stop_event,
         ):
+            continue
+        if idle_jobs is not None and idle_jobs.submit_next(cfg, submitted_jobs):
             continue
         submitted_jobs.wait(1.0 if stop_event is not None else 3600)
 
@@ -1675,6 +1949,40 @@ def _resolve_input_mode(args: argparse.Namespace) -> str:
             raise SystemExit("theme-system-prompt must be a non-empty string")
         args.theme_system_prompt = args.theme_system_prompt.strip()
     return mode
+
+
+def _idle_prompt_seed_from_args(
+    args: argparse.Namespace,
+    mode: str,
+) -> int | None:
+    if not isinstance(args.idle_generation, bool):
+        raise SystemExit("idle-generation must be true or false")
+    if not args.idle_generation:
+        return None
+    if mode == "prompt":
+        return None
+    if not args.service_mode:
+        raise SystemExit("idle-generation requires service-mode")
+    if mode == "theme" and (
+        args.prompt_count is None or args.prompt_count == 0
+    ):
+        raise SystemExit(
+            "idle-generation with theme mode requires a positive prompt-count"
+        )
+    return _resolve_seed(args.idle_prompt_seed, "idle-prompt-seed")
+
+
+def _idle_scheduler_from_args(
+    args: argparse.Namespace,
+    mode: str,
+) -> IdleJobScheduler | None:
+    prompt_seed = _idle_prompt_seed_from_args(args, mode)
+    if prompt_seed is None:
+        return None
+    return IdleJobScheduler(
+        prompt_seed,
+        args.state_dir,
+    )
 
 
 def _source_spec(args: argparse.Namespace) -> batch.SourceSpec:
@@ -1854,12 +2162,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.show_effective_config:
         config_from_args(args)
+        validation_args = argparse.Namespace(**vars(args))
+        validation_mode = _resolve_input_mode(validation_args)
+        _idle_prompt_seed_from_args(validation_args, validation_mode)
         print(render_effective_config(args, build_config_parser()), end="")
         return 0
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None
     cfg = config_from_args(args)
+    idle_jobs = _idle_scheduler_from_args(args, mode)
     recipes: RecipeStore | None = None
     if not args.reset_status and mode == "source" and not cfg.save:
         raise SystemExit("batch mode requires saving so completed lines can be resumed safely")
@@ -2022,6 +2334,7 @@ def main(argv: list[str] | None = None) -> int:
                         submitted_jobs,
                         runtime,
                         stop_event,
+                        idle_jobs,
                     )
                     runtime.stopping()
                 return 0
@@ -2037,6 +2350,7 @@ def main(argv: list[str] | None = None) -> int:
                     submitted_jobs,
                     stop_event,
                     prepared_source_queue,
+                    idle_jobs,
                 )
                 if runtime is not None
                 else _run_source_queue(
@@ -2055,6 +2369,7 @@ def main(argv: list[str] | None = None) -> int:
                     submitted_jobs,
                     runtime,
                     stop_event,
+                    idle_jobs,
                 )
                 runtime.stopping()
             return result

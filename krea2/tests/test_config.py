@@ -299,6 +299,8 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert generated["service-mode"] is False
     assert generated["api-host"] == "127.0.0.1"
     assert generated["api-port"] == 8787
+    assert generated["idle-generation"] is False
+    assert generated["idle-prompt-seed"] == "random"
 
     args = parse_args(["--config", str(file)])
     assert args.config_schema == 3
@@ -804,6 +806,99 @@ def test_toml_configures_loopback_http_service(tmp_path):
     assert cfg.api_port == 9876
 
 
+def test_toml_configures_idle_generation(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "service-mode = true\n"
+        "idle-generation = true\n"
+        "idle-prompt-seed = 42\n",
+    )
+
+    args = parse_args(["--config", str(file)])
+
+    assert args.idle_generation is True
+    assert args.idle_prompt_seed == 42
+
+
+def test_idle_generation_requires_service_mode(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "idle-generation = true\n"
+        'sources = ["/data/prompts"]\n',
+    )
+    args = parse_args(["--config", str(file)])
+    mode = cli._resolve_input_mode(args)
+
+    with pytest.raises(SystemExit, match="requires service-mode"):
+        cli._idle_scheduler_from_args(args, mode)
+
+
+def test_idle_generation_rejects_an_unbounded_theme(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "service-mode = true\n"
+        "idle-generation = true\n"
+        'prompt-mode = "theme"\n'
+        'theme = "forest"\n'
+        "prompt-count = 0\n",
+    )
+    args = parse_args(["--config", str(file)])
+    mode = cli._resolve_input_mode(args)
+
+    with pytest.raises(SystemExit, match="positive prompt-count"):
+        cli._idle_scheduler_from_args(args, mode)
+
+
+def test_one_shot_prompt_ignores_configured_idle_generation(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "service-mode = true\n"
+        "idle-generation = true\n"
+        'sources = ["/data/prompts"]\n',
+    )
+    args = parse_args(
+        ["--config", str(file), "--prompt", "one-shot portrait"]
+    )
+    mode = cli._resolve_input_mode(args)
+
+    assert mode == "prompt"
+    assert cli._idle_scheduler_from_args(args, mode) is None
+
+
+def test_show_effective_config_rejects_invalid_idle_mode(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "service-mode = true\n"
+        "idle-generation = true\n"
+        'prompt-mode = "theme"\n'
+        'theme = "forest"\n'
+        "prompt-count = 0\n",
+    )
+
+    with pytest.raises(SystemExit, match="positive prompt-count"):
+        main(["--config", str(file), "--show-effective-config"])
+
+
+def test_show_effective_config_rejects_invalid_theme_count(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "service-mode = true\n"
+        "idle-generation = true\n"
+        'prompt-mode = "theme"\n'
+        'theme = "forest"\n'
+        "prompt-count = -1\n",
+    )
+
+    with pytest.raises(SystemExit, match="zero or greater"):
+        main(["--config", str(file), "--show-effective-config"])
+
+
 @pytest.mark.parametrize(
     ("setting", "message"),
     [
@@ -900,6 +995,7 @@ def test_effective_config_uses_semantic_model_names(tmp_path, capsys):
         'dit-model = "dit.safetensors"\n'
         'text-encoder-model = "qwen.safetensors"\n'
         'model-root = "/models"\n'
+        'sources = ["/data/prompts"]\n'
     )
 
     assert main(["--config", str(file), "--show-effective-config"]) == 0
@@ -1217,6 +1313,7 @@ def test_service_reconciles_source_before_reporting_ready(
         _submitted,
         stop_event,
         prepared_queue,
+        _idle_jobs,
     ):
         events.append("dispatch")
         assert prepared_queue is prepared
