@@ -1066,7 +1066,8 @@ textarea {
   min-height: 0;
 }
 
-.field--inline > .field__label-row label {
+.field--inline > .field__label-row label,
+.field--inline > .field__label-row .field__group-label {
   font-weight: 560;
 }
 
@@ -1115,7 +1116,8 @@ textarea {
   border-radius: 3px;
 }
 
-.field__label-row label {
+.field__label-row label,
+.field__group-label {
   font-size: var(--step-2);
   font-weight: 640;
   letter-spacing: -0.005em;
@@ -1133,7 +1135,8 @@ textarea {
   font-family: var(--font-sans);
 }
 
-.field__label-row label {
+.field__label-row label,
+.field__group-label {
   font-weight: 550;
 }
 
@@ -2020,6 +2023,7 @@ textarea {
 }
 
 .composer__rail .field__label-row label,
+.composer__rail .field__group-label,
 .composer__rail .control-group legend {
   font-size: var(--step-1);
 }

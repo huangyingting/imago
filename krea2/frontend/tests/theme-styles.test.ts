@@ -152,4 +152,13 @@ describe("shared theme styles", () => {
       /\.composer \.field textarea:focus-visible,[\s\S]*?\.composer \.image-description__result textarea:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)[^}]*outline-offset:\s*2px/s,
     );
   });
+
+  it("keeps composite Studio labels aligned with ordinary field labels", () => {
+    expect(styles).toMatch(
+      /\.field__label-row label,\s*\.field__group-label\s*\{[^}]*font-size:\s*var\(--step-2\)/s,
+    );
+    expect(styles).toMatch(
+      /\.composer__rail \.field__label-row label,\s*\.composer__rail \.field__group-label,[^{]*\{[^}]*font-size:\s*var\(--step-1\)/s,
+    );
+  });
 });

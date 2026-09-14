@@ -43,7 +43,9 @@ export function StudioField({
       <div className="field__label-row">
         <span className="field__label">
           {groupLabel ? (
-            <span id={`${id}-label`}>{label}</span>
+            <span className="field__group-label" id={`${id}-label`}>
+              {label}
+            </span>
           ) : (
             <label htmlFor={id}>{label}</label>
           )}
