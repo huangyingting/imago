@@ -1,0 +1,19 @@
+{
+  "seeds": "seeds/*.jsonl.gz",
+  "wildcards": "wildcards",
+  "replacements": {
+    "subject.age": "age",
+    "supporting_women.clothing": "wardrobe",
+    "men.clothing": "mens_wardrobe",
+    "supporting.pose": "pose",
+    "camera": "camera",
+    "mood": "mood"
+  },
+  "group_replacements": {
+    "composition": "group_composition"
+  },
+  "women": 1,
+  "men": 0,
+  "count": 10,
+  "seed": null
+}

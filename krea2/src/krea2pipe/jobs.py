@@ -23,7 +23,7 @@ from safetensors import SafetensorError
 
 from . import loaders, visual_relay
 from .identity_references import InvalidIdentityReference
-from .output_paths import COMPARISON_OUTPUT_DIRECTORY
+from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .profiles import (
     DEFAULT_ENHANCEMENT_PRESET,
     enhancement_preset_names,
@@ -320,14 +320,15 @@ def normalize_job_output(
             "output.subdir must not contain hidden path components"
         )
     normalized_subdir = Path(*parts).as_posix() if parts else ""
-    if (
-        parts
-        and parts[0] == COMPARISON_OUTPUT_DIRECTORY
-        and not allow_reserved_output
-    ):
+    reserved_directories = {
+        COMPARISON_OUTPUT_DIRECTORY: "evaluations",
+        IDLE_OUTPUT_DIRECTORY: "idle generation",
+    }
+    if parts and parts[0] in reserved_directories and not allow_reserved_output:
+        reserved = parts[0]
         raise InvalidJobRequest(
-            f"output.subdir directory {COMPARISON_OUTPUT_DIRECTORY!r} "
-            "is reserved for evaluations"
+            f"output.subdir directory {reserved!r} is reserved for "
+            f"{reserved_directories[reserved]}"
         )
     raw_format = value.get("format")
     if raw_format is None:
@@ -1739,6 +1740,36 @@ class SubmittedJobQueue:
             default_output,
         )[0]
 
+    def submit_if_idle(
+        self,
+        request: object,
+        base_config: WorkflowConfig | None = None,
+        identity_resolver: Callable[[str], os.PathLike] | None = None,
+        default_output: tuple[str, str | None] | None = None,
+        *,
+        allow_reserved_output: bool = False,
+    ) -> SubmittedJob | None:
+        """Submit one job only if no queued or running job already exists."""
+
+        with self._lock:
+            active = self._db.execute(
+                """
+                SELECT 1
+                FROM submitted_jobs
+                WHERE state IN ('queued', 'running')
+                LIMIT 1
+                """
+            ).fetchone()
+            if active is not None:
+                return None
+            return self.submit_many(
+                [request],
+                base_config,
+                identity_resolver,
+                default_output,
+                allow_reserved_output=allow_reserved_output,
+            )[0]
+
     def _prepare_submission(
         self,
         request: object,
@@ -2059,6 +2090,22 @@ class SubmittedJobQueue:
                 """
             ).fetchall()
         return {str(row["job_id"]) for row in rows}
+
+    def latest_with_output_subdir(
+        self,
+        output_subdir: str,
+    ) -> SubmittedJob | None:
+        """Return the newest job routed to an exact output subdirectory."""
+
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM submitted_jobs ORDER BY sequence DESC"
+            )
+            for row in rows:
+                job = self._record(row)
+                if job.output_subdir == output_subdir:
+                    return job
+        return None
 
     def claim_next(self) -> SubmittedJob | None:
         with self._lock:

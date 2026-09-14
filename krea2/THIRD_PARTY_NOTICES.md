@@ -23,6 +23,9 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
   `1515d23a5b399a44ccd97482e1105a43937268ae` — MIT-0 and copyright 2026
   HARUKI. The retained license is
   `src/krea2pipe/third_party/seed-variance.MIT-0.txt`.
+- Idle prompt generation code, seed templates, and wildcard catalogs adapted
+  from the local `wldga` tooling — MIT, copyright 2025 J Greely. The retained
+  license is `src/krea2pipe/idle_prompt_data/LICENSE`.
 - Tiled-redraw crop, traversal, and compositing behavior derives in part from
   Ultimate SD Upscale and Stable Diffusion Web UI routines distributed under
   GPL-3.0. See
