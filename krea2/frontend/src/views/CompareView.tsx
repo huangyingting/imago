@@ -1,11 +1,15 @@
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Copy,
   Ellipsis,
   GitCompareArrows,
   Image as ImageIcon,
   Info,
+  LayoutTemplate,
   LoaderCircle,
   PanelRightClose,
   PanelRightOpen,
@@ -16,6 +20,7 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -58,6 +63,7 @@ import type {
   ComparisonPlan,
   ComparisonPrompt,
   ComparisonRun,
+  ComparisonRunLoraTarget,
   ComparisonRunState,
   ComparisonRunSummary,
   ComparisonSamplingProfile,
@@ -91,6 +97,12 @@ interface SelectedComparisonResult {
 }
 
 type ComparisonViewerMode = "single" | "group";
+type ComparisonPlannerMode = "suite" | "sweep";
+
+interface ComparisonLoraDraft {
+  id: string;
+  strength: number;
+}
 
 function targetLabel(
   target: ComparisonLoraTarget,
@@ -102,18 +114,26 @@ function targetLabel(
     || target.label;
 }
 
+function configurationLabel(
+  model: string,
+  loras: ComparisonRunLoraTarget[],
+  locale: string,
+): string {
+  const stack = loras.map((target) => targetLabel(target, locale)).join(" + ");
+  return stack ? `${fileName(model)} + ${stack}` : fileName(model);
+}
+
 function categoryLabel(
   category: ComparisonCategory,
   t: ReturnType<typeof useI18n>["t"],
 ): string {
   return {
-    model: t("Models"),
-    benchmark: t("Pose benchmark"),
+    suite: t("Template matrix"),
+    sweep: t("Strength sweep"),
     style: t("Style LoRA"),
     character: t("Character LoRA"),
     "human-control": t("Human control"),
     "image-control": t("Image control"),
-    stack: t("LoRA stack"),
     other: t("Other LoRA"),
   }[category];
 }
@@ -185,9 +205,21 @@ function comparisonSearchText(item: ComparisonRunSummary): string {
     item.progress.state,
     item.base_model,
     item.target_model,
+    item.template_id,
+    item.sweep?.lora_id,
+    item.sweep?.prompt,
     item.profile?.id,
     item.profile?.label,
     item.profile?.native_label,
+    ...item.base_loras.flatMap((target) => [
+      target.id,
+      target.item_id,
+      target.label,
+      target.native_label,
+      target.collection_id,
+      target.collection_label,
+      target.category,
+    ]),
     ...item.target_loras.flatMap((target) => [
       target.id,
       target.item_id,
@@ -214,6 +246,23 @@ function protocolLabel(
   }[protocol];
 }
 
+function templateDescription(
+  id: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  return {
+    "template.general-capability@1": t(
+      "Portraits, composition, text, material, and scene coverage.",
+    ),
+    "template.chinese-woman-poses@1": t(
+      "A consistent adult Chinese woman across the complete 32-pose set.",
+    ),
+    "template.adult-capability@1": t(
+      "Adult anatomy, interaction, composition, and style coverage.",
+    ),
+  }[id] ?? t("Reusable built-in prompt coverage.");
+}
+
 function HelpTip({ label }: { label: string }) {
   return (
     <Tooltip label={label} placement="right">
@@ -224,26 +273,285 @@ function HelpTip({ label }: { label: string }) {
   );
 }
 
+function LoraStackEditor({
+  id,
+  label,
+  selections,
+  loras,
+  max,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  selections: ComparisonLoraDraft[];
+  loras: ComparisonLoraTarget[];
+  max: number;
+  onChange: (value: ComparisonLoraDraft[]) => void;
+}) {
+  const { locale, t } = useI18n();
+  const selected = useMemo(
+    () =>
+      selections.flatMap((selection) => {
+        const target = loras.find((item) => item.id === selection.id);
+        return target ? [{ selection, target }] : [];
+      }),
+    [loras, selections],
+  );
+  const available = useMemo(
+    () =>
+      loras.filter(
+        (target) =>
+          target.evaluation.status !== "invalid"
+          && !selections.some((selection) => selection.id === target.id),
+      ),
+    [loras, selections],
+  );
+  const [candidate, setCandidate] = useState("");
+
+  useEffect(() => {
+    setCandidate((current) =>
+      available.some((target) => target.id === current)
+        ? current
+        : (available[0]?.id ?? "")
+    );
+  }, [available]);
+
+  const add = () => {
+    const target = available.find((item) => item.id === candidate);
+    if (!target || selections.length >= max) return;
+    onChange([
+      ...selections,
+      { id: target.id, strength: target.default_strength },
+    ]);
+  };
+
+  return (
+    <div className="comparison-config-stack">
+      <div className="field__label-row">
+        <span className="comparison-field-label">
+          <span>{label}</span>
+          <HelpTip
+            label={t(
+              "LoRAs are applied in order at the fixed strengths shown here.",
+            )}
+          />
+        </span>
+        <small>{selections.length}/{max}</small>
+      </div>
+      {selected.length > 0 && (
+        <div className="comparison-stack" aria-label={label}>
+          {selected.map(({ selection, target }, index) => (
+            <div
+              className="comparison-stack__member"
+              data-fixed-strength
+              key={target.id}
+            >
+              <span>
+                <b>{index + 1}</b>
+                <span>
+                  <strong>{targetLabel(target, locale)}</strong>
+                  <small>{categoryLabel(target.category, t)}</small>
+                </span>
+              </span>
+              <input
+                type="number"
+                min={target.min_strength}
+                max={target.max_strength}
+                step={target.strength_step}
+                value={selection.strength}
+                aria-label={t("Strength for {label}", {
+                  label: targetLabel(target, locale),
+                })}
+                onChange={(event) =>
+                  onChange(
+                    selections.map((item) =>
+                      item.id === target.id
+                        ? { ...item, strength: Number(event.target.value) }
+                        : item
+                    ),
+                  )
+                }
+              />
+              <span className="comparison-stack__actions">
+                <Tooltip
+                  label={t("Move {label} up", {
+                    label: targetLabel(target, locale),
+                  })}
+                  placement="left"
+                >
+                  <button
+                    type="button"
+                    className="icon-button"
+                    disabled={index === 0}
+                    aria-label={t("Move {label} up", {
+                      label: targetLabel(target, locale),
+                    })}
+                    onClick={() => {
+                      const next = [...selections];
+                      [next[index - 1], next[index]] = [
+                        next[index]!,
+                        next[index - 1]!,
+                      ];
+                      onChange(next);
+                    }}
+                  >
+                    <ArrowUp size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip
+                  label={t("Move {label} down", {
+                    label: targetLabel(target, locale),
+                  })}
+                  placement="left"
+                >
+                  <button
+                    type="button"
+                    className="icon-button"
+                    disabled={index === selected.length - 1}
+                    aria-label={t("Move {label} down", {
+                      label: targetLabel(target, locale),
+                    })}
+                    onClick={() => {
+                      const next = [...selections];
+                      [next[index], next[index + 1]] = [
+                        next[index + 1]!,
+                        next[index]!,
+                      ];
+                      onChange(next);
+                    }}
+                  >
+                    <ArrowDown size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip
+                  label={t("Remove {label}", {
+                    label: targetLabel(target, locale),
+                  })}
+                  placement="left"
+                >
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={t("Remove {label}", {
+                      label: targetLabel(target, locale),
+                    })}
+                    onClick={() =>
+                      onChange(
+                        selections.filter((item) => item.id !== target.id),
+                      )
+                    }
+                  >
+                    <Trash2 size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {selections.length < max && available.length > 0 && (
+        <div className="comparison-stack__add">
+          <Select
+            id={`${id}-add-lora`}
+            value={candidate}
+            onChange={setCandidate}
+            compact
+            options={available.map((target) => ({
+              value: target.id,
+              label: targetLabel(target, locale),
+              hint: categoryLabel(target.category, t),
+            }))}
+          />
+          <Tooltip label={t("Add LoRA")} placement="left">
+            <button
+              type="button"
+              className="icon-button comparison-stack__add-button"
+              aria-label={t("Add LoRA")}
+              onClick={add}
+            >
+              <Plus size={15} aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </div>
+      )}
+      {selections.length === 0 && (
+        <small className="field__hint">{t("No LoRA")}</small>
+      )}
+    </div>
+  );
+}
+
+function ConfigurationEditor({
+  id,
+  title,
+  badge,
+  model,
+  models,
+  loras,
+  availableLoras,
+  maxLoras,
+  onModelChange,
+  onLorasChange,
+}: {
+  id: string;
+  title: string;
+  badge: string;
+  model: string;
+  models: string[];
+  loras: ComparisonLoraDraft[];
+  availableLoras: ComparisonLoraTarget[];
+  maxLoras: number;
+  onModelChange: (value: string) => void;
+  onLorasChange: (value: ComparisonLoraDraft[]) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <section
+      id={id}
+      className="comparison-config-card"
+      aria-labelledby={`${id}-title`}
+    >
+      <header>
+        <b aria-hidden="true">{badge}</b>
+        <strong id={`${id}-title`}>{title}</strong>
+      </header>
+      <div className="field">
+        <label htmlFor={`${id}-model`}>{t("Model")}</label>
+        <Select
+          id={`${id}-model`}
+          value={model}
+          onChange={onModelChange}
+          compact
+          disabled={!models.length}
+          options={models.map((item) => ({ value: item, label: item }))}
+        />
+      </div>
+      <LoraStackEditor
+        id={id}
+        label={t("LoRA stack")}
+        selections={loras}
+        loras={availableLoras}
+        max={maxLoras}
+        onChange={onLorasChange}
+      />
+    </section>
+  );
+}
+
 function variantRoleLabel(
   run: ComparisonRun,
   variant: ComparisonVariant,
   variantIndex: number,
   t: ReturnType<typeof useI18n>["t"],
 ): string {
-  if (run.kind === "benchmark") {
-    return t("Benchmark render · LoRA off");
+  if (run.kind === "suite") {
+    return variantIndex === 0
+      ? t("Baseline configuration")
+      : t("Candidate configuration");
   }
-  if (variantIndex === 0) {
-    return run.target_model
-      ? t("Base checkpoint")
-      : t("Baseline · LoRA off");
-  }
-  if (run.target_model && (variant.active_lora_count ?? 0) === 0) {
-    return t("Target checkpoint");
-  }
-  return run.category === "stack"
-    ? t("Cumulative LoRA stack step")
-    : t("Only the target changes");
+  return (variant.active_lora_count ?? 0) === 0
+    ? t("Reference · LoRA off")
+    : t("Swept LoRA strength");
 }
 
 function runSummary(run: ComparisonRun): ComparisonRunSummary {
@@ -790,14 +1098,24 @@ export function CompareView({
   });
   const runNameRef = useRef<HTMLInputElement>(null);
 
-  const [kind, setKind] = useState<ComparisonKind>("lora");
+  const [kind, setKind] = useState<ComparisonPlannerMode>("suite");
   const [baseModel, setBaseModel] = useState("");
   const [targetModel, setTargetModel] = useState("");
-  const [targetLoras, setTargetLoras] = useState<Array<{
-    id: string;
-    strength: number;
-  }>>([]);
-  const [stackCandidate, setStackCandidate] = useState("");
+  const [baseLoras, setBaseLoras] = useState<ComparisonLoraDraft[]>([]);
+  const [targetLoras, setTargetLoras] = useState<ComparisonLoraDraft[]>([]);
+  const [templateId, setTemplateId] = useState(
+    "template.general-capability@1",
+  );
+  const [sweepLoraId, setSweepLoraId] = useState("");
+  const [sweepPromptMode, setSweepPromptMode] =
+    useState<"builtin" | "custom">("builtin");
+  const [sweepScenarioId, setSweepScenarioId] =
+    useState("studio-headshot-en");
+  const [sweepPrompt, setSweepPrompt] = useState("");
+  const [sweepStart, setSweepStart] = useState(0);
+  const [sweepEnd, setSweepEnd] = useState(1);
+  const [sweepStep, setSweepStep] = useState(0.2);
+  const [sweepBatches, setSweepBatches] = useState(1);
   const [protocol, setProtocol] = useState<ComparisonSuite>("quick");
   const [samplingProfile, setSamplingProfile] =
     useState<ComparisonSamplingProfile>("canonical");
@@ -807,7 +1125,6 @@ export function CompareView({
   const [size, setSize] = useState<1024 | 2048>(1024);
   const [steps, setSteps] = useState(8);
   const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
-  const [customStrength, setCustomStrength] = useState(false);
 
   const closeSidebar = useCallback((restoreFocus = false) => {
     restoreSidebarFocusRef.current = restoreFocus;
@@ -908,9 +1225,34 @@ export function CompareView({
       : (options.models[0] ?? "");
     setBaseModel(resolvedBase);
     setTargetModel((current) =>
-      options.models.includes(current) && current !== resolvedBase
+      options.models.includes(current)
         ? current
-        : (options.models.find((model) => model !== resolvedBase) ?? ""),
+        : (
+          options.models.find((model) => model !== resolvedBase)
+          ?? resolvedBase
+        ),
+    );
+    setTemplateId((current) =>
+      options.templates.some((template) => template.id === current)
+        ? current
+        : (options.templates[0]?.id ?? "")
+    );
+    setSweepScenarioId((current) =>
+      options.scenarios.some((scenario) => scenario.id === current)
+        ? current
+        : (options.scenarios[0]?.id ?? "")
+    );
+    setSweepLoraId((current) =>
+      options.loras.some(
+        (target) =>
+          target.id === current && target.evaluation.status !== "invalid",
+      )
+        ? current
+        : (
+          options.loras.find(
+            (target) => target.evaluation.status !== "invalid",
+          )?.id ?? ""
+        )
     );
   }, [baseModel, options]);
 
@@ -969,6 +1311,16 @@ export function CompareView({
     };
   }, [detailRefreshVersion, locale, selectedRunId]);
 
+  const selectedBaseTargets = useMemo(
+    () =>
+      baseLoras.flatMap((selection) => {
+        const target = options?.loras.find(
+          (item) => item.id === selection.id,
+        );
+        return target ? [target] : [];
+      }),
+    [baseLoras, options],
+  );
   const selectedTargets = useMemo(
     () =>
       targetLoras.flatMap((selection) => {
@@ -979,97 +1331,129 @@ export function CompareView({
       }),
     [options, targetLoras],
   );
-  const availableStackTargets = useMemo(
-    () => {
-      const selectedIds = new Set(selectedTargets.map((target) => target.id));
-      return (options?.loras ?? []).filter(
-        (target) =>
-          !selectedIds.has(target.id)
-          && target.evaluation.status !== "invalid",
-      );
-    },
-    [options, selectedTargets],
+  const selectedTemplate = useMemo(
+    () => options?.templates.find((item) => item.id === templateId) ?? null,
+    [options, templateId],
+  );
+  const sweepTarget = useMemo(
+    () => options?.loras.find((item) => item.id === sweepLoraId) ?? null,
+    [options, sweepLoraId],
+  );
+  const sweepScenario = useMemo(
+    () =>
+      options?.scenarios.find((item) => item.id === sweepScenarioId) ?? null,
+    [options, sweepScenarioId],
   );
 
   useEffect(() => {
-    setTargetLoras((current) =>
+    const valid = (current: ComparisonLoraDraft[]) =>
       current.filter(
         (selection, index) =>
           current.findIndex((item) => item.id === selection.id) === index
           && options?.loras.some((target) => target.id === selection.id),
-      )
-    );
+      );
+    setBaseLoras(valid);
+    setTargetLoras(valid);
   }, [options]);
 
+  const lastSweepTargetRef = useRef("");
   useEffect(() => {
-    setStackCandidate((current) =>
-      availableStackTargets.some((target) => target.id === current)
-        ? current
-        : (availableStackTargets[0]?.id ?? "")
-    );
-  }, [availableStackTargets]);
+    if (
+      !sweepTarget
+      || lastSweepTargetRef.current === sweepTarget.id
+    ) {
+      return;
+    }
+    lastSweepTargetRef.current = sweepTarget.id;
+    const start = sweepTarget.recommended_min_strength;
+    const end = sweepTarget.recommended_max_strength;
+    const baseStep = sweepTarget.strength_step;
+    const maxStrengths = options?.limits.max_sweep_strengths ?? 12;
+    const baseCount = Math.floor((end - start) / baseStep + 1e-9) + 1;
+    const stride = Math.max(1, Math.ceil(baseCount / maxStrengths));
+    setSweepStart(start);
+    setSweepEnd(end);
+    setSweepStep(Number((baseStep * stride).toFixed(6)));
+  }, [options?.limits.max_sweep_strengths, sweepTarget]);
 
-  const sensitiveRequired = kind === "lora"
-    && selectedTargets.some(
-      (target) =>
-        target.sensitive || target.evaluation.profile?.requires_sensitive,
-    );
-  const includeSensitive = sensitiveRequired || sensitiveOptIn;
+  const configurationSensitive = [
+    ...selectedBaseTargets,
+    ...(kind === "suite" ? selectedTargets : []),
+    ...(kind === "sweep" && sweepTarget ? [sweepTarget] : []),
+  ].some(
+    (target) =>
+      target.sensitive || target.evaluation.profile?.requires_sensitive,
+  );
+  const contentSensitive =
+    kind === "suite"
+      ? Boolean(selectedTemplate?.requires_sensitive)
+      : sweepPromptMode === "builtin" && Boolean(sweepScenario?.sensitive);
+  const sensitiveRequired = configurationSensitive || contentSensitive;
+  const includeSensitive = sensitiveOptIn;
+  const configurationSignature = (
+    model: string,
+    loras: ComparisonLoraDraft[],
+  ) => JSON.stringify([model, loras]);
+  const configurationsDiffer =
+    configurationSignature(baseModel, baseLoras)
+    !== configurationSignature(targetModel, targetLoras);
 
   const draft = useMemo<ComparisonSubmission | null>(() => {
     if (
       !options
       || !baseModel
-      || (kind === "benchmark" && !sensitiveOptIn)
-      || (
-        kind === "model"
-          ? !targetModel || targetModel === baseModel
-          : kind === "lora"
-            ? !targetLoras.length
-            : false
-      )
+      || (sensitiveRequired && !sensitiveOptIn)
     ) {
       return null;
     }
     const common = {
       base_model: baseModel,
-      protocol,
-      sampling_profile: samplingProfile,
+      base_loras: baseLoras,
+      sampling_profile:
+        kind === "suite" ? samplingProfile : ("canonical" as const),
       width: size,
       height: size,
       include_sensitive: includeSensitive,
-      ...(kind !== "benchmark" && overrideSampling
-        ? { sampler, scheduler, steps }
-        : {}),
+      ...(overrideSampling ? { sampler, scheduler, steps } : {}),
     };
-    if (kind === "model") {
+    if (kind === "suite") {
+      if (!targetModel || !templateId || !configurationsDiffer) {
+        return null;
+      }
       return {
         ...common,
         kind,
+        protocol,
         target_model: targetModel,
+        target_loras: targetLoras,
+        template_id: templateId,
       };
     }
-    if (kind === "benchmark") {
-      return {
-        ...common,
-        kind,
-      };
+    if (
+      !sweepTarget
+      || baseLoras.some((selection) => selection.id === sweepTarget.id)
+      || (sweepPromptMode === "builtin"
+        ? !sweepScenario
+        : !sweepPrompt.trim())
+    ) {
+      return null;
     }
     return {
       ...common,
       kind,
-      target_loras: targetLoras.map((selection) => ({
-        id: selection.id,
-        ...(
-          customStrength || targetLoras.length > 1
-            ? { strength: selection.strength }
-            : {}
-        ),
-      })),
+      sweep_lora: sweepTarget.id,
+      ...(sweepPromptMode === "builtin"
+        ? { scenario_ids: [sweepScenario!.id] }
+        : { prompt: sweepPrompt.trim() }),
+      strength_start: sweepStart,
+      strength_end: sweepEnd,
+      strength_step: sweepStep,
+      seed_batches: sweepBatches,
     };
   }, [
+    baseLoras,
     baseModel,
-    customStrength,
+    configurationsDiffer,
     includeSensitive,
     kind,
     options,
@@ -1078,10 +1462,21 @@ export function CompareView({
     sampler,
     samplingProfile,
     scheduler,
+    sensitiveOptIn,
+    sensitiveRequired,
     size,
     steps,
+    sweepBatches,
+    sweepEnd,
+    sweepPrompt,
+    sweepPromptMode,
+    sweepScenario,
+    sweepStart,
+    sweepStep,
+    sweepTarget,
     targetLoras,
     targetModel,
+    templateId,
   ]);
   const draftKey = useMemo(
     () => draft ? JSON.stringify(draft) : null,
@@ -1136,52 +1531,13 @@ export function CompareView({
     setBaseModel(value);
   };
 
-  const selectKind = (value: ComparisonKind) => {
+  const selectKind = (value: ComparisonPlannerMode) => {
     if (value === kind) return;
     setKind(value);
     setSensitiveOptIn(false);
-    if (value === "benchmark") {
-      setTargetLoras([]);
-      setCustomStrength(false);
-      setProtocol("deep");
+    if (value === "sweep") {
       setSamplingProfile("canonical");
-      setOverrideSampling(false);
     }
-  };
-
-  const addStackLora = () => {
-    const target = availableStackTargets.find(
-      (item) => item.id === stackCandidate,
-    );
-    if (!target || selectedTargets.length >= 4) return;
-    setTargetLoras((current) => [
-      ...current,
-      {
-        id: target.id,
-        strength: target.default_strength,
-      },
-    ]);
-    const protocols = target.evaluation.profile?.protocols;
-    if (protocols && !protocols.includes(protocol)) {
-      setProtocol(protocols[0] ?? "quick");
-    }
-  };
-
-  const updateStackStrength = (id: string, value: number) => {
-    setTargetLoras((current) =>
-      current.map((selection) =>
-        selection.id === id
-          ? { ...selection, strength: value }
-          : selection
-      )
-    );
-  };
-
-  const removeStackLora = (id: string) => {
-    setTargetLoras((current) =>
-      current.filter((selection) => selection.id !== id)
-    );
-    setCustomStrength(false);
   };
 
   const openResult = useCallback((
@@ -1230,11 +1586,64 @@ export function CompareView({
       });
       return;
     }
-    if (run.kind === "benchmark") {
-      setKind("benchmark");
-      setTargetLoras([]);
-      setCustomStrength(false);
-    } else if (run.kind === "model") {
+    const resolveLoras = (
+      selections: ComparisonRun["target_loras"],
+    ): ComparisonLoraDraft[] | null => {
+      const resolved = selections.map((selection) => ({
+        selection,
+        target: options.loras.find(
+          (target) =>
+            target.id === selection.id
+            && target.evaluation.status !== "invalid",
+        ),
+      }));
+      if (resolved.some(({ target }) => !target)) return null;
+      return resolved.map(({ selection, target }) => ({
+        id: selection.id,
+        strength: selection.strengths?.[0]
+          ?? target!.default_strength,
+      }));
+    };
+    const resolvedBaseLoras = resolveLoras(run.base_loras);
+    if (!resolvedBaseLoras) {
+      onNotify({
+        tone: "error",
+        title: t("One or more LoRAs are no longer installed."),
+      });
+      return;
+    }
+    if (run.kind === "sweep") {
+      const sweep = run.sweep;
+      const target = sweep
+        ? options.loras.find(
+          (item) =>
+            item.id === sweep.lora_id
+            && item.evaluation.status !== "invalid",
+        )
+        : null;
+      if (!sweep || !target) {
+        onNotify({
+          tone: "error",
+          title: t("One or more LoRAs are no longer installed."),
+        });
+        return;
+      }
+      setKind("sweep");
+      setBaseLoras(resolvedBaseLoras);
+      lastSweepTargetRef.current = target.id;
+      setSweepLoraId(target.id);
+      setSweepBatches(sweep.seed_batches);
+      setSweepStart(sweep.strength_start);
+      setSweepEnd(sweep.strength_end);
+      setSweepStep(sweep.strength_step);
+      if (sweep.prompt_source === "scenario" && sweep.scenario_id) {
+        setSweepPromptMode("builtin");
+        setSweepScenarioId(sweep.scenario_id);
+      } else {
+        setSweepPromptMode("custom");
+        setSweepPrompt(sweep.prompt ?? "");
+      }
+    } else {
       if (!run.target_model) {
         onNotify({
           tone: "error",
@@ -1242,48 +1651,25 @@ export function CompareView({
         });
         return;
       }
-      setKind("model");
+      const resolvedTargetLoras = resolveLoras(run.target_loras);
+      if (
+        !resolvedTargetLoras
+        || !run.template_id
+        || !options.templates.some(
+          (template) => template.id === run.template_id,
+        )
+      ) {
+        onNotify({
+          tone: "error",
+          title: t("This comparison template is no longer available."),
+        });
+        return;
+      }
+      setKind("suite");
+      setTemplateId(run.template_id);
+      setBaseLoras(resolvedBaseLoras);
       setTargetModel(run.target_model);
-      setTargetLoras([]);
-    } else {
-      if (run.target_model !== null) {
-        onNotify({
-          tone: "error",
-          title: t(
-            "Combined comparisons must be recreated as separate runs.",
-          ),
-        });
-        return;
-      }
-      const resolved = run.target_loras.map((selection) => ({
-        selection,
-        target: options.loras.find(
-          (target) => target.id === selection.id,
-        ),
-      }));
-      const missing = resolved.find(({ target }) => !target);
-      if (!resolved.length || missing) {
-        onNotify({
-          tone: "error",
-          title: t("One or more LoRAs are no longer installed."),
-        });
-        return;
-      }
-      const first = resolved[0];
-      if (!first?.target) return;
-      setKind("lora");
-      setCustomStrength(
-        resolved.length === 1
-        && first.selection.strengths?.length === 1,
-      );
-      setTargetLoras(
-        resolved.map(({ selection, target }) => ({
-          id: selection.id,
-          strength: selection.strengths?.[0]
-            ?? target?.default_strength
-            ?? 1,
-        })),
-      );
+      setTargetLoras(resolvedTargetLoras);
     }
     setBaseModel(run.base_model);
     setProtocol(run.protocol ?? run.suite);
@@ -1298,13 +1684,7 @@ export function CompareView({
     } else {
       setOverrideSampling(false);
     }
-    const runRequiresSensitive = run.kind === "benchmark"
-      || run.target_loras.some((target) =>
-          target.sensitive || target.evaluation.profile?.requires_sensitive
-        );
-    setSensitiveOptIn(
-      run.include_sensitive && !runRequiresSensitive,
-    );
+    setSensitiveOptIn(run.include_sensitive);
     setRunMenuOpen(false);
     setSidebarTab("new");
     setSidebarOpen(true);
@@ -1423,70 +1803,94 @@ export function CompareView({
     }
   };
 
-  const profile = preview?.profile
-    ?? (
-      kind === "lora"
-        ? selectedTargets[0]?.evaluation.profile
-        : options?.profiles.find((item) =>
-            item.id === (
-              kind === "benchmark"
-                ? "benchmark.chinese-woman-poses@1"
-                : "model.general@1"
-            )
-          )
-    );
-  const supportedProtocols = kind === "benchmark"
-    ? (["deep"] as ComparisonSuite[])
-    : kind === "model"
-      ? (["quick", "standard", "deep"] as ComparisonSuite[])
-      : preview?.profile?.protocols
-        ?? (["quick", "standard", "deep"] as ComparisonSuite[]).filter(
-          (candidate) =>
-            selectedTargets.length > 0
-            && selectedTargets.every((target) =>
-              target.evaluation.profile?.protocols.includes(candidate)
-            ),
-        );
-  const stackStrengthsValid = selectedTargets.every((target, index) => {
-    const candidate = targetLoras[index]?.strength;
-    return (
-      Number.isFinite(candidate)
-      && candidate !== 0
-      && candidate >= target.min_strength
-      && candidate <= target.max_strength
-    );
-  });
+  const supportedProtocols = kind === "suite"
+    ? (
+      selectedTemplate?.protocols
+      ?? (["quick", "standard", "deep"] as ComparisonSuite[])
+    )
+    : (["quick"] as ComparisonSuite[]);
   useEffect(() => {
     if (
-      kind === "lora"
+      kind === "suite"
       && supportedProtocols.length
       && !supportedProtocols.includes(protocol)
     ) {
       setProtocol(supportedProtocols[0]);
     }
   }, [kind, protocol, supportedProtocols]);
+  const stackStrengthsValid = (
+    selections: ComparisonLoraDraft[],
+    targets: ComparisonLoraTarget[],
+  ) =>
+    targets.length === selections.length
+    && targets.every((target, index) => {
+      const candidate = selections[index]?.strength;
+      return (
+        Number.isFinite(candidate)
+        && candidate !== 0
+        && candidate >= target.min_strength
+        && candidate <= target.max_strength
+      );
+    });
+  const sweepStrengths = useMemo(() => {
+    if (
+      !Number.isFinite(sweepStart)
+      || !Number.isFinite(sweepEnd)
+      || !Number.isFinite(sweepStep)
+      || sweepStep <= 0
+      || sweepStart > sweepEnd
+    ) {
+      return [];
+    }
+    const values = [0];
+    for (
+      let value = sweepStart, count = 0;
+      value <= sweepEnd + 1e-9 && count <= 100;
+      value += sweepStep, count += 1
+    ) {
+      const rounded = Number(value.toFixed(6));
+      if (rounded !== 0 && !values.includes(rounded)) values.push(rounded);
+    }
+    return values;
+  }, [sweepEnd, sweepStart, sweepStep]);
+  const sweepStrengthsValid = Boolean(
+    sweepTarget
+    && sweepStrengths.length > 1
+    && sweepStrengths.length - 1 <= (options?.limits.max_sweep_strengths ?? 0)
+    && sweepStrengths.slice(1).every(
+      (strength) =>
+        strength >= sweepTarget.min_strength
+        && strength <= sweepTarget.max_strength,
+    )
+    && Number.isInteger(sweepBatches)
+    && sweepBatches >= 1
+    && sweepBatches <= (options?.limits.max_sweep_batches ?? 0),
+  );
+  const estimatedRenderCount = kind === "suite"
+    ? (
+      selectedTemplate?.budgets[protocol] ?? 0
+    ) * 2
+    : sweepStrengths.length * sweepBatches;
   const canSubmit = Boolean(
     draft
     && preview?.fingerprint
     && previewDraftKey === draftKey
     && !previewError
+    && (!sensitiveRequired || includeSensitive)
+    && selectedBaseTargets.every(
+      (target) => target.evaluation.status !== "invalid",
+    )
+    && selectedTargets.every(
+      (target) => target.evaluation.status !== "invalid",
+    )
+    && stackStrengthsValid(baseLoras, selectedBaseTargets)
     && (
-      kind !== "lora"
-      || !selectedTargets.some((target) =>
-          target.sensitive || target.evaluation.profile?.requires_sensitive
+      kind === "suite"
+        ? (
+          configurationsDiffer
+          && stackStrengthsValid(targetLoras, selectedTargets)
         )
-      || includeSensitive
-    )
-    && (
-      kind !== "lora"
-      || selectedTargets.every(
-        (target) => target.evaluation.status !== "invalid",
-      )
-    )
-    && (
-      kind !== "lora"
-      || (selectedTargets.length === 1 && !customStrength)
-      || stackStrengthsValid
+        : sweepStrengthsValid
     )
     && (
       !overrideSampling
@@ -1498,13 +1902,17 @@ export function CompareView({
     && displayedRun === null
     && loadError === null;
   const displayedTarget = displayedRun
-    ? displayedRun.kind === "model"
-      ? fileName(displayedRun.target_model ?? displayedRun.base_model)
-      : displayedRun.kind === "benchmark"
-        ? fileName(displayedRun.base_model)
-        : displayedRun.target_loras
-          .map((target) => targetLabel(target, locale))
-          .join(" + ")
+    ? displayedRun.kind === "suite"
+      ? `${configurationLabel(
+        displayedRun.base_model,
+        displayedRun.base_loras,
+        locale,
+      )} vs ${configurationLabel(
+        displayedRun.target_model ?? displayedRun.base_model,
+        displayedRun.target_loras,
+        locale,
+      )}`
+      : `${fileName(displayedRun.sweep?.lora_id ?? "")} · ${t("Strength sweep")}`
     : null;
   const resultsToolbar = (
     <header className="comparison__toolbar">
@@ -1704,267 +2112,380 @@ export function CompareView({
         >
           <div className="comparison-planner__body">
             <div
-              className="segmented comparison-planner__mode"
+              className="comparison-workflow-picker"
               role="group"
-              aria-label={t("Comparison type")}
+              aria-label={t("Comparison workflow")}
             >
-              {(["model", "lora", "benchmark"] as ComparisonKind[]).map(
-                (value) => (
-                  <button
-                    type="button"
-                    className={`segmented__option ${kind === value ? "is-active" : ""}`}
-                    aria-pressed={kind === value}
-                    onClick={() => selectKind(value)}
-                    key={value}
-                  >
-                    {value === "model"
-                      ? t("Models")
-                      : value === "lora"
-                        ? t("LoRA")
-                        : t("32 poses")}
-                  </button>
-                ),
-              )}
+              <button
+                type="button"
+                className={kind === "suite" ? "is-active" : ""}
+                aria-pressed={kind === "suite"}
+                onClick={() => selectKind("suite")}
+              >
+                <LayoutTemplate size={17} aria-hidden="true" />
+                <span>
+                  <strong>{t("Template matrix")}</strong>
+                  <small>{t("Compare two complete configurations")}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className={kind === "sweep" ? "is-active" : ""}
+                aria-pressed={kind === "sweep"}
+                onClick={() => selectKind("sweep")}
+              >
+                <SlidersHorizontal size={17} aria-hidden="true" />
+                <span>
+                  <strong>{t("Strength sweep")}</strong>
+                  <small>{t("Find a LoRA's useful range")}</small>
+                </span>
+              </button>
             </div>
-            <section
-              className="comparison-target-config"
-              aria-labelledby="comparison-target-config-title"
-            >
-              <header>
-                <div>
-                  <strong id="comparison-target-config-title">
-                    {kind === "model"
-                      ? t("Model comparison")
-                      : kind === "lora"
-                        ? t("LoRA comparison")
-                        : t("32-pose benchmark")}
-                  </strong>
-                  <HelpTip
-                    label={
-                      kind === "model"
-                        ? t("Compare two checkpoints with matched renders.")
-                        : kind === "lora"
-                          ? t("Evaluate one or more LoRAs on a fixed model.")
-                          : t(
-                              "Render all 32 adult poses with one checkpoint and no LoRA.",
-                            )
-                    }
-                  />
-                </div>
-              </header>
-              <div className="field">
-                <div className="field__label-row">
-                  <label htmlFor="comparison-base-model">
-                    {kind === "model" ? t("Base model") : t("Model")}
-                  </label>
-                  <HelpTip
-                    label={t(
-                      kind === "benchmark"
-                        ? "Every pose uses this checkpoint with LoRA disabled."
-                        : "The base checkpoint is shared by every paired render.",
-                    )}
-                  />
-                </div>
-                <Select
-                  id="comparison-base-model"
-                  value={baseModel}
-                  onChange={selectBaseModel}
-                  compact
-                  disabled={!options?.models.length}
-                  options={(options?.models ?? []).map((model) => ({
-                    value: model,
-                    label: model,
-                  }))}
-                />
-              </div>
-              {kind === "benchmark" && (
-                <p className="field__hint">
-                  {t(
-                    "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off",
-                  )}
-                </p>
-              )}
-              {kind === "model" && (
-                <div className="field">
-                  <div className="field__label-row">
-                    <label htmlFor="comparison-target-model">{t("Target model")}</label>
+
+            {kind === "suite" ? (
+              <>
+                <section className="comparison-workflow-section">
+                  <header>
+                    <span>
+                      <b>1</b>
+                      <strong>{t("Choose a prompt template")}</strong>
+                    </span>
                     <HelpTip
                       label={t(
-                        "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.",
+                        "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.",
                       )}
                     />
-                  </div>
-                  <Select
-                    id="comparison-target-model"
-                    value={targetModel}
-                    onChange={setTargetModel}
-                    compact
-                    disabled={(options?.models.length ?? 0) < 2}
-                    options={(options?.models ?? [])
-                      .filter((model) => model !== baseModel)
-                      .map((model) => ({
-                        value: model,
-                        label: model,
+                  </header>
+                  <div className="field">
+                    <Select
+                      id="comparison-template"
+                      value={templateId}
+                      onChange={setTemplateId}
+                      compact
+                      options={(options?.templates ?? []).map((template) => ({
+                        value: template.id,
+                        label: locale === "zh-CN"
+                          ? template.native_label
+                          : template.label,
+                        hint: templateDescription(template.id, t),
                       }))}
-                  />
-                </div>
-              )}
-            </section>
-
-            {kind === "lora" && (
-              <div className="field comparison-lora-targets">
-              <div className="field__label-row">
-                <span className="comparison-field-label">
-                  <label>{t("LoRA stack")}</label>
-                  <HelpTip
-                    label={t(
-                      "LoRAs are applied in order. Stacks use one fixed strength per member.",
+                    />
+                    {selectedTemplate && (
+                      <p className="field__hint">
+                        {templateDescription(selectedTemplate.id, t)}
+                      </p>
                     )}
-                  />
-                </span>
-                <small>{selectedTargets.length}/4</small>
-              </div>
-              {selectedTargets.length > 0 && (
-                <div
-                  className="comparison-stack"
-                  aria-label={t("LoRA stack")}
-                >
-                  {selectedTargets.map((target, index) => {
-                    const value = targetLoras[index]?.strength
-                      ?? target.default_strength;
-                    const fixedStrength = targetLoras.length > 1;
-                    return (
-                      <div
-                        className="comparison-stack__member"
-                        data-fixed-strength={fixedStrength || undefined}
-                        key={target.id}
-                      >
-                        <span>
-                          <b>{index + 1}</b>
-                          <span>
-                            <strong>{targetLabel(target, locale)}</strong>
-                            <small>
-                              {target.evaluation.profile?.[
-                                locale === "zh-CN"
-                                  ? "native_label"
-                                  : "label"
-                              ] ?? categoryLabel(target.category, t)}
-                            </small>
-                          </span>
-                        </span>
-                        {fixedStrength && (
-                          <input
-                            type="number"
-                            min={target.min_strength}
-                            max={target.max_strength}
-                            step={target.strength_step}
-                            value={value}
-                            aria-label={t("Strength for {label}", {
-                              label: targetLabel(target, locale),
-                            })}
-                            onChange={(event) =>
-                              updateStackStrength(
-                                target.id,
-                                Number(event.target.value),
-                              )
-                            }
-                          />
-                        )}
-                        <Tooltip
-                          label={t("Remove {label}", {
-                            label: targetLabel(target, locale),
-                          })}
-                          placement="left"
-                        >
+                  </div>
+                  <div className="field">
+                    <div className="field__label-row">
+                      <label>{t("Evaluation depth")}</label>
+                      <small>
+                        {selectedTemplate?.budgets[protocol] ?? 0}
+                        {" "}{t("prompts")}
+                      </small>
+                    </div>
+                    <div className="segmented comparison-planner__suite">
+                      {(["quick", "standard", "deep"] as ComparisonSuite[]).map(
+                        (value) => (
                           <button
                             type="button"
-                            className="icon-button"
-                            aria-label={t("Remove {label}", {
-                              label: targetLabel(target, locale),
-                            })}
-                            onClick={() => removeStackLora(target.id)}
+                            className={`segmented__option ${protocol === value ? "is-active" : ""}`}
+                            aria-pressed={protocol === value}
+                            disabled={!supportedProtocols.includes(value)}
+                            onClick={() => setProtocol(value)}
+                            key={value}
                           >
-                            <Trash2 size={14} aria-hidden="true" />
+                            {protocolLabel(value, t)}
+                            <small>
+                              {selectedTemplate?.budgets[value] ?? 0}
+                            </small>
                           </button>
-                        </Tooltip>
-                      </div>
-                    );
-                  })}
-                  <small>
-                    {t("Each column adds the next LoRA in order.")}
-                  </small>
-                </div>
-              )}
-              {selectedTargets.length < 4 && availableStackTargets.length > 0 && (
-                <div className="comparison-stack__add">
-                  <Select
-                    id="comparison-add-lora"
-                    value={stackCandidate}
-                    onChange={setStackCandidate}
-                    compact
-                    options={availableStackTargets.map((target) => ({
-                      value: target.id,
-                      label: targetLabel(target, locale),
-                      hint: categoryLabel(target.category, t),
-                    }))}
+                        ),
+                      )}
+                    </div>
+                  </div>
+                </section>
+                <section className="comparison-workflow-section">
+                  <header>
+                    <span>
+                      <b>2</b>
+                      <strong>{t("Build configurations")}</strong>
+                    </span>
+                    <span>{t("{count} / {max} renders", {
+                      count: estimatedRenderCount,
+                      max: options?.limits.max_renders ?? 64,
+                    })}</span>
+                  </header>
+                  <ConfigurationEditor
+                    id="comparison-baseline"
+                    title={t("Baseline configuration")}
+                    badge="A"
+                    model={baseModel}
+                    models={options?.models ?? []}
+                    loras={baseLoras}
+                    availableLoras={options?.loras ?? []}
+                    maxLoras={options?.limits.max_lora_stack ?? 4}
+                    onModelChange={selectBaseModel}
+                    onLorasChange={setBaseLoras}
                   />
-                  <Tooltip label={t("Add LoRA")} placement="left">
+                  <div className="comparison-config-divider">
+                    <span>{t("versus")}</span>
                     <button
                       type="button"
-                      className="icon-button comparison-stack__add-button"
-                      aria-label={t("Add LoRA")}
-                      onClick={addStackLora}
+                      className="button button--ghost button--compact"
+                      onClick={() => {
+                        setTargetModel(baseModel);
+                        setTargetLoras(baseLoras.map((item) => ({ ...item })));
+                      }}
                     >
-                      <Plus size={15} aria-hidden="true" />
-                      <span className="sr-only">{t("Add LoRA")}</span>
+                      <Copy size={13} aria-hidden="true" />
+                      {t("Copy baseline")}
                     </button>
-                  </Tooltip>
-                </div>
-              )}
-              {selectedTargets.length === 0 && (
-                <p className="field__hint">
-                  {t("Choose a LoRA to continue.")}
-                </p>
-              )}
-              </div>
-            )}
-
-            {kind !== "benchmark" && (
-              <div className="field">
-                <div className="field__label-row">
-                  <label>{t("Evaluation depth")}</label>
-                  <HelpTip
-                    label={t(
-                      "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.",
-                    )}
+                  </div>
+                  <ConfigurationEditor
+                    id="comparison-candidate"
+                    title={t("Candidate configuration")}
+                    badge="B"
+                    model={targetModel}
+                    models={options?.models ?? []}
+                    loras={targetLoras}
+                    availableLoras={options?.loras ?? []}
+                    maxLoras={options?.limits.max_lora_stack ?? 4}
+                    onModelChange={setTargetModel}
+                    onLorasChange={setTargetLoras}
                   />
-                </div>
-                <div className="segmented comparison-planner__suite">
-                  {(["quick", "standard", "deep"] as ComparisonSuite[]).map(
-                    (value) => (
+                  {!configurationsDiffer && (
+                    <p className="comparison-inline-notice">
+                      <CircleAlert size={14} aria-hidden="true" />
+                      {t("Change model, LoRA order, or strength in configuration B.")}
+                    </p>
+                  )}
+                </section>
+              </>
+            ) : (
+              <>
+                <section className="comparison-workflow-section">
+                  <header>
+                    <span>
+                      <b>1</b>
+                      <strong>{t("Build the fixed configuration")}</strong>
+                    </span>
+                  </header>
+                  <ConfigurationEditor
+                    id="comparison-sweep-base"
+                    title={t("Base configuration")}
+                    badge="A"
+                    model={baseModel}
+                    models={options?.models ?? []}
+                    loras={baseLoras}
+                    availableLoras={
+                      (options?.loras ?? []).filter(
+                        (target) => target.id !== sweepLoraId,
+                      )
+                    }
+                    maxLoras={options?.limits.max_lora_stack ?? 4}
+                    onModelChange={selectBaseModel}
+                    onLorasChange={setBaseLoras}
+                  />
+                  <div className="field comparison-sweep-target">
+                    <div className="field__label-row">
+                      <label htmlFor="comparison-sweep-lora">
+                        {t("Swept LoRA")}
+                      </label>
+                      <HelpTip
+                        label={t(
+                          "This LoRA is rendered once while off, then at every strength in the schedule.",
+                        )}
+                      />
+                    </div>
+                    <Select
+                      id="comparison-sweep-lora"
+                      value={sweepLoraId}
+                      onChange={setSweepLoraId}
+                      compact
+                      options={(options?.loras ?? [])
+                        .filter(
+                          (target) =>
+                            target.evaluation.status !== "invalid"
+                            && !baseLoras.some(
+                              (selection) => selection.id === target.id,
+                            ),
+                        )
+                        .map((target) => ({
+                          value: target.id,
+                          label: targetLabel(target, locale),
+                          hint: categoryLabel(target.category, t),
+                        }))}
+                    />
+                    {sweepTarget && (
+                      <p className="field__hint">
+                        {t("Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}", {
+                          min: formatStrength(sweepTarget.min_strength, locale),
+                          max: formatStrength(sweepTarget.max_strength, locale),
+                          recommendedMin: formatStrength(
+                            sweepTarget.recommended_min_strength,
+                            locale,
+                          ),
+                          recommendedMax: formatStrength(
+                            sweepTarget.recommended_max_strength,
+                            locale,
+                          ),
+                        })}
+                      </p>
+                    )}
+                  </div>
+                </section>
+                <section className="comparison-workflow-section">
+                  <header>
+                    <span>
+                      <b>2</b>
+                      <strong>{t("Choose one prompt")}</strong>
+                    </span>
+                  </header>
+                  <div
+                    className="segmented"
+                    role="group"
+                    aria-label={t("Prompt source")}
+                  >
+                    {(["builtin", "custom"] as const).map((value) => (
                       <button
                         type="button"
-                        className={`segmented__option ${protocol === value ? "is-active" : ""}`}
-                        aria-pressed={protocol === value}
-                        disabled={!supportedProtocols.includes(value)}
-                        onClick={() => setProtocol(value)}
+                        className={`segmented__option ${sweepPromptMode === value ? "is-active" : ""}`}
+                        aria-pressed={sweepPromptMode === value}
+                        onClick={() => setSweepPromptMode(value)}
                         key={value}
                       >
-                        {protocolLabel(value, t)}
+                        {value === "builtin"
+                          ? t("Built-in prompt")
+                          : t("Custom prompt")}
                       </button>
-                    ),
+                    ))}
+                  </div>
+                  {sweepPromptMode === "builtin" ? (
+                    <div className="field">
+                      <Select
+                        id="comparison-sweep-scenario"
+                        value={sweepScenarioId}
+                        onChange={setSweepScenarioId}
+                        compact
+                        options={(options?.scenarios ?? []).map((scenario) => ({
+                          value: scenario.id,
+                          label: promptLabel(scenario, locale),
+                          hint: scenario.sensitive
+                            ? t("Adult")
+                            : scenario.language.toUpperCase(),
+                        }))}
+                      />
+                      {sweepScenario && (
+                        <p className="field__hint">
+                          {locale === "zh-CN"
+                            ? sweepScenario.purpose_zh
+                            : sweepScenario.purpose}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="field">
+                      <label htmlFor="comparison-sweep-prompt">
+                        {t("Custom prompt")}
+                      </label>
+                      <textarea
+                        id="comparison-sweep-prompt"
+                        rows={4}
+                        maxLength={2_000}
+                        value={sweepPrompt}
+                        onChange={(event) => setSweepPrompt(event.target.value)}
+                        placeholder={t("Describe the single scene to repeat at every strength.")}
+                      />
+                    </div>
                   )}
-                </div>
-              </div>
+                </section>
+                <section className="comparison-workflow-section">
+                  <header>
+                    <span>
+                      <b>3</b>
+                      <strong>{t("Set the strength schedule")}</strong>
+                    </span>
+                    <span>{t("{count} / {max} renders", {
+                      count: estimatedRenderCount,
+                      max: options?.limits.max_renders ?? 64,
+                    })}</span>
+                  </header>
+                  <div className="comparison-sweep-grid">
+                    {[
+                      ["start", t("Start"), sweepStart, setSweepStart],
+                      ["end", t("End"), sweepEnd, setSweepEnd],
+                      ["step", t("Step"), sweepStep, setSweepStep],
+                      ["batches", t("Seed batches"), sweepBatches, setSweepBatches],
+                    ].map(([id, label, value, setter]) => (
+                      <label key={id as string}>
+                        <span>{label as string}</span>
+                        <input
+                          type="number"
+                          min={id === "batches" ? 1 : undefined}
+                          max={
+                            id === "batches"
+                              ? options?.limits.max_sweep_batches
+                              : undefined
+                          }
+                          step={id === "batches" ? 1 : "any"}
+                          value={value as number}
+                          onChange={(event) =>
+                            (setter as (value: number) => void)(
+                              Number(event.target.value),
+                            )
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div
+                    className="comparison-sweep-schedule"
+                    aria-label={t("Strength schedule")}
+                  >
+                    {sweepStrengths.map((strength) => (
+                      <span key={strength}>
+                        {strength === 0
+                          ? t("Off · 0")
+                          : formatStrength(strength, locale)}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="field__hint">
+                    {t("Each seed batch repeats the full schedule with one matched seed.")}
+                  </p>
+                </section>
+              </>
+            )}
+
+            {sensitiveRequired && (
+              <label className="comparison-consent">
+                <input
+                  type="checkbox"
+                  checked={sensitiveOptIn}
+                  onChange={(event) =>
+                    setSensitiveOptIn(event.target.checked)
+                  }
+                />
+                <span>
+                  <strong>{t("Adult-content confirmation required")}</strong>
+                  <small>
+                    {t(
+                      "I confirm that every depicted person is an adult and consent to queue this evaluation.",
+                    )}
+                  </small>
+                </span>
+              </label>
             )}
 
             {(previewing || preview || previewError) && (
               <div
                 className="comparison-profile"
                 data-status={
-                  kind === "lora"
-                  && selectedTargets.some(
-                    (target) => target.evaluation.status === "invalid",
+                  !stackStrengthsValid(baseLoras, selectedBaseTargets)
+                  || (
+                    kind === "suite"
+                    && !stackStrengthsValid(targetLoras, selectedTargets)
                   )
                     ? "invalid"
                     : undefined
@@ -2040,8 +2561,8 @@ export function CompareView({
                           <dt>{t("Fixed variables")}</dt>
                           <dd>
                             {t(
-                              kind === "benchmark"
-                                ? "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed."
+                              kind === "sweep"
+                                ? "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths."
                                 : "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
                             )}
                           </dd>
@@ -2074,7 +2595,7 @@ export function CompareView({
                 {t("Evaluation settings")}
               </summary>
               <div className="comparison-advanced__body">
-                {kind !== "benchmark" && (
+                {kind === "suite" && (
                   <div className="field">
                     <div className="field__label-row">
                       <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
@@ -2102,7 +2623,7 @@ export function CompareView({
                     />
                   </div>
                 )}
-                {kind !== "benchmark" && samplingProfile === "canonical" && (
+                {samplingProfile === "canonical" && (
                   <div className="comparison-switch-with-help">
                     <label className="field__switch">
                       <input
@@ -2119,9 +2640,7 @@ export function CompareView({
                     />
                   </div>
                 )}
-                {kind !== "benchmark"
-                  && samplingProfile === "canonical"
-                  && overrideSampling && (
+                {samplingProfile === "canonical" && overrideSampling && (
                   <>
                     <div className="comparison-advanced__pair">
                       <div className="field">
@@ -2196,82 +2715,6 @@ export function CompareView({
                     ))}
                   </div>
                 </div>
-                {kind === "lora"
-                  && selectedTargets.length === 1
-                  && selectedTargets[0] && (
-                  <div className="field">
-                    <div className="comparison-switch-with-help">
-                      <label className="field__switch">
-                        <input
-                          type="checkbox"
-                          checked={customStrength}
-                          onChange={(event) => setCustomStrength(event.target.checked)}
-                        />
-                        <span>{t("Use one custom strength")}</span>
-                      </label>
-                      <HelpTip
-                        label={t(
-                          "Pin this LoRA to one value instead of the automatic strength plan.",
-                        )}
-                      />
-                    </div>
-                    {customStrength && (
-                      <input
-                        aria-label={t("Custom LoRA strength")}
-                        type="number"
-                        min={selectedTargets[0].min_strength}
-                        max={selectedTargets[0].max_strength}
-                        step={selectedTargets[0].strength_step}
-                        value={
-                          targetLoras[0]?.strength
-                          ?? selectedTargets[0].default_strength
-                        }
-                        onChange={(event) =>
-                          updateStackStrength(
-                            selectedTargets[0].id,
-                            Number(event.target.value),
-                          )
-                        }
-                      />
-                    )}
-                  </div>
-                )}
-                {(
-                  profile?.supports_sensitive
-                  || (
-                    kind === "lora"
-                    && selectedTargets.some((target) =>
-                      target.evaluation.profile?.supports_sensitive
-                    )
-                  )
-                ) && (
-                  <div className="comparison-switch-with-help">
-                    <label className="field__switch">
-                      <input
-                        type="checkbox"
-                        checked={includeSensitive}
-                        disabled={sensitiveRequired}
-                        onChange={(event) =>
-                          setSensitiveOptIn(event.target.checked)
-                        }
-                      />
-                      <span>
-                        {t(
-                          kind === "benchmark"
-                            ? "I consent to run adult benchmark scenes"
-                            : "Include adult evaluations",
-                        )}
-                      </span>
-                    </label>
-                    <HelpTip
-                      label={t(
-                        kind === "benchmark"
-                          ? "The 32-pose benchmark contains explicit adult scenes and requires your confirmation."
-                          : "Include adult scenarios when the selected profile supports them.",
-                      )}
-                    />
-                  </div>
-                )}
               </div>
             </details>
           </div>
@@ -2279,8 +2722,8 @@ export function CompareView({
           <footer className="comparison-planner__footer">
             <p>
               {t(
-                kind === "benchmark"
-                  ? "One base-only WebP per pose. Results are kept locally."
+                kind === "sweep"
+                  ? "Only swept LoRA strength changes within each matched batch."
                   : "Same effective prompt and settings within every pair.",
               )}
             </p>
@@ -2379,13 +2822,13 @@ export function CompareView({
                         {formatRunDate(item.created_at, locale)}
                       </small>
                       <small>
-                        {item.kind === "model"
-                          ? fileName(item.target_model ?? item.base_model)
-                          : item.kind === "benchmark"
-                            ? fileName(item.base_model)
-                            : item.target_loras
-                              .map((target) => targetLabel(target, locale))
-                              .join(", ")}{" "}
+                        {item.kind === "suite"
+                          ? configurationLabel(
+                            item.target_model ?? item.base_model,
+                            item.target_loras,
+                            locale,
+                          )
+                          : fileName(item.sweep?.lora_id ?? "")}{" "}
                         ·{" "}
                         {item.progress.completed}/{item.progress.total}
                       </small>
@@ -2543,10 +2986,10 @@ export function CompareView({
               <span className="comparison-empty__icon" aria-hidden="true">
                 <GitCompareArrows size={24} />
               </span>
-              <h2>{t("A controlled comparison starts here")}</h2>
+              <h2>{t("Start with a comparison workflow")}</h2>
               <p>
                 {t(
-                  "Choose Models, LoRA, or 32 poses in the sidebar to start.",
+                  "Choose a template matrix or strength sweep in the sidebar to start.",
                 )}
               </p>
               <button

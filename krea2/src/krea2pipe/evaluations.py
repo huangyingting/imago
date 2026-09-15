@@ -12,7 +12,7 @@ from . import sampling as sampling_options
 from .jobs import MAX_JOB_STEPS
 
 
-EVALUATION_CATALOG_VERSION = "2.2.0"
+EVALUATION_CATALOG_VERSION = "2.3.0"
 EVALUATION_SIDECAR = ".krea2-evaluation.json"
 EVALUATION_SIDECAR_SCHEMA = 1
 EVALUATION_PROTOCOLS = ("quick", "standard", "deep")
@@ -2643,6 +2643,8 @@ GENERIC_SCENARIOS = (
     "adult-couple-embrace-overhead-en",
 )
 
+GENERIC_SAFE_SCENARIOS = GENERIC_SCENARIOS[:12]
+
 ADULT_SCENARIOS = (
     "adult-female-genital-close-en",
     "adult-boudoir-lingerie-en",
@@ -2780,20 +2782,21 @@ _PROFILES = (
         budgets={"quick": 1},
     ),
     _profile(
-        "model.general@1",
-        "General model",
-        "通用模型",
-        "model",
-        "induce",
-        GENERIC_SCENARIOS,
-        ("prompt-adherence", "visual-quality", "robustness"),
+        "template.general-capability@1",
+        "General capability",
+        "通用能力",
+        "template",
+        "configuration-comparison",
+        GENERIC_SAFE_SCENARIOS,
+        ("prompt-adherence", "visual-quality", "composition", "robustness"),
+        budgets={"quick": 4, "standard": 8, "deep": 12},
     ),
     _profile(
-        "benchmark.chinese-woman-poses@1",
+        "template.chinese-woman-poses@1",
         "Chinese woman · 32 poses",
         "中国女性 · 32 种姿势",
-        "benchmark",
-        "induce",
+        "template",
+        "configuration-comparison",
         CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS,
         ("pose-adherence", "adult-anatomy", "identity-consistency"),
         invariants=(
@@ -2801,7 +2804,6 @@ _PROFILES = (
             "ethnicity",
             "environment",
             "lighting",
-            "lora-disabled",
         ),
         artifacts=(
             "anatomy",
@@ -2809,11 +2811,40 @@ _PROFILES = (
             "participant-count",
             "contact-placement",
         ),
-        budgets={"deep": len(CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS)},
+        budgets={"quick": 8, "standard": 16, "deep": 32},
         coverage_axes=("pose", "people", "shot", "framing", "angle"),
         coverage_pairs=(("pose", "people"), ("pose", "angle")),
         sampler="er_sde",
         scheduler="simple",
+    ),
+    _profile(
+        "template.adult-capability@1",
+        "Adult capability",
+        "成人能力",
+        "template",
+        "configuration-comparison",
+        ADULT_SCENARIOS,
+        (
+            "prompt-adherence",
+            "adult-anatomy",
+            "interaction-coherence",
+            "content-retention",
+        ),
+        artifacts=("anatomy", "pose-drift", "texture-artifacts"),
+        budgets={"quick": 4, "standard": 10, "deep": len(ADULT_SCENARIOS)},
+        coverage_axes=ADULT_COVERAGE_AXES,
+        coverage_pairs=ADULT_COVERAGE_PAIRS,
+        protocol_anchors=ADULT_PROTOCOL_ANCHORS,
+    ),
+    _profile(
+        "sweep.lora-strength@1",
+        "LoRA strength sweep",
+        "LoRA 强度扫描",
+        "sweep",
+        "strength-response",
+        tuple(SCENARIOS),
+        ("strength-response", "content-retention", "artifact-threshold"),
+        budgets={"quick": 1},
     ),
     _profile(
         "character.identity@1",
@@ -3299,6 +3330,11 @@ _PROFILES = (
     ),
 )
 PROFILES = {profile.profile_id: profile for profile in _PROFILES}
+COMPARISON_TEMPLATE_PROFILE_IDS = (
+    "template.general-capability@1",
+    "template.chinese-woman-poses@1",
+    "template.adult-capability@1",
+)
 
 
 def compile_scenario(scenario: ScenarioSpec) -> str:

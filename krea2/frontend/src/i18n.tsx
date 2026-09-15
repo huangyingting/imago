@@ -24,39 +24,78 @@ const EN_US = {
   "Compare": "Compare",
   "Models": "Models",
   "LoRA": "LoRA",
-  "Pose benchmark": "Pose benchmark",
-  "32 poses": "32 poses",
   "Style LoRA": "Style LoRA",
   "Character LoRA": "Character LoRA",
   "Human control": "Human control",
   "Image control": "Image control",
   "Other LoRA": "Other LoRA",
+  "Template matrix": "Template matrix",
+  "Strength sweep": "Strength sweep",
+  "Comparison workflow": "Comparison workflow",
+  "Compare two complete configurations":
+    "Compare two complete configurations",
+  "Find a LoRA's useful range": "Find a LoRA's useful range",
+  "Choose a prompt template": "Choose a prompt template",
+  "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.":
+    "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.",
+  "Portraits, composition, text, material, and scene coverage.":
+    "Portraits, composition, text, material, and scene coverage.",
+  "A consistent adult Chinese woman across the complete 32-pose set.":
+    "A consistent adult Chinese woman across the complete 32-pose set.",
+  "Adult anatomy, interaction, composition, and style coverage.":
+    "Adult anatomy, interaction, composition, and style coverage.",
+  "Reusable built-in prompt coverage.":
+    "Reusable built-in prompt coverage.",
+  "prompts": "prompts",
+  "Build configurations": "Build configurations",
+  "{count} / {max} renders": "{count} / {max} renders",
+  "Baseline configuration": "Baseline configuration",
+  "Candidate configuration": "Candidate configuration",
+  "Base configuration": "Base configuration",
+  "versus": "versus",
+  "Copy baseline": "Copy baseline",
+  "Change model, LoRA order, or strength in configuration B.":
+    "Change model, LoRA order, or strength in configuration B.",
+  "Build the fixed configuration": "Build the fixed configuration",
+  "Swept LoRA": "Swept LoRA",
+  "This LoRA is rendered once while off, then at every strength in the schedule.":
+    "This LoRA is rendered once while off, then at every strength in the schedule.",
+  "Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}":
+    "Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}",
+  "Choose one prompt": "Choose one prompt",
+  "Built-in prompt": "Built-in prompt",
+  "Custom prompt": "Custom prompt",
+  "Adult": "Adult",
+  "Describe the single scene to repeat at every strength.":
+    "Describe the single scene to repeat at every strength.",
+  "Set the strength schedule": "Set the strength schedule",
+  "Start": "Start",
+  "End": "End",
+  "Step": "Step",
+  "Seed batches": "Seed batches",
+  "Strength schedule": "Strength schedule",
+  "Off · 0": "Off · 0",
+  "Each seed batch repeats the full schedule with one matched seed.":
+    "Each seed batch repeats the full schedule with one matched seed.",
+  "Adult-content confirmation required":
+    "Adult-content confirmation required",
+  "I confirm that every depicted person is an adult and consent to queue this evaluation.":
+    "I confirm that every depicted person is an adult and consent to queue this evaluation.",
+  "LoRAs are applied in order at the fixed strengths shown here.":
+    "LoRAs are applied in order at the fixed strengths shown here.",
+  "Move {label} up": "Move {label} up",
+  "Move {label} down": "Move {label} down",
+  "No LoRA": "No LoRA",
+  "Reference · LoRA off": "Reference · LoRA off",
+  "Swept LoRA strength": "Swept LoRA strength",
+  "This comparison template is no longer available.":
+    "This comparison template is no longer available.",
+  "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths.":
+    "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths.",
+  "Only swept LoRA strength changes within each matched batch.":
+    "Only swept LoRA strength changes within each matched batch.",
   "New comparison": "New",
-  "Change one thing. Keep every paired render identical.":
-    "Change one thing. Keep every paired render identical.",
-  "Comparison type": "Comparison type",
-  "Model comparison": "Model comparison",
-  "LoRA comparison": "LoRA comparison",
-  "32-pose benchmark": "32-pose benchmark",
-  "Compare two checkpoints with matched renders.":
-    "Compare two checkpoints with matched renders.",
-  "Evaluate one or more LoRAs on a fixed model.":
-    "Evaluate one or more LoRAs on a fixed model.",
-  "Render all 32 adult poses with one checkpoint and no LoRA.":
-    "Render all 32 adult poses with one checkpoint and no LoRA.",
-  "The base checkpoint is shared by every paired render.":
-    "The base checkpoint is shared by every paired render.",
-  "Every pose uses this checkpoint with LoRA disabled.":
-    "Every pose uses this checkpoint with LoRA disabled.",
-  "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off":
-    "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off",
-  "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.":
-    "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.",
-  "Base model": "Base model",
-  "Target model": "Target model",
   "Evaluation depth": "Depth",
-  "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.":
-    "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.",
   "Quick": "Quick",
   "Deep": "Deep",
   "Unprofiled": "Unprofiled",
@@ -71,8 +110,6 @@ const EN_US = {
   "Fixed variables": "Fixed variables",
   "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
     "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
-  "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed.":
-    "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed.",
   "Evaluation settings": "Settings",
   "Sampling": "Sampling",
   "Sampling coverage": "Sampling",
@@ -89,43 +126,14 @@ const EN_US = {
     "Scheduler controls how noise changes across steps.",
   "More steps can refine detail but take longer.":
     "More steps can refine detail but take longer.",
-  "Fixed pair": "Fixed pair",
-  "Four varied pairs": "Four varied pairs",
   "Image size": "Image size",
   "Every image in the comparison uses this size.":
     "Every image in the comparison uses this size.",
-  "Use one custom strength": "Fixed strength",
-  "Pin this LoRA to one value instead of the automatic strength plan.":
-    "Pin this LoRA to one value instead of the automatic strength plan.",
-  "Custom LoRA strength": "Custom LoRA strength",
-  "Uses the published low and high strengths.":
-    "Uses the published low and high strengths.",
-  "Uses the published default strength {strength}.":
-    "Uses the published default strength {strength}.",
-  "Include adult evaluations": "Adult scenes",
-  "Include adult scenarios when the selected profile supports them.":
-    "Include adult scenarios when the selected profile supports them.",
-  "I consent to run adult benchmark scenes":
-    "I consent to run adult benchmark scenes",
-  "The 32-pose benchmark contains explicit adult scenes and requires your confirmation.":
-    "The 32-pose benchmark contains explicit adult scenes and requires your confirmation.",
   "LoRA stack": "LoRA stack",
-  "LoRAs are applied in order. Stacks use one fixed strength per member.":
-    "LoRAs are applied in order. Stacks use one fixed strength per member.",
   "Add LoRA": "Add LoRA",
   "Strength for {label}": "Strength for {label}",
-  "Each column adds the next LoRA in order.":
-    "Each column adds the next LoRA in order.",
-  "Choose a LoRA to continue.": "Choose a LoRA to continue.",
-  "Prompt templates": "Prompt templates",
-  "Automatic": "Automatic",
-  "Use automatic suite": "Use automatic suite",
-  "Same seed and settings within every pair. WebP results are kept locally.":
-    "Same seed and settings within every pair. WebP results are kept locally.",
   "Same effective prompt and settings within every pair.":
     "Same effective prompt and settings within every pair.",
-  "One base-only WebP per pose. Results are kept locally.":
-    "One base-only WebP per pose. Results are kept locally.",
   "Queuing…": "Queuing…",
   "Queue comparison": "Run",
   "Comparison queued": "Comparison queued",
@@ -150,8 +158,6 @@ const EN_US = {
     "One or more models are no longer installed.",
   "One or more LoRAs are no longer installed.":
     "One or more LoRAs are no longer installed.",
-  "Combined comparisons must be recreated as separate runs.":
-    "Combined comparisons must be recreated as separate runs.",
   "Comparison renamed": "Comparison renamed",
   "Comparison deleted": "Comparison deleted",
   "Delete this comparison and all of its WebP results?":
@@ -166,27 +172,13 @@ const EN_US = {
   "No comparisons yet.": "No comparisons yet.",
   "Loading comparisons…": "Loading comparisons…",
   "Comparisons are unavailable": "Comparisons are unavailable",
-  "A controlled comparison starts here": "Start a comparison",
-  "Choose one target. The service prepares paired prompts and keeps every other variable fixed.":
-    "Choose one target. The service prepares paired prompts and keeps every other variable fixed.",
-  "Choose one target. The service builds a profile-driven evaluation plan.":
-    "Choose one target. The service builds a profile-driven evaluation plan.",
-  "Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.":
-    "Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.",
-  "Choose Models or LoRA in the sidebar to start a controlled comparison.":
-    "Choose Models or LoRA in the sidebar to start a controlled comparison.",
-  "Choose Models, LoRA, or 32 poses in the sidebar to start.":
-    "Choose Models, LoRA, or 32 poses in the sidebar to start.",
+  "Start with a comparison workflow": "Start a comparison",
+  "Choose a template matrix or strength sweep in the sidebar to start.":
+    "Choose a template matrix or strength sweep in the sidebar to start.",
   "Queued": "Queued",
   "Complete": "Complete",
   "steps": "steps",
   "View prompt": "View prompt",
-  "Baseline · LoRA off": "Baseline · LoRA off",
-  "Benchmark render · LoRA off": "Benchmark render · LoRA off",
-  "Base checkpoint": "Base checkpoint",
-  "Target checkpoint": "Target checkpoint",
-  "Only the target changes": "Only the target changes",
-  "Cumulative LoRA stack step": "Cumulative LoRA stack step",
   "Fixed: effective prompt, seed, dimensions, steps and sampling":
     "Fixed: effective prompt, seed, dimensions, steps and sampling",
   "Open {label} result": "Open {label} result",
@@ -552,39 +544,75 @@ const ZH_CN: Record<MessageKey, string> = {
   "Compare": "对比",
   "Models": "模型",
   "LoRA": "LoRA",
-  "Pose benchmark": "姿势基准",
-  "32 poses": "32 姿势",
   "Style LoRA": "风格 LoRA",
   "Character LoRA": "角色 LoRA",
   "Human control": "人物控制",
   "Image control": "图像控制",
   "Other LoRA": "其他 LoRA",
+  "Template matrix": "模板矩阵",
+  "Strength sweep": "LoRA 强度扫描",
+  "Comparison workflow": "对比工作流",
+  "Compare two complete configurations": "对比两套完整配置",
+  "Find a LoRA's useful range": "寻找 LoRA 的有效强度范围",
+  "Choose a prompt template": "选择提示词模板",
+  "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.":
+    "模板是一组可复用的内置提示词，两套配置会使用完全相同的提示词和种子。",
+  "Portraits, composition, text, material, and scene coverage.":
+    "覆盖人像、构图、文字、材质和场景能力。",
+  "A consistent adult Chinese woman across the complete 32-pose set.":
+    "使用同一名成年中国女性完成全部 32 种姿势。",
+  "Adult anatomy, interaction, composition, and style coverage.":
+    "覆盖成人解剖、互动、构图和风格能力。",
+  "Reusable built-in prompt coverage.": "可复用的内置提示词评测集。",
+  "prompts": "个提示词",
+  "Build configurations": "配置对比组合",
+  "{count} / {max} renders": "{count} / {max} 张渲染",
+  "Baseline configuration": "基准配置",
+  "Candidate configuration": "候选配置",
+  "Base configuration": "固定配置",
+  "versus": "对比",
+  "Copy baseline": "复制基准",
+  "Change model, LoRA order, or strength in configuration B.":
+    "请修改配置 B 的模型、LoRA 顺序或强度。",
+  "Build the fixed configuration": "设置固定配置",
+  "Swept LoRA": "扫描的 LoRA",
+  "This LoRA is rendered once while off, then at every strength in the schedule.":
+    "该 LoRA 会先在关闭状态生成一次，再按计划中的每个强度依次生成。",
+  "Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}":
+    "发布范围 {min}–{max}；推荐 {recommendedMin}–{recommendedMax}",
+  "Choose one prompt": "选择一个提示词",
+  "Built-in prompt": "内置提示词",
+  "Custom prompt": "自定义提示词",
+  "Adult": "成人内容",
+  "Describe the single scene to repeat at every strength.":
+    "描述要在每个强度下重复生成的同一个场景。",
+  "Set the strength schedule": "设置强度计划",
+  "Start": "起始",
+  "End": "结束",
+  "Step": "步长",
+  "Seed batches": "种子批次",
+  "Strength schedule": "强度计划",
+  "Off · 0": "关闭 · 0",
+  "Each seed batch repeats the full schedule with one matched seed.":
+    "每个种子批次都使用同一个匹配种子重复完整强度计划。",
+  "Adult-content confirmation required": "需要确认成人内容",
+  "I confirm that every depicted person is an adult and consent to queue this evaluation.":
+    "我确认画面中的所有人物均为成年人，并同意提交本次评测。",
+  "LoRAs are applied in order at the fixed strengths shown here.":
+    "LoRA 会按照这里显示的顺序和固定强度依次应用。",
+  "Move {label} up": "上移 {label}",
+  "Move {label} down": "下移 {label}",
+  "No LoRA": "不使用 LoRA",
+  "Reference · LoRA off": "参考图 · 关闭 LoRA",
+  "Swept LoRA strength": "扫描 LoRA 强度",
+  "This comparison template is no longer available.":
+    "此对比模板已不可用。",
+  "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths.":
+    "不同强度之间的提示词、种子、模型、固定 LoRA、尺寸、步数和采样保持一致。",
+  "Only swept LoRA strength changes within each matched batch.":
+    "每个匹配批次中只改变被扫描 LoRA 的强度。",
   "New comparison": "新建",
-  "Change one thing. Keep every paired render identical.":
-    "每次只改变一个变量，每组图像保持完全相同的生成条件。",
-  "Comparison type": "对比类型",
-  "Model comparison": "模型对比",
-  "LoRA comparison": "LoRA 对比",
-  "32-pose benchmark": "32 姿势基准",
-  "Compare two checkpoints with matched renders.":
-    "使用完全一致的生成条件对比两个模型。",
-  "Evaluate one or more LoRAs on a fixed model.":
-    "在同一个模型上评测一个或多个 LoRA。",
-  "Render all 32 adult poses with one checkpoint and no LoRA.":
-    "使用一个模型且不加载 LoRA，生成全部 32 种成人姿势。",
-  "The base checkpoint is shared by every paired render.":
-    "每一组成对渲染都使用这个基础模型。",
-  "Every pose uses this checkpoint with LoRA disabled.":
-    "每种姿势都使用这个模型，并关闭 LoRA。",
-  "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off":
-    "32 种固定姿势 · 同一名成年中国女性 · 每种一张 · 关闭 LoRA",
-  "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.":
-    "只切换目标模型；提示词、种子、尺寸和采样保持一致。",
-  "Base model": "基础模型",
-  "Target model": "目标模型",
   "Evaluation depth": "深度",
-  "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.":
-    "快速模式检查推荐范围，标准模式扩大覆盖，深度模式还会测试发布范围的极限值。",
   "Quick": "快速",
   "Deep": "深度",
   "Unprofiled": "未配置评测契约",
@@ -599,8 +627,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Fixed variables": "固定变量",
   "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
     "每组对比的提示词、种子、尺寸、步数和采样设置保持一致。",
-  "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed.":
-    "每种姿势使用稳定种子；模型、尺寸、步数、采样、环境和关闭 LoRA 的状态保持固定。",
   "Evaluation settings": "设置",
   "Sampling": "采样",
   "Sampling coverage": "采样",
@@ -617,41 +643,14 @@ const ZH_CN: Record<MessageKey, string> = {
     "调度器决定噪声随步数变化的方式。",
   "More steps can refine detail but take longer.":
     "更多步数可能改善细节，但耗时也更长。",
-  "Fixed pair": "固定组合",
-  "Four varied pairs": "四组采样组合",
   "Image size": "图像尺寸",
   "Every image in the comparison uses this size.":
     "本次对比中的所有图像都使用此尺寸。",
-  "Use one custom strength": "固定强度",
-  "Pin this LoRA to one value instead of the automatic strength plan.":
-    "将此 LoRA 固定为单一强度，不使用自动强度方案。",
-  "Custom LoRA strength": "自定义 LoRA 强度",
-  "Uses the published low and high strengths.": "使用已发布的低、高推荐强度。",
-  "Uses the published default strength {strength}.":
-    "使用已发布的默认强度 {strength}。",
-  "Include adult evaluations": "成人场景",
-  "Include adult scenarios when the selected profile supports them.":
-    "所选评测方案支持时，加入成人场景。",
-  "I consent to run adult benchmark scenes": "我同意运行成人基准场景",
-  "The 32-pose benchmark contains explicit adult scenes and requires your confirmation.":
-    "32 姿势基准包含露骨成人场景，需要你明确确认。",
   "LoRA stack": "LoRA 叠加",
-  "LoRAs are applied in order. Stacks use one fixed strength per member.":
-    "LoRA 按顺序叠加；叠加中的每个 LoRA 使用一个固定强度。",
   "Add LoRA": "添加 LoRA",
   "Strength for {label}": "{label} 的强度",
-  "Each column adds the next LoRA in order.":
-    "每一列按顺序加入下一个 LoRA。",
-  "Choose a LoRA to continue.": "请选择一个 LoRA 继续。",
-  "Prompt templates": "提示词模板",
-  "Automatic": "自动",
-  "Use automatic suite": "恢复自动评测集",
-  "Same seed and settings within every pair. WebP results are kept locally.":
-    "每组使用相同种子与设置，WebP 结果保存在本机。",
   "Same effective prompt and settings within every pair.":
     "每组保持最终提示词和所有设置完全相同。",
-  "One base-only WebP per pose. Results are kept locally.":
-    "每种姿势生成一张仅使用基础模型的 WebP，结果保存在本机。",
   "Queuing…": "正在加入队列…",
   "Queue comparison": "开始",
   "Comparison queued": "对比任务已加入队列",
@@ -673,8 +672,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "The target model is no longer installed.": "目标模型已不在本机。",
   "One or more models are no longer installed.": "一个或多个模型已不在本机。",
   "One or more LoRAs are no longer installed.": "一个或多个 LoRA 已不在本机。",
-  "Combined comparisons must be recreated as separate runs.":
-    "模型与 LoRA 的组合对比需要拆分为两个独立对比后重新创建。",
   "Comparison renamed": "对比已重命名",
   "Comparison deleted": "对比已删除",
   "Delete this comparison and all of its WebP results?":
@@ -689,27 +686,13 @@ const ZH_CN: Record<MessageKey, string> = {
   "No comparisons yet.": "暂无对比记录。",
   "Loading comparisons…": "正在加载对比…",
   "Comparisons are unavailable": "对比功能暂不可用",
-  "A controlled comparison starts here": "开始对比",
-  "Choose one target. The service prepares paired prompts and keeps every other variable fixed.":
-    "选择一个目标，服务会准备成对提示词，并固定所有其他变量。",
-  "Choose one target. The service builds a profile-driven evaluation plan.":
-    "选择一个目标，服务会根据评测契约自动构建评测计划。",
-  "Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.":
-    "选择一个目标或有序 LoRA 叠加，服务会根据评测契约自动构建评测计划。",
-  "Choose Models or LoRA in the sidebar to start a controlled comparison.":
-    "在侧边栏选择模型或 LoRA，开始可控对比。",
-  "Choose Models, LoRA, or 32 poses in the sidebar to start.":
-    "在侧边栏选择模型、LoRA 或 32 姿势开始。",
+  "Start with a comparison workflow": "开始对比",
+  "Choose a template matrix or strength sweep in the sidebar to start.":
+    "请在侧栏选择模板矩阵或 LoRA 强度扫描后开始。",
   "Queued": "排队中",
   "Complete": "已完成",
   "steps": "步",
   "View prompt": "查看提示词",
-  "Baseline · LoRA off": "基线 · 关闭 LoRA",
-  "Benchmark render · LoRA off": "基准渲染 · 关闭 LoRA",
-  "Base checkpoint": "基础模型",
-  "Target checkpoint": "目标模型",
-  "Only the target changes": "仅改变评测目标",
-  "Cumulative LoRA stack step": "逐步累加 LoRA",
   "Fixed: effective prompt, seed, dimensions, steps and sampling":
     "固定：最终提示词、种子、尺寸、步数和采样设置",
   "Open {label} result": "打开{label}结果",

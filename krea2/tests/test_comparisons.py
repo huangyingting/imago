@@ -17,7 +17,6 @@ from krea2pipe.comparisons import (
 )
 from krea2pipe.evaluations import (
     ADULT_SCENARIOS,
-    CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS,
     EVALUATION_CATALOG_VERSION,
     PROFILES,
     SCENARIOS,
@@ -389,232 +388,328 @@ def test_provisioned_anatomy_controls_use_target_specific_profiles():
         assert "乳房形态自然" not in prompt
 
 
-def test_model_plan_pairs_every_generation_variable(tmp_path):
+@pytest.mark.parametrize("kind", ("model", "lora", "benchmark", "unknown", None))
+def test_plan_comparison_accepts_only_unified_kinds(tmp_path, kind):
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="kind must be suite or sweep",
+    ):
+        plan_comparison({"kind": kind}, _config(tmp_path))
+
+
+def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
+    options = comparison_options(_config(tmp_path))
+
+    assert [template["id"] for template in options["templates"]] == [
+        "template.general-capability@1",
+        "template.chinese-woman-poses@1",
+        "template.adult-capability@1",
+    ]
+    pose_template = options["templates"][1]
+    assert pose_template["scenario_count"] == 32
+    assert pose_template["budgets"] == {
+        "quick": 8,
+        "standard": 16,
+        "deep": 32,
+    }
+    assert pose_template["requires_sensitive"] is True
+    assert options["limits"] == {
+        "max_lora_stack": 4,
+        "max_renders": 64,
+        "max_pixels": 128 * 1024 * 1024,
+        "max_sweep_strengths": 12,
+        "max_sweep_batches": 4,
+    }
+
+
+def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
     cfg = _config(tmp_path)
+    base_lora = _control_lora(
+        cfg,
+        item_id="brightness",
+        trigger_words=["brightness-control"],
+        trigger_policy="required_one",
+    )
+    target_lora = _control_lora(
+        cfg,
+        item_id="detail",
+        trigger_words=["detail-control"],
+        trigger_policy="required_one",
+    )
 
     plan, requests = plan_comparison(
         {
-            "kind": "model",
+            "kind": "suite",
+            "base_model": "base.safetensors",
+            "base_loras": [{"id": base_lora, "strength": 0.7}],
             "target_model": "target.safetensors",
+            "target_loras": [{"id": target_lora, "strength": 1.2}],
+            "template_id": "template.general-capability@1",
             "protocol": "quick",
-            "sampling_profile": "robustness",
         },
         cfg,
     )
 
-    assert plan["category"] == "model"
-    assert plan["catalog_version"] == EVALUATION_CATALOG_VERSION
-    assert plan["profile"]["id"] == "model.general@1"
-    assert len(plan["fingerprint"]) == 64
+    assert plan["kind"] == "suite"
+    assert plan["category"] == "suite"
+    assert plan["template_id"] == "template.general-capability@1"
+    assert [item["id"] for item in plan["base_loras"]] == [base_lora]
+    assert [item["id"] for item in plan["target_loras"]] == [target_lora]
     assert len(plan["cases"]) == 4
-    assert len(requests) == 8
-    for case, baseline, target in zip(
+    assert plan["render_count"] == len(requests) == 8
+    assert all(len(case["variants"]) == 2 for case in plan["cases"])
+    for case, baseline, candidate in zip(
         plan["cases"],
         requests[::2],
         requests[1::2],
         strict=True,
     ):
-        assert baseline["prompt"] == target["prompt"]
-        assert baseline["params"]["seed"] == target["params"]["seed"]
-        assert baseline["params"]["seed"] == case["seed"]
-        assert case["seed"] <= (1 << 53) - 1
-        assert {
-            key: value
-            for key, value in baseline["params"].items()
-            if key != "model"
-        } == {
-            key: value
-            for key, value in target["params"].items()
-            if key != "model"
-        }
-        assert baseline["params"]["loras"] == target["params"]["loras"] == []
-        assert baseline["enhancement"] == target["enhancement"] == {
-            "preset": "base-only",
-            "revision": 1,
-        }
-        assert baseline["output"]["format"] == target["output"]["format"] == "webp"
-        assert baseline["output"]["subdir"].startswith(
-            f"comparisons/{plan['id']}/"
-        )
+        assert baseline["params"]["model"] == "base.safetensors"
+        assert candidate["params"]["model"] == "target.safetensors"
+        assert baseline["params"]["seed"] == candidate["params"]["seed"]
+        for request in (baseline, candidate):
+            buckets = tuple(
+                LoraTriggerBucket(item["name"], tuple(item["triggers"]))
+                for item in request["params"]["loras"]
+            )
+            assert assemble_effective_prompt(
+                request["prompt"],
+                buckets,
+            ) == case["prompt"]["prompt"]
 
 
-def test_chinese_woman_pose_benchmark_is_fixed_base_only_suite(tmp_path):
+def test_pose_template_supports_loras_and_uses_the_full_render_budget(tmp_path):
     cfg = _config(tmp_path)
+    target = _control_lora(cfg, item_id="pose-style")
 
     plan, requests = plan_comparison(
         {
-            "kind": "benchmark",
+            "kind": "suite",
+            "base_model": "base.safetensors",
+            "target_model": "base.safetensors",
+            "target_loras": [{"id": target, "strength": 0.8}],
+            "template_id": "template.chinese-woman-poses@1",
+            "protocol": "deep",
             "include_sensitive": True,
         },
         cfg,
     )
 
-    assert plan["name"] == "Chinese woman · 32 poses"
-    assert plan["kind"] == "benchmark"
-    assert plan["category"] == "benchmark"
-    assert plan["profile"]["id"] == "benchmark.chinese-woman-poses@1"
-    assert plan["protocol"] == "deep"
-    assert plan["target_model"] is None
-    assert plan["target_loras"] == []
-    assert plan["include_sensitive"] is True
-    assert plan["render_count"] == 32
-    assert len(plan["cases"]) == len(requests) == 32
-    assert {
-        case["prompt"]["id"] for case in plan["cases"]
-    } == set(CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS)
-    assert len({case["seed"] for case in plan["cases"]}) == 32
-    assert len({
-        case["prompt"]["prompt"] for case in plan["cases"]
-    }) == 32
-
-    trigger_tokens = {
-        "ntrsex",
-        "krea2cum",
-        "krea2facecum",
-        "krea2mlegs",
-        "krea2fing",
-        "krea2spread",
-        "krea2grab",
-        "krea2nelson",
-        "krea2dicklick",
-        "krea2lickpussy",
-        "krea2gang",
-        "standing on one leg",
-        "krea2deep",
-        "krea2mp",
-        "krea2ball",
-        "krea2dic",
-        "krea2man",
-        "krea2fotjob",
-        "kreareversecowgirl",
-        "krea2anal",
-        "zitstanding",
-        "stand_and_carry",
-        "zitmast",
-        "kreadildoinpussy",
-        "kreatitsjob",
-        "kreamissionary",
-        "zitsp",
-        "spooning_position",
-        "kreablowjob",
-        "kreadoggy",
-        "kreacowgirl",
-    }
-    for case, request in zip(plan["cases"], requests, strict=True):
-        prompt = case["prompt"]["prompt"]
-        assert "35-year-old adult Chinese woman" in prompt
-        assert case["prompt"]["sensitive"] is True
-        assert not any(token in prompt.casefold() for token in trigger_tokens)
-        assert len(case["variants"]) == 1
-        assert case["variants"][0]["loras"] == []
-        assert request["prompt"] == prompt
-        assert request["params"]["model"] == "base.safetensors"
-        assert request["params"]["loras"] == []
-        assert request["params"]["seed"] == case["seed"]
-        assert request["enhancement"] == {
-            "preset": "base-only",
-            "revision": 1,
-        }
-
-
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    (
-        ({"kind": "benchmark"}, "include_sensitive=true"),
-        (
-            {
-                "kind": "benchmark",
-                "include_sensitive": True,
-                "target_model": "target.safetensors",
-            },
-            "target_model is not valid",
-        ),
-        (
-            {
-                "kind": "benchmark",
-                "include_sensitive": True,
-                "target_loras": [],
-            },
-            "target_loras is not valid",
-        ),
-        (
-            {
-                "kind": "benchmark",
-                "include_sensitive": True,
-                "scenario_ids": ["pose-benchmark-01-observed-roleplay-en"],
-            },
-            "fixed scenario catalog",
-        ),
-        (
-            {
-                "kind": "benchmark",
-                "include_sensitive": True,
-                "sampling_profile": "robustness",
-            },
-            "requires canonical sampling",
-        ),
-        (
-            {
-                "kind": "benchmark",
-                "include_sensitive": True,
-                "sampler": "euler",
-            },
-            "uses fixed sampling settings",
-        ),
-        (
-            {
-                "kind": "benchmark",
-                "include_sensitive": True,
-                "scheduler": "beta",
-            },
-            "uses fixed sampling settings",
-        ),
-        (
-            {
-                "kind": "benchmark",
-                "include_sensitive": True,
-                "steps": 12,
-            },
-            "uses fixed sampling settings",
-        ),
-    ),
-)
-def test_pose_benchmark_rejects_unsafe_or_mutated_requests(
-    tmp_path,
-    payload,
-    message,
-):
-    with pytest.raises(InvalidComparisonRequest, match=message):
-        plan_comparison(payload, _config(tmp_path))
-
-
-def test_model_and_lora_targets_must_be_evaluated_separately(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(cfg)
-
+    assert plan["profile"]["id"] == "template.chinese-woman-poses@1"
+    assert len(plan["cases"]) == 32
+    assert plan["render_count"] == len(requests) == 64
+    assert all(
+        case["variants"][1]["loras"][0]["name"] == target
+        for case in plan["cases"]
+    )
     with pytest.raises(
         InvalidComparisonRequest,
-        match="target_model is only valid for model comparisons",
+        match="sensitive evaluation permission",
     ):
         plan_comparison(
             {
-                "kind": "lora",
+                "kind": "suite",
                 "target_model": "target.safetensors",
-                "target_loras": [{"id": target, "strength": 1}],
+                "template_id": "template.chinese-woman-poses@1",
                 "protocol": "quick",
+            },
+            cfg,
+        )
+
+
+def test_strength_sweep_uses_matched_seeds_per_batch(tmp_path):
+    cfg = _config(tmp_path)
+    fixed = _control_lora(
+        cfg,
+        item_id="fixed",
+        trigger_words=["fixed-control"],
+        trigger_policy="required_one",
+    )
+    swept = _control_lora(
+        cfg,
+        item_id="swept",
+        trigger_words=["swept-control-a", "swept-control-b"],
+        trigger_policy="required_one",
+        min_strength=0,
+        max_strength=1.5,
+        recommended_min_strength=0.5,
+        recommended_max_strength=1.2,
+    )
+    evaluation_sidecar = (
+        Path(cfg.model_root)
+        / "loras"
+        / "controls"
+        / ".krea2-evaluation.json"
+    )
+    evaluation_payload = json.loads(evaluation_sidecar.read_text())
+    evaluation_payload["defaults"]["trigger_strategy"] = "each-separately"
+    evaluation_sidecar.write_text(json.dumps(evaluation_payload))
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "sweep",
+            "base_model": "base.safetensors",
+            "base_loras": [{"id": fixed, "strength": 0.6}],
+            "sweep_lora": swept,
+            "prompt": "A mature adult portrait with a red umbrella.",
+            "strength_start": 0,
+            "strength_end": 1,
+            "strength_step": 0.5,
+            "seed_batches": 2,
+        },
+        cfg,
+    )
+
+    assert plan["kind"] == "sweep"
+    assert plan["sweep"] == {
+        "lora_id": swept,
+        "strengths": [0.0, 0.5, 1.0],
+        "strength_start": 0.0,
+        "strength_end": 1.0,
+        "strength_step": 0.5,
+        "seed_batches": 2,
+        "prompt_source": "custom",
+        "scenario_id": None,
+        "prompt": "A mature adult portrait with a red umbrella.",
+    }
+    assert plan["target_loras"][0]["strengths"] == [0.5, 1.0]
+    assert len(plan["cases"]) == 2
+    assert plan["render_count"] == len(requests) == 6
+    assert plan["cases"][0]["seed"] != plan["cases"][1]["seed"]
+    assert {
+        case["prompt"]["prompt"]
+        for case in plan["cases"]
+    } == {
+        plan["cases"][0]["prompt"]["prompt"],
+    }
+    assert all(
+        case["triggers"]
+        == [
+            {"lora_id": fixed, "triggers": ["fixed-control"]},
+            {"lora_id": swept, "triggers": ["swept-control-a"]},
+        ]
+        for case in plan["cases"]
+    )
+    for case_index, case in enumerate(plan["cases"]):
+        batch = requests[case_index * 3 : case_index * 3 + 3]
+        assert {request["params"]["seed"] for request in batch} == {
+            case["seed"]
+        }
+        assert [
+            [item["strength"] for item in request["params"]["loras"]]
+            for request in batch
+        ] == [[0.6], [0.6, 0.5], [0.6, 1.0]]
+        for request in batch:
+            buckets = tuple(
+                LoraTriggerBucket(item["name"], tuple(item["triggers"]))
+                for item in request["params"]["loras"]
+            )
+            assert assemble_effective_prompt(
+                request["prompt"],
+                buckets,
+            ) == case["prompt"]["prompt"]
+
+
+def test_unified_comparisons_enforce_isolation_and_resource_limits(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="swept",
+        min_strength=0,
+        max_strength=2,
+        recommended_min_strength=0.5,
+        recommended_max_strength=1.5,
+    )
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="configurations must differ",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "base_model": "base.safetensors",
+                "target_model": "base.safetensors",
             },
             cfg,
         )
     with pytest.raises(
         InvalidComparisonRequest,
-        match="target_loras is only valid for LoRA comparisons",
+        match="must not also appear in the fixed stack",
     ):
         plan_comparison(
             {
-                "kind": "model",
+                "kind": "sweep",
+                "base_loras": [{"id": target, "strength": 1}],
+                "sweep_lora": target,
+                "prompt": "A fixed prompt.",
+            },
+            cfg,
+        )
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="at most 12 active values",
+    ):
+        plan_comparison(
+            {
+                "kind": "sweep",
+                "sweep_lora": target,
+                "prompt": "A fixed prompt.",
+                "strength_start": 0,
+                "strength_end": 1.3,
+                "strength_step": 0.1,
+            },
+            cfg,
+        )
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="pixel budget",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
                 "target_model": "target.safetensors",
+                "template_id": "template.chinese-woman-poses@1",
+                "protocol": "deep",
+                "include_sensitive": True,
+                "width": 2048,
+                "height": 2048,
+            },
+            cfg,
+        )
+
+
+def test_profile_sensitive_lora_requires_explicit_permission(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="adult-profile",
+        sensitive=False,
+        min_strength=0,
+        max_strength=2,
+        recommended_min_strength=0.5,
+        recommended_max_strength=1.5,
+    )
+    evaluation_sidecar = (
+        Path(cfg.model_root)
+        / "loras"
+        / "controls"
+        / ".krea2-evaluation.json"
+    )
+    evaluation_payload = json.loads(evaluation_sidecar.read_text())
+    evaluation_payload["defaults"]["profile"] = "human.adult-anatomy@1"
+    evaluation_sidecar.write_text(json.dumps(evaluation_payload))
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="requires include_sensitive=true",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "target_model": "base.safetensors",
                 "target_loras": [{"id": target, "strength": 1}],
-                "protocol": "quick",
+                "template_id": "template.general-capability@1",
             },
             cfg,
         )
@@ -629,8 +724,9 @@ def test_robustness_sampling_rejects_pair_overrides(tmp_path):
     ):
         plan_comparison(
             {
-                "kind": "model",
+                "kind": "suite",
                 "target_model": "target.safetensors",
+                "template_id": "template.general-capability@1",
                 "sampling_profile": "robustness",
                 "sampler": "heunpp2",
                 "scheduler": "sgm_uniform",
@@ -639,482 +735,7 @@ def test_robustness_sampling_rejects_pair_overrides(tmp_path):
         )
 
 
-def test_control_plan_uses_published_low_and_high_strengths(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(cfg)
-
-    options = comparison_options(cfg)
-    assert options["loras"][0]["category"] == "image-control"
-    assert options["loras"][0]["strength_step"] == 0.1
-    plan, requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-
-    assert plan["category"] == "image-control"
-    assert plan["profile"]["id"] == "image.material-texture@1"
-    assert len(plan["cases"]) == 4
-    assert len(requests) == 12
-    for baseline, low, high in zip(
-        requests[::3],
-        requests[1::3],
-        requests[2::3],
-        strict=True,
-    ):
-        assert baseline["params"]["loras"] == []
-        assert low["params"]["loras"][0]["strength"] == -2
-        assert high["params"]["loras"][0]["strength"] == 3
-        for key in ("prompt", "enhancement"):
-            assert baseline[key] == low[key] == high[key]
-        for key in ("seed", "width", "height", "steps", "sampler", "scheduler"):
-            assert (
-                baseline["params"][key]
-                == low["params"][key]
-                == high["params"][key]
-            )
-
-
-@pytest.mark.parametrize(
-    ("protocol", "expected"),
-    (
-        ("quick", [0.8, 1.2]),
-        ("standard", [0.8, 1.2, 1.5]),
-        ("deep", [0.8, 1.0, 1.2, 1.5]),
-    ),
-)
-def test_strength_ladder_prioritizes_recommendations_and_covers_extreme(
-    tmp_path,
-    protocol,
-    expected,
-):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id=f"positive-{protocol}",
-        min_strength=0,
-        max_strength=1.5,
-        recommended_min_strength=0.8,
-        recommended_max_strength=1.2,
-    )
-
-    plan, _requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": protocol,
-        },
-        cfg,
-    )
-
-    assert plan["target_loras"][0]["strengths"] == expected
-
-
-def test_deep_strength_ladder_covers_both_published_extremes(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(cfg)
-
-    plan, _requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "deep",
-        },
-        cfg,
-    )
-
-    assert plan["target_loras"][0]["strengths"] == [-3, -2, 3, 4]
-
-
-def test_strength_ladder_preserves_non_aligned_published_bounds(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id="non-aligned",
-        min_strength=0.05,
-        max_strength=1.25,
-        recommended_min_strength=0.83,
-        recommended_max_strength=1.17,
-        strength_step=0.1,
-    )
-
-    plan, _requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-
-    assert plan["target_loras"][0]["strengths"] == [0.83, 1.17]
-
-
-def test_strength_ladder_replaces_zero_and_rounds_to_published_step(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id="rounded-bidirectional",
-        default_strength=0,
-        min_strength=-1,
-        max_strength=1,
-        recommended_min_strength=-1,
-        recommended_max_strength=1,
-        strength_step=0.1,
-        strength_protocol="bidirectional-endpoints",
-    )
-
-    plan, _requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "deep",
-        },
-        cfg,
-    )
-
-    assert plan["target_loras"][0]["strengths"] == [-1, -0.3, 0.3, 1]
-    assert 0 not in plan["target_loras"][0]["strengths"]
-
-
-def test_single_point_recommendation_fills_from_full_range(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id="single-recommendation",
-        default_strength=0.8,
-        min_strength=0,
-        max_strength=1.5,
-        recommended_min_strength=0.8,
-        recommended_max_strength=0.8,
-    )
-
-    plan, _requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "deep",
-        },
-        cfg,
-    )
-
-    assert plan["target_loras"][0]["strengths"] == [0.5, 0.8, 1.0, 1.5]
-
-
-@pytest.mark.parametrize(
-    ("recommended_min", "recommended_max", "expected"),
-    (
-        (0, 1.5, 1.5),
-        (-1, 2, 2),
-        (-1, 0, -1),
-    ),
-)
-def test_off_default_plan_activates_zero_default_lora(
-    tmp_path,
-    recommended_min,
-    recommended_max,
-    expected,
-):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id="zero-default",
-        default_strength=0,
-        recommended_min_strength=recommended_min,
-        recommended_max_strength=recommended_max,
-        strength_protocol="off-default",
-    )
-
-    plan, requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-
-    assert plan["target_loras"][0]["strengths"] == [expected]
-    assert all(
-        request["params"]["loras"][0]["strength"] == expected
-        for request in requests[1::2]
-    )
-
-
-def test_off_default_quick_plan_preserves_tiny_non_zero_default(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id="tiny-negative-default",
-        default_strength=-0.05,
-        min_strength=-1,
-        max_strength=1,
-        recommended_min_strength=-0.06,
-        recommended_max_strength=0,
-        strength_step=0.25,
-        strength_protocol="off-default",
-    )
-
-    plan, requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-
-    assert plan["target_loras"][0]["strengths"] == [-0.05]
-    assert all(
-        request["params"]["loras"][0]["strength"] == -0.05
-        for request in requests[1::2]
-    )
-
-
-def test_off_default_plan_rejects_explicit_zero_strength(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id="zero-default",
-        default_strength=0,
-        recommended_min_strength=0,
-        recommended_max_strength=1.5,
-        strength_protocol="off-default",
-    )
-
-    with pytest.raises(
-        InvalidComparisonRequest,
-        match="at least one non-zero LoRA strength is required",
-    ):
-        plan_comparison(
-            {
-                "kind": "lora",
-                "target_loras": [{"id": target, "strength": 0}],
-            },
-            cfg,
-        )
-
-
-def test_custom_strengths_reject_non_finite_numbers(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(cfg)
-
-    with pytest.raises(InvalidComparisonRequest, match="must be finite"):
-        plan_comparison(
-            {
-                "kind": "lora",
-                "target_loras": [
-                    {"id": target, "strength": float("nan")}
-                ],
-            },
-            cfg,
-        )
-
-
-def test_sensitive_targets_and_prompts_require_explicit_opt_in(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        item_id="adult-detail",
-        category="Adult anatomy",
-        sensitive=True,
-    )
-
-    with pytest.raises(InvalidComparisonRequest, match="include_sensitive"):
-        plan_comparison(
-            {"kind": "lora", "target_loras": [{"id": target}]},
-            cfg,
-        )
-
-    plan, _requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "include_sensitive": True,
-        },
-        cfg,
-    )
-    assert plan["include_sensitive"] is True
-    assert any(case["prompt"]["sensitive"] for case in plan["cases"])
-
-
-def test_sensitive_scenarios_are_added_and_explicit_requests_are_rejected(
-    tmp_path,
-):
-    cfg = _config(tmp_path)
-    ordinary, _requests = plan_comparison(
-        {
-            "kind": "model",
-            "target_model": "target.safetensors",
-            "protocol": "quick",
-        },
-        cfg,
-    )
-    opted_in, _requests = plan_comparison(
-        {
-            "kind": "model",
-            "target_model": "target.safetensors",
-            "protocol": "deep",
-            "include_sensitive": True,
-        },
-        cfg,
-    )
-
-    assert not any(case["prompt"]["sensitive"] for case in ordinary["cases"])
-    assert len(opted_in["cases"]) == PROFILES["model.general@1"].budgets["deep"]
-    assert any(case["prompt"]["sensitive"] for case in opted_in["cases"])
-    with pytest.raises(
-        InvalidComparisonRequest,
-        match="requires include_sensitive=true",
-    ):
-        plan_comparison(
-            {
-                "kind": "model",
-                "target_model": "target.safetensors",
-                "scenario_ids": [
-                    "studio-headshot-en",
-                    "adult-art-nude-side-zh",
-                ],
-            },
-            cfg,
-        )
-
-
-def test_required_lora_trigger_keeps_effective_prompts_paired(tmp_path):
-    cfg = _config(tmp_path)
-    target = _control_lora(
-        cfg,
-        trigger_words=["brightness-control"],
-        trigger_policy="required_one",
-    )
-
-    plan, requests = plan_comparison(
-        {"kind": "lora", "target_loras": [{"id": target}]},
-        cfg,
-    )
-    baseline, target_request = requests[:2]
-    target_lora = target_request["params"]["loras"][0]
-    target_effective = assemble_effective_prompt(
-        target_request["prompt"],
-        (
-            LoraTriggerBucket(
-                target_lora["name"],
-                tuple(target_lora["triggers"]),
-            ),
-        ),
-    )
-
-    assert baseline["prompt"] == target_effective
-    assert plan["cases"][0]["prompt"]["prompt"] == target_effective
-
-
-def test_ordered_lora_stack_builds_paired_cumulative_variants(tmp_path):
-    cfg = _config(tmp_path)
-    first = _control_lora(
-        cfg,
-        item_id="brightness",
-        trigger_words=["brightness-control"],
-        trigger_policy="required_one",
-    )
-    second = _control_lora(
-        cfg,
-        item_id="detail",
-        trigger_words=["detail-control"],
-        trigger_policy="required_one",
-    )
-
-    plan, requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [
-                {"id": first, "strength": 0.7},
-                {"id": second, "strength": 1.2},
-            ],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-
-    assert plan["category"] == "stack"
-    assert plan["profile"]["id"] == "stack.composite@1"
-    assert plan["effect_mode"] == "stack-interaction"
-    assert [item["id"] for item in plan["target_loras"]] == [first, second]
-    assert [item["strengths"] for item in plan["target_loras"]] == [
-        [0.7],
-        [1.2],
-    ]
-    assert [variant["active_lora_count"] for variant in plan["cases"][0]["variants"]] == [
-        0,
-        1,
-        2,
-    ]
-    baseline, first_step, full_stack = requests[:3]
-    assert first_step["params"]["loras"] == [
-        {
-            "name": first,
-            "strength": 0.7,
-            "triggers": ["brightness-control"],
-        }
-    ]
-    assert [item["name"] for item in full_stack["params"]["loras"]] == [
-        first,
-        second,
-    ]
-    for request in (first_step, full_stack):
-        buckets = tuple(
-            LoraTriggerBucket(item["name"], tuple(item["triggers"]))
-            for item in request["params"]["loras"]
-        )
-        assert baseline["prompt"] == assemble_effective_prompt(
-            request["prompt"],
-            buckets,
-        )
-
-
-def test_ordered_lora_stack_deduplicates_shared_triggers(tmp_path):
-    cfg = _config(tmp_path)
-    first = _control_lora(
-        cfg,
-        item_id="brightness",
-        trigger_words=["shared-control"],
-        trigger_policy="required_one",
-    )
-    second = _control_lora(
-        cfg,
-        item_id="detail",
-        trigger_words=["shared-control"],
-        trigger_policy="required_one",
-    )
-
-    _plan, requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [
-                {"id": first, "strength": 0.7},
-                {"id": second, "strength": 1.2},
-            ],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-
-    baseline, first_step, full_stack = requests[:3]
-    assert baseline["prompt"].count("shared-control") == 1
-    for request in (first_step, full_stack):
-        buckets = tuple(
-            LoraTriggerBucket(item["name"], tuple(item["triggers"]))
-            for item in request["params"]["loras"]
-        )
-        assert assemble_effective_prompt(
-            request["prompt"],
-            buckets,
-        ) == baseline["prompt"]
-
-
-def test_lora_stack_rejects_duplicates_and_fingerprints_order(tmp_path):
+def test_fixed_lora_stacks_reject_duplicates_and_fingerprint_order(tmp_path):
     cfg = _config(tmp_path)
     first = _control_lora(cfg, item_id="brightness")
     second = _control_lora(cfg, item_id="detail")
@@ -1122,7 +743,8 @@ def test_lora_stack_rejects_duplicates_and_fingerprints_order(tmp_path):
     with pytest.raises(InvalidComparisonRequest, match="duplicate LoRA"):
         plan_comparison(
             {
-                "kind": "lora",
+                "kind": "suite",
+                "target_model": "base.safetensors",
                 "target_loras": [
                     {"id": first, "strength": 1},
                     {"id": first, "strength": 1},
@@ -1133,7 +755,8 @@ def test_lora_stack_rejects_duplicates_and_fingerprints_order(tmp_path):
 
     forward = preview_comparison(
         {
-            "kind": "lora",
+            "kind": "suite",
+            "target_model": "base.safetensors",
             "target_loras": [
                 {"id": first, "strength": 1},
                 {"id": second, "strength": 1},
@@ -1143,7 +766,8 @@ def test_lora_stack_rejects_duplicates_and_fingerprints_order(tmp_path):
     )
     reverse = preview_comparison(
         {
-            "kind": "lora",
+            "kind": "suite",
+            "target_model": "base.safetensors",
             "target_loras": [
                 {"id": second, "strength": 1},
                 {"id": first, "strength": 1},
@@ -1153,87 +777,6 @@ def test_lora_stack_rejects_duplicates_and_fingerprints_order(tmp_path):
     )
 
     assert forward["fingerprint"] != reverse["fingerprint"]
-
-
-def test_each_separately_triggers_expand_nested_controlled_cases(tmp_path):
-    cfg = _config(tmp_path)
-    triggers = ["first concept", "second concept", "third concept", "fourth concept"]
-    target = _control_lora(
-        cfg,
-        trigger_words=triggers,
-        trigger_policy="required_one",
-    )
-    sidecar = (
-        Path(cfg.model_root)
-        / "loras"
-        / "controls"
-        / ".krea2-evaluation.json"
-    )
-    payload = json.loads(sidecar.read_text())
-    payload["defaults"]["trigger_strategy"] = "each-separately"
-    sidecar.write_text(json.dumps(payload), encoding="utf-8")
-
-    quick, quick_requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "quick",
-        },
-        cfg,
-    )
-    standard, _standard_requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "standard",
-        },
-        cfg,
-    )
-    deep, deep_requests = plan_comparison(
-        {
-            "kind": "lora",
-            "target_loras": [{"id": target}],
-            "protocol": "deep",
-        },
-        cfg,
-    )
-
-    assert quick["target_loras"][0]["evaluation"]["trigger_strategy"] == (
-        "each-separately"
-    )
-    assert len(quick["coverage"]["triggers"]) == 1
-    assert len(standard["coverage"]["triggers"]) == 3
-    assert deep["coverage"]["triggers"] == triggers
-    assert [case["id"].split("-", 1)[1] for case in standard["cases"][:4]] == [
-        case["id"].split("-", 1)[1] for case in quick["cases"]
-    ]
-    assert [
-        case["id"].split("-", 1)[1]
-        for case in deep["cases"][: len(standard["cases"])]
-    ] == [
-        case["id"].split("-", 1)[1]
-        for case in standard["cases"]
-    ]
-    variants_per_case = len(deep["cases"][0]["variants"])
-    for case, baseline, target_request in zip(
-        deep["cases"],
-        deep_requests[::variants_per_case],
-        deep_requests[1::variants_per_case],
-        strict=True,
-    ):
-        assert case["trigger"] in triggers
-        target_lora = target_request["params"]["loras"][0]
-        assert target_lora["triggers"] == [case["trigger"]]
-        assert baseline["prompt"] == assemble_effective_prompt(
-            target_request["prompt"],
-            (
-                LoraTriggerBucket(
-                    target_lora["name"],
-                    tuple(target_lora["triggers"]),
-                ),
-            ),
-        )
-    assert len(quick_requests) == len(quick["cases"]) * 3
 
 
 def test_profile_coverage_is_deterministic_and_nested():
@@ -1267,8 +810,9 @@ def test_profile_coverage_is_deterministic_and_nested():
 def test_preview_fingerprint_must_match_submission(tmp_path):
     cfg = _config(tmp_path)
     request = {
-        "kind": "model",
+        "kind": "suite",
         "target_model": "target.safetensors",
+        "template_id": "template.general-capability@1",
         "protocol": "quick",
     }
     preview = preview_comparison(request, cfg)
@@ -1296,8 +840,9 @@ def test_preview_fingerprint_includes_resolved_evaluation_contract(tmp_path):
     cfg = _config(tmp_path)
     target = _control_lora(cfg)
     request = {
-        "kind": "lora",
-        "target_loras": [{"id": target}],
+        "kind": "suite",
+        "target_model": "base.safetensors",
+        "target_loras": [{"id": target, "strength": 1}],
         "protocol": "quick",
     }
     preview = preview_comparison(request, cfg)
@@ -1334,7 +879,11 @@ def test_invalid_evaluation_sidecar_does_not_hide_lora(tmp_path):
     assert options["loras"][0]["evaluation"]["status"] == "invalid"
     with pytest.raises(InvalidComparisonRequest, match="invalid evaluation"):
         plan_comparison(
-            {"kind": "lora", "target_loras": [{"id": target}]},
+            {
+                "kind": "suite",
+                "target_model": "base.safetensors",
+                "target_loras": [{"id": target, "strength": 1}],
+            },
             cfg,
         )
 
@@ -1354,7 +903,11 @@ def test_invalid_nested_sampling_contract_does_not_hide_lora(tmp_path):
     assert options["loras"][0]["evaluation"]["status"] == "invalid"
     with pytest.raises(InvalidComparisonRequest, match="invalid evaluation"):
         plan_comparison(
-            {"kind": "lora", "target_loras": [{"id": target}]},
+            {
+                "kind": "suite",
+                "target_model": "base.safetensors",
+                "target_loras": [{"id": target, "strength": 1}],
+            },
             cfg,
         )
 
@@ -1378,7 +931,11 @@ def test_null_nested_sampling_contract_is_invalid(tmp_path, field):
 def test_comparison_store_persists_attached_job_ids(tmp_path):
     cfg = _config(tmp_path)
     plan, requests = plan_comparison(
-        {"kind": "model", "target_model": "target.safetensors"},
+        {
+            "kind": "suite",
+            "target_model": "target.safetensors",
+            "template_id": "template.general-capability@1",
+        },
         cfg,
     )
     job_ids = [f"{index:032x}" for index in range(len(requests))]
