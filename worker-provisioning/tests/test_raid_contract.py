@@ -737,6 +737,7 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/4x-ClearRealityV1.pth",
             "loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors",
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+            "loras/styles/v0id-krea2__v1.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
             "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
             (
@@ -762,10 +763,16 @@ class RaidContractTests(unittest.TestCase):
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
         self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
         self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
+        self.assertIn("models/3069190?fileId=2947960", MODEL_MANIFEST)
         self.assertIn("models/3298760?fileId=3183633", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
         self.assertIn(
             "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591",
+            MODEL_MANIFEST,
+        )
+        self.assertIn("size_bytes: 457112216", MODEL_MANIFEST)
+        self.assertIn(
+            "d2b95713c94abc438a41720533db3682b7270c89ff07964c5827ba118da80de0",
             MODEL_MANIFEST,
         )
         self.assertIn("models/3207721?fileId=3089269", MODEL_MANIFEST)
@@ -778,8 +785,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
         self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
         self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 138)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 138)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 139)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 139)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -913,7 +920,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 10,
-                "styles": 10,
+                "styles": 11,
             },
         )
         for directory, collection in collections.items():
@@ -953,7 +960,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 10)
+        self.assertEqual(len(collection["items"]), 11)
         item = next(
             item for item in collection["items"] if item["id"] == "kreakult"
         )
@@ -991,13 +998,56 @@ class RaidContractTests(unittest.TestCase):
             MODEL_MANIFEST,
         )
 
+    def test_style_catalog_publishes_verified_v0id_defaults(self):
+        collection = json.loads(
+            STYLE_COLLECTION_PATH.read_text(encoding="utf-8")
+        )
+        metadata = json.loads(
+            STYLE_METADATA_PATH.read_text(encoding="utf-8")
+        )
+        evaluation = json.loads(
+            (
+                ROOT
+                / "lora-catalog"
+                / "styles"
+                / ".krea2-evaluation.json"
+            ).read_text(encoding="utf-8")
+        )
+
+        item = next(
+            item for item in collection["items"] if item["id"] == "v0id"
+        )
+        self.assertFalse(item["sensitive"])
+        self.assertEqual(item["default_strength"], 1)
+        self.assertEqual(item["recommended_min_strength"], 1)
+        self.assertEqual(item["recommended_max_strength"], 1)
+        self.assertEqual(item["max_strength"], 2)
+
+        source = next(
+            item for item in metadata["items"] if item["id"] == "v0id"
+        )
+        self.assertEqual(source["trigger_words"], [])
+        self.assertIn(source["source"]["sha256"], MODEL_MANIFEST)
+        self.assertIn("1.5 to 2.0", source["guidance"])
+        self.assertIn("flat archival", source["guidance"])
+
+        contract = next(
+            item for item in evaluation["items"] if item["id"] == "v0id"
+        )
+        self.assertEqual(contract["profile"], "style.cinematic@1")
+        self.assertEqual(contract["effect_mode"], "style-transfer")
+        self.assertEqual(
+            contract["target_axis"],
+            "style.v0id-cinematic-mood",
+        )
+
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {
             "characters": ("girlslike", 0),
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 10),
+            "styles": ("styles", 11),
         }
 
         for path in LORA_EVALUATION_PATHS:

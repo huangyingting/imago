@@ -277,15 +277,17 @@ The playbook also installs:
   repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-- One hundred thirty-four pinned model and LoRA assets under
-  `/data/ComfyUI/models`. The 13 model assets include Moody Krea 2 Mix V5 and
-  V7, Krea 2 Turbo BF16, the Qwen image VAE and text encoders, four image
-  upscalers, and the three SeedVR2 files. The 121 LoRAs include the internal
+- One hundred thirty-nine pinned model and LoRA assets under
+  `/data/ComfyUI/models`. The 17 model assets include Moody Krea 2 Mix V5 and
+  V7, Krea 2 Turbo BF16, the Qwen image VAE and text encoders, depth control
+  and preprocessing assets, four image upscalers, and the three SeedVR2 files.
+  The 122 LoRAs include the internal
   identity-edit adapter plus complete versioned catalogs for 66 GirlsLike
   characters, 27 human controls, seven image controls, ten independent
-  characters, and ten styles. The style catalog retains the newer
-  permission-confirmed KreaKult V2 entry in addition to the VM02 inventory.
-  Together the binary assets require 130,080,322,454 bytes (about 121.1 GiB),
+  characters, and eleven styles. The style catalog retains the
+  permission-confirmed KreaKult V2 entry and the locally validated V0id
+  cinematic-mood adapter in addition to the VM02 inventory.
+  Together the binary assets require 132,740,755,672 bytes (about 123.6 GiB),
   excluding temporary and application files. Provisioning removes the
   superseded `loras/authorized-styles` collection only after the replacement
   weight, catalog, and compatible service are installed.
