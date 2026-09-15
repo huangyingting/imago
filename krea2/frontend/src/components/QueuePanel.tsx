@@ -25,7 +25,6 @@ import {
 } from "react";
 
 import { IdleLane, SourceLane } from "./SourceLane";
-import { StateBadge } from "./StateBadge";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
@@ -193,10 +192,16 @@ const JobRow = memo(function JobRow({
   const outputs = job.result?.paths ?? [];
   const duration = runtime(job, locale);
   const StateIcon = STATE_ICONS[job.state] ?? Clock3;
+  const stateLabel =
+    job.state === "succeeded"
+      ? t("Succeeded")
+      : job.state === "failed"
+        ? t("Failed")
+        : job.state === "running"
+          ? t("Generating")
+          : t("queued");
 
-  // The row leads with what came out of the job; the prompt is detail, so it
-  // only appears once the row is expanded.
-  const facts = [
+  const detailFacts = [
     job.request.identity ? t("Identity Edit") : null,
     outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
     pipeline,
@@ -206,80 +211,118 @@ const JobRow = memo(function JobRow({
       : t("seed {seed}", { seed: formatSeed(seed) }),
     duration,
   ].filter(Boolean) as string[];
+  const compactFacts = [
+    outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
+    duration ?? (steps ? t("{count} steps", { count: steps }) : null),
+    formatRelativeTime(job.created_at, locale),
+  ].filter(Boolean) as string[];
 
   const outputLabel = outputs.length
     ? outputs.length === 1
       ? fileName(outputs[0])
       : `${t("{count} images", { count: outputs.length })} · ${outputs.map(fileName).join(", ")}`
     : null;
+  const outputSummary = outputs.length
+    ? outputs.length === 1
+      ? fileName(outputs[0])
+      : t("{count} images", { count: outputs.length })
+    : null;
 
   const sub =
     job.state === "failed" && job.error
       ? job.error
-      : outputLabel ??
+      : outputSummary ??
         (job.state === "running"
           ? t("Rendering…")
           : job.state === "queued"
             ? t("Waiting for a slot")
             : t("No output recorded"));
+  const timeline = [
+    t("Queued {date}", {
+      date: formatDate(job.created_at, {}, locale),
+    }),
+    job.started_at
+      ? t("Started {date}", {
+          date: formatDate(job.started_at, {}, locale),
+        })
+      : null,
+    job.finished_at
+      ? t("Finished {date}", {
+          date: formatDate(job.finished_at, {}, locale),
+        })
+      : null,
+  ].filter(Boolean) as string[];
+  const promptPreview =
+    job.request.prompt.length > 320
+      ? `${job.request.prompt.slice(0, 319).trimEnd()}…`
+      : job.request.prompt;
+  const hoverDetails = (
+    <span className="job-row__tooltip">
+      <strong>{stateLabel}</strong>
+      <span>{promptPreview}</span>
+      <span>
+        {[model ? fileName(model) : null, ...detailFacts]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+      {outputLabel && <span>{outputLabel}</span>}
+      <span>{timeline.join(" · ")}</span>
+    </span>
+  );
+  const summaryLabel = [
+    stateLabel,
+    sub,
+    promptPreview,
+    model ? fileName(model) : null,
+    ...detailFacts,
+    outputLabel === sub ? null : outputLabel,
+    ...timeline,
+  ]
+    .filter(Boolean)
+    .join(". ");
 
   return (
     <li className={`job-row job-row--${job.state}`}>
-      <button
-        type="button"
-        className="job-row__summary"
-        onClick={() => onToggle(job.id)}
-        aria-expanded={expanded}
-      >
-        <span className="job-row__state">
-          <StateIcon
-            size={14}
-            className={job.state === "running" ? "spin" : undefined}
+      <Tooltip label={hoverDetails} placement="left" delay={260}>
+        <button
+          type="button"
+          className="job-row__summary"
+          onClick={() => onToggle(job.id)}
+          aria-expanded={expanded}
+          aria-label={summaryLabel}
+        >
+          <span className="job-row__state">
+            <StateIcon
+              size={14}
+              className={job.state === "running" ? "spin" : undefined}
+              aria-hidden="true"
+            />
+            <span className="sr-only">{stateLabel}</span>
+          </span>
+          <span className="job-row__lead">
+            <span
+              className={`job-row__primary ${
+                job.state === "failed" ? "job-row__primary--error" : ""
+              }`}
+            >
+              {outputSummary && job.state !== "failed" && (
+                <ImageIcon size={12} aria-hidden="true" />
+              )}
+              <span>{sub}</span>
+            </span>
+            <span className="job-row__facts-line">
+              {compactFacts.length
+                ? compactFacts.join(" · ")
+                : t("Details unavailable")}
+            </span>
+          </span>
+          <ChevronDown
+            size={15}
+            className="job-row__chevron"
             aria-hidden="true"
           />
-          <span className="sr-only">
-            {job.state === "succeeded"
-              ? t("Succeeded")
-              : job.state === "failed"
-                ? t("Failed")
-                : job.state === "running"
-                  ? t("Generating")
-                  : t("queued")}
-          </span>
-        </span>
-        <span className="job-row__lead">
-          <span className="job-row__facts-line">
-            {facts.length > 0 ? (
-              facts.map((fact, index) => (
-                <span key={fact} className="job-row__fact">
-                  {index > 0 && (
-                    <i className="job-row__dot" aria-hidden="true" />
-                  )}
-                  {fact}
-                </span>
-              ))
-            ) : (
-              <span className="job-row__fact">{t("Details unavailable")}</span>
-            )}
-          </span>
-          <span
-            className={`job-row__sub ${
-              job.state === "failed" ? "job-row__sub--error" : ""
-            }`}
-          >
-            {outputLabel && job.state !== "failed" && (
-              <ImageIcon size={12} aria-hidden="true" />
-            )}
-            {sub}
-          </span>
-        </span>
-        <Tooltip label={formatDate(job.created_at, {}, locale)} placement="left">
-          <time dateTime={job.created_at}>
-            {formatRelativeTime(job.created_at, locale)}
-          </time>
-        </Tooltip>
-        <ChevronDown size={15} className="job-row__chevron" aria-hidden="true" />
-      </button>
+        </button>
+      </Tooltip>
 
       {expanded && (
         <div className="job-row__detail">
@@ -328,31 +371,29 @@ const JobRow = memo(function JobRow({
           </dl>
 
           <div className="job-row__facts">
-            <StateBadge state={job.state} compact />
             <Tooltip label={job.id}>
               <span>
                 <code>{job.id.slice(0, 8)}</code>
               </span>
             </Tooltip>
-            <span>
-              {t("Queued {date}", {
-                date: formatDate(job.created_at, {}, locale),
-              })}
-            </span>
-            {job.started_at && (
-              <span>
-                {t("Started {date}", {
-                  date: formatDate(job.started_at, {}, locale),
-                })}
-              </span>
-            )}
-            {job.finished_at && (
-              <span>
-                {t("Finished {date}", {
-                  date: formatDate(job.finished_at, {}, locale),
-                })}
-              </span>
-            )}
+            <Tooltip
+              openOnClick
+              label={
+                <span className="job-row__tooltip">
+                  {timeline.map((item) => (
+                    <span key={item}>{item}</span>
+                  ))}
+                </span>
+              }
+            >
+              <button
+                type="button"
+                className="job-row__meta-icon"
+                aria-label={timeline.join(". ")}
+              >
+                <Clock3 size={13} aria-hidden="true" />
+              </button>
+            </Tooltip>
             {subdir && (
               <Tooltip label={subdir}>
                 <span>
@@ -381,53 +422,75 @@ const JobRow = memo(function JobRow({
               <Tooltip label={outputs.join("\n")}>
                 <span>
                   <ImageIcon size={14} aria-hidden="true" />
-                  {outputs.map(fileName).join(", ")}
+                  <span>{outputs.map(fileName).join(", ")}</span>
                 </span>
               </Tooltip>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => onOpenGallery(outputs[0])}
-              >
-                {t("Open image")}
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
+              <Tooltip label={t("Open image")} placement="left">
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet job-row__action"
+                  onClick={() => onOpenGallery(outputs[0])}
+                  aria-label={t("Open image")}
+                >
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              </Tooltip>
             </div>
           )}
 
           {(onReuse || onRetry || onCancel) && (
             <div className="job-row__actions">
               {onReuse && (
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  onClick={() => onReuse(job)}
-                >
-                  <Wand2 size={14} aria-hidden="true" />
-                  {t("Reuse prompt")}
-                </button>
+                <Tooltip label={t("Reuse prompt")}>
+                  <button
+                    type="button"
+                    className="icon-button icon-button--quiet job-row__action"
+                    onClick={() => onReuse(job)}
+                    aria-label={t("Reuse prompt")}
+                  >
+                    <Wand2 size={15} aria-hidden="true" />
+                  </button>
+                </Tooltip>
               )}
               {onRetry && (
-                <button
-                  type="button"
-                  className="button button--secondary button--small"
-                  onClick={() => onRetry(job)}
-                  disabled={busy}
-                >
-                  <RotateCcw size={14} aria-hidden="true" />
-                  {t("Retry")}
-                </button>
+                <Tooltip label={t("Retry")}>
+                  <button
+                    type="button"
+                    className="icon-button icon-button--quiet job-row__action"
+                    onClick={() => onRetry(job)}
+                    disabled={busy}
+                    aria-busy={busy}
+                    aria-label={t("Retry")}
+                  >
+                    <RotateCcw
+                      size={15}
+                      className={busy ? "spin" : undefined}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </Tooltip>
               )}
               {onCancel && (
-                <button
-                  type="button"
-                  className="button button--danger-quiet button--small"
-                  onClick={() => onCancel(job)}
-                  disabled={busy}
-                >
-                  <X size={14} aria-hidden="true" />
-                  {t("Cancel")}
-                </button>
+                <Tooltip label={t("Cancel")}>
+                  <button
+                    type="button"
+                    className="icon-button icon-button--quiet icon-button--danger job-row__action"
+                    onClick={() => onCancel(job)}
+                    disabled={busy}
+                    aria-busy={busy}
+                    aria-label={t("Cancel")}
+                  >
+                    {busy ? (
+                      <LoaderCircle
+                        size={15}
+                        className="spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <X size={15} aria-hidden="true" />
+                    )}
+                  </button>
+                </Tooltip>
               )}
             </div>
           )}

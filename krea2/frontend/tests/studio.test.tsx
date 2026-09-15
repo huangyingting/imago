@@ -209,7 +209,7 @@ describe("studio shell", () => {
       overlay().querySelector<HTMLButtonElement>(".job-row__summary")?.click();
     });
     await harness.act(() => {
-      overlay().querySelector<HTMLButtonElement>(".job-row__actions .button")?.click();
+      overlay().querySelector<HTMLButtonElement>('[aria-label="Reuse prompt"]')?.click();
     });
     expect(harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value)
       .toBe("The previous job prompt");
@@ -252,7 +252,7 @@ describe("studio shell", () => {
       overlay().querySelector<HTMLButtonElement>(".job-row__summary")?.click();
     });
     await harness.act(() => {
-      overlay().querySelector<HTMLButtonElement>(".job-row__actions .button")?.click();
+      overlay().querySelector<HTMLButtonElement>('[aria-label="Reuse prompt"]')?.click();
     });
 
     expect(window.location.hash).toBe("#studio");

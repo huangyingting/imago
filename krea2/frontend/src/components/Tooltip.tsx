@@ -20,6 +20,8 @@ interface TooltipProps {
   placement?: Placement;
   /** Milliseconds of hover before the bubble appears. */
   delay?: number;
+  /** Let informational anchors reveal the hint when tapped or clicked. */
+  openOnClick?: boolean;
   children: ReactElement;
 }
 
@@ -49,7 +51,18 @@ function place(
     left: "right",
     right: "left",
   };
-  const placement = fits[preferred] ? preferred : opposite[preferred];
+  const perpendicular: Record<Placement, Placement[]> = {
+    top: ["left", "right"],
+    bottom: ["left", "right"],
+    left: ["top", "bottom"],
+    right: ["top", "bottom"],
+  };
+  const candidates = [
+    preferred,
+    opposite[preferred],
+    ...perpendicular[preferred],
+  ];
+  const placement = candidates.find((candidate) => fits[candidate]) ?? preferred;
   const clamp = (value: number, size: number, limit: number) =>
     Math.max(EDGE, Math.min(value, limit - size - EDGE));
 
@@ -61,18 +74,24 @@ function place(
         bubble.width,
         window.innerWidth,
       ),
-      y:
+      y: clamp(
         placement === "top"
           ? anchor.top - bubble.height - GAP
           : anchor.bottom + GAP,
+        bubble.height,
+        window.innerHeight,
+      ),
     };
   }
   return {
     placement,
-    x:
+    x: clamp(
       placement === "left"
         ? anchor.left - bubble.width - GAP
         : anchor.right + GAP,
+      bubble.width,
+      window.innerWidth,
+    ),
     y: clamp(
       anchor.top + anchor.height / 2 - bubble.height / 2,
       bubble.height,
@@ -94,6 +113,7 @@ export function Tooltip({
   label,
   placement = "top",
   delay = 140,
+  openOnClick = false,
   children,
 }: TooltipProps) {
   const [open, setOpen] = useState(false);
@@ -231,7 +251,13 @@ export function Tooltip({
       pointerDownRef.current = false;
       hide();
     }),
-    onClick: wrap("onClick", hide),
+    onClick: wrap("onClick", () => {
+      if (openOnClick && !open) {
+        show(true);
+      } else {
+        hide();
+      }
+    }),
     onFocus: wrap("onFocus", () => {
       if (!pointerDownRef.current) {
         show(true);
