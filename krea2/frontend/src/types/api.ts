@@ -559,9 +559,10 @@ export interface ImagesEvent {
   deleted?: string[];
 }
 
-export type ComparisonKind = "model" | "lora";
+export type ComparisonKind = "model" | "lora" | "benchmark";
 export type ComparisonCategory =
   | "model"
+  | "benchmark"
   | "style"
   | "character"
   | "human-control"
@@ -643,7 +644,7 @@ export interface ComparisonLoraTarget {
   native_label?: string;
   collection_id: string;
   collection_label: string;
-  category: Exclude<ComparisonCategory, "model" | "stack">;
+  category: Exclude<ComparisonCategory, "model" | "benchmark" | "stack">;
   description: string;
   default_strength: number;
   min_strength: number;
@@ -833,5 +834,10 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
         id: string;
         strength?: number;
       }>;
+    }
+  | {
+      kind: "benchmark";
+      target_model?: never;
+      target_loras?: never;
     }
 );

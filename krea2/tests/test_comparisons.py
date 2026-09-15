@@ -17,6 +17,7 @@ from krea2pipe.comparisons import (
 )
 from krea2pipe.evaluations import (
     ADULT_SCENARIOS,
+    CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS,
     EVALUATION_CATALOG_VERSION,
     PROFILES,
     SCENARIOS,
@@ -435,6 +436,156 @@ def test_model_plan_pairs_every_generation_variable(tmp_path):
         assert baseline["output"]["subdir"].startswith(
             f"comparisons/{plan['id']}/"
         )
+
+
+def test_chinese_woman_pose_benchmark_is_fixed_base_only_suite(tmp_path):
+    cfg = _config(tmp_path)
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "benchmark",
+            "include_sensitive": True,
+        },
+        cfg,
+    )
+
+    assert plan["name"] == "Chinese woman · 32 poses"
+    assert plan["kind"] == "benchmark"
+    assert plan["category"] == "benchmark"
+    assert plan["profile"]["id"] == "benchmark.chinese-woman-poses@1"
+    assert plan["protocol"] == "deep"
+    assert plan["target_model"] is None
+    assert plan["target_loras"] == []
+    assert plan["include_sensitive"] is True
+    assert plan["render_count"] == 32
+    assert len(plan["cases"]) == len(requests) == 32
+    assert {
+        case["prompt"]["id"] for case in plan["cases"]
+    } == set(CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS)
+    assert len({case["seed"] for case in plan["cases"]}) == 32
+    assert len({
+        case["prompt"]["prompt"] for case in plan["cases"]
+    }) == 32
+
+    trigger_tokens = {
+        "ntrsex",
+        "krea2cum",
+        "krea2facecum",
+        "krea2mlegs",
+        "krea2fing",
+        "krea2spread",
+        "krea2grab",
+        "krea2nelson",
+        "krea2dicklick",
+        "krea2lickpussy",
+        "krea2gang",
+        "standing on one leg",
+        "krea2deep",
+        "krea2mp",
+        "krea2ball",
+        "krea2dic",
+        "krea2man",
+        "krea2fotjob",
+        "kreareversecowgirl",
+        "krea2anal",
+        "zitstanding",
+        "stand_and_carry",
+        "zitmast",
+        "kreadildoinpussy",
+        "kreatitsjob",
+        "kreamissionary",
+        "zitsp",
+        "spooning_position",
+        "kreablowjob",
+        "kreadoggy",
+        "kreacowgirl",
+    }
+    for case, request in zip(plan["cases"], requests, strict=True):
+        prompt = case["prompt"]["prompt"]
+        assert "35-year-old adult Chinese woman" in prompt
+        assert case["prompt"]["sensitive"] is True
+        assert not any(token in prompt.casefold() for token in trigger_tokens)
+        assert len(case["variants"]) == 1
+        assert case["variants"][0]["loras"] == []
+        assert request["prompt"] == prompt
+        assert request["params"]["model"] == "base.safetensors"
+        assert request["params"]["loras"] == []
+        assert request["params"]["seed"] == case["seed"]
+        assert request["enhancement"] == {
+            "preset": "base-only",
+            "revision": 1,
+        }
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    (
+        ({"kind": "benchmark"}, "include_sensitive=true"),
+        (
+            {
+                "kind": "benchmark",
+                "include_sensitive": True,
+                "target_model": "target.safetensors",
+            },
+            "target_model is not valid",
+        ),
+        (
+            {
+                "kind": "benchmark",
+                "include_sensitive": True,
+                "target_loras": [],
+            },
+            "target_loras is not valid",
+        ),
+        (
+            {
+                "kind": "benchmark",
+                "include_sensitive": True,
+                "scenario_ids": ["pose-benchmark-01-observed-roleplay-en"],
+            },
+            "fixed scenario catalog",
+        ),
+        (
+            {
+                "kind": "benchmark",
+                "include_sensitive": True,
+                "sampling_profile": "robustness",
+            },
+            "requires canonical sampling",
+        ),
+        (
+            {
+                "kind": "benchmark",
+                "include_sensitive": True,
+                "sampler": "euler",
+            },
+            "uses fixed sampling settings",
+        ),
+        (
+            {
+                "kind": "benchmark",
+                "include_sensitive": True,
+                "scheduler": "beta",
+            },
+            "uses fixed sampling settings",
+        ),
+        (
+            {
+                "kind": "benchmark",
+                "include_sensitive": True,
+                "steps": 12,
+            },
+            "uses fixed sampling settings",
+        ),
+    ),
+)
+def test_pose_benchmark_rejects_unsafe_or_mutated_requests(
+    tmp_path,
+    payload,
+    message,
+):
+    with pytest.raises(InvalidComparisonRequest, match=message):
+        plan_comparison(payload, _config(tmp_path))
 
 
 def test_model_and_lora_targets_must_be_evaluated_separately(tmp_path):

@@ -108,6 +108,7 @@ function categoryLabel(
 ): string {
   return {
     model: t("Models"),
+    benchmark: t("Pose benchmark"),
     style: t("Style LoRA"),
     character: t("Character LoRA"),
     "human-control": t("Human control"),
@@ -229,6 +230,9 @@ function variantRoleLabel(
   variantIndex: number,
   t: ReturnType<typeof useI18n>["t"],
 ): string {
+  if (run.kind === "benchmark") {
+    return t("Benchmark render · LoRA off");
+  }
   if (variantIndex === 0) {
     return run.target_model
       ? t("Base checkpoint")
@@ -1016,10 +1020,13 @@ export function CompareView({
     if (
       !options
       || !baseModel
+      || (kind === "benchmark" && !sensitiveOptIn)
       || (
         kind === "model"
           ? !targetModel || targetModel === baseModel
-          : !targetLoras.length
+          : kind === "lora"
+            ? !targetLoras.length
+            : false
       )
     ) {
       return null;
@@ -1031,7 +1038,7 @@ export function CompareView({
       width: size,
       height: size,
       include_sensitive: includeSensitive,
-      ...(overrideSampling
+      ...(kind !== "benchmark" && overrideSampling
         ? { sampler, scheduler, steps }
         : {}),
     };
@@ -1040,6 +1047,12 @@ export function CompareView({
         ...common,
         kind,
         target_model: targetModel,
+      };
+    }
+    if (kind === "benchmark") {
+      return {
+        ...common,
+        kind,
       };
     }
     return {
@@ -1127,6 +1140,13 @@ export function CompareView({
     if (value === kind) return;
     setKind(value);
     setSensitiveOptIn(false);
+    if (value === "benchmark") {
+      setTargetLoras([]);
+      setCustomStrength(false);
+      setProtocol("deep");
+      setSamplingProfile("canonical");
+      setOverrideSampling(false);
+    }
   };
 
   const addStackLora = () => {
@@ -1210,7 +1230,11 @@ export function CompareView({
       });
       return;
     }
-    if (run.kind === "model") {
+    if (run.kind === "benchmark") {
+      setKind("benchmark");
+      setTargetLoras([]);
+      setCustomStrength(false);
+    } else if (run.kind === "model") {
       if (!run.target_model) {
         onNotify({
           tone: "error",
@@ -1274,9 +1298,10 @@ export function CompareView({
     } else {
       setOverrideSampling(false);
     }
-    const runRequiresSensitive = run.target_loras.some((target) =>
-        target.sensitive || target.evaluation.profile?.requires_sensitive
-      );
+    const runRequiresSensitive = run.kind === "benchmark"
+      || run.target_loras.some((target) =>
+          target.sensitive || target.evaluation.profile?.requires_sensitive
+        );
     setSensitiveOptIn(
       run.include_sensitive && !runRequiresSensitive,
     );
@@ -1402,18 +1427,26 @@ export function CompareView({
     ?? (
       kind === "lora"
         ? selectedTargets[0]?.evaluation.profile
-        : options?.profiles.find((item) => item.id === "model.general@1")
+        : options?.profiles.find((item) =>
+            item.id === (
+              kind === "benchmark"
+                ? "benchmark.chinese-woman-poses@1"
+                : "model.general@1"
+            )
+          )
     );
-  const supportedProtocols = kind === "model"
-    ? (["quick", "standard", "deep"] as ComparisonSuite[])
-    : preview?.profile?.protocols
-      ?? (["quick", "standard", "deep"] as ComparisonSuite[]).filter(
-        (candidate) =>
-          selectedTargets.length > 0
-          && selectedTargets.every((target) =>
-            target.evaluation.profile?.protocols.includes(candidate)
-          ),
-      );
+  const supportedProtocols = kind === "benchmark"
+    ? (["deep"] as ComparisonSuite[])
+    : kind === "model"
+      ? (["quick", "standard", "deep"] as ComparisonSuite[])
+      : preview?.profile?.protocols
+        ?? (["quick", "standard", "deep"] as ComparisonSuite[]).filter(
+          (candidate) =>
+            selectedTargets.length > 0
+            && selectedTargets.every((target) =>
+              target.evaluation.profile?.protocols.includes(candidate)
+            ),
+        );
   const stackStrengthsValid = selectedTargets.every((target, index) => {
     const candidate = targetLoras[index]?.strength;
     return (
@@ -1438,20 +1471,20 @@ export function CompareView({
     && previewDraftKey === draftKey
     && !previewError
     && (
-      kind === "model"
+      kind !== "lora"
       || !selectedTargets.some((target) =>
           target.sensitive || target.evaluation.profile?.requires_sensitive
         )
       || includeSensitive
     )
     && (
-      kind === "model"
+      kind !== "lora"
       || selectedTargets.every(
         (target) => target.evaluation.status !== "invalid",
       )
     )
     && (
-      kind === "model"
+      kind !== "lora"
       || (selectedTargets.length === 1 && !customStrength)
       || stackStrengthsValid
     )
@@ -1467,7 +1500,9 @@ export function CompareView({
   const displayedTarget = displayedRun
     ? displayedRun.kind === "model"
       ? fileName(displayedRun.target_model ?? displayedRun.base_model)
-      : displayedRun.target_loras
+      : displayedRun.kind === "benchmark"
+        ? fileName(displayedRun.base_model)
+        : displayedRun.target_loras
           .map((target) => targetLabel(target, locale))
           .join(" + ")
     : null;
@@ -1673,17 +1708,23 @@ export function CompareView({
               role="group"
               aria-label={t("Comparison type")}
             >
-              {(["model", "lora"] as ComparisonKind[]).map((value) => (
-                <button
-                  type="button"
-                  className={`segmented__option ${kind === value ? "is-active" : ""}`}
-                  aria-pressed={kind === value}
-                  onClick={() => selectKind(value)}
-                  key={value}
-                >
-                  {value === "model" ? t("Models") : t("LoRA")}
-                </button>
-              ))}
+              {(["model", "lora", "benchmark"] as ComparisonKind[]).map(
+                (value) => (
+                  <button
+                    type="button"
+                    className={`segmented__option ${kind === value ? "is-active" : ""}`}
+                    aria-pressed={kind === value}
+                    onClick={() => selectKind(value)}
+                    key={value}
+                  >
+                    {value === "model"
+                      ? t("Models")
+                      : value === "lora"
+                        ? t("LoRA")
+                        : t("32 poses")}
+                  </button>
+                ),
+              )}
             </div>
             <section
               className="comparison-target-config"
@@ -1694,13 +1735,19 @@ export function CompareView({
                   <strong id="comparison-target-config-title">
                     {kind === "model"
                       ? t("Model comparison")
-                      : t("LoRA comparison")}
+                      : kind === "lora"
+                        ? t("LoRA comparison")
+                        : t("32-pose benchmark")}
                   </strong>
                   <HelpTip
                     label={
                       kind === "model"
                         ? t("Compare two checkpoints with matched renders.")
-                        : t("Evaluate one or more LoRAs on a fixed model.")
+                        : kind === "lora"
+                          ? t("Evaluate one or more LoRAs on a fixed model.")
+                          : t(
+                              "Render all 32 adult poses with one checkpoint and no LoRA.",
+                            )
                     }
                   />
                 </div>
@@ -1712,7 +1759,9 @@ export function CompareView({
                   </label>
                   <HelpTip
                     label={t(
-                      "The base checkpoint is shared by every paired render.",
+                      kind === "benchmark"
+                        ? "Every pose uses this checkpoint with LoRA disabled."
+                        : "The base checkpoint is shared by every paired render.",
                     )}
                   />
                 </div>
@@ -1728,6 +1777,13 @@ export function CompareView({
                   }))}
                 />
               </div>
+              {kind === "benchmark" && (
+                <p className="field__hint">
+                  {t(
+                    "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off",
+                  )}
+                </p>
+              )}
               {kind === "model" && (
                 <div className="field">
                   <div className="field__label-row">
@@ -1873,30 +1929,34 @@ export function CompareView({
               </div>
             )}
 
-            <div className="field">
-              <div className="field__label-row">
-                <label>{t("Evaluation depth")}</label>
-                <HelpTip
-                  label={t(
-                    "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.",
+            {kind !== "benchmark" && (
+              <div className="field">
+                <div className="field__label-row">
+                  <label>{t("Evaluation depth")}</label>
+                  <HelpTip
+                    label={t(
+                      "Quick checks the recommended range. Standard adds broader coverage. Deep also tests published extremes.",
+                    )}
+                  />
+                </div>
+                <div className="segmented comparison-planner__suite">
+                  {(["quick", "standard", "deep"] as ComparisonSuite[]).map(
+                    (value) => (
+                      <button
+                        type="button"
+                        className={`segmented__option ${protocol === value ? "is-active" : ""}`}
+                        aria-pressed={protocol === value}
+                        disabled={!supportedProtocols.includes(value)}
+                        onClick={() => setProtocol(value)}
+                        key={value}
+                      >
+                        {protocolLabel(value, t)}
+                      </button>
+                    ),
                   )}
-                />
+                </div>
               </div>
-              <div className="segmented comparison-planner__suite">
-                {(["quick", "standard", "deep"] as ComparisonSuite[]).map((value) => (
-                  <button
-                    type="button"
-                    className={`segmented__option ${protocol === value ? "is-active" : ""}`}
-                    aria-pressed={protocol === value}
-                    disabled={!supportedProtocols.includes(value)}
-                    onClick={() => setProtocol(value)}
-                    key={value}
-                  >
-                    {protocolLabel(value, t)}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
             {(previewing || preview || previewError) && (
               <div
@@ -1980,7 +2040,9 @@ export function CompareView({
                           <dt>{t("Fixed variables")}</dt>
                           <dd>
                             {t(
-                              "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
+                              kind === "benchmark"
+                                ? "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed."
+                                : "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
                             )}
                           </dd>
                         </div>
@@ -2012,33 +2074,35 @@ export function CompareView({
                 {t("Evaluation settings")}
               </summary>
               <div className="comparison-advanced__body">
-                <div className="field">
-                  <div className="field__label-row">
-                    <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
-                    <HelpTip
-                      label={t(
-                        "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
-                      )}
+                {kind !== "benchmark" && (
+                  <div className="field">
+                    <div className="field__label-row">
+                      <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
+                      <HelpTip
+                        label={t(
+                          "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
+                        )}
+                      />
+                    </div>
+                    <Select
+                      id="comparison-sampling"
+                      value={samplingProfile}
+                      compact
+                      onChange={(value) => {
+                        const next = value as ComparisonSamplingProfile;
+                        setSamplingProfile(next);
+                        if (next === "robustness") {
+                          setOverrideSampling(false);
+                        }
+                      }}
+                      options={[
+                        { value: "canonical", label: t("Canonical profile") },
+                        { value: "robustness", label: t("Sampling robustness") },
+                      ]}
                     />
                   </div>
-                  <Select
-                    id="comparison-sampling"
-                    value={samplingProfile}
-                    compact
-                    onChange={(value) => {
-                      const next = value as ComparisonSamplingProfile;
-                      setSamplingProfile(next);
-                      if (next === "robustness") {
-                        setOverrideSampling(false);
-                      }
-                    }}
-                    options={[
-                      { value: "canonical", label: t("Canonical profile") },
-                      { value: "robustness", label: t("Sampling robustness") },
-                    ]}
-                  />
-                </div>
-                {samplingProfile === "canonical" && (
+                )}
+                {kind !== "benchmark" && samplingProfile === "canonical" && (
                   <div className="comparison-switch-with-help">
                     <label className="field__switch">
                       <input
@@ -2055,7 +2119,9 @@ export function CompareView({
                     />
                   </div>
                 )}
-                {samplingProfile === "canonical" && overrideSampling && (
+                {kind !== "benchmark"
+                  && samplingProfile === "canonical"
+                  && overrideSampling && (
                   <>
                     <div className="comparison-advanced__pair">
                       <div className="field">
@@ -2189,11 +2255,19 @@ export function CompareView({
                           setSensitiveOptIn(event.target.checked)
                         }
                       />
-                      <span>{t("Include adult evaluations")}</span>
+                      <span>
+                        {t(
+                          kind === "benchmark"
+                            ? "I consent to run adult benchmark scenes"
+                            : "Include adult evaluations",
+                        )}
+                      </span>
                     </label>
                     <HelpTip
                       label={t(
-                        "Include adult scenarios when the selected profile supports them.",
+                        kind === "benchmark"
+                          ? "The 32-pose benchmark contains explicit adult scenes and requires your confirmation."
+                          : "Include adult scenarios when the selected profile supports them.",
                       )}
                     />
                   </div>
@@ -2204,7 +2278,11 @@ export function CompareView({
 
           <footer className="comparison-planner__footer">
             <p>
-              {t("Same effective prompt and settings within every pair.")}
+              {t(
+                kind === "benchmark"
+                  ? "One base-only WebP per pose. Results are kept locally."
+                  : "Same effective prompt and settings within every pair.",
+              )}
             </p>
             <button
               type="button"
@@ -2303,7 +2381,9 @@ export function CompareView({
                       <small>
                         {item.kind === "model"
                           ? fileName(item.target_model ?? item.base_model)
-                          : item.target_loras
+                          : item.kind === "benchmark"
+                            ? fileName(item.base_model)
+                            : item.target_loras
                               .map((target) => targetLabel(target, locale))
                               .join(", ")}{" "}
                         ·{" "}
@@ -2465,7 +2545,9 @@ export function CompareView({
               </span>
               <h2>{t("A controlled comparison starts here")}</h2>
               <p>
-                {t("Choose Models or LoRA in the sidebar to start a controlled comparison.")}
+                {t(
+                  "Choose Models, LoRA, or 32 poses in the sidebar to start.",
+                )}
               </p>
               <button
                 type="button"
