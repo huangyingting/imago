@@ -116,6 +116,27 @@ describe("shared theme styles", () => {
     );
   });
 
+  it("contains queue content without horizontal scrolling", () => {
+    expect(styles).toMatch(
+      /\.drawer__body\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto/s,
+    );
+    expect(styles).toMatch(
+      /\.queue-panel\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0/s,
+    );
+    expect(styles).toMatch(
+      /\.job-row\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%/s,
+    );
+    expect(styles).toMatch(
+      /\.job-row__summary\s*\{[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto/s,
+    );
+    expect(styles).toMatch(
+      /\.job-row__facts-line\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/s,
+    );
+    expect(styles).toMatch(
+      /\.tooltip\s*\{[^}]*max-width:\s*min\(34ch,\s*calc\(100vw - 16px\)\);[^}]*max-height:\s*calc\(100vh - 16px\);[^}]*overflow:\s*hidden/s,
+    );
+  });
+
   it("keeps comparison history rows readable inside a scrolling list", () => {
     expect(styles).toMatch(
       /\.comparison-history__list\s*\{[^}]*display:\s*grid;[^}]*grid-auto-rows:\s*max-content;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*scrollbar-gutter:\s*stable/s,
