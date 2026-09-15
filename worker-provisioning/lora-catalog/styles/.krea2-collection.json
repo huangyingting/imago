@@ -25,6 +25,26 @@
       }
     },
     {
+      "id": "v0id",
+      "label": "V0id cinematic mood",
+      "path": "v0id-krea2__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic lighting, haze, glow, flare, contrast, and camera-angle styling.",
+      "category": "Photography",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 2,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
       "id": "commercial-photography",
       "label": "Commercial Photography",
       "path": "krea2-commercial-photography__v1.0.0.safetensors",

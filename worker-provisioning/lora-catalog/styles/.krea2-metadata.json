@@ -21,6 +21,24 @@
       }
     },
     {
+      "id": "v0id",
+      "trigger_words": [],
+      "guidance": "Use strength 1.0 for cinematic photography. Local paired probes found that 1.5 to 2.0 can darken skin, add flare or gloss, and increase composition drift; disable it for flat archival or historical illustration.",
+      "source": {
+        "url": "https://civitai.com/models/2559636?modelVersionId=3069190",
+        "sha256": "d2b95713c94abc438a41720533db3682b7270c89ff07964c5827ba118da80de0",
+        "original_filename": "V0idv1_k2.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "V0id 电影氛围",
+          "description": "增强电影感光影、薄雾、辉光、耀斑、对比度和机位表现。",
+          "category": "摄影",
+          "guidance": "电影摄影使用强度 1.0。本地配对测试表明 1.5 至 2.0 可能压暗皮肤、增加耀斑或油亮感并造成构图漂移；平面档案或历史插画应关闭。"
+        }
+      }
+    },
+    {
       "id": "commercial-photography",
       "trigger_words": [
         "Styles of commercial advertising photography"
