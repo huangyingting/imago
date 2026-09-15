@@ -24,6 +24,8 @@ const EN_US = {
   "Compare": "Compare",
   "Models": "Models",
   "LoRA": "LoRA",
+  "Pose benchmark": "Pose benchmark",
+  "32 poses": "32 poses",
   "Style LoRA": "Style LoRA",
   "Character LoRA": "Character LoRA",
   "Human control": "Human control",
@@ -35,12 +37,19 @@ const EN_US = {
   "Comparison type": "Comparison type",
   "Model comparison": "Model comparison",
   "LoRA comparison": "LoRA comparison",
+  "32-pose benchmark": "32-pose benchmark",
   "Compare two checkpoints with matched renders.":
     "Compare two checkpoints with matched renders.",
   "Evaluate one or more LoRAs on a fixed model.":
     "Evaluate one or more LoRAs on a fixed model.",
+  "Render all 32 adult poses with one checkpoint and no LoRA.":
+    "Render all 32 adult poses with one checkpoint and no LoRA.",
   "The base checkpoint is shared by every paired render.":
     "The base checkpoint is shared by every paired render.",
+  "Every pose uses this checkpoint with LoRA disabled.":
+    "Every pose uses this checkpoint with LoRA disabled.",
+  "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off":
+    "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off",
   "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.":
     "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.",
   "Base model": "Base model",
@@ -62,6 +71,8 @@ const EN_US = {
   "Fixed variables": "Fixed variables",
   "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
     "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
+  "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed.":
+    "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed.",
   "Evaluation settings": "Settings",
   "Sampling": "Sampling",
   "Sampling coverage": "Sampling",
@@ -94,6 +105,10 @@ const EN_US = {
   "Include adult evaluations": "Adult scenes",
   "Include adult scenarios when the selected profile supports them.":
     "Include adult scenarios when the selected profile supports them.",
+  "I consent to run adult benchmark scenes":
+    "I consent to run adult benchmark scenes",
+  "The 32-pose benchmark contains explicit adult scenes and requires your confirmation.":
+    "The 32-pose benchmark contains explicit adult scenes and requires your confirmation.",
   "LoRA stack": "LoRA stack",
   "LoRAs are applied in order. Stacks use one fixed strength per member.":
     "LoRAs are applied in order. Stacks use one fixed strength per member.",
@@ -109,6 +124,8 @@ const EN_US = {
     "Same seed and settings within every pair. WebP results are kept locally.",
   "Same effective prompt and settings within every pair.":
     "Same effective prompt and settings within every pair.",
+  "One base-only WebP per pose. Results are kept locally.":
+    "One base-only WebP per pose. Results are kept locally.",
   "Queuing…": "Queuing…",
   "Queue comparison": "Run",
   "Comparison queued": "Comparison queued",
@@ -158,11 +175,14 @@ const EN_US = {
     "Choose one target or an ordered LoRA stack. The service builds a profile-driven evaluation plan.",
   "Choose Models or LoRA in the sidebar to start a controlled comparison.":
     "Choose Models or LoRA in the sidebar to start a controlled comparison.",
+  "Choose Models, LoRA, or 32 poses in the sidebar to start.":
+    "Choose Models, LoRA, or 32 poses in the sidebar to start.",
   "Queued": "Queued",
   "Complete": "Complete",
   "steps": "steps",
   "View prompt": "View prompt",
   "Baseline · LoRA off": "Baseline · LoRA off",
+  "Benchmark render · LoRA off": "Benchmark render · LoRA off",
   "Base checkpoint": "Base checkpoint",
   "Target checkpoint": "Target checkpoint",
   "Only the target changes": "Only the target changes",
@@ -532,6 +552,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Compare": "对比",
   "Models": "模型",
   "LoRA": "LoRA",
+  "Pose benchmark": "姿势基准",
+  "32 poses": "32 姿势",
   "Style LoRA": "风格 LoRA",
   "Character LoRA": "角色 LoRA",
   "Human control": "人物控制",
@@ -543,12 +565,19 @@ const ZH_CN: Record<MessageKey, string> = {
   "Comparison type": "对比类型",
   "Model comparison": "模型对比",
   "LoRA comparison": "LoRA 对比",
+  "32-pose benchmark": "32 姿势基准",
   "Compare two checkpoints with matched renders.":
     "使用完全一致的生成条件对比两个模型。",
   "Evaluate one or more LoRAs on a fixed model.":
     "在同一个模型上评测一个或多个 LoRA。",
+  "Render all 32 adult poses with one checkpoint and no LoRA.":
+    "使用一个模型且不加载 LoRA，生成全部 32 种成人姿势。",
   "The base checkpoint is shared by every paired render.":
     "每一组成对渲染都使用这个基础模型。",
+  "Every pose uses this checkpoint with LoRA disabled.":
+    "每种姿势都使用这个模型，并关闭 LoRA。",
+  "32 fixed poses · one adult Chinese woman · one render per pose · LoRA off":
+    "32 种固定姿势 · 同一名成年中国女性 · 每种一张 · 关闭 LoRA",
   "Only the target checkpoint changes; prompt, seed, size, and sampling stay fixed.":
     "只切换目标模型；提示词、种子、尺寸和采样保持一致。",
   "Base model": "基础模型",
@@ -570,6 +599,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Fixed variables": "固定变量",
   "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
     "每组对比的提示词、种子、尺寸、步数和采样设置保持一致。",
+  "Each pose uses a stable seed; checkpoint, size, steps, sampling, environment, and LoRA-off state stay fixed.":
+    "每种姿势使用稳定种子；模型、尺寸、步数、采样、环境和关闭 LoRA 的状态保持固定。",
   "Evaluation settings": "设置",
   "Sampling": "采样",
   "Sampling coverage": "采样",
@@ -601,6 +632,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Include adult evaluations": "成人场景",
   "Include adult scenarios when the selected profile supports them.":
     "所选评测方案支持时，加入成人场景。",
+  "I consent to run adult benchmark scenes": "我同意运行成人基准场景",
+  "The 32-pose benchmark contains explicit adult scenes and requires your confirmation.":
+    "32 姿势基准包含露骨成人场景，需要你明确确认。",
   "LoRA stack": "LoRA 叠加",
   "LoRAs are applied in order. Stacks use one fixed strength per member.":
     "LoRA 按顺序叠加；叠加中的每个 LoRA 使用一个固定强度。",
@@ -616,6 +650,8 @@ const ZH_CN: Record<MessageKey, string> = {
     "每组使用相同种子与设置，WebP 结果保存在本机。",
   "Same effective prompt and settings within every pair.":
     "每组保持最终提示词和所有设置完全相同。",
+  "One base-only WebP per pose. Results are kept locally.":
+    "每种姿势生成一张仅使用基础模型的 WebP，结果保存在本机。",
   "Queuing…": "正在加入队列…",
   "Queue comparison": "开始",
   "Comparison queued": "对比任务已加入队列",
@@ -662,11 +698,14 @@ const ZH_CN: Record<MessageKey, string> = {
     "选择一个目标或有序 LoRA 叠加，服务会根据评测契约自动构建评测计划。",
   "Choose Models or LoRA in the sidebar to start a controlled comparison.":
     "在侧边栏选择模型或 LoRA，开始可控对比。",
+  "Choose Models, LoRA, or 32 poses in the sidebar to start.":
+    "在侧边栏选择模型、LoRA 或 32 姿势开始。",
   "Queued": "排队中",
   "Complete": "已完成",
   "steps": "步",
   "View prompt": "查看提示词",
   "Baseline · LoRA off": "基线 · 关闭 LoRA",
+  "Benchmark render · LoRA off": "基准渲染 · 关闭 LoRA",
   "Base checkpoint": "基础模型",
   "Target checkpoint": "目标模型",
   "Only the target changes": "仅改变评测目标",

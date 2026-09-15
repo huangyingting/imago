@@ -3,8 +3,10 @@ import { useState } from "react";
 
 import { api } from "../src/lib/api";
 import type {
+  ComparisonEvaluationProfile,
   ComparisonLoraTarget,
   ComparisonOptions,
+  ComparisonPlan,
   ComparisonRun,
 } from "../src/types/api";
 import {
@@ -231,6 +233,55 @@ const preview = {
   ...run,
   fingerprint: "preview-fingerprint",
 };
+const benchmarkProfile: ComparisonEvaluationProfile = {
+  ...target.evaluation.profile!,
+  id: "benchmark.chinese-woman-poses@1",
+  label: "Chinese woman · 32 poses",
+  native_label: "中国女性 · 32 种姿势",
+  category: "benchmark",
+  effect_mode: "induce",
+  protocols: ["deep"],
+  supports_sensitive: true,
+  requires_sensitive: true,
+  target_metrics: [
+    "pose-adherence",
+    "adult-anatomy",
+    "identity-consistency",
+  ],
+};
+const benchmarkPreview = {
+  ...preview,
+  name: "Chinese woman · 32 poses",
+  kind: "benchmark",
+  category: "benchmark",
+  suite: "deep",
+  protocol: "deep",
+  profile: benchmarkProfile,
+  target_model: null,
+  target_loras: [],
+  include_sensitive: true,
+  render_count: 32,
+  pixel_count: 32 * 1024 * 1024,
+  cases: Array.from({ length: 32 }, (_, index) => ({
+    ...preview.cases[0],
+    id: `pose-${String(index + 1).padStart(2, "0")}`,
+    prompt: {
+      ...preview.cases[0]!.prompt,
+      id: `pose-${String(index + 1).padStart(2, "0")}`,
+      label: `Pose ${index + 1}`,
+      native_label: `姿势 ${index + 1}`,
+      prompt: "The same 35-year-old adult Chinese woman.",
+      sensitive: true,
+    },
+    seed: index + 1,
+    variants: [{
+      ...preview.cases[0]!.variants[0],
+      id: "baseline",
+      label: "Baseline",
+      loras: [],
+    }],
+  })),
+} as ComparisonPlan;
 
 async function mount(
   locale: "en-US" | "zh-CN" = "en-US",
@@ -586,6 +637,121 @@ describe("CompareView", () => {
       include_sensitive: false,
       preview_fingerprint: "preview-fingerprint",
     });
+    harness.unmount();
+  });
+
+  it("queues the fixed 32-pose base-only benchmark", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: {
+        ...options,
+        profiles: [...options.profiles, benchmarkProfile],
+      },
+      runs: [],
+    });
+    const previewComparison = vi.spyOn(api, "previewComparison")
+      .mockResolvedValue({ preview: benchmarkPreview });
+    const benchmarkRun: ComparisonRun = {
+      ...run,
+      name: benchmarkPreview.name,
+      kind: "benchmark",
+      category: "benchmark",
+      suite: "deep",
+      protocol: "deep",
+      profile: benchmarkProfile,
+      target_model: null,
+      target_loras: [],
+      include_sensitive: true,
+      render_count: 32,
+      pixel_count: 32 * 1024 * 1024,
+    };
+    const create = vi.spyOn(api, "createComparison").mockResolvedValue({
+      run: benchmarkRun,
+    });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run: benchmarkRun });
+    const harness = await mount();
+
+    await harness.act(async () => {
+      button(harness, "32 poses")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+
+    expect(button(harness, "32 poses")?.getAttribute("aria-pressed"))
+      .toBe("true");
+    expect(harness.container.textContent).toContain(
+      "32 fixed poses · one adult Chinese woman",
+    );
+    expect(harness.container.querySelector("#comparison-target-model"))
+      .toBeNull();
+    expect(button(harness, "Add LoRA")).toBeUndefined();
+    expect(previewComparison).not.toHaveBeenCalled();
+    expect(harness.container.textContent).not.toContain("Override profile sampling");
+    const adultToggle = [...harness.container.querySelectorAll("label")]
+      .find((item) => item.textContent?.includes(
+        "I consent to run adult benchmark scenes",
+      ))
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(adultToggle?.checked).toBe(false);
+    expect(adultToggle?.disabled).toBe(false);
+    expect(button(harness, "Run")?.disabled).toBe(true);
+
+    await harness.act(async () => {
+      adultToggle?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+
+    expect(previewComparison).toHaveBeenLastCalledWith(
+      {
+        kind: "benchmark",
+        base_model: "base.safetensors",
+        protocol: "deep",
+        sampling_profile: "canonical",
+        width: 1024,
+        height: 1024,
+        include_sensitive: true,
+      },
+      expect.any(AbortSignal),
+    );
+    expect(harness.container.textContent).toContain("32 scenarios");
+    expect(harness.container.textContent).toContain("32 renders");
+    expect(adultToggle?.checked).toBe(true);
+    expect(adultToggle?.disabled).toBe(false);
+    expect(button(harness, "Run")?.disabled).toBe(false);
+
+    await harness.act(async () => {
+      button(harness, "Run")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(create).toHaveBeenCalledWith({
+      kind: "benchmark",
+      base_model: "base.safetensors",
+      protocol: "deep",
+      sampling_profile: "canonical",
+      width: 1024,
+      height: 1024,
+      include_sensitive: true,
+      preview_fingerprint: "preview-fingerprint",
+    });
+    harness.unmount();
+  });
+
+  it("localizes the pose benchmark entry in Chinese", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: {
+        ...options,
+        profiles: [...options.profiles, benchmarkProfile],
+      },
+      runs: [],
+    });
+    const harness = await mount("zh-CN");
+
+    expect(button(harness, "32 姿势")).toBeDefined();
+    await harness.act(async () => {
+      button(harness, "32 姿势")?.click();
+    });
+    expect(harness.container.textContent).toContain(
+      "32 种固定姿势 · 同一名成年中国女性",
+    );
     harness.unmount();
   });
 

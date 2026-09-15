@@ -706,9 +706,14 @@ def plan_comparison(
             f"unknown comparison field: {sorted(unknown)[0]}"
         )
     kind = _text(value.get("kind"), "kind", 20)
-    if kind not in {"model", "lora"}:
-        raise InvalidComparisonRequest("kind must be model or lora")
-    protocol = value.get("protocol", "quick")
+    if kind not in {"model", "lora", "benchmark"}:
+        raise InvalidComparisonRequest(
+            "kind must be model, lora, or benchmark"
+        )
+    protocol = value.get(
+        "protocol",
+        "deep" if kind == "benchmark" else "quick",
+    )
     if protocol not in {"quick", "standard", "deep"}:
         raise InvalidComparisonRequest(
             "protocol must be quick, standard, or deep"
@@ -716,10 +721,24 @@ def plan_comparison(
     include_sensitive = value.get("include_sensitive", False)
     if not isinstance(include_sensitive, bool):
         raise InvalidComparisonRequest("include_sensitive must be a boolean")
+    if kind == "benchmark" and not include_sensitive:
+        raise InvalidComparisonRequest(
+            "the 32-pose benchmark requires include_sensitive=true"
+        )
     sampling_profile = value.get("sampling_profile", "canonical")
     if sampling_profile not in SAMPLING_PROFILES:
         raise InvalidComparisonRequest(
             "sampling_profile must be canonical or robustness"
+        )
+    if kind == "benchmark" and sampling_profile != "canonical":
+        raise InvalidComparisonRequest(
+            "the 32-pose benchmark requires canonical sampling"
+        )
+    if kind == "benchmark" and any(
+        field in value for field in ("sampler", "scheduler", "steps")
+    ):
+        raise InvalidComparisonRequest(
+            "the 32-pose benchmark uses fixed sampling settings"
         )
     if sampling_profile == "robustness" and (
         "sampler" in value or "scheduler" in value
@@ -754,6 +773,18 @@ def plan_comparison(
         category = "model"
         target_label = target_model
         profile = PROFILES["model.general@1"]
+    elif kind == "benchmark":
+        if "target_model" in value:
+            raise InvalidComparisonRequest(
+                "target_model is not valid for benchmark runs"
+            )
+        if "target_loras" in value:
+            raise InvalidComparisonRequest(
+                "target_loras is not valid for benchmark runs"
+            )
+        category = "benchmark"
+        target_label = "Chinese woman · 32 poses"
+        profile = PROFILES["benchmark.chinese-woman-poses@1"]
     else:
         if "target_model" in value:
             raise InvalidComparisonRequest(
@@ -837,6 +868,10 @@ def plan_comparison(
         )
 
     raw_scenario_ids = value.get("scenario_ids")
+    if kind == "benchmark" and raw_scenario_ids is not None:
+        raise InvalidComparisonRequest(
+            "the 32-pose benchmark uses its fixed scenario catalog"
+        )
     if raw_scenario_ids is None:
         scenario_ids = None
     elif (
@@ -924,7 +959,11 @@ def plan_comparison(
 
     name = value.get("name")
     if name is None:
-        name = f"{target_label} · {protocol.title()}"
+        name = (
+            target_label
+            if kind == "benchmark"
+            else f"{target_label} · {protocol.title()}"
+        )
     else:
         name = _text(name, "name", MAX_COMPARISON_NAME)
     run_id = uuid.uuid4().hex
@@ -955,7 +994,7 @@ def plan_comparison(
             {},
             ).get("required_concepts", [])
         )
-    if kind == "model":
+    if kind != "lora":
         evaluation_cases = [
             (scenario, [])
             for scenario in selected_scenarios
