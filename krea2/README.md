@@ -1552,10 +1552,12 @@ opens when it is asked for, so submitting a prompt confirms with a
 notification instead of sliding a panel over the composer. When a render
 finishes, its notification is itself the button: clicking anywhere on the
 message opens the gallery with that image already on screen in the viewer. Queue rows lead
-with what the job produced — size, steps, seed, runtime, and output filenames —
-and expand for the prompt, timings, and the rest of the settings. An expanded row
-can send its prompt and settings back to the composer, retry a failed render with
-its exact original request, or cancel a job that has not started yet, and a
+with the output or current state plus one clipped line of size, runtime or steps,
+and age. Hovering or focusing the row exposes its prompt, model, pipeline, seed,
+files, and exact timeline without widening the drawer, while expanding it keeps
+the complete settings available. Compact labelled icon actions can open the
+output, send the prompt and settings back to the composer, retry a failed render
+with its exact original request, or cancel a job that has not started yet, and a
 banner above the list clears the entire backlog behind one confirmation while
 leaving running work to finish. The composer
 uses a flat, paper-and-graphite workspace with a deep-green accent, shared

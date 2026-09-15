@@ -209,11 +209,20 @@ describe("QueuePanel", () => {
     expect(html).toContain('class="job-rows"');
     expect(html).toContain('class="job-row job-row--succeeded"');
     expect(html).toContain('aria-expanded="false"');
-    // The row leads with the generated-image facts; the prompt is detail only.
-    expect(html).toContain("12 steps");
+    // Secondary model, pipeline, seed, and prompt data stay behind expansion
+    // and the whole-row tooltip.
+    expect(html).toContain("30s");
     expect(html).toContain("4096×4096");
     expect(html).not.toContain("2048×2048");
-    expect(html).not.toContain("a quiet street at dawn");
+    expect(html).toContain(
+      'aria-label="Succeeded. a.png. a quiet street at dawn.',
+    );
+    expect(html).not.toContain(
+      'class="job-row__full">a quiet street at dawn',
+    );
+    expect(html).not.toMatch(
+      /class="job-row__facts-line"[^>]*>[^<]*(?:Base only|seed 1)/,
+    );
     expect(html).toContain('class="sr-only">Succeeded');
     expect(html).not.toContain("job-card");
     expect(html).not.toContain("count-pill");
@@ -303,7 +312,7 @@ describe("QueuePanel", () => {
     });
     await harness.act(async () => {
       harness.container
-        .querySelector<HTMLButtonElement>(".job-row__outputs .text-button")
+        .querySelector<HTMLButtonElement>('[aria-label="Open image"]')
         ?.click();
     });
 
@@ -339,7 +348,7 @@ describe("QueuePanel", () => {
     });
     await harness.act(async () => {
       harness.container
-        .querySelector<HTMLButtonElement>(".job-row__actions .button--danger-quiet")
+        .querySelector<HTMLButtonElement>('[aria-label="Cancel"]')
         ?.click();
     });
 
@@ -460,7 +469,7 @@ describe("QueuePanel", () => {
     });
     await harness.act(async () => {
       harness.container
-        .querySelectorAll<HTMLButtonElement>(".job-row__actions .button")[0]
+        .querySelector<HTMLButtonElement>('[aria-label="Retry"]')
         ?.click();
     });
 
@@ -527,7 +536,7 @@ describe("QueuePanel", () => {
       ...harness.container.querySelectorAll<HTMLElement>(".job-row"),
     ];
     const retry = (row: HTMLElement) =>
-      row.querySelector<HTMLButtonElement>(".job-row__actions .button");
+      row.querySelector<HTMLButtonElement>('[aria-label="Retry"]');
 
     await harness.act(async () => {
       rows()[0]?.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
@@ -590,7 +599,7 @@ describe("QueuePanel", () => {
     });
     await harness.act(async () => {
       harness.container
-        .querySelectorAll<HTMLButtonElement>(".job-row__actions .button")[0]
+        .querySelector<HTMLButtonElement>('[aria-label="Reuse prompt"]')
         ?.click();
     });
 
@@ -602,6 +611,45 @@ describe("QueuePanel", () => {
         anatomyReview: false,
       }),
     }));
+    harness.unmount();
+    load.mockRestore();
+  });
+
+  it("uses compact accessible icon actions for expanded jobs", async () => {
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[job()]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+        onRemix={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+
+    const actions = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        ".job-row__action",
+      ),
+    ];
+    expect(actions.map((action) => action.getAttribute("aria-label"))).toEqual([
+      "Open image",
+      "Reuse prompt",
+    ]);
+    expect(actions.every((action) => action.textContent?.trim() === "")).toBe(
+      true,
+    );
     harness.unmount();
     load.mockRestore();
   });
