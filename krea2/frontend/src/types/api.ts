@@ -559,16 +559,17 @@ export interface ImagesEvent {
   deleted?: string[];
 }
 
-export type ComparisonKind = "model" | "lora" | "benchmark";
-export type ComparisonCategory =
-  | "model"
-  | "benchmark"
+export type ComparisonKind = "suite" | "sweep";
+export type ComparisonLoraCategory =
   | "style"
   | "character"
   | "human-control"
   | "image-control"
-  | "stack"
   | "other";
+export type ComparisonCategory =
+  | "suite"
+  | "sweep"
+  | ComparisonLoraCategory;
 export type ComparisonSuite = "quick" | "standard" | "deep";
 export type ComparisonSamplingProfile = "canonical" | "robustness";
 export type ComparisonRunState = JobState | "cancelled" | "missing";
@@ -617,6 +618,11 @@ export interface ComparisonEvaluationProfile {
   };
 }
 
+export interface ComparisonTemplate extends ComparisonEvaluationProfile {
+  scenario_count: number;
+  budgets: Record<ComparisonSuite, number>;
+}
+
 export interface ComparisonEvaluationContract {
   status: "profiled" | "unprofiled" | "invalid";
   error?: string;
@@ -644,7 +650,7 @@ export interface ComparisonLoraTarget {
   native_label?: string;
   collection_id: string;
   collection_label: string;
-  category: Exclude<ComparisonCategory, "model" | "benchmark" | "stack">;
+  category: ComparisonLoraCategory;
   description: string;
   default_strength: number;
   min_strength: number;
@@ -736,8 +742,21 @@ export interface ComparisonRunSummary {
   };
   fingerprint?: string;
   base_model: string;
+  base_loras: ComparisonRunLoraTarget[];
   target_model: string | null;
   target_loras: ComparisonRunLoraTarget[];
+  template_id?: string;
+  sweep?: {
+    lora_id: string;
+    strengths: number[];
+    strength_start: number;
+    strength_end: number;
+    strength_step: number;
+    seed_batches: number;
+    prompt_source: "scenario" | "custom";
+    scenario_id: string | null;
+    prompt: string | null;
+  };
   include_sensitive: boolean;
   sampling_profile: ComparisonSamplingProfile;
   width: number;
@@ -778,6 +797,14 @@ export interface ComparisonOptions {
   catalog_version: string;
   scenarios: ComparisonPrompt[];
   profiles: ComparisonEvaluationProfile[];
+  templates: ComparisonTemplate[];
+  limits: {
+    max_lora_stack: number;
+    max_renders: number;
+    max_pixels: number;
+    max_sweep_strengths: number;
+    max_sweep_batches: number;
+  };
   protocols: Array<{
     id: ComparisonSuite;
     label: string;
@@ -809,8 +836,11 @@ export interface ComparisonPreviewResponse {
 interface ComparisonSubmissionBase {
   name?: string;
   base_model: string;
-  protocol: ComparisonSuite;
   scenario_ids?: string[];
+  base_loras?: Array<{
+    id: string;
+    strength: number;
+  }>;
   include_sensitive?: boolean;
   sampling_profile?: ComparisonSamplingProfile;
   sampler?: Sampler;
@@ -823,21 +853,24 @@ interface ComparisonSubmissionBase {
 
 export type ComparisonSubmission = ComparisonSubmissionBase & (
   | {
-      kind: "model";
+      kind: "suite";
+      protocol: ComparisonSuite;
       target_model: string;
-      target_loras?: never;
-    }
-  | {
-      kind: "lora";
-      target_model?: never;
-      target_loras: Array<{
+      target_loras?: Array<{
         id: string;
-        strength?: number;
+        strength: number;
       }>;
+      template_id: string;
     }
   | {
-      kind: "benchmark";
+      kind: "sweep";
       target_model?: never;
       target_loras?: never;
+      sweep_lora: string;
+      prompt?: string;
+      strength_start: number;
+      strength_end: number;
+      strength_step: number;
+      seed_batches: number;
     }
 );

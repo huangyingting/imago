@@ -5902,7 +5902,6 @@ textarea {
   scrollbar-gutter: stable;
 }
 
-.comparison-target-config > header > div,
 .comparison-field-label {
   display: flex;
   align-items: center;
@@ -5951,24 +5950,287 @@ textarea {
   min-width: 0;
 }
 
+.comparison-workflow-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.comparison-workflow-picker > button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.comparison-workflow-picker > button:hover,
+.comparison-workflow-picker > button:focus-visible {
+  color: var(--ink);
+  border-color: var(--accent-line);
+}
+
+.comparison-workflow-picker > button.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.comparison-workflow-picker > button > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.comparison-workflow-picker strong {
+  color: var(--ink);
+  font-size: var(--step-0);
+  line-height: 1.2;
+}
+
+.comparison-workflow-picker small {
+  color: var(--muted);
+  font-size: 0.54rem;
+  line-height: 1.25;
+}
+
+.comparison-workflow-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.comparison-workflow-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.58rem;
+}
+
+.comparison-workflow-section > header > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.comparison-workflow-section > header > span:first-child > b {
+  display: grid;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+}
+
+.comparison-workflow-section > header strong {
+  color: var(--ink);
+  font-size: var(--step-1);
+}
+
+.comparison-planner__suite .segmented__option {
+  gap: 5px;
+}
+
+.comparison-planner__suite .segmented__option small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+}
+
+.comparison-config-card {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.comparison-config-card > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.comparison-config-card > header > b {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+}
+
+.comparison-config-card > header > strong {
+  font-size: var(--step-0);
+}
+
+.comparison-config-stack {
+  min-width: 0;
+}
+
+.comparison-config-stack > .field__label-row > small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+}
+
+.comparison-config-divider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding-inline: 3px;
+  color: var(--muted);
+  font-size: 0.56rem;
+  text-transform: uppercase;
+}
+
+.comparison-config-divider .button {
+  min-height: 27px;
+  padding: 4px 7px;
+  font-size: 0.58rem;
+  text-transform: none;
+}
+
+.comparison-inline-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 7px;
+  color: var(--hot);
+  background: color-mix(in srgb, var(--hot) 7%, var(--surface));
+  border-radius: var(--radius-xs);
+  font-size: 0.58rem;
+  line-height: 1.35;
+}
+
+.comparison-inline-notice svg {
+  flex: none;
+}
+
+.comparison-sweep-target {
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+
+.comparison-sweep-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.comparison-sweep-grid label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.56rem;
+}
+
+.comparison-sweep-grid input {
+  width: 100%;
+  min-width: 0;
+  min-height: 31px;
+  padding: 5px 7px;
+  text-align: center;
+}
+
+.comparison-sweep-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.comparison-sweep-schedule span {
+  padding: 3px 6px;
+  color: var(--ink-soft);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+}
+
+.comparison-sweep-schedule span:first-child {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+.comparison-workflow-section textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+
+.comparison-consent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 8px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--hot) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--hot) 35%, var(--line));
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.comparison-consent input {
+  margin-top: 2px;
+}
+
+.comparison-consent span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.comparison-consent strong {
+  font-size: var(--step-0);
+}
+
+.comparison-consent small {
+  color: var(--muted);
+  font-size: 0.56rem;
+  line-height: 1.35;
+}
+
 .comparison-planner__body .select__trigger,
 .comparison-planner__body .field input[type="number"] {
   min-height: 32px;
   padding-block: 5px;
   font-size: var(--step-1);
-}
-
-.comparison-planner__mode {
-  display: flex;
-  width: 100%;
-}
-
-.comparison-planner__mode .segmented__option {
-  flex: 1;
-  justify-content: center;
-  min-height: 30px;
-  padding: 4px 8px;
-  font-size: var(--step-0);
 }
 
 .comparison-planner__suite {
@@ -5983,31 +6245,6 @@ textarea {
 
 .comparison-planner__suite .segmented__option:disabled {
   opacity: 0.35;
-}
-
-.comparison-target-config {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-
-.comparison-target-config > header strong {
-  font-size: var(--step-1);
-}
-
-.comparison-lora-targets .field__label-row small {
-  color: var(--muted);
-  font-size: 0.56rem;
-}
-
-.comparison-target-config > .field,
-.comparison-lora-targets {
-  min-width: 0;
-  gap: 5px;
 }
 
 .comparison-planner .field__label-row label {
@@ -6035,7 +6272,7 @@ textarea {
 }
 
 .comparison-stack__member[data-fixed-strength] {
-  grid-template-columns: minmax(0, 1fr) 72px 38px;
+  grid-template-columns: minmax(0, 1fr) 64px 78px;
 }
 
 .comparison-stack__member > span {
@@ -6081,6 +6318,23 @@ textarea {
   width: 100%;
   min-width: 0;
   text-align: center;
+}
+
+.comparison-stack__member > .comparison-stack__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1px;
+}
+
+.comparison-stack__actions .icon-button {
+  width: 24px;
+  height: 24px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.comparison-stack__actions .icon-button:disabled {
+  opacity: 0.22;
 }
 
 .comparison-stack__add {

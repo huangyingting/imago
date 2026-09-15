@@ -1613,8 +1613,9 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         host, port = server.address
         base = f"http://{host}:{port}"
         request = {
-            "kind": "model",
+            "kind": "suite",
             "target_model": "target.safetensors",
+            "template_id": "template.general-capability@1",
             "protocol": "quick",
             "sampling_profile": "robustness",
         }
@@ -1630,7 +1631,9 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "application/json",
         )
         preview = json.loads(body)["preview"]
-        assert preview["profile"]["id"] == "model.general@1"
+        assert preview["kind"] == "suite"
+        assert preview["profile"]["id"] == request["template_id"]
+        assert preview["template_id"] == request["template_id"]
         assert preview["protocol"] == "quick"
         assert preview["render_count"] == 8
         assert preview["coverage"]["pair_count"] > 0
@@ -1758,6 +1761,15 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "base.safetensors",
             "target.safetensors",
         ]
+        assert {
+            template["id"]
+            for template in listing["options"]["templates"]
+        } >= {
+            "template.general-capability@1",
+            "template.chinese-woman-poses@1",
+            "template.adult-capability@1",
+        }
+        assert listing["options"]["limits"]["max_renders"] == 64
         assert listing["runs"][0]["id"] == run["id"]
         assert listing["runs"][0]["progress"]["succeeded"] == 1
 
