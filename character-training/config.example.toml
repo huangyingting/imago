@@ -65,6 +65,7 @@ instruction_file = "/data/krea2-training/my-character/caption-instruction.txt"
 maximum_tokens = 160
 
 [training]
+backend = "onetrainer"
 lokr_factor = 8
 target_image_steps = 1200
 minimum_epochs = 20
@@ -85,6 +86,14 @@ keep_last_states = 2
 seed = 42
 compile_blocks = "auto"
 minimum_free_vram_gib = 48
+
+[onetrainer]
+repository = "https://github.com/ifmylove2011/OneTrainer.git"
+revision = "0bba10c8c7cc795fade3e0c7492b9937f36b7152"
+root = "/data/krea2-training/tools/OneTrainer"
+base_model = "/data/krea2-training/models/Krea-2-Raw"
+epochs = 31
+backup_every_epochs = 1
 
 [preview]
 enabled = true
