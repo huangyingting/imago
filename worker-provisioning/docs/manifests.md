@@ -113,11 +113,11 @@ Every asset requires:
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-The AIMY-derived inventory contains 13 model assets and 121 LoRAs. Together they
-require 130,080,322,454 bytes (about 121.1 GiB), excluding `.part` files, Git
+The pinned inventory contains 17 model assets and 122 LoRAs. Together they
+require 132,740,755,672 bytes (about 123.6 GiB), excluding `.part` files, Git
 checkouts, virtual environments, caches, and application output. This includes
-all non-placeholder model and LoRA binaries observed on AIMY plus KreaKult V2,
-which is published into the styles collection.
+all non-placeholder model and LoRA binaries observed on AIMY plus KreaKult V2
+and V0id, which are published into the styles collection.
 
 LoRA catalog files are small, versioned deployment assets. Their source and
 destination must remain relative, traversal-free paths under `lora-catalog/`

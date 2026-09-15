@@ -9,6 +9,13 @@
       "target_axis": "style.atmospheric-photography"
     },
     {
+      "id": "v0id",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.v0id-cinematic-mood"
+    },
+    {
       "id": "commercial-photography",
       "profile": "style.cinematic@1",
       "trigger_strategy": "selected-one",
