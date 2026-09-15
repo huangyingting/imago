@@ -1391,7 +1391,7 @@ Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
 jobs, generation metadata, downloads, guarded image deletion, and persistent
-paired model and LoRA evaluations. Studio reads
+configuration matrices and LoRA strength sweeps. Studio reads
 `GET /v1/defaults` and prefills every setting with the value the service would
 have applied, so the form shows real numbers instead of "Default" placeholders.
 Recipe-aware discard actions restore the selected recipe, while temporary
@@ -1435,20 +1435,31 @@ Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
-The **Compare** workspace exposes separate **Models** and **LoRA** planner
-modes so every run has one clear experimental variable. A model run pairs a
-base and target checkpoint without LoRAs. A LoRA run fixes one checkpoint and
-evaluates an ordered stack of up to four LoRAs: a single-LoRA run compares its
-published strength schedule against an adapter-off baseline, while a stack run
-fixes one strength per member and renders cumulative prefixes in the chosen
-order. The API rejects requests that mix a target checkpoint with LoRAs.
-Every variant in one case uses the same effective prompt, browser-safe stable
-seed, dimensions, step count, sampler, and scheduler. Required trigger words stay
-prompt-equivalent across the adapter-off and cumulative variants. The planner
-explicitly selects `base-only@1`, clears unrelated LoRAs and negative guidance,
-and submits the complete run through one atomic
+The **Compare** workspace exposes two universal workflows. **Template matrix**
+compares configuration A with configuration B over a reusable built-in prompt
+suite. Each configuration selects its own checkpoint and an ordered stack of
+up to four fixed-strength LoRAs, so the same workflow covers model-only,
+LoRA-only, and combined configuration comparisons. The built-in suites cover
+general capability, a consistent adult Chinese woman across 32 poses, and
+adult capability; Quick, Standard, and Deep select nested coverage depths.
+The two configurations must differ.
+
+**LoRA strength sweep** fixes one checkpoint, an optional ordered LoRA stack,
+and exactly one built-in or custom prompt. It then renders one distinct LoRA
+at a configurable start, end, and step over one to four matched-seed batches.
+Strength zero is always added as the adapter-off reference and the swept LoRA
+cannot also appear in the fixed stack. The UI previews the exact schedule and
+render count before submission.
+
+Every variant in a template pair, or every strength within a sweep batch, uses
+the same effective prompt, browser-safe stable seed, dimensions, step count,
+sampler, and scheduler. When the two configurations require different trigger
+words, the planner inserts one deterministic union into both prompts and
+disables per-variant trigger reinjection, preserving byte-for-byte prompt
+equivalence. The planner explicitly selects `base-only@1`, clears unrelated
+LoRAs and negative guidance, and submits the complete run through one atomic
 `SubmittedJobQueue.submit_many()` transaction, including the persistent run
-plan.
+plan. Comparison requests accept only the `suite` and `sweep` kinds.
 
 Every LoRA can own an independent `.krea2-evaluation.json` contract that
 selects a versioned profile, effect mode, strength schedule, trigger strategy,
@@ -1467,14 +1478,10 @@ isolates the target effect. Sampling robustness rotates Euler/beta,
 ER-SDE/simple, Euler ancestral/normal, and Heun++/SGM uniform while preserving
 the paired invariant inside every case.
 
-For a LoRA stack, the planner forms a deterministic composite profile and
-round-robins the member profiles' nested selections. Every purpose-specific
-member therefore contributes relevant cases instead of being judged only by
-the primary LoRA's suite. Member contracts, source hashes, fixed strengths,
-order, trigger choices, and applicable required concepts all enter the plan
-fingerprint. Required concepts are injected only into scenarios supported by
-that member's profile, avoiding female-, male-, or equipment-specific
-instructions in unrelated cases.
+The versioned LoRA evaluation contracts validate published
+strength ranges, sensitive-content requirements, trigger policy, and
+applicability. Source hashes, fixed strengths, stack order, prompts, sampling,
+and trigger choices enter the plan fingerprint.
 
 The planner previews semantic coverage, compiled prompts, strength and sampling
 schedules, render count, pixel budget, and a stable fingerprint before
@@ -1484,6 +1491,12 @@ form an edge-to-edge case-by-variant matrix with no card gaps; purpose, target,
 strength, sampler, scheduler, seed, and fixed comparison invariants are
 shown in compact captions below each image so evaluation pixels remain
 unobstructed.
+
+One run may contain at most 64 renders and 128 MiB-pixels. A strength sweep
+supports at most 12 active strengths plus the zero reference and four seed
+batches. These server-advertised limits are enforced again when previewing and
+submitting; for example, the full 32-pose matrix fits at 1024 square but is
+rejected at 2048 square.
 
 Adult evaluation is an explicit opt-in. Its bilingual scenarios state
 unambiguous adult ages and cover clothed, lingerie, partially clothed, nude, and
@@ -1673,15 +1686,16 @@ their independent migration guarantees.
 
 Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
-and filters. Compare groups the base model, target model, one ordered LoRA list,
-Quick/Standard/Deep choices, advanced settings, and run history in a
-collapsible left sidebar. The only LoRA entry action appends to that list. New
-and recent work share the sidebar through tabs. The left sidebar and right
-result surface are independent scroll regions, including while the sidebar is
-collapsed, and the result surface uses four edge-to-edge images per desktop
-row. Result annotations use a compact caption below each image rather than
-covering evaluation pixels; selecting an image opens the original image in a
-full-screen viewer containing only the image and its close button.
+and filters. Compare places Template matrix and LoRA strength sweep planners
+beside run history in a collapsible right sidebar. Compact configuration cards
+combine one model with an ordered LoRA stack; secondary explanations use help
+tooltips, and the sweep renders its schedule as scan-friendly chips. New and
+recent work share the sidebar through tabs. The sidebar and result surface are
+independent scroll regions, including while the sidebar is collapsed, and the
+result surface uses four edge-to-edge images per desktop row. Result
+annotations use a compact caption below each image rather than covering
+evaluation pixels; selecting an image opens the original image in a full-screen
+viewer containing only the image and its close button.
 
 On a phone the image dialog stops trying to hold a title and nine controls on
 one line: the tools drop to a row of their own and spread across it, so nothing
@@ -1909,7 +1923,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
 | `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
 | `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
-| `POST /v1/comparisons` | Atomically queue a Quick, Standard, Deep, or explicitly selected profiled evaluation; model runs compare two checkpoints and LoRA runs evaluate an ordered stack on one fixed checkpoint, an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive scenarios require explicit opt-in |
+| `POST /v1/comparisons` | Atomically queue a built-in template matrix between two model-plus-LoRA configurations or one matched-seed LoRA strength sweep; an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive templates, prompts, or LoRAs require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
