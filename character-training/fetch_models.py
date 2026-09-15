@@ -39,12 +39,23 @@ def validate_file(path: Path, key: str) -> str:
     return digest
 
 
-def fetch(models_dir: Path, manifest: Path, *, dry_run: bool) -> None:
+def fetch(
+    models_dir: Path,
+    manifest: Path,
+    *,
+    keys: list[str] | None = None,
+    dry_run: bool,
+) -> None:
     verified: dict[str, Any] = {}
+    selected = keys or list(MODEL_SPECS)
+    unknown = sorted(set(selected) - set(MODEL_SPECS))
+    if unknown:
+        raise RuntimeError(f"unknown model key(s): {', '.join(unknown)}")
     if not dry_run:
         models_dir.mkdir(parents=True, exist_ok=True)
 
-    for key, spec in MODEL_SPECS.items():
+    for key in selected:
+        spec = MODEL_SPECS[key]
         destination = models_dir / spec["filename"]
         if dry_run:
             print(
@@ -99,11 +110,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models-dir", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--key", action="append", dest="keys")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     fetch(
         args.models_dir.expanduser().resolve(),
         args.manifest.expanduser().resolve(),
+        keys=args.keys,
         dry_run=args.dry_run,
     )
     return 0

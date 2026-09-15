@@ -1,21 +1,34 @@
 # Krea 2 character LoKR training
 
-This component automates a reproducible character LoKR run without coupling
-training to the live krea2pipe service. It uses a pinned
-[Fizgig](https://github.com/shootthesound/Fizgig) headless backend because that
-trainer:
+This component automates reproducible Krea 2 character LoKR training without
+coupling it to the live krea2pipe service. New projects use a pinned
+[OneTrainer fork](https://github.com/ifmylove2011/OneTrainer) and the public
+GirlsLike-Krea2 recipe: factor 24 decomposed LoKr, vec trick, INT_W8A8,
+BF16, `NEG_SQUARE`, Automagic3, constant `3e-4` LR, 1024 buckets, batch 1, and
+31 epochs.
 
-- trains the Krea 2 **RAW** 12.9B single-stream MMDiT;
-- supports full-matrix LyCORIS LoKR;
-- writes `diffusion_model.*.lokr_w1/lokr_w2` tensors that krea2pipe already
-  loads;
-- exposes Qwen3-VL captioning, reusable latent/text caches, per-image loss
-  monitoring, adaptive learning rate, EMA, previews, and resumable state.
+Fizgig remains pinned and installed for image preparation and Qwen3-VL
+captioning. It is also retained as a complete legacy training backend for
+existing configurations. Configurations without `training.backend` continue to
+mean `fizgig`; `pipeline.py init` now defaults to `onetrainer`.
 
-The pinned revision is
-`f320f2b301904114b4b7ebac8ff3ac068c079f01` (2026-09-09). Training dependencies
-live in Fizgig's own virtual environment and are not added to the inference
-service.
+Pinned revisions:
+
+- OneTrainer GirlsLike compatibility fork:
+  `0bba10c8c7cc795fade3e0c7492b9937f36b7152`
+- Fizgig: `f320f2b301904114b4b7ebac8ff3ac068c079f01`
+- Krea-2-Raw Diffusers snapshot:
+  `6b0ece7fffb640c5e3bcbe0a7f10f66b8e60a603`
+
+OneTrainer's three missing editable dependencies are cloned separately at
+pinned revisions during setup:
+
+- Diffusers `1ffa4236a48af8d1d2eaeed6c84027af19acfc39`
+- MGDS `3a6994ad18a490acc4f3876658167525b7d88da7`
+- Muon `f90a42b28e00b8d9d2d05865fe90d9f39abcbcbd`
+
+Training dependencies stay in each tool's virtual environment and are not
+added to the inference service.
 
 ## Boundaries
 
@@ -32,9 +45,9 @@ catalog metadata.
 
 ## What is automated
 
-1. Pin and install the trainer in an isolated checkout.
-2. Optionally fetch the Krea 2 RAW DiT, Turbo LoRA, VAE, and Qwen3-VL text
-   encoder.
+1. Pin and install Fizgig plus the selected trainer in isolated checkouts.
+2. Optionally fetch the selected backend's pinned Krea 2 model and the
+   Qwen3-VL caption model.
 3. Normalize consented raw images without modifying them; screen quality,
    exact/near duplicates, face count, and identity consistency; then balance
    portrait, half-body, and full-body coverage.
@@ -43,13 +56,15 @@ catalog metadata.
 6. Validate image count, duplicate bytes and basenames, image decoding, caption
    coverage, trigger coverage, pinned model size/SHA-256, trainer revision, and
    free VRAM.
-7. Generate Fizgig's dataset TOML.
-8. Cache VAE latents and text embeddings, reusing valid existing caches.
-9. Train full-matrix LoKR with per-epoch adapters and resumable optimizer/RNG
-   state, per-image loss handling, adaptive LR, EMA, and matched previews.
-10. Verify all 264 final tensor pairs, unit alpha, finite values, ComfyUI names,
-   and every Kronecker product shape against the RAW base checkpoint.
+7. Generate either OneTrainer's JSON concept/config files or Fizgig's dataset
+   TOML.
+8. Train the selected LoKR recipe with complete optimizer backups.
+9. Verify the final tensor layout, finite values, metadata, pinned trainer
+   identity, and backend-specific module/factor/alpha contract.
 11. Write a run journal, exact command plan, logs, and artifact SHA-256 report.
+12. Optionally run as a project-scoped systemd service that starts on boot,
+    resumes the newest contract-compatible state after a crash or power loss,
+    and exits without retraining after a verified completion.
 
 ## First run
 
@@ -60,6 +75,7 @@ real name:
 python3 character-training/pipeline.py init \
   --name my-character \
   --trigger ohwx_character \
+  --backend onetrainer \
   --workspace /data/krea2-training/my-character
 ```
 
@@ -79,15 +95,17 @@ python3 character-training/pipeline.py all \
   --download-models
 ```
 
-`all` installs the pinned backend, reuses or downloads the model bundle,
+`all` installs the pinned tools, reuses or downloads the model bundle,
 prepares `raw/` into a managed `images/` dataset, captions the selection,
-caches it, trains, and verifies the final adapter. Raw images are never edited,
-renamed, or deleted.
+caches it where supported, trains, and verifies the final adapter. Raw images
+are never edited, renamed, or deleted.
 
-The model bundle is roughly 30 GiB (32 GB decimal). Existing valid files in the
-shared `/data/krea2-training/models` directory are reused. Every fetch and
-training preflight hashes each required file against its pinned Hugging Face
-LFS object, so same-size corruption cannot be hidden by restored timestamps.
+OneTrainer requires the complete Diffusers-format Krea-2-Raw directory set by
+`onetrainer.base_model`; the old single-file `models.raw_dit` is not a
+substitute. `fetch-models` downloads the pinned snapshot there. Existing valid
+files in the shared model directory are reused. The Fizgig backend continues
+to use and SHA-256 verify the single-file RAW DiT, VAE, text encoder, and
+optional Turbo LoRA bundle.
 
 ### Prepare and review before using the GPU
 
@@ -175,11 +193,11 @@ Descriptions prevent those attributes from being absorbed into the identity.
 Review generated captions before an expensive run. In particular, correct
 front/profile mismatches and remove guessed personal attributes.
 
-Caption changes require text-cache regeneration; image changes require latent
-regeneration. Fizgig's own `--skip_existing` check only compares filenames and
-resolution, so the orchestrator also records source and caption SHA-256 values.
-It deletes only the affected cache entries before calling both cache stages;
-unchanged entries remain reusable.
+For OneTrainer, every non-empty line in a multi-line `.txt` caption must begin
+with the trigger because OneTrainer may choose any line as the sample prompt.
+For Fizgig training, caption changes require text-cache regeneration and image
+changes require latent regeneration. The orchestrator records source and
+caption SHA-256 values and invalidates only affected cache entries.
 
 ## Preparation controls
 
@@ -224,30 +242,38 @@ lowercase `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, or `.avif` is recommended
 `.Jpg` and optional `.jxl` files are rejected rather than silently omitted by
 the trainer.
 
-## Training recipe
+## Training recipes
 
-The generated configuration targets an A100-class worker:
+The default OneTrainer configuration reproduces the public GirlsLike-Krea2
+recipe:
 
 | Setting | Default | Reason |
 |---|---:|---|
 | Resolution | 1024 x 1024 area buckets | Preserve face and full-body detail |
-| LoKR factor | 8 | Fizgig's validated high-likeness default |
-| Image presentations | about 1200 | Converted to 20-60 epochs from dataset size |
-| LR | `5e-5` | Current Krea 2 LoKR recommendation |
-| Adaptive LR | `5e-5..1e-4` | Controlled range instead of LoRA's higher ceiling |
-| EMA | `0.98` | Stabilize late-epoch likeness |
-| Base precision | dynamic fp8 | Accurate enough and memory-efficient |
-| Batch size | 1 | Required for true per-image loss/LR intervention |
-| Preview | every epoch, 1024 square | Compare checkpoints before overfitting |
-| State | every epoch, keep last 2 | Resume without unbounded optimizer storage |
-| Auto-recaption | off | Preserve reviewed captions unless explicitly enabled |
+| LoKr | dim/alpha 100000, factor 24, vec trick | GirlsLike compatibility |
+| Epochs | 31 | Public GirlsLike recipe |
+| LR / scheduler | `3e-4` / constant | Public GirlsLike recipe |
+| Optimizer | Automagic3, fused backward | Per-parameter adaptive optimizer |
+| Timestep distribution | `NEG_SQUARE` | Fork-specific GirlsLike setting |
+| Model / train dtype | INT_W8A8 / BF16 | H100-friendly memory profile |
+| Batch / accumulation | 1 / 1 | Fused backward requires accumulation 1 |
+| Backup | every epoch and before save | Recover after reboot or interruption |
 
-Factor 8 produces a large adapter (about 400 MB in Fizgig's measurements).
-Factor 16 is about 100 MB but gives up some of the likeness advantage while
-retaining LoKR's training cost. Prefer standard low-rank LoRA when file size
-matters more than LoKR identity capacity.
+`generated/onetrainer-config.json` and
+`generated/onetrainer-concepts.json` are regenerated from `training.toml`.
+The pipeline invokes the pinned
+`training_presets/krea2_lokr_xxx_am_full24.json` and overlays all
+recipe-critical values. This is a compatibility fork, not OneTrainer's
+official main branch; official OneTrainer does not currently provide this
+fork's `NEG_SQUARE` and Automagic3 combination.
 
-The pipeline selects epochs as:
+Set `training.backend = "fizgig"` to retain the earlier factor-8 full-matrix
+recipe. That backend targets about 1200 image presentations, selects 20-60
+epochs, uses adaptive `5e-5..1e-4` LR, EMA 0.98, per-image loss handling,
+cached latents/text, and matched previews. Factor 8 produces an adapter around
+400 MB in Fizgig measurements.
+
+The Fizgig backend selects epochs as:
 
 ```text
 ceil(target_image_steps / image_presentations_per_epoch)
@@ -264,10 +290,7 @@ after reviewing the initial captions and accepting those controlled mutations.
 
 ## Pause, resume, and inspect
 
-Request a graceful pause while `run` is active. The command refuses to create a
-stale request when no run owns the project lock. Fizgig completes the current
-epoch, writes a full state directory, and exits cleanly; the wrapper records
-the paused state instead of expecting a final adapter:
+For a direct Fizgig run, request a graceful pause with:
 
 ```bash
 python3 character-training/pipeline.py pause \
@@ -286,6 +309,86 @@ Each resumable state carries a pipeline contract covering the configuration,
 prepared image and caption hashes, cache inputs, model revisions/checksums,
 preview prompts, orchestrator implementation, and pinned Fizgig revision.
 `--resume-latest` refuses a state whose contract differs from the current run.
+
+OneTrainer pauses via `SIGINT`, not a pause file. When it receives `SIGINT`,
+`backup_before_save` writes LoKr, optimizer, progress, and config state before
+exiting. Use the systemd pause command below for OneTrainer. On restart, the
+orchestrator scans all backup directories, skips partial/corrupt newer ones,
+loads the optimizer with the pinned OneTrainer Python, checks the saved recipe
+and concepts, then explicitly passes the validated backup path. It never uses
+OneTrainer's unsafe name-only `continue_last_backup` selection.
+
+## Run as a Linux service
+
+The service entry point is idempotent. It starts normally when no state exists,
+passes the newest validated backend-specific state after an interruption, and
+treats a checksum-verified final artifact as complete instead of starting a
+second training run. Incomplete or recipe-mismatched states are never used.
+
+Install one service per character after creating and reviewing its
+`training.toml`. The installer renders absolute repository, Python, config, and
+mount paths into a project-specific unit, so the repository does not need to
+live under `/opt`:
+
+```bash
+sudo python3 character-training/service.py install \
+  --config /data/krea2-training/my-character/training.toml \
+  --user "$(id -un)" \
+  --python /usr/bin/python3 \
+  --start
+```
+
+This creates and enables
+`character-training-my-character.service`. The workspace, model directory,
+trainer checkout, configuration, caches, and output must be on storage that
+survives replacement or reboot of the GPU machine. The generated unit waits
+for those mounts and networking, retries a failed process after five minutes,
+and starts again during boot. A hard interruption may lose the current epoch,
+but the previous complete optimizer/RNG/EMA state remains resumable.
+
+Inspect the service and follow its journal:
+
+```bash
+sudo python3 character-training/service.py status \
+  --config /data/krea2-training/my-character/training.toml
+
+sudo python3 character-training/service.py logs \
+  --config /data/krea2-training/my-character/training.toml
+```
+
+Request a graceful persistent pause:
+
+```bash
+sudo python3 character-training/service.py pause \
+  --config /data/krea2-training/my-character/training.toml
+```
+
+The pause command disables boot autostart first. For OneTrainer it stops the
+unit with `SIGINT` and allows up to 30 minutes for the final backup; the wrapper
+forwards that signal to the trainer. For Fizgig it requests an epoch-boundary
+pause without killing the trainer. After the unit becomes inactive, resume and
+re-enable boot recovery with:
+
+```bash
+sudo python3 character-training/service.py resume \
+  --config /data/krea2-training/my-character/training.toml
+```
+
+An abrupt power loss can lose progress since the previous complete backup, but
+the service will skip any partial backup and resume the newest complete one.
+Remove the unit only when the run and its service are no longer needed:
+
+```bash
+sudo python3 character-training/service.py uninstall \
+  --config /data/krea2-training/my-character/training.toml
+```
+
+For diagnostics without systemd, the exact service entry point is:
+
+```bash
+python3 character-training/pipeline.py service \
+  --config /data/krea2-training/my-character/training.toml
+```
 
 Show dataset, GPU, journal, state, and artifact status:
 
@@ -307,13 +410,17 @@ Outputs are under the project workspace:
 raw/                          immutable user-supplied source images
 images/                       managed normalized images and .txt captions
 cache/                        reusable VAE and text caches
-output/                       epoch adapters, states, previews, final LoKR
+output/                       final LoKR and Fizgig states/previews
+onetrainer/backup/            OneTrainer LoKr/optimizer/progress backups
+onetrainer/tensorboard/       OneTrainer training metrics
 generated/training-config.toml current-run start configuration snapshot
 generated/preparation-report.json selections, rejections, metrics, and hashes
 generated/preparation-contact-sheet.jpg visual audit of the selected dataset
 generated/preparation-contact-sheet-<hash>.jpg manifest-owned audit generation
 generated/preparation-source-manifest.json raw snapshot bound to the run
 generated/dataset.toml        generated Fizgig dataset contract
+generated/onetrainer-config.json generated OneTrainer training overrides
+generated/onetrainer-concepts.json generated OneTrainer concept definition
 generated/run-plan.json       exact commands and computed epochs
 generated/pipeline-state.json stage journal
 generated/model-verification.json pinned model identities and SHA-256 values
@@ -321,7 +428,8 @@ generated/artifact-report.json final size, SHA-256, module and shape report
 logs/                         caption, cache, training, model and setup logs
 ```
 
-The final adapter is `output/<project-name>.safetensors`. Verification requires
-standard full-matrix LoKR with alpha 1. Decomposed LyCORIS variants are rejected
-because krea2pipe intentionally supports the full-matrix form used by the
-GirlsLike adapters and this training backend.
+The final adapter is `output/<project-name>.safetensors`. OneTrainer output is
+verified as 256 ComfyUI `diffusion_model.*` LoKr groups with BF16-finite
+weights, alpha 100000, factor 24, the complete GirlsLike recipe metadata, and
+the pinned fork revision. Fizgig output retains its stricter 264-group
+full-matrix, unit-alpha, base-shape contract.

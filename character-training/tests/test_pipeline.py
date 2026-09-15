@@ -78,6 +78,17 @@ class PipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
+    def make_onetrainer_config(self):
+        workspace = self.root / "onetrainer-alice"
+        path = pipeline.initialize(
+            "alice-ot",
+            "ohwx_alice",
+            workspace,
+            False,
+            backend="onetrainer",
+        )
+        return pipeline.load_config(path)
+
     def test_init_creates_an_isolated_project(self):
         self.assertTrue(self.config.source_images.is_dir())
         self.assertTrue(self.config.images.is_dir())
@@ -89,6 +100,130 @@ class PipelineTests(unittest.TestCase):
             "photorealistic full-body",
             self.config.prompts_file.read_text(encoding="utf-8"),
         )
+
+    def test_cli_init_defaults_to_onetrainer(self):
+        args = pipeline.parser().parse_args(
+            [
+                "init",
+                "--name",
+                "alice",
+                "--trigger",
+                "ohwx_alice",
+                "--workspace",
+                str(self.root / "cli"),
+            ]
+        )
+        self.assertEqual(args.backend, "onetrainer")
+
+    def test_onetrainer_config_matches_girlslike_recipe(self):
+        config = self.make_onetrainer_config()
+        generated = pipeline.write_onetrainer_configs(config)
+        concepts = json.loads(
+            config.onetrainer_concepts_path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(config.backend, "onetrainer")
+        self.assertEqual(generated["model_type"], "KREA_2")
+        self.assertEqual(generated["peft_type"], "LOKR")
+        self.assertEqual(generated["lokr_dim"], 100000)
+        self.assertEqual(generated["lokr_decompose_factor"], 24)
+        self.assertEqual(generated["optimizer"]["optimizer"], "AUTOMAGIC3")
+        self.assertTrue(generated["optimizer"]["fused_back_pass"])
+        self.assertEqual(generated["timestep_distribution"], "NEG_SQUARE")
+        self.assertFalse(generated["continue_last_backup"])
+        self.assertEqual(concepts[0]["text"]["prompt_source"], "sample")
+        self.assertEqual(concepts[0]["path"], str(config.images))
+
+    def test_onetrainer_command_explicitly_selects_validated_backup(self):
+        config = self.make_onetrainer_config()
+        pipeline.write_onetrainer_configs(config)
+        backup = config.onetrainer_workspace / "backup" / "valid"
+        command = pipeline.onetrainer_training_command(config, resume=backup)
+        self.assertEqual(command[0], str(config.onetrainer_python))
+        self.assertIn(str(config.onetrainer_preset_path), command)
+        self.assertIn("continue_last_backup=false", command)
+        self.assertIn(f"lora_model_name={backup.resolve()}", command)
+
+    def test_onetrainer_setup_pins_fork_dependencies_and_metadata_identity(self):
+        config = self.make_onetrainer_config()
+        with mock.patch.object(pipeline, "run_command") as run:
+            pipeline.bootstrap(config, dry_run=True)
+        commands = [call.args[0] for call in run.call_args_list]
+        rendered = "\n".join(" ".join(command) for command in commands)
+        self.assertIn(pipeline.ONETRAINER_REPOSITORY, rendered)
+        self.assertIn(pipeline.ONETRAINER_REVISION, rendered)
+        for repository, revision in pipeline.ONETRAINER_DEPENDENCIES.values():
+            self.assertIn(repository, rendered)
+            self.assertIn(revision, rendered)
+        self.assertIn("checkout -B krea2_lora", rendered)
+        self.assertIn("config core.abbrev 8", rendered)
+        self.assertIn("bash install.sh", rendered)
+
+    def test_onetrainer_backup_selection_skips_newer_partial_backup(self):
+        config = self.make_onetrainer_config()
+        generated = pipeline.write_onetrainer_configs(config)
+
+        valid = config.onetrainer_workspace / "backup" / "older-valid"
+        (valid / "lora").mkdir(parents=True)
+        (valid / "optimizer").mkdir()
+        (valid / "onetrainer_config").mkdir()
+        pipeline.atomic_json(
+            valid / "meta.json",
+            {
+                "train_progress": {
+                    "epoch": 2,
+                    "epoch_step": 0,
+                    "epoch_sample": 0,
+                    "global_step": 60,
+                }
+            },
+        )
+        write_safetensors(
+            valid / "lora" / "lora.safetensors",
+            {"adapter.weight": ("BF16", [1], struct.pack("<H", 0))},
+        )
+        (valid / "optimizer" / "optimizer.pt").write_bytes(b"optimizer")
+        pipeline.atomic_json(valid / "onetrainer_config" / "args.json", generated)
+        (valid / "onetrainer_config" / "concepts.json").write_text(
+            config.onetrainer_concepts_path.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+
+        partial = config.onetrainer_workspace / "backup" / "newer-partial"
+        partial.mkdir(parents=True)
+        pipeline.atomic_json(
+            partial / "meta.json",
+            {
+                "train_progress": {
+                    "epoch": 3,
+                    "epoch_step": 0,
+                    "epoch_sample": 0,
+                    "global_step": 90,
+                }
+            },
+        )
+        pipeline.atomic_json(
+            config.onetrainer_workspace / "pipeline-contract.json",
+            pipeline.onetrainer_contract(config, generated),
+        )
+        with mock.patch.object(
+            pipeline.subprocess,
+            "check_output",
+            return_value="",
+        ) as load_optimizer:
+            selected = pipeline.latest_onetrainer_backup(config)
+        self.assertEqual(selected, valid)
+        load_optimizer.assert_called_once()
+
+    def test_multiline_captions_require_trigger_on_every_line(self):
+        self.config = replace(self.config, minimum_images=1)
+        self.add_images(1)
+        sidecar = next(self.config.images.glob("*.txt"))
+        sidecar.write_text(
+            f"{self.config.trigger}, portrait\nside profile",
+            encoding="utf-8",
+        )
+        report = pipeline.dataset_report(self.config, require_captions=True)
+        self.assertEqual(report["trigger_missing"], ["000.png"])
 
     def test_preparation_command_uses_cpu_helper_and_configured_thresholds(self):
         raw = self.config.source_images / "one.jpg"
@@ -529,6 +664,31 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(child_pid, 0)
 
+    def test_run_command_forwards_sigint_for_trainer_backup(self):
+        class InterruptingOutput:
+            def __iter__(self):
+                raise KeyboardInterrupt
+                yield
+
+            def close(self):
+                return None
+
+        process = mock.Mock()
+        process.stdout = InterruptingOutput()
+        process.poll.return_value = None
+        process.wait.return_value = 0
+        with (
+            mock.patch.object(pipeline.subprocess, "Popen", return_value=process),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            pipeline.run_command(
+                ["trainer"],
+                cwd=self.workspace,
+                log_path=self.workspace / "logs" / "interrupt.log",
+            )
+        process.send_signal.assert_called_once_with(pipeline.signal.SIGINT)
+        process.terminate.assert_not_called()
+
     @mock.patch.object(pipeline, "production_service_state", return_value="active")
     @mock.patch.object(
         pipeline,
@@ -702,6 +862,92 @@ class PipelineTests(unittest.TestCase):
         )
         self.assertEqual(bound, state.resolve())
 
+    def test_service_run_starts_when_no_resume_state_exists(self):
+        with (
+            mock.patch.object(pipeline, "completed_training_report", return_value=None),
+            mock.patch.object(pipeline, "latest_state", return_value=None),
+            mock.patch.object(pipeline, "run_training") as run,
+        ):
+            pipeline.run_service(
+                self.config,
+                allow_busy_gpu=False,
+                dry_run=False,
+            )
+        run.assert_called_once_with(
+            self.config,
+            resume_latest=False,
+            allow_busy_gpu=False,
+            dry_run=False,
+        )
+
+    def test_service_run_resumes_latest_complete_state(self):
+        state = self.config.output / "alice-000003-state"
+        with (
+            mock.patch.object(pipeline, "completed_training_report", return_value=None),
+            mock.patch.object(pipeline, "latest_state", return_value=state),
+            mock.patch.object(pipeline, "run_training") as run,
+        ):
+            pipeline.run_service(
+                self.config,
+                allow_busy_gpu=False,
+                dry_run=False,
+            )
+        run.assert_called_once_with(
+            self.config,
+            resume_latest=True,
+            allow_busy_gpu=False,
+            dry_run=False,
+        )
+
+    def test_service_run_does_not_repeat_completed_training(self):
+        report = {
+            "adapter": str(self.config.final_lokr),
+            "sha256": "a" * 64,
+        }
+        with (
+            mock.patch.object(
+                pipeline,
+                "completed_training_report",
+                return_value=report,
+            ),
+            mock.patch.object(pipeline, "latest_state") as latest,
+            mock.patch.object(pipeline, "run_training") as run,
+        ):
+            pipeline.run_service(
+                self.config,
+                allow_busy_gpu=False,
+                dry_run=False,
+            )
+        latest.assert_not_called()
+        run.assert_not_called()
+
+    def test_completed_training_report_checks_config_and_adapter(self):
+        self.config.final_lokr.write_bytes(b"verified adapter")
+        artifact = {
+            "adapter": str(self.config.final_lokr),
+            "sha256": pipeline.sha256(self.config.final_lokr),
+            "size_bytes": self.config.final_lokr.stat().st_size,
+            "training_config_sha256": pipeline.sha256(self.config.path),
+        }
+        pipeline.atomic_json(
+            self.config.generated / "artifact-report.json",
+            artifact,
+        )
+        pipeline.atomic_json(
+            self.config.journal,
+            {"stages": {"verify": {"status": "done"}}},
+        )
+        self.assertEqual(
+            pipeline.completed_training_report(self.config),
+            artifact,
+        )
+        self.config.final_lokr.write_bytes(b"corrupt")
+        with self.assertRaisesRegex(pipeline.PipelineError, "size changed"):
+            pipeline.completed_training_report(self.config)
+        self.config.final_lokr.write_bytes(b"modified adapter")
+        with self.assertRaisesRegex(pipeline.PipelineError, "checksum changed"):
+            pipeline.completed_training_report(self.config)
+
     def test_training_contract_changes_with_caption_and_config(self):
         self.add_images()
         pipeline.write_dataset_config(self.config)
@@ -868,6 +1114,43 @@ class PipelineTests(unittest.TestCase):
             },
         )
         self.assertEqual(pipeline.verify_lokr(adapter, None)["modules"], 264)
+
+    def test_verify_onetrainer_lokr_requires_girlslike_metadata(self):
+        adapter = self.root / "onetrainer-adapter.safetensors"
+        one = struct.pack("<H", 0x3F80)
+        alpha = struct.pack("<H", 0x47C3)
+        tensors = {}
+        for index in range(256):
+            prefix = f"diffusion_model.blocks.{index}.attn.q"
+            tensors[f"{prefix}.lokr_w1"] = ("BF16", [1, 1], one)
+            tensors[f"{prefix}.lokr_w2"] = ("BF16", [1, 1], one)
+            tensors[f"{prefix}.alpha"] = ("BF16", [], alpha)
+        ot_config = {
+            "training_method": "LORA",
+            "model_type": "KREA_2",
+            "output_model_format": "COMFY_LORA",
+            "peft_type": "LOKR",
+            "lokr_dim": 100000,
+            "lora_alpha": 100000.0,
+            "lokr_decompose_factor": 24,
+            "lokr_full_matrix": False,
+            "lokr_vec_trick": True,
+            "timestep_distribution": "NEG_SQUARE",
+            "optimizer": {"optimizer": "AUTOMAGIC3"},
+        }
+        write_safetensors(
+            adapter,
+            tensors,
+            {
+                "modelspec.architecture": "Krea-2/lora",
+                "ot_revision": pipeline.ONETRAINER_REVISION[:8],
+                "ot_branch": "krea2_lora",
+                "ot_config": json.dumps(ot_config),
+            },
+        )
+        report = pipeline.verify_onetrainer_lokr(adapter)
+        self.assertEqual(report["modules"], 256)
+        self.assertEqual(report["lokr_factor"], 24)
 
 
 if __name__ == "__main__":
