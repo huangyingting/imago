@@ -11,7 +11,11 @@ from PIL import Image
 from safetensors.torch import save_file
 
 from krea2pipe import batch, cli, jobs as jobs_module
-from krea2pipe.comparisons import ComparisonNotFoundError, ComparisonStore
+from krea2pipe.comparisons import (
+    COMPARISON_STORE_VERSION,
+    ComparisonNotFoundError,
+    ComparisonStore,
+)
 from krea2pipe.identity_references import IdentityReferenceStore
 from krea2pipe.jobs import (
     IDLE_JOB_QUEUE_DATABASE_NAME,
@@ -101,7 +105,7 @@ def test_submitted_job_queue_rolls_back_when_batch_plan_fails(tmp_path):
     with SubmittedJobQueue(state) as queue:
         store = ComparisonStore(state, database_path=queue.path)
         plan = {
-            "schema": 1,
+            "schema": COMPARISON_STORE_VERSION,
             "id": "a" * 32,
             "created_at": "2026-01-01T00:00:00Z",
             "cases": [],
@@ -2376,9 +2380,40 @@ def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
             },
             base,
         )
+        with pytest.raises(InvalidJobRequest, match="unknown request field"):
+            queue.submit(
+                {
+                    "prompt": "alice, portrait",
+                    "params": {
+                        "loras": [
+                            {"name": name, "strength": 1, "triggers": []}
+                        ]
+                    },
+                    "_comparison_required_trigger_omissions": [name],
+                },
+                base,
+            )
+        comparison_job = queue.submit_many(
+            [
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {"name": name, "strength": 1, "triggers": []}
+                        ]
+                    },
+                    "_comparison_required_trigger_omissions": [name],
+                }
+            ],
+            base,
+            allow_comparison_trigger_omissions=True,
+        )[0]
 
     assert accepted.parameters.loras == (
         JobLora(name, 1.0, ("alicia",)),
+    )
+    assert comparison_job.parameters.loras == (
+        JobLora(name, 1.0, ()),
     )
 
 

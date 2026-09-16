@@ -46,6 +46,9 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
 
 - `comfy-kitchen` is an installed third-party package used only through its
   published Python and `torch.ops.comfy_kitchen` interfaces.
+- `torchsde` (<https://github.com/google-research/torchsde>) is used under
+  Apache-2.0 through its published Brownian-tree interface to provide seeded
+  device-local noise for `dpmpp_sde_gpu`.
 - `.comfy_quant` is a serialized field present in supported third-party
   checkpoints. Krea2Pipe reads the field without exposing it as a project API.
 - The deployment model library remains at `/data/ComfyUI/models`.

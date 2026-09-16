@@ -31,6 +31,11 @@ const EN_US = {
   "Other LoRA": "Other LoRA",
   "Template matrix": "Template matrix",
   "Strength sweep": "Strength sweep",
+  "Strength range": "Strength range",
+  "Trigger isolation": "Trigger isolation",
+  "Sweep mode": "Sweep mode",
+  "Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.":
+    "Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.",
   "Comparison workflow": "Comparison workflow",
   "Compare two complete configurations":
     "Compare two complete configurations",
@@ -58,6 +63,12 @@ const EN_US = {
   "Copy baseline": "Copy baseline",
   "Change model, LoRA order, or strength in configuration B.":
     "Change model, LoRA order, or strength in configuration B.",
+  "Require one meaningful change": "Require one meaningful change",
+  "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.":
+    "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.",
+  "Strict attribution is on": "Strict attribution is on",
+  "Preview must find exactly one meaningful change.":
+    "Preview must find exactly one meaningful change.",
   "Build the fixed configuration": "Build the fixed configuration",
   "Swept LoRA": "Swept LoRA",
   "This LoRA is rendered once while off, then at every strength in the schedule.":
@@ -75,10 +86,19 @@ const EN_US = {
   "End": "End",
   "Step": "Step",
   "Seed batches": "Seed batches",
+  "Repeat every planned pair with another matched seed.":
+    "Repeat every planned pair with another matched seed.",
   "Strength schedule": "Strength schedule",
   "Off · 0": "Off · 0",
   "Each seed batch repeats the full schedule with one matched seed.":
     "Each seed batch repeats the full schedule with one matched seed.",
+  "Each seed batch repeats all three trigger-isolation variants with one matched seed.":
+    "Each seed batch repeats all three trigger-isolation variants with one matched seed.",
+  "Set trigger isolation": "Set trigger isolation",
+  "Trigger strength": "Trigger strength",
+  "Trigger word": "Trigger word",
+  "Trigger isolation needs a published trigger word.":
+    "Trigger isolation needs a published trigger word.",
   "Adult-content confirmation required":
     "Adult-content confirmation required",
   "I confirm that every depicted person is an adult and consent to queue this evaluation.":
@@ -107,6 +127,30 @@ const EN_US = {
   "renders": "renders",
   "Coverage": "Coverage",
   "Plan details": "Plan details",
+  "Planned cases": "Planned cases",
+  "Batch {count}": "batch {count}",
+  "Purpose": "Purpose",
+  "Checks": "Checks",
+  "Variants": "Variants",
+  "Effective prompt additions": "Effective prompt additions",
+  "Required prompt concepts": "Required prompt concepts",
+  "Added to the effective prompt": "Added to the effective prompt",
+  "Recommended": "Recommended",
+  "Compatible": "Compatible",
+  "Other": "Other",
+  "Multiple variables changed": "Multiple variables changed",
+  "Results cannot be attributed to one change alone.":
+    "Results cannot be attributed to one change alone.",
+  "Checkpoint": "Checkpoint",
+  "LoRA added": "LoRA added",
+  "LoRA removed": "LoRA removed",
+  "LoRA order": "LoRA order",
+  "LoRA strength": "LoRA strength",
+  "LoRA trigger": "LoRA trigger",
+  "Baseline and candidate change more than one pixel-affecting setting.":
+    "Baseline and candidate change more than one pixel-affecting setting.",
+  "This plan exceeds the {max}-render budget.":
+    "This plan exceeds the {max}-render budget.",
   "Profile": "Profile",
   "Strengths": "Strengths",
   "Fixed variables": "Fixed variables",
@@ -120,6 +164,10 @@ const EN_US = {
   "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.":
     "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
   "Override profile sampling": "Custom sampling",
+  "Tested combination": "Tested combination",
+  "Choose a benchmarked Krea 2 combination, or set each value yourself.":
+    "Choose a benchmarked Krea 2 combination, or set each value yourself.",
+  "Set manually": "Set manually",
   "Use custom sampler, scheduler, and steps instead of the profile defaults.":
     "Use custom sampler, scheduler, and steps instead of the profile defaults.",
   "Sampler controls the denoising algorithm.":
@@ -148,7 +196,15 @@ const EN_US = {
   "Open comparison sidebar": "Open comparison sidebar",
   "Close comparison sidebar": "Close comparison sidebar",
   "Manage comparison": "Manage comparison",
+  "Download JSON": "Download JSON",
+  "Download Markdown": "Download Markdown",
+  "Could not download comparison": "Could not download comparison",
   "Comparison summary": "Comparison summary",
+  "Review summary": "Review summary",
+  "{reviewed}/{total} reviewed": "{reviewed}/{total} reviewed",
+  "{defects} defects / {hard} hard failures":
+    "{defects} defects / {hard} hard failures",
+  "No disposition": "No disposition",
   "Rename comparison": "Rename comparison",
   "Use settings for new comparison": "Reuse settings",
   "Delete after completion": "Delete after completion",
@@ -162,6 +218,40 @@ const EN_US = {
     "One or more LoRAs are no longer installed.",
   "Comparison renamed": "Comparison renamed",
   "Comparison deleted": "Comparison deleted",
+  "Review": "Review",
+  "Record decisions, defects, and notes, then save explicitly.":
+    "Record decisions, defects, and notes, then save explicitly.",
+  "Blind A/B": "Blind A/B",
+  "Blind comparison": "Blind comparison",
+  "Not reviewed": "Not reviewed",
+  "Decision for {label}": "Decision for {label}",
+  "Same": "Same",
+  "Preferred result": "Preferred result",
+  "No preference": "No preference",
+  "anatomy": "Anatomy",
+  "identity": "Identity",
+  "prompt-adherence": "Prompt",
+  "artifacts": "Artifacts",
+  "style": "Style",
+  "composition": "Composition",
+  "content-loss": "Content loss",
+  "lighting": "Lighting",
+  "texture": "Texture",
+  "trigger-leakage": "Trigger leakage",
+  "wardrobe": "Wardrobe",
+  "other": "Other",
+  "Hard failure": "Hard failure",
+  "Case notes": "Case notes",
+  "Overall decision": "Overall decision",
+  "Candidate": "Candidate",
+  "Hold": "Hold",
+  "Reject": "Reject",
+  "Overall notes": "Overall notes",
+  "Save review": "Save review",
+  "Review saved": "Review saved",
+  "Could not save review": "Could not save review",
+  "This review changed elsewhere. Reload the run before saving again.":
+    "This review changed elsewhere. Reload the run before saving again.",
   "Delete this comparison and all of its WebP results?":
     "Delete this comparison and all of its WebP results?",
   "This cannot be undone.": "This cannot be undone.",
@@ -193,6 +283,7 @@ const EN_US = {
   "Next group": "Next group",
   "Close": "Close",
   "one person": "one person",
+  "no people": "no people",
   "two people": "two people",
   "group": "group",
   "headshot": "headshot",
@@ -553,6 +644,11 @@ const ZH_CN: Record<MessageKey, string> = {
   "Other LoRA": "其他 LoRA",
   "Template matrix": "两套配置批量对比",
   "Strength sweep": "LoRA 多强度对比",
+  "Strength range": "强度范围",
+  "Trigger isolation": "触发词隔离",
+  "Sweep mode": "测试方式",
+  "Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.":
+    "对比不启用 LoRA、启用 LoRA 但不加触发词，以及启用 LoRA 并加入触发词。",
   "Comparison workflow": "选择对比方式",
   "Compare two complete configurations": "用相同内容对比两套配置",
   "Find a LoRA's useful range": "找出 LoRA 合适的强度",
@@ -578,6 +674,12 @@ const ZH_CN: Record<MessageKey, string> = {
   "Copy baseline": "复制配置 A",
   "Change model, LoRA order, or strength in configuration B.":
     "请让配置 B 与 A 有所不同：更改模型、LoRA 顺序或强度。",
+  "Require one meaningful change": "只允许一个有效变量变化",
+  "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.":
+    "如果模型、LoRA 增减、顺序或强度中有多个有效变化，则拒绝此计划。",
+  "Strict attribution is on": "已启用严格归因",
+  "Preview must find exactly one meaningful change.":
+    "预览必须确认只有一个有效变量发生变化。",
   "Build the fixed configuration": "设置保持不变的模型和 LoRA",
   "Swept LoRA": "要测试强度的 LoRA",
   "This LoRA is rendered once while off, then at every strength in the schedule.":
@@ -595,10 +697,19 @@ const ZH_CN: Record<MessageKey, string> = {
   "End": "结束强度",
   "Step": "每次增加",
   "Seed batches": "随机种子组数",
+  "Repeat every planned pair with another matched seed.":
+    "用新的匹配随机种子重复全部计划对比。",
   "Strength schedule": "要生成的强度",
   "Off · 0": "不使用 LoRA · 0",
   "Each seed batch repeats the full schedule with one matched seed.":
     "每组使用同一个随机种子生成以上所有强度，便于公平对比。",
+  "Each seed batch repeats all three trigger-isolation variants with one matched seed.":
+    "每组使用同一个随机种子重复三种触发词状态。",
+  "Set trigger isolation": "设置触发词隔离",
+  "Trigger strength": "LoRA 强度",
+  "Trigger word": "触发词",
+  "Trigger isolation needs a published trigger word.":
+    "触发词隔离需要此 LoRA 提供已发布的触发词。",
   "Adult-content confirmation required": "成人内容确认",
   "I confirm that every depicted person is an adult and consent to queue this evaluation.":
     "我确认画面中出现的所有人物均为成年人，并同意开始生成这些图片。",
@@ -626,6 +737,30 @@ const ZH_CN: Record<MessageKey, string> = {
   "renders": "张图片",
   "Coverage": "包含的测试内容",
   "Plan details": "生成详情",
+  "Planned cases": "实际生成清单",
+  "Batch {count}": "第 {count} 组",
+  "Purpose": "目的",
+  "Checks": "检查项",
+  "Variants": "对比项",
+  "Effective prompt additions": "最终提示词新增内容",
+  "Required prompt concepts": "提示词必须包含",
+  "Added to the effective prompt": "会加入最终提示词",
+  "Recommended": "推荐",
+  "Compatible": "适用",
+  "Other": "其他",
+  "Multiple variables changed": "同时改变了多个变量",
+  "Results cannot be attributed to one change alone.":
+    "结果不能只归因于其中一个改动。",
+  "Checkpoint": "模型检查点",
+  "LoRA added": "新增 LoRA",
+  "LoRA removed": "移除 LoRA",
+  "LoRA order": "LoRA 顺序",
+  "LoRA strength": "LoRA 强度",
+  "LoRA trigger": "LoRA 触发词",
+  "Baseline and candidate change more than one pixel-affecting setting.":
+    "对照配置和候选配置同时改变了多个会影响画面的设置。",
+  "This plan exceeds the {max}-render budget.":
+    "本计划超过 {max} 张图片的上限。",
   "Profile": "对比规模",
   "Strengths": "强度",
   "Fixed variables": "保持不变的设置",
@@ -639,6 +774,10 @@ const ZH_CN: Record<MessageKey, string> = {
   "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.":
     "“默认”只使用这组测试自带的采样设置；“多组测试”会换用多组采样算法和噪声变化方式。",
   "Override profile sampling": "手动设置采样参数",
+  "Tested combination": "实测组合",
+  "Choose a benchmarked Krea 2 combination, or set each value yourself.":
+    "选择已经实测过的 Krea 2 组合，或自行设置每个参数。",
+  "Set manually": "手动设置",
   "Use custom sampler, scheduler, and steps instead of the profile defaults.":
     "不用默认值，改为手动选择采样算法、噪声变化方式和生成步数。",
   "Sampler controls the denoising algorithm.":
@@ -667,7 +806,15 @@ const ZH_CN: Record<MessageKey, string> = {
   "Open comparison sidebar": "打开对比侧边栏",
   "Close comparison sidebar": "收起对比侧边栏",
   "Manage comparison": "更多操作",
+  "Download JSON": "下载 JSON",
+  "Download Markdown": "下载 Markdown",
+  "Could not download comparison": "无法下载对比结果",
   "Comparison summary": "对比摘要",
+  "Review summary": "评审摘要",
+  "{reviewed}/{total} reviewed": "已评 {reviewed}/{total}",
+  "{defects} defects / {hard} hard failures":
+    "{defects} 个问题 / {hard} 个严重失败",
+  "No disposition": "未定总体结论",
   "Rename comparison": "重命名对比",
   "Use settings for new comparison": "用这套设置新建对比",
   "Delete after completion": "生成完成后才能删除",
@@ -678,6 +825,40 @@ const ZH_CN: Record<MessageKey, string> = {
   "One or more LoRAs are no longer installed.": "一个或多个 LoRA 已不在本机。",
   "Comparison renamed": "对比已重命名",
   "Comparison deleted": "对比已删除",
+  "Review": "评审",
+  "Record decisions, defects, and notes, then save explicitly.":
+    "记录每组结论、问题和备注，然后手动保存。",
+  "Blind A/B": "盲测 A/B",
+  "Blind comparison": "盲测对比",
+  "Not reviewed": "未评审",
+  "Decision for {label}": "{label} 的评审结论",
+  "Same": "相同",
+  "Preferred result": "首选结果",
+  "No preference": "无偏好",
+  "anatomy": "肢体",
+  "identity": "身份",
+  "prompt-adherence": "提示词",
+  "artifacts": "瑕疵",
+  "style": "风格",
+  "composition": "构图",
+  "content-loss": "内容丢失",
+  "lighting": "光线",
+  "texture": "纹理",
+  "trigger-leakage": "触发词泄漏",
+  "wardrobe": "服装",
+  "other": "其他",
+  "Hard failure": "严重失败",
+  "Case notes": "本组备注",
+  "Overall decision": "总体结论",
+  "Candidate": "可采用",
+  "Hold": "暂缓",
+  "Reject": "拒绝",
+  "Overall notes": "总体备注",
+  "Save review": "保存评审",
+  "Review saved": "评审已保存",
+  "Could not save review": "无法保存评审",
+  "This review changed elsewhere. Reload the run before saving again.":
+    "此评审已在其他位置更新。请重新加载后再保存。",
   "Delete this comparison and all of its WebP results?":
     "删除此对比及其全部 WebP 结果？",
   "This cannot be undone.": "此操作无法撤销。",
@@ -709,6 +890,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Next group": "下一组图片",
   "Close": "关闭",
   "one person": "单人",
+  "no people": "无人物",
   "two people": "双人",
   "group": "多人",
   "headshot": "头像",

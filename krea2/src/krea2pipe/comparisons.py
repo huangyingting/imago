@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -39,7 +40,9 @@ from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
-COMPARISON_STORE_VERSION = 1
+COMPARISON_STORE_VERSION = 2
+READABLE_COMPARISON_STORE_VERSIONS = frozenset({1, 2})
+COMPARISON_REVIEW_VERSION = 1
 MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
 MAX_CUSTOM_PROMPTS = 32
@@ -48,15 +51,111 @@ MAX_COMPARISON_RENDERS = 64
 MAX_COMPARISON_PIXELS = 128 * 1024 * 1024
 MAX_SWEEP_STRENGTHS = 12
 MAX_SWEEP_BATCHES = 4
+MAX_SUITE_SEED_BATCHES = 4
+MAX_REVIEW_CASE_NOTE = 2_000
+MAX_REVIEW_NOTE = 4_000
+COMPARISON_DEFECT_TAGS = frozenset(
+    {
+        "anatomy",
+        "artifacts",
+        "composition",
+        "content-loss",
+        "identity",
+        "lighting",
+        "prompt-adherence",
+        "style",
+        "texture",
+        "trigger-leakage",
+        "wardrobe",
+        "other",
+    }
+)
+COMPARISON_HARD_FAILURE_DEFECT_TAGS = frozenset(
+    {
+        "anatomy",
+        "artifacts",
+        "content-loss",
+        "identity",
+        "prompt-adherence",
+        "trigger-leakage",
+    }
+)
 SAMPLING_PROFILES = {
     "canonical": (),
     "robustness": (
         ("euler", "beta"),
-        ("er_sde", "simple"),
-        ("euler_ancestral", "normal"),
-        ("heunpp2", "sgm_uniform"),
+        ("heunpp2", "simple"),
+        ("exp_heun_2_x0", "sgm_uniform"),
+        ("dpmpp_sde_gpu", "simple"),
     ),
 }
+SAMPLING_PRESETS = (
+    {
+        "id": "best-1mp",
+        "label": "Best at 1 MP",
+        "native_label": "1 MP 最佳",
+        "description": (
+            "Natural skin, a solid face, stable geometry, and balanced light."
+        ),
+        "native_description": "皮肤自然、面部稳定、结构可靠，光线均衡。",
+        "sampler": "heunpp2",
+        "scheduler": "simple",
+        "size": 1024,
+    },
+    {
+        "id": "best-2mp-base",
+        "label": "Best 2 MP base / quality-speed balance",
+        "native_label": "2 MP 基础最佳 / 质量速度最均衡",
+        "description": (
+            "Clean anatomy, realistic skin, coherent geometry, and controlled "
+            "reflections, with near-leading quality at substantially lower "
+            "LoRA render time."
+        ),
+        "native_description": (
+            "人体结构干净、皮肤真实、几何稳定、反射受控，叠加 LoRA 时兼顾高画质和速度。"
+        ),
+        "sampler": "euler",
+        "scheduler": "beta",
+        "size": 2048,
+    },
+    {
+        "id": "best-with-loras",
+        "label": "Best with LoRAs",
+        "native_label": "叠加 LoRA 最佳",
+        "description": (
+            "Strong natural detail in hair, skin, hands, eyes, clothing, and "
+            "hard surfaces."
+        ),
+        "native_description": "头发、皮肤、手、眼睛、服装和硬质表面的细节最自然。",
+        "sampler": "exp_heun_2_x0",
+        "scheduler": "sgm_uniform",
+        "size": 2048,
+    },
+    {
+        "id": "cleanest",
+        "label": "Cleanest result",
+        "native_label": "画面最干净",
+        "description": (
+            "A polished result with very few artifacts and strong fine detail."
+        ),
+        "native_description": "伪影很少，画面干净精致，同时保留良好细节。",
+        "sampler": "dpmpp_sde_gpu",
+        "scheduler": "simple",
+        "size": 2048,
+    },
+    {
+        "id": "fastest-acceptable",
+        "label": "Fastest acceptable option",
+        "native_label": "最快实用组合",
+        "description": (
+            "A softer but clean and stable result when generation time matters."
+        ),
+        "native_description": "细节稍柔和，但速度优先时仍能保持干净、稳定。",
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "size": 2048,
+    },
+)
 
 
 class InvalidComparisonRequest(ValueError):
@@ -65,6 +164,10 @@ class InvalidComparisonRequest(ValueError):
 
 class ComparisonNotFoundError(KeyError):
     """A requested comparison run does not exist."""
+
+
+class ComparisonReviewConflictError(RuntimeError):
+    """A comparison review was updated by another writer."""
 
 
 IMAGE_CONTROL_TOKENS = {
@@ -246,6 +349,18 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "max_pixels": MAX_COMPARISON_PIXELS,
             "max_sweep_strengths": MAX_SWEEP_STRENGTHS,
             "max_sweep_batches": MAX_SWEEP_BATCHES,
+            "max_suite_seed_batches": MAX_SUITE_SEED_BATCHES,
+        },
+        "review": {
+            "schema": COMPARISON_REVIEW_VERSION,
+            "decisions": ["a", "b", "same"],
+            "overall": ["candidate", "hold", "reject"],
+            "defect_tags": sorted(COMPARISON_DEFECT_TAGS),
+            "hard_failure_defect_tags": sorted(
+                COMPARISON_HARD_FAILURE_DEFECT_TAGS
+            ),
+            "max_case_note": MAX_REVIEW_CASE_NOTE,
+            "max_note": MAX_REVIEW_NOTE,
         },
         "protocols": [
             {
@@ -281,6 +396,10 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
                     "Rotate four pairs on the selected semantic scenarios."
                 ),
             },
+        ],
+        "sampling_presets": [
+            dict(preset)
+            for preset in SAMPLING_PRESETS
         ],
     }
 
@@ -537,6 +656,235 @@ def _custom_prompt_json(prompt: str) -> dict[str, Any]:
     }
 
 
+def _seed_batches(
+    value: object,
+    *,
+    maximum: int,
+) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 1 <= value <= maximum
+    ):
+        raise InvalidComparisonRequest(
+            f"seed_batches must be between 1 and {maximum}"
+        )
+    return value
+
+
+def _prompt_with_required_concepts(
+    prompt: dict[str, Any],
+    targets: list[dict[str, Any]],
+    *,
+    scenario: ScenarioSpec | None,
+) -> dict[str, Any]:
+    concepts: dict[
+        tuple[str | None, str | None],
+        dict[str, Any],
+    ] = {}
+    for target in targets:
+        contract = target["_evaluation_contract"]
+        member_profile = PROFILES.get(contract.get("profile"))
+        if (
+            scenario is not None
+            and (
+                member_profile is None
+                or scenario.scenario_id not in member_profile.scenario_ids
+            )
+        ):
+            continue
+        for concept in contract.get("prompt_contract", {}).get(
+            "required_concepts",
+            [],
+        ):
+            key = (concept.get("en"), concept.get("zh"))
+            entry = concepts.setdefault(
+                key,
+                {
+                    **concept,
+                    "lora_ids": [],
+                },
+            )
+            entry["lora_ids"].append(target["id"])
+
+    if not concepts:
+        resolved = dict(prompt)
+        resolved["evaluation_concepts"] = []
+        return resolved
+
+    required = [
+        {
+            key: value
+            for key, value in concept.items()
+            if key in {"en", "zh"}
+        }
+        for concept in concepts.values()
+    ]
+    if scenario is not None:
+        resolved = scenario_json(
+            scenario,
+            required_concepts=required,
+        )
+    else:
+        resolved = dict(prompt)
+        localized = [
+            concept.get(resolved["language"])
+            for concept in required
+            if concept.get(resolved["language"])
+        ]
+        separator = "，" if resolved["language"] == "zh" else ", "
+        resolved["prompt"] = separator.join(
+            [*localized, resolved["prompt"]]
+        )
+    resolved["evaluation_concepts"] = [
+        text
+        for concept in required
+        if (text := concept.get(resolved["language"]))
+    ]
+    return resolved
+
+
+def _prepend_triggers(prompt: str, triggers: list[str]) -> str:
+    resolved = ", ".join([*triggers, prompt])
+    if len(resolved) > MAX_PROMPT_CHARS:
+        raise InvalidComparisonRequest(
+            f"effective prompt must be at most {MAX_PROMPT_CHARS} characters"
+        )
+    return resolved
+
+
+def _configuration_difference(
+    base_model: str,
+    base_stack: list[dict[str, Any]],
+    target_model: str,
+    target_stack: list[dict[str, Any]],
+) -> dict[str, Any]:
+    variables: list[dict[str, Any]] = []
+    if base_model != target_model:
+        variables.append(
+            {
+                "kind": "model",
+                "label": "Checkpoint",
+                "baseline": base_model,
+                "candidate": target_model,
+            }
+        )
+    base_ids = [target["id"] for target in base_stack]
+    target_ids = [target["id"] for target in target_stack]
+    base_by_id = {target["id"]: target for target in base_stack}
+    target_by_id = {target["id"]: target for target in target_stack}
+    base_membership = set(base_ids)
+    target_membership = set(target_ids)
+    for target_id in base_ids:
+        if target_id in target_membership:
+            continue
+        variables.append(
+            {
+                "kind": "lora-removed",
+                "label": f"Remove {target_id}",
+                "lora_id": target_id,
+                "baseline": {
+                    "id": target_id,
+                    "position": base_ids.index(target_id) + 1,
+                    "strength": base_by_id[target_id]["_fixed_strength"],
+                },
+                "candidate": None,
+            }
+        )
+    for target_id in target_ids:
+        if target_id in base_membership:
+            continue
+        variables.append(
+            {
+                "kind": "lora-added",
+                "label": f"Add {target_id}",
+                "lora_id": target_id,
+                "baseline": None,
+                "candidate": {
+                    "id": target_id,
+                    "position": target_ids.index(target_id) + 1,
+                    "strength": target_by_id[target_id]["_fixed_strength"],
+                },
+            }
+        )
+    shared_membership = base_membership & target_membership
+    base_shared_order = [
+        target_id for target_id in base_ids
+        if target_id in shared_membership
+    ]
+    target_shared_order = [
+        target_id for target_id in target_ids
+        if target_id in shared_membership
+    ]
+    if base_shared_order != target_shared_order:
+        variables.append(
+            {
+                "kind": "lora-order",
+                "label": "LoRA order",
+                "baseline": base_shared_order,
+                "candidate": target_shared_order,
+            }
+        )
+    base_strengths = {
+        target["id"]: target["_fixed_strength"]
+        for target in base_stack
+    }
+    target_strengths = {
+        target["id"]: target["_fixed_strength"]
+        for target in target_stack
+    }
+    for target_id in sorted(shared_membership):
+        if base_strengths[target_id] != target_strengths[target_id]:
+            variables.append(
+                {
+                    "kind": "lora-strength",
+                    "label": f"{target_id} strength",
+                    "lora_id": target_id,
+                    "baseline": base_strengths[target_id],
+                    "candidate": target_strengths[target_id],
+                }
+            )
+    count = len(variables)
+    return {
+        "status": "single" if count == 1 else "multiple",
+        "count": count,
+        "variables": variables,
+    }
+
+
+def _assign_review_pairs(
+    cases: list[dict[str, Any]],
+    *,
+    kind: str,
+    sweep_mode: str,
+    fingerprint: str,
+) -> None:
+    if kind == "suite":
+        pair = ("baseline", "candidate")
+        reference: str | None = None
+    elif sweep_mode == "trigger-isolation":
+        pair = ("lora-on-no-trigger", "lora-on-with-trigger")
+        reference = "lora-off"
+    else:
+        return
+    for case in cases:
+        order = pair
+        digest = hashlib.sha256(
+            f"{fingerprint}:{case['id']}".encode()
+        ).digest()
+        if digest[0] & 1:
+            order = (pair[1], pair[0])
+        case["review_pair"] = {
+            "a_variant_id": order[0],
+            "b_variant_id": order[1],
+            **(
+                {"reference_variant_id": reference}
+                if reference is not None
+                else {}
+            ),
+        }
+
+
 def _plan_unified_comparison(
     value: dict[str, Any],
     cfg: WorkflowConfig,
@@ -557,15 +905,26 @@ def _plan_unified_comparison(
         "preview_fingerprint",
     }
     kind_fields = (
-        {"target_model", "target_loras", "template_id", "protocol", "scenario_ids"}
+        {
+            "target_model",
+            "target_loras",
+            "template_id",
+            "protocol",
+            "scenario_ids",
+            "seed_batches",
+            "strict_attribution",
+        }
         if kind == "suite"
         else {
             "sweep_lora",
+            "sweep_mode",
             "prompt",
             "scenario_ids",
             "strength_start",
             "strength_end",
             "strength_step",
+            "trigger_strength",
+            "trigger_word",
             "seed_batches",
         }
     )
@@ -596,11 +955,21 @@ def _plan_unified_comparison(
     prompt_payload: dict[str, Any] | None = None
     sweep_target: dict[str, Any] | None = None
     sweep_strengths: list[float] = []
+    sweep_mode = "strength"
+    trigger_strength: float | None = None
+    trigger_word: str | None = None
     seed_batches = 1
+    strict_attribution = False
     target_model: str | None = None
     target_stack: list[dict[str, Any]] = []
     scenario_ids: list[str] | None = None
+    sweep_scenario: ScenarioSpec | None = None
     if kind == "suite":
+        strict_attribution = value.get("strict_attribution", False)
+        if not isinstance(strict_attribution, bool):
+            raise InvalidComparisonRequest(
+                "strict_attribution must be a boolean"
+            )
         template_id = value.get(
             "template_id",
             COMPARISON_TEMPLATE_PROFILE_IDS[0],
@@ -666,6 +1035,13 @@ def _plan_unified_comparison(
             )
         except InvalidEvaluationPlan as exc:
             raise InvalidComparisonRequest(str(exc)) from exc
+        seed_batches = _seed_batches(
+            value.get("seed_batches", 1),
+            maximum=MAX_SUITE_SEED_BATCHES,
+        )
+        coverage["axes"]["seed_batch"] = [
+            str(index + 1) for index in range(seed_batches)
+        ]
         name_default = (
             f"{_configuration_label(base_model, base_stack)} vs "
             f"{_configuration_label(target_model, target_stack)}"
@@ -673,6 +1049,14 @@ def _plan_unified_comparison(
     else:
         profile = PROFILES["sweep.lora-strength@1"]
         protocol = "quick"
+        sweep_mode = value.get("sweep_mode", "strength")
+        if (
+            not isinstance(sweep_mode, str)
+            or sweep_mode not in {"strength", "trigger-isolation"}
+        ):
+            raise InvalidComparisonRequest(
+                "sweep_mode must be strength or trigger-isolation"
+            )
         sweep_lora_id = _text(
             value.get("sweep_lora"),
             "sweep_lora",
@@ -693,17 +1077,68 @@ def _plan_unified_comparison(
             raise InvalidComparisonRequest(
                 "the swept LoRA must not also appear in the fixed stack"
             )
-        sweep_strengths = _sweep_strength_schedule(value, sweep_target)
-        raw_batches = value.get("seed_batches", 1)
-        if (
-            isinstance(raw_batches, bool)
-            or not isinstance(raw_batches, int)
-            or not 1 <= raw_batches <= MAX_SWEEP_BATCHES
-        ):
-            raise InvalidComparisonRequest(
-                f"seed_batches must be between 1 and {MAX_SWEEP_BATCHES}"
+        seed_batches = _seed_batches(
+            value.get("seed_batches", 1),
+            maximum=MAX_SWEEP_BATCHES,
+        )
+        if sweep_mode == "strength":
+            if "trigger_strength" in value or "trigger_word" in value:
+                raise InvalidComparisonRequest(
+                    "trigger fields require sweep_mode=trigger-isolation"
+                )
+            sweep_strengths = _sweep_strength_schedule(value, sweep_target)
+        else:
+            if any(
+                field in value
+                for field in (
+                    "strength_start",
+                    "strength_end",
+                    "strength_step",
+                )
+            ):
+                raise InvalidComparisonRequest(
+                    "strength schedule fields cannot be used with "
+                    "trigger-isolation"
+                )
+            raw_strength = value.get(
+                "trigger_strength",
+                sweep_target["default_strength"],
             )
-        seed_batches = raw_batches
+            if (
+                isinstance(raw_strength, bool)
+                or not isinstance(raw_strength, (int, float))
+                or not math.isfinite(raw_strength)
+            ):
+                raise InvalidComparisonRequest(
+                    "trigger_strength must be a finite number"
+                )
+            trigger_strength = float(raw_strength)
+            if (
+                trigger_strength == 0
+                or trigger_strength < float(sweep_target["min_strength"])
+                or trigger_strength > float(sweep_target["max_strength"])
+            ):
+                raise InvalidComparisonRequest(
+                    "trigger_strength is outside the published non-zero "
+                    f"range for {sweep_target['label']}"
+                )
+            available_triggers = sweep_target["trigger_words"]
+            if (
+                not available_triggers
+                or sweep_target["_evaluation_contract"]["trigger_strategy"]
+                == "none"
+            ):
+                raise InvalidComparisonRequest(
+                    f"{sweep_target['label']} has no trigger to isolate"
+                )
+            raw_trigger = value.get("trigger_word", available_triggers[0])
+            trigger_word = _text(raw_trigger, "trigger_word", 255)
+            if trigger_word not in available_triggers:
+                raise InvalidComparisonRequest(
+                    "trigger_word must be one of the swept LoRA's "
+                    "published triggers"
+                )
+            sweep_strengths = [0.0, trigger_strength]
         raw_scenario_ids = value.get("scenario_ids")
         raw_prompt = value.get("prompt")
         if raw_scenario_ids is not None and raw_prompt is not None:
@@ -717,7 +1152,7 @@ def _plan_unified_comparison(
                 or not isinstance(raw_scenario_ids[0], str)
             ):
                 raise InvalidComparisonRequest(
-                    "strength sweeps require exactly one scenario id"
+                    "sweeps require exactly one scenario id"
                 )
             scenario = SCENARIOS.get(raw_scenario_ids[0])
             if scenario is None:
@@ -731,15 +1166,22 @@ def _plan_unified_comparison(
                 )
             prompt_payload = scenario_json(scenario)
             scenario_ids = [scenario.scenario_id]
+            sweep_scenario = scenario
         else:
             prompt_payload = _custom_prompt_json(
                 _text(raw_prompt, "prompt", MAX_PROMPT_CHARS)
             )
         coverage = {
             "axes": {
-                "strength": [
-                    f"{strength:g}" for strength in sweep_strengths
-                ],
+                (
+                    "strength"
+                    if sweep_mode == "strength"
+                    else "trigger_state"
+                ): (
+                    [f"{strength:g}" for strength in sweep_strengths]
+                    if sweep_mode == "strength"
+                    else ["off", "on-no-trigger", "on-with-trigger"]
+                ),
                 "seed_batch": [
                     str(index + 1) for index in range(seed_batches)
                 ],
@@ -747,7 +1189,11 @@ def _plan_unified_comparison(
             "pair_count": 0,
             "reasons": {},
         }
-        name_default = f"{sweep_target['label']} · strength sweep"
+        name_default = (
+            f"{sweep_target['label']} · strength sweep"
+            if sweep_mode == "strength"
+            else f"{sweep_target['label']} · trigger isolation"
+        )
 
     all_targets: list[dict[str, Any]] = []
     for target in [*base_stack, *target_stack]:
@@ -770,7 +1216,7 @@ def _plan_unified_comparison(
         )
     if kind == "sweep" and sampling_profile != "canonical":
         raise InvalidComparisonRequest(
-            "strength sweeps require canonical sampling"
+            "sweeps require canonical sampling"
         )
     if sampling_profile == "robustness" and (
         "sampler" in value or "scheduler" in value
@@ -839,72 +1285,83 @@ def _plan_unified_comparison(
     )
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
-    case_sources: list[tuple[dict[str, Any], int]]
+    case_sources: list[
+        tuple[
+            dict[str, Any],
+            int,
+            ScenarioSpec | None,
+            int,
+            int,
+        ]
+    ]
     if kind == "suite":
         case_sources = [
-            (scenario_json(scenario), index)
-            for index, scenario in enumerate(selected_scenarios)
+            (
+                scenario_json(scenario),
+                scenario_index + batch_index * len(selected_scenarios),
+                scenario,
+                scenario_index,
+                batch_index,
+            )
+            for batch_index in range(seed_batches)
+            for scenario_index, scenario in enumerate(selected_scenarios)
         ]
     else:
         assert prompt_payload is not None
         case_sources = [
-            (dict(prompt_payload), index)
+            (dict(prompt_payload), index, sweep_scenario, 0, index)
             for index in range(seed_batches)
         ]
 
-    for case_index, (prompt, seed_index) in enumerate(case_sources):
-        trigger_index = case_index if kind == "suite" else 0
+    for case_index, (
+        prompt,
+        seed_index,
+        scenario,
+        scenario_index,
+        batch_index,
+    ) in enumerate(case_sources):
+        trigger_index = scenario_index if kind == "suite" else 0
         triggers_by_target = {
             target["id"]: _target_triggers(target, trigger_index)
             for target in all_targets
         }
-        required_concepts: list[dict[str, str]] = []
-        if kind == "suite":
-            scenario = selected_scenarios[case_index]
-            seen_concepts: set[tuple[str | None, str | None]] = set()
-            for target in all_targets:
-                contract = target["_evaluation_contract"]
-                profile_id = contract.get("profile")
-                member_profile = PROFILES.get(profile_id)
-                if (
-                    member_profile is None
-                    or scenario.scenario_id not in member_profile.scenario_ids
-                ):
-                    continue
-                for concept in contract.get("prompt_contract", {}).get(
-                    "required_concepts",
-                    [],
-                ):
-                    key = (concept.get("en"), concept.get("zh"))
-                    if key not in seen_concepts:
-                        seen_concepts.add(key)
-                        required_concepts.append(concept)
-            if required_concepts:
-                prompt = scenario_json(
-                    scenario,
-                    required_concepts=required_concepts,
-                )
+        prompt = _prompt_with_required_concepts(
+            prompt,
+            all_targets,
+            scenario=scenario,
+        )
         base_prompt = prompt["prompt"]
+        common_targets = (
+            [
+                target
+                for target in all_targets
+                if target["id"] != sweep_target["id"]
+            ]
+            if sweep_mode == "trigger-isolation"
+            and sweep_target is not None
+            else all_targets
+        )
         flat_triggers = list(
             dict.fromkeys(
                 trigger
-                for target in all_targets
+                for target in common_targets
                 for trigger in triggers_by_target[target["id"]]
             )
         )
-        prompt["prompt"] = ", ".join([*flat_triggers, base_prompt])
+        prompt["prompt"] = _prepend_triggers(base_prompt, flat_triggers)
         prompt["evaluation_triggers"] = [
             {
                 "lora_id": target["id"],
                 "triggers": triggers_by_target[target["id"]],
             }
-            for target in all_targets
+            for target in common_targets
             if triggers_by_target[target["id"]]
         ]
         seed = stable_seed(seed_index)
         case_sampler, case_scheduler = pairs[seed_index % len(pairs)]
         if kind == "suite":
             assert target_model is not None
+            assert scenario is not None
             specs = [
                 {
                     "id": "baseline",
@@ -919,36 +1376,78 @@ def _plan_unified_comparison(
                     "stack": target_stack,
                 },
             ]
+            base_case_id = (
+                f"{scenario_index + 1:02d}-{scenario.scenario_id}"
+            )
             case_id = (
-                f"{case_index + 1:02d}-"
-                f"{selected_scenarios[case_index].scenario_id}"
+                base_case_id
+                if batch_index == 0
+                else f"{base_case_id}-seed-{batch_index + 1:02d}"
             )
         else:
             assert sweep_target is not None
-            specs = []
-            for strength in sweep_strengths:
+            if sweep_mode == "strength":
+                specs = []
+                for strength in sweep_strengths:
+                    sweep_member = dict(sweep_target)
+                    sweep_member["_fixed_strength"] = strength
+                    specs.append(
+                        {
+                            "id": (
+                                "strength-0"
+                                if strength == 0
+                                else f"strength-{strength:g}"
+                            ),
+                            "label": (
+                                "LoRA off"
+                                if strength == 0
+                                else f"{sweep_target['label']} · {strength:g}"
+                            ),
+                            "model": base_model,
+                            "stack": (
+                                list(base_stack)
+                                if strength == 0
+                                else [*base_stack, sweep_member]
+                            ),
+                        }
+                    )
+            else:
+                assert trigger_strength is not None
+                assert trigger_word is not None
+                if trigger_word.casefold() in prompt["prompt"].casefold():
+                    raise InvalidComparisonRequest(
+                        "the selected prompt or fixed LoRA triggers already "
+                        "contain the isolated trigger"
+                    )
                 sweep_member = dict(sweep_target)
-                sweep_member["_fixed_strength"] = strength
-                specs.append(
-                    {
-                        "id": (
-                            "strength-0"
-                            if strength == 0
-                            else f"strength-{strength:g}"
-                        ),
-                        "label": (
-                            "LoRA off"
-                            if strength == 0
-                            else f"{sweep_target['label']} · {strength:g}"
-                        ),
-                        "model": base_model,
-                        "stack": (
-                            list(base_stack)
-                            if strength == 0
-                            else [*base_stack, sweep_member]
-                        ),
-                    }
+                sweep_member["_fixed_strength"] = trigger_strength
+                with_trigger = _prepend_triggers(
+                    prompt["prompt"],
+                    [trigger_word],
                 )
+                specs = [
+                    {
+                        "id": "lora-off",
+                        "label": "LoRA off",
+                        "model": base_model,
+                        "stack": list(base_stack),
+                        "prompt": prompt["prompt"],
+                    },
+                    {
+                        "id": "lora-on-no-trigger",
+                        "label": "LoRA on · no trigger",
+                        "model": base_model,
+                        "stack": [*base_stack, sweep_member],
+                        "prompt": prompt["prompt"],
+                    },
+                    {
+                        "id": "lora-on-with-trigger",
+                        "label": "LoRA on · with trigger",
+                        "model": base_model,
+                        "stack": [*base_stack, sweep_member],
+                        "prompt": with_trigger,
+                    },
+                ]
             case_id = f"batch-{case_index + 1:02d}"
 
         variants: list[dict[str, Any]] = []
@@ -956,7 +1455,30 @@ def _plan_unified_comparison(
             request_loras = _stack_request_loras(
                 spec["stack"],
             )
-            request_prompt = prompt["prompt"]
+            request_prompt = spec.get("prompt", prompt["prompt"])
+            trigger_omissions = [
+                target["id"]
+                for target in spec["stack"]
+                if target["trigger_policy"] == "required_one"
+                and (
+                    (
+                        triggers_by_target.get(target["id"])
+                        and all(
+                            trigger.casefold() in request_prompt.casefold()
+                            for trigger in triggers_by_target[target["id"]]
+                        )
+                    )
+                    or (
+                        sweep_mode == "trigger-isolation"
+                        and spec["id"] in {
+                            "lora-on-no-trigger",
+                            "lora-on-with-trigger",
+                        }
+                        and sweep_target is not None
+                        and target["id"] == sweep_target["id"]
+                    )
+                )
+            ]
             subdir = (
                 f"{COMPARISON_OUTPUT_DIRECTORY}/{run_id}/{case_id}/"
                 f"{variant_index + 1:02d}-{_variant_slug(spec['label'])}"
@@ -974,6 +1496,14 @@ def _plan_unified_comparison(
                     },
                     "enhancement": {"preset": "base-only", "revision": 1},
                     "output": {"subdir": subdir, "format": "webp"},
+                    **(
+                        {
+                            "_comparison_required_trigger_omissions":
+                                trigger_omissions
+                        }
+                        if trigger_omissions
+                        else {}
+                    ),
                 }
             )
             variants.append(
@@ -983,6 +1513,7 @@ def _plan_unified_comparison(
                     "model": spec["model"],
                     "loras": request_loras,
                     "active_lora_count": len(request_loras),
+                    "effective_prompt": request_prompt,
                     "job_id": None,
                 }
             )
@@ -1001,7 +1532,26 @@ def _plan_unified_comparison(
                     flat_triggers[0] if len(flat_triggers) == 1 else None
                 ),
                 "triggers": prompt["evaluation_triggers"],
+                **(
+                    {
+                        "isolation_trigger": {
+                            "lora_id": sweep_target["id"],
+                            "trigger": trigger_word,
+                        }
+                    }
+                    if sweep_mode == "trigger-isolation"
+                    and sweep_target is not None
+                    else {}
+                ),
                 "seed": seed,
+                **(
+                    {
+                        "scenario_id": scenario.scenario_id,
+                        "seed_batch": batch_index + 1,
+                    }
+                    if scenario is not None
+                    else {"seed_batch": batch_index + 1}
+                ),
                 "sampler": case_sampler,
                 "scheduler": case_scheduler,
                 "variants": variants,
@@ -1026,9 +1576,67 @@ def _plan_unified_comparison(
         if kind == "suite"
         else [_target_payload(sweep_target, sweep_strengths[1:])]
     )
+    if kind == "suite":
+        assert target_model is not None
+        difference = _configuration_difference(
+            base_model,
+            base_stack,
+            target_model,
+            target_stack,
+        )
+        if strict_attribution and difference["count"] != 1:
+            raise InvalidComparisonRequest(
+                "strict_attribution requires exactly one pixel-affecting "
+                "configuration difference"
+            )
+    elif sweep_mode == "trigger-isolation":
+        difference = {
+            "status": "single",
+            "count": 1,
+            "variables": [
+                {
+                    "kind": "trigger-isolation",
+                    "label": "LoRA trigger",
+                    "lora_id": sweep_target["id"],
+                    "trigger": trigger_word,
+                },
+            ],
+        }
+    else:
+        difference = {
+            "status": "single",
+            "count": 1,
+            "variables": [
+                {
+                    "kind": "lora-strength",
+                    "label": "LoRA strength",
+                    "lora_id": sweep_target["id"],
+                }
+            ],
+        }
+    warnings = (
+        [
+            {
+                "code": "multiple_pixel_variables",
+                "message": (
+                    "baseline and candidate change more than one "
+                    "pixel-affecting configuration variable"
+                ),
+            }
+        ]
+        if difference["status"] == "multiple"
+        else []
+    )
     fingerprint_payload = {
         "catalog_version": EVALUATION_CATALOG_VERSION,
         "kind": kind,
+        "sweep_mode": sweep_mode if kind == "sweep" else None,
+        **(
+            {"strict_attribution": True}
+            if kind == "suite" and strict_attribution
+            else {}
+        ),
+        "seed_batches": seed_batches,
         "profile": profile.as_json(),
         "protocol": protocol,
         "evaluation_contracts": [
@@ -1076,6 +1684,7 @@ def _plan_unified_comparison(
                     {
                         "model": variant["model"],
                         "loras": variant["loras"],
+                        "prompt": variant["effective_prompt"],
                     }
                     for variant in case["variants"]
                 ],
@@ -1084,6 +1693,12 @@ def _plan_unified_comparison(
         ],
     }
     fingerprint = plan_fingerprint(fingerprint_payload)
+    _assign_review_pairs(
+        cases,
+        kind=kind,
+        sweep_mode=sweep_mode,
+        fingerprint=fingerprint,
+    )
     expected_fingerprint = value.get("preview_fingerprint")
     if (
         expected_fingerprint is not None
@@ -1103,6 +1718,8 @@ def _plan_unified_comparison(
         "catalog_version": EVALUATION_CATALOG_VERSION,
         "profile": profile.as_json(),
         "effect_mode": profile.effect_mode,
+        "difference": difference,
+        "warnings": warnings,
         "coverage": coverage,
         "fingerprint": fingerprint,
         "base_model": base_model,
@@ -1121,25 +1738,13 @@ def _plan_unified_comparison(
     }
     if kind == "suite":
         plan["template_id"] = profile.profile_id
+        plan["seed_batches"] = seed_batches
+        plan["strict_attribution"] = strict_attribution
     else:
-        plan["sweep"] = {
+        sweep_payload = {
+            "mode": sweep_mode,
             "lora_id": sweep_target["id"],
             "strengths": sweep_strengths,
-            "strength_start": float(
-                value.get(
-                    "strength_start",
-                    sweep_target["recommended_min_strength"],
-                )
-            ),
-            "strength_end": float(
-                value.get(
-                    "strength_end",
-                    sweep_target["recommended_max_strength"],
-                )
-            ),
-            "strength_step": float(
-                value.get("strength_step", sweep_target["strength_step"])
-            ),
             "seed_batches": seed_batches,
             "prompt_source": (
                 "scenario" if scenario_ids is not None else "custom"
@@ -1151,6 +1756,37 @@ def _plan_unified_comparison(
                 else prompt_payload["prompt"]
             ),
         }
+        if sweep_mode == "strength":
+            sweep_payload.update(
+                {
+                    "strength_start": float(
+                        value.get(
+                            "strength_start",
+                            sweep_target["recommended_min_strength"],
+                        )
+                    ),
+                    "strength_end": float(
+                        value.get(
+                            "strength_end",
+                            sweep_target["recommended_max_strength"],
+                        )
+                    ),
+                    "strength_step": float(
+                        value.get(
+                            "strength_step",
+                            sweep_target["strength_step"],
+                        )
+                    ),
+                }
+            )
+        else:
+            sweep_payload.update(
+                {
+                    "trigger_strength": trigger_strength,
+                    "trigger_word": trigger_word,
+                }
+            )
+        plan["sweep"] = sweep_payload
     return plan, requests
 
 
@@ -1198,6 +1834,282 @@ def attach_job_ids(
     return attached
 
 
+def normalize_comparison_run(run: dict[str, Any]) -> dict[str, Any]:
+    """Fill additive defaults without rewriting a retained run."""
+
+    normalized = json.loads(json.dumps(run))
+    normalized.setdefault("warnings", [])
+    if normalized.get("kind") == "suite":
+        normalized.setdefault("seed_batches", 1)
+        normalized.setdefault("strict_attribution", False)
+    sweep = normalized.get("sweep")
+    if isinstance(sweep, dict):
+        sweep.setdefault("mode", "strength")
+    if (
+        normalized.get("fingerprint")
+        and isinstance(normalized.get("cases"), list)
+        and not any(
+            isinstance(case, dict) and "review_pair" in case
+            for case in normalized["cases"]
+        )
+    ):
+        _assign_review_pairs(
+            normalized["cases"],
+            kind=str(normalized.get("kind", "")),
+            sweep_mode=(
+                str(sweep.get("mode", "strength"))
+                if isinstance(sweep, dict)
+                else "strength"
+            ),
+            fingerprint=normalized["fingerprint"],
+        )
+    return normalized
+
+
+def empty_comparison_review(run_id: str) -> dict[str, Any]:
+    return {
+        "schema": COMPARISON_REVIEW_VERSION,
+        "run_id": run_id,
+        "revision": 0,
+        "updated_at": "",
+        "blind": False,
+        "cases": {},
+        "overall": None,
+        "notes": "",
+    }
+
+
+def comparison_review_summary(
+    review: dict[str, Any],
+    case_count: int,
+) -> dict[str, Any]:
+    cases = review.get("cases", {})
+    if not isinstance(cases, dict):
+        cases = {}
+    reviewed = 0
+    completed = 0
+    decision_counts = {"a": 0, "b": 0, "same": 0}
+    defect_counts: dict[str, int] = {}
+    defect_case_count = 0
+    hard_failure_count = 0
+    hard_failure_case_count = 0
+    for item in cases.values():
+        if not isinstance(item, dict):
+            continue
+        decision = item.get("decision")
+        preferred = item.get("preferred_variant_id")
+        raw_defects = item.get("defects", {})
+        defects = raw_defects if isinstance(raw_defects, dict) else {}
+        has_defects = False
+        has_hard_failure = False
+        for tags in defects.values():
+            if not isinstance(tags, list):
+                continue
+            for tag in tags:
+                if not isinstance(tag, str):
+                    continue
+                has_defects = True
+                defect_counts[tag] = defect_counts.get(tag, 0) + 1
+                if tag in COMPARISON_HARD_FAILURE_DEFECT_TAGS:
+                    hard_failure_count += 1
+                    has_hard_failure = True
+        if has_defects:
+            defect_case_count += 1
+        if has_hard_failure:
+            hard_failure_case_count += 1
+        if decision in decision_counts:
+            decision_counts[decision] += 1
+        if decision is not None or preferred is not None:
+            completed += 1
+        if (
+            decision is not None
+            or preferred is not None
+            or has_defects
+            or bool(item.get("notes"))
+        ):
+            reviewed += 1
+    return {
+        "reviewed_cases": reviewed,
+        "unreviewed_cases": max(case_count - reviewed, 0),
+        "completed_cases": completed,
+        "remaining_cases": max(case_count - completed, 0),
+        "total_cases": case_count,
+        "decision_counts": decision_counts,
+        "defect_count": sum(defect_counts.values()),
+        "defect_case_count": defect_case_count,
+        "defect_counts": dict(sorted(defect_counts.items())),
+        "hard_failure_count": hard_failure_count,
+        "hard_failure_case_count": hard_failure_case_count,
+        "hard_failure_defect_tags": sorted(
+            COMPARISON_HARD_FAILURE_DEFECT_TAGS
+        ),
+        "overall": review.get("overall"),
+        "updated_at": review.get("updated_at"),
+        "revision": review.get("revision", 0),
+    }
+
+
+def _review_text(value: object, field: str, maximum: int) -> str:
+    if not isinstance(value, str):
+        raise InvalidComparisonRequest(f"{field} must be a string")
+    if len(value) > maximum:
+        raise InvalidComparisonRequest(
+            f"{field} must be at most {maximum} characters"
+        )
+    return value
+
+
+def _validated_review(
+    run: dict[str, Any],
+    value: object,
+    *,
+    revision: int,
+) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise InvalidComparisonRequest("review must be a JSON object")
+    allowed = {
+        "expected_revision",
+        "blind",
+        "cases",
+        "overall",
+        "notes",
+    }
+    unknown = set(value) - allowed
+    if unknown:
+        raise InvalidComparisonRequest(
+            f"unknown review field: {sorted(unknown)[0]}"
+        )
+    blind = value.get("blind", True)
+    if not isinstance(blind, bool):
+        raise InvalidComparisonRequest("blind must be a boolean")
+    overall = value.get("overall")
+    if (
+        overall is not None
+        and (
+            not isinstance(overall, str)
+            or overall not in {"candidate", "hold", "reject"}
+        )
+    ):
+        raise InvalidComparisonRequest(
+            "overall must be candidate, hold, reject, or null"
+        )
+    raw_cases = value.get("cases", {})
+    if not isinstance(raw_cases, dict):
+        raise InvalidComparisonRequest("cases must be an object")
+    run_cases = {
+        case["id"]: case
+        for case in run.get("cases", [])
+        if isinstance(case, dict) and isinstance(case.get("id"), str)
+    }
+    unknown_cases = set(raw_cases) - set(run_cases)
+    if unknown_cases:
+        raise InvalidComparisonRequest(
+            f"unknown review case: {sorted(unknown_cases)[0]}"
+        )
+    cases: dict[str, Any] = {}
+    for case_id, raw_case in raw_cases.items():
+        if not isinstance(raw_case, dict):
+            raise InvalidComparisonRequest(
+                f"cases.{case_id} must be an object"
+            )
+        case_allowed = {
+            "decision",
+            "preferred_variant_id",
+            "defects",
+            "notes",
+        }
+        unknown_case = set(raw_case) - case_allowed
+        if unknown_case:
+            raise InvalidComparisonRequest(
+                f"unknown cases.{case_id} field: {sorted(unknown_case)[0]}"
+            )
+        decision = raw_case.get("decision")
+        if (
+            decision is not None
+            and (
+                not isinstance(decision, str)
+                or decision not in {"a", "b", "same"}
+            )
+        ):
+            raise InvalidComparisonRequest(
+                f"cases.{case_id}.decision must be a, b, same, or null"
+            )
+        has_review_pair = "review_pair" in run_cases[case_id]
+        if decision is not None and not has_review_pair:
+            raise InvalidComparisonRequest(
+                f"cases.{case_id}.decision must be null without a review pair"
+            )
+        variants = {
+            variant["id"]
+            for variant in run_cases[case_id].get("variants", [])
+            if isinstance(variant, dict)
+            and isinstance(variant.get("id"), str)
+        }
+        preferred = raw_case.get("preferred_variant_id")
+        if preferred is not None and not isinstance(preferred, str):
+            raise InvalidComparisonRequest(
+                f"cases.{case_id}.preferred_variant_id must be a string "
+                "or null"
+            )
+        if preferred is not None and has_review_pair:
+            raise InvalidComparisonRequest(
+                f"cases.{case_id}.preferred_variant_id must be null "
+                "for a paired review"
+            )
+        if preferred is not None and preferred not in variants:
+            raise InvalidComparisonRequest(
+                f"cases.{case_id}.preferred_variant_id is not a case variant"
+            )
+        raw_defects = raw_case.get("defects", {})
+        if not isinstance(raw_defects, dict):
+            raise InvalidComparisonRequest(
+                f"cases.{case_id}.defects must be an object"
+            )
+        if set(raw_defects) - variants:
+            raise InvalidComparisonRequest(
+                f"cases.{case_id}.defects references an unknown variant"
+            )
+        defects: dict[str, list[str]] = {}
+        for variant_id, tags in raw_defects.items():
+            if (
+                not isinstance(tags, list)
+                or any(
+                    not isinstance(tag, str)
+                    or tag not in COMPARISON_DEFECT_TAGS
+                    for tag in tags
+                )
+                or len(set(tags)) != len(tags)
+            ):
+                raise InvalidComparisonRequest(
+                    f"cases.{case_id}.defects.{variant_id} is invalid"
+                )
+            defects[variant_id] = tags
+        cases[case_id] = {
+            "decision": decision,
+            "preferred_variant_id": preferred,
+            "defects": defects,
+            "notes": _review_text(
+                raw_case.get("notes", ""),
+                f"cases.{case_id}.notes",
+                MAX_REVIEW_CASE_NOTE,
+            ),
+        }
+    return {
+        "schema": COMPARISON_REVIEW_VERSION,
+        "run_id": run["id"],
+        "revision": revision,
+        "updated_at": _now(),
+        "blind": blind,
+        "cases": cases,
+        "overall": overall,
+        "notes": _review_text(
+            value.get("notes", ""),
+            "notes",
+            MAX_REVIEW_NOTE,
+        ),
+    }
+
+
 class ComparisonStore:
     """Comparison plans stored transactionally beside submitted jobs."""
 
@@ -1226,6 +2138,16 @@ class ComparisonStore:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS comparison_reviews (
+                    run_id TEXT PRIMARY KEY,
+                    revision INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    review_json TEXT NOT NULL
+                )
+                """
+            )
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=30)
@@ -1244,11 +2166,26 @@ class ComparisonStore:
             raise OSError("invalid comparison run") from exc
         if (
             not isinstance(run, dict)
-            or run.get("schema") != COMPARISON_STORE_VERSION
+            or run.get("schema") not in READABLE_COMPARISON_STORE_VERSIONS
             or not isinstance(run.get("id"), str)
         ):
             raise OSError("invalid comparison run")
-        return run
+        return normalize_comparison_run(run)
+
+    @staticmethod
+    def _decode_review(payload: str) -> dict[str, Any]:
+        try:
+            review = json.loads(payload)
+        except (TypeError, ValueError) as exc:
+            raise OSError("invalid comparison review") from exc
+        if (
+            not isinstance(review, dict)
+            or review.get("schema") != COMPARISON_REVIEW_VERSION
+            or not isinstance(review.get("run_id"), str)
+            or not isinstance(review.get("revision"), int)
+        ):
+            raise OSError("invalid comparison review")
+        return review
 
     def create(
         self,
@@ -1318,6 +2255,99 @@ class ComparisonStore:
             raise ComparisonNotFoundError("comparison run not found")
         return self._decode(row[0])
 
+    def get_review_for_run(
+        self,
+        run: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Read the review associated with an already-loaded run snapshot."""
+
+        run_id = run.get("id")
+        if not isinstance(run_id, str):
+            raise OSError("invalid comparison run")
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT review_json
+                FROM comparison_reviews
+                WHERE run_id = ?
+                """,
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return empty_comparison_review(run_id)
+        return self._decode_review(row[0])
+
+    def get_review(self, run_id: str) -> dict[str, Any]:
+        return self.get_review_for_run(self.get(run_id))
+
+    def save_review(
+        self,
+        run_id: str,
+        value: object,
+    ) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            raise InvalidComparisonRequest("review must be a JSON object")
+        expected_revision = value.get("expected_revision")
+        if (
+            isinstance(expected_revision, bool)
+            or not isinstance(expected_revision, int)
+            or expected_revision < 0
+        ):
+            raise InvalidComparisonRequest(
+                "expected_revision must be a non-negative integer"
+            )
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            run_row = connection.execute(
+                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if run_row is None:
+                raise ComparisonNotFoundError("comparison run not found")
+            run = self._decode(run_row[0])
+            review_row = connection.execute(
+                """
+                SELECT revision
+                FROM comparison_reviews
+                WHERE run_id = ?
+                """,
+                (run_id,),
+            ).fetchone()
+            current_revision = int(review_row[0]) if review_row else 0
+            if expected_revision != current_revision:
+                raise ComparisonReviewConflictError(
+                    "comparison review changed; reload it and try again"
+                )
+            review = _validated_review(
+                run,
+                value,
+                revision=current_revision + 1,
+            )
+            encoded = json.dumps(
+                review,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            connection.execute(
+                """
+                INSERT INTO comparison_reviews(
+                    run_id, revision, updated_at, review_json
+                )
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(run_id) DO UPDATE SET
+                    revision = excluded.revision,
+                    updated_at = excluded.updated_at,
+                    review_json = excluded.review_json
+                """,
+                (
+                    run_id,
+                    review["revision"],
+                    review["updated_at"],
+                    encoded,
+                ),
+            )
+        return self._copy(review)
+
     def rename(self, run_id: str, name: object) -> dict[str, Any]:
         """Change only the mutable display name of an immutable run."""
 
@@ -1361,6 +2391,10 @@ class ComparisonStore:
             if row is None:
                 raise ComparisonNotFoundError("comparison run not found")
             run = self._decode(row[0])
+            connection.execute(
+                "DELETE FROM comparison_reviews WHERE run_id = ?",
+                (run_id,),
+            )
             connection.execute(
                 "DELETE FROM comparison_runs WHERE run_id = ?",
                 (run_id,),
@@ -1454,7 +2488,11 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
                 "render_count",
                 "pixel_count",
                 "template_id",
+                "seed_batches",
+                "strict_attribution",
                 "sweep",
+                "difference",
+                "warnings",
             )
             if key in run
         }
@@ -1465,3 +2503,151 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
             len(case["variants"]) for case in run["cases"]
         ),
     }
+
+
+def comparison_export_json(
+    run: dict[str, Any],
+    review: dict[str, Any],
+) -> dict[str, Any]:
+    outcomes: dict[str, Any] = {}
+    for case in run.get("cases", []):
+        pair = case.get("review_pair")
+        case_review = review.get("cases", {}).get(case.get("id"), {})
+        decision = case_review.get("decision")
+        resolved_variant_id = None
+        if isinstance(pair, dict) and decision in {"a", "b"}:
+            resolved_variant_id = pair.get(f"{decision}_variant_id")
+        outcomes[case["id"]] = {
+            "decision": decision,
+            "resolved_variant_id": resolved_variant_id,
+            "preferred_variant_id": case_review.get(
+                "preferred_variant_id"
+            ),
+        }
+    return {
+        "schema": 1,
+        "exported_at": _now(),
+        "run": run,
+        "review": review,
+        "review_summary": comparison_review_summary(
+            review,
+            len(run.get("cases", [])),
+        ),
+        "outcomes": outcomes,
+    }
+
+
+def _markdown_cell(value: object) -> str:
+    return str(value or "").replace("\\", "\\\\").replace("|", "\\|").replace(
+        "\n",
+        "<br>",
+    )
+
+
+def comparison_export_markdown(
+    run: dict[str, Any],
+    review: dict[str, Any],
+) -> str:
+    summary = comparison_review_summary(
+        review,
+        len(run.get("cases", [])),
+    )
+    decisions = summary["decision_counts"]
+    defect_counts = ", ".join(
+        f"{tag}: {count}"
+        for tag, count in summary["defect_counts"].items()
+    ) or "none"
+    hard_failure_tags = ", ".join(
+        summary["hard_failure_defect_tags"]
+    )
+    defect_case_label = (
+        "case" if summary["defect_case_count"] == 1 else "cases"
+    )
+    hard_failure_case_label = (
+        "case" if summary["hard_failure_case_count"] == 1 else "cases"
+    )
+    lines = [
+        f"# {_markdown_cell(run.get('name', 'Comparison'))}",
+        "",
+        f"- Run: `{run.get('id', '')}`",
+        f"- Kind: {_markdown_cell(run.get('kind'))}",
+        f"- Created: {_markdown_cell(run.get('created_at'))}",
+        f"- Fingerprint: `{run.get('fingerprint', '')}`",
+        "",
+        "## Review summary",
+        "",
+        f"- Overall: {_markdown_cell(review.get('overall') or 'unreviewed')}",
+        (
+            f"- Completed cases: {summary['completed_cases']}/"
+            f"{summary['total_cases']}"
+        ),
+        (
+            f"- Reviewed cases: {summary['reviewed_cases']}/"
+            f"{summary['total_cases']}"
+        ),
+        (
+            f"- Decisions: A {decisions['a']}, B {decisions['b']}, "
+            f"Same {decisions['same']}"
+        ),
+        (
+            f"- Defects: {summary['defect_count']} across "
+            f"{summary['defect_case_count']} {defect_case_label}"
+        ),
+        (
+            f"- Hard failures: {summary['hard_failure_count']} across "
+            f"{summary['hard_failure_case_count']} "
+            f"{hard_failure_case_label}"
+        ),
+        f"- Hard-failure tags: {_markdown_cell(hard_failure_tags)}",
+        f"- Defects by tag: {_markdown_cell(defect_counts)}",
+        "",
+        "## Stored review",
+        "",
+        f"- Schema: {review.get('schema', '')}",
+        f"- Revision: {review.get('revision', 0)}",
+        f"- Updated: {_markdown_cell(review.get('updated_at'))}",
+        f"- Blind: {'yes' if review.get('blind') else 'no'}",
+        f"- Overall: {_markdown_cell(review.get('overall') or 'unreviewed')}",
+    ]
+    if review.get("notes"):
+        lines.extend(["", _markdown_cell(review["notes"])])
+    lines.extend(
+        [
+            "",
+            "| Case | Prompt | Seed | Decision | Resolved | Defects | Notes |",
+            "| --- | --- | ---: | --- | --- | --- | --- |",
+        ]
+    )
+    review_cases = review.get("cases", {})
+    for case in run.get("cases", []):
+        case_id = case.get("id", "")
+        item = review_cases.get(case_id, {})
+        decision = item.get("decision")
+        pair = case.get("review_pair", {})
+        resolved = (
+            pair.get(f"{decision}_variant_id", "")
+            if decision in {"a", "b"}
+            else decision or item.get("preferred_variant_id", "")
+        )
+        defects = "; ".join(
+            f"{variant}: {', '.join(tags)}"
+            for variant, tags in item.get("defects", {}).items()
+            if tags
+        )
+        lines.append(
+            "| "
+            + " | ".join(
+                _markdown_cell(value)
+                for value in (
+                    case_id,
+                    case.get("prompt", {}).get("prompt", ""),
+                    case.get("seed", ""),
+                    decision or "",
+                    resolved,
+                    defects,
+                    item.get("notes", ""),
+                )
+            )
+            + " |"
+        )
+    return "\n".join(lines) + "\n"

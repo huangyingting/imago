@@ -12,7 +12,7 @@ from . import sampling as sampling_options
 from .jobs import MAX_JOB_STEPS
 
 
-EVALUATION_CATALOG_VERSION = "2.4.0"
+EVALUATION_CATALOG_VERSION = "2.5.0"
 EVALUATION_SIDECAR = ".krea2-evaluation.json"
 EVALUATION_SIDECAR_SCHEMA = 1
 EVALUATION_PROTOCOLS = ("quick", "standard", "deep")
@@ -135,6 +135,11 @@ class EvaluationProfile:
     steps: int = 8
 
     def as_json(self) -> dict[str, Any]:
+        recommended, _coverage = select_scenarios(
+            self,
+            "quick",
+            include_sensitive=True,
+        )
         return {
             "id": self.profile_id,
             "label": self.label,
@@ -153,6 +158,10 @@ class EvaluationProfile:
             "target_metrics": list(self.target_metrics),
             "invariants": list(self.invariants),
             "artifact_checks": list(self.artifact_checks),
+            "scenario_ids": list(self.scenario_ids),
+            "recommended_scenario_ids": [
+                scenario.scenario_id for scenario in recommended
+            ],
             "protocol_anchors": {
                 protocol: list(scenarios)
                 for protocol, scenarios in self.protocol_anchors.items()
@@ -794,6 +803,12 @@ _COMPONENTS = (
         "一名成年女性",
     ),
     _component(
+        "subject.clockwork-red-plum-still-life",
+        "subject",
+        "one small brass clockwork fox beside exactly three red plums and one folded indigo cloth, with no people, hands, faces, or human figures",
+        "一只小型黄铜机械狐狸、恰好三颗红色李子和一块折叠的靛蓝布，画面中没有人物、手、面孔或人体",
+    ),
+    _component(
         "subject.two-women-cn",
         "subject",
         "exactly two adult Chinese women with distinct appearances",
@@ -926,6 +941,12 @@ _COMPONENTS = (
         "手持精密螺丝刀，仔细修理一只打开齿轮舱的小型黄铜机械狐狸",
     ),
     _component(
+        "action.still-life-display",
+        "action",
+        "arranged motionless with the fox standing upright, every object fully visible, separate, and unoccluded",
+        "静止陈列，机械狐狸直立，每件物体均完整可见、彼此分离且无遮挡",
+    ),
+    _component(
         "action.surreal-city-walk",
         "action",
         "walking beneath a transparent glass whale floating between concrete towers while porcelain cups orbit above the wet street",
@@ -1056,6 +1077,12 @@ _COMPONENTS = (
         "camera",
         "medium half-body framing from the waist upward",
         "中景半身构图，画面从腰部以上",
+    ),
+    _component(
+        "camera.tabletop-three-quarter",
+        "camera",
+        "close three-quarter tabletop view with every object uncropped",
+        "近距离三分之二侧面桌面视角，每件物体均无裁切",
     ),
     _component(
         "camera.mid-thigh",
@@ -1292,6 +1319,12 @@ _COMPONENTS = (
         "整洁的工作间，包含红色工具柜、三个散落的黄铜齿轮、一个瓷茶杯和深色木质工作台",
     ),
     _component(
+        "environment.dark-walnut-still-life",
+        "environment",
+        "a bare dark-walnut tabletop against a plain charcoal backdrop",
+        "深色胡桃木空桌面与纯炭灰色背景",
+    ),
+    _component(
         "environment.surreal-city",
         "environment",
         "an impossible dusk city with inverted rooms above a black reflective canal and tiny gardens growing inside the glass whale",
@@ -1484,6 +1517,12 @@ _COMPONENTS = (
         "狐狸保持明确机械结构，黄铜外壳、齿轮、铰链和螺丝刀接触关系清晰，并且恰好保留三个散落齿轮",
     ),
     _component(
+        "detail.clockwork-still-life",
+        "detail",
+        "preserve the fox's brass plates, exposed gears, hinges, glass eyes, four paws, curled tail, exactly three separate red plums, and the single folded indigo cloth without duplication, substitution, fusion, or disappearance",
+        "保留机械狐狸的黄铜板、外露齿轮、铰链、玻璃眼、四只爪和卷曲尾巴，以及恰好三颗彼此分开的红色李子和唯一一块折叠靛蓝布，不得复制、替换、融合或消失",
+    ),
+    _component(
         "detail.surreal-content",
         "detail",
         "the complete woman, glass whale, interior gardens, orbiting cups, inverted rooms, towers, and canal reflections all remain present and separate",
@@ -1573,6 +1612,10 @@ BLUEPRINTS = {
     "material": ScenarioBlueprint(
         "material",
         ("intent", "subject", "action", "camera", "wardrobe", "environment", "lighting", "detail"),
+    ),
+    "still-life": ScenarioBlueprint(
+        "still-life",
+        ("intent", "subject", "action", "camera", "environment", "lighting", "detail"),
     ),
 }
 
@@ -2145,6 +2188,43 @@ _SCENARIOS = (
             "stocking-topology",
             "content-leakage",
             "hands-feet",
+        ),
+    ),
+    _scenario(
+        "clockwork-red-plum-still-life-en",
+        "Clockwork fox and red-plum still life",
+        "机械狐狸与红梅静物",
+        "still-life",
+        "en",
+        (
+            "intent.visual-stress-test",
+            "subject.clockwork-red-plum-still-life",
+            "action.still-life-display",
+            "camera.tabletop-three-quarter",
+            "environment.dark-walnut-still-life",
+            "lighting.window-balanced",
+            "detail.clockwork-still-life",
+        ),
+        people="none",
+        shot="close",
+        framing="detail",
+        era="contemporary",
+        angle="three-quarter",
+        lighting="window",
+        scene="still-life",
+        occasion="object-regression",
+        viewpoint="tabletop",
+        purpose=(
+            "Detect object loss, duplication, fusion, or mechanical-structure "
+            "drift without any person or anatomy in the scene."
+        ),
+        purpose_zh="在完全无人且不涉及人体结构的场景中检测物体丢失、复制、融合或机械结构漂移。",
+        checks=(
+            "no-person",
+            "object-count",
+            "mechanical-structure",
+            "object-separation",
+            "material-retention",
         ),
     ),
     _scenario(
@@ -2869,6 +2949,7 @@ VISUAL_CONTENT_SCENARIOS = (
     *GENERIC_SAFE_SCENARIOS,
     "distinctive-mature-face-en",
     "strict-hosiery-fashion-en",
+    "clockwork-red-plum-still-life-en",
     "clockwork-workshop-en",
     "surreal-glass-whale-city-en",
 )
@@ -3053,7 +3134,7 @@ _PROFILES = (
             "object-loss",
             "anatomy",
         ),
-        budgets={"quick": 4, "standard": 10, "deep": 16},
+        budgets={"quick": 4, "standard": 10, "deep": 17},
         coverage_axes=(
             "locale",
             "people",
@@ -3074,7 +3155,7 @@ _PROFILES = (
             "quick": (
                 "studio-headshot-en",
                 "strict-hosiery-fashion-en",
-                "clockwork-workshop-en",
+                "clockwork-red-plum-still-life-en",
                 "surreal-glass-whale-city-en",
             ),
             "standard": (

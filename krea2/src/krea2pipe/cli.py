@@ -609,8 +609,7 @@ def build_config_parser() -> argparse.ArgumentParser:
                         "negative-conditioning evaluation")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
                    choices=sorted(sampling.SAMPLERS),
-                   help="base sampler: er_sde (opt-in), euler, euler_ancestral, "
-                        "or heunpp2")
+                   help="base sampler; all native finalist samplers are supported")
     g.add_argument("--scheduler", default=d.scheduler, choices=sorted(sampling.SCHEDULERS),
                    help="base scheduler: beta, normal, sgm_uniform, or simple")
 
@@ -802,8 +801,7 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="diffusion steps per redraw tile")
     g.add_argument("--tiled-redraw-sampler", dest="tiled_redraw_sampler_name",
                    default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
-                   help="upscale sampler: er_sde (opt-in), euler, euler_ancestral, "
-                        "or heunpp2")
+                   help="upscale sampler; all native finalist samplers are supported")
     g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
                    choices=sorted(sampling.SCHEDULERS),
                    help="upscale scheduler: beta, normal, sgm_uniform, or simple")

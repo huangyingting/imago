@@ -330,5 +330,84 @@ describe("parseApiJson", () => {
       expect(request.mock.calls[4]?.[0]).toBe("/v1/comparisons/run%2F1");
       expect(request.mock.calls[4]?.[1]).toMatchObject({ method: "DELETE" });
     });
+
+    it("saves revision-checked reviews and downloads exports", async () => {
+      const savedReview = {
+        schema: 1 as const,
+        run_id: "run/1",
+        revision: 3,
+        updated_at: "2026-09-16T00:00:00Z",
+        blind: true,
+        cases: {},
+        overall: "candidate" as const,
+        notes: "Ship it.",
+      };
+      const reviewSummary = {
+        reviewed_cases: 0,
+        unreviewed_cases: 1,
+        completed_cases: 0,
+        remaining_cases: 1,
+        total_cases: 1,
+        decision_counts: { a: 0, b: 0, same: 0 },
+        defect_count: 0,
+        defect_case_count: 0,
+        defect_counts: {},
+        hard_failure_count: 0,
+        hard_failure_case_count: 0,
+        hard_failure_defect_tags: [],
+        overall: "candidate" as const,
+        updated_at: "2026-09-16T00:00:00Z",
+        revision: 3,
+      };
+      const request = vi.fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({
+            review: savedReview,
+            review_summary: reviewSummary,
+          }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response("# Comparison", {
+            status: 200,
+            headers: { "Content-Type": "text/markdown" },
+          }),
+        );
+      vi.stubGlobal("fetch", request);
+
+      await expect(
+        api.saveComparisonReview("run/1", {
+          expected_revision: 2,
+          blind: true,
+          cases: {},
+          overall: "candidate",
+          notes: "Ship it.",
+        }),
+      ).resolves.toEqual({
+        review: savedReview,
+        review_summary: reviewSummary,
+      });
+      const blob = await api.exportComparison("run/1", "markdown");
+
+      expect(request.mock.calls[0]?.[0]).toBe(
+        "/v1/comparisons/run%2F1/review",
+      );
+      expect(request.mock.calls[0]?.[1]).toMatchObject({
+        method: "PUT",
+        body: JSON.stringify({
+          expected_revision: 2,
+          blind: true,
+          cases: {},
+          overall: "candidate",
+          notes: "Ship it.",
+        }),
+      });
+      expect(request.mock.calls[1]?.[0]).toBe(
+        "/v1/comparisons/run%2F1/export?format=markdown",
+      );
+      expect(await blob.text()).toBe("# Comparison");
+    });
   });
 });
