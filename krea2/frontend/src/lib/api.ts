@@ -446,6 +446,18 @@ export const api = {
     });
   },
 
+  uploadStructureReference(
+    image: Blob,
+    signal?: AbortSignal,
+  ): Promise<IdentityReferenceResponse> {
+    return requestJson("/v1/identity-references", {
+      method: "POST",
+      headers: { "Content-Type": image.type },
+      body: image,
+      signal,
+    });
+  },
+
   identityReferences(
     signal?: AbortSignal,
   ): Promise<IdentityReferencesResponse> {

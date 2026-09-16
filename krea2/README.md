@@ -1640,6 +1640,32 @@ remain available. Retry preserves the original
 reference ids; recipes intentionally store creative settings rather than
 personal reference images.
 
+Studio exposes the same hardened upload store as **Structure reference**. The
+current control type is `depth`: the prepared user image goes directly through
+Depth Anything V2 Large, grounded image conditioning, and the pinned Krea 2
+Depth ControlNet-LoRA before target sampling. It does not generate a Visual
+Relay source image first. The per-job request is:
+
+```json
+{
+  "prompt": "Turn this composition into a paper diorama",
+  "control": {
+    "image": "32-character-reference-id",
+    "type": "depth",
+    "strength": 1.0
+  }
+}
+```
+
+Depth control uses batch size 1 and CFG 1, accepts strengths above 0 through
+2, and cannot be combined with Visual Relay, Identity Edit, negative guidance,
+seed variance, prompt adherence, anatomy review, or tiled redraw. The direct
+target is capped at 4.3 million pixels; SeedVR2 can enlarge the result
+afterward. Queue snapshots retain the opaque reference id across restarts and
+protect active references from pruning. Generation metadata records the input
+hash, control type and strength, pinned depth/control models, and
+`control_source`, `control_depth`, and `base` stages.
+
 The optional scene is a composition and environment reference, not a second
 identity input. It can compete with an incompatible generation prompt, so omit
 it when the prompt defines a different setting or layout.
@@ -2066,7 +2092,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
+| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
 | `GET /v1/recipes` | List prompt-free recipes plus the active `default_recipe_id` and immutable `original_recipe_id` under the state directory |
 | `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
@@ -2078,7 +2104,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
-| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` reference ids, and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
+| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` ids or one `control` (`image`, `type: "depth"`, `strength`), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |
@@ -2086,9 +2112,9 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=job&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `job` or `source`, and `favorite=true` narrows to saved images |
 | `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
 | `POST /v1/images/describe` | Describe one raw PNG, JPEG, or WebP upload with resident Qwen3-VL-4B; returns an editable generation prompt and image dimensions |
-| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP Identity Edit input; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
-| `GET /v1/identity-references` | Return up to 24 most recently uploaded prepared references for Studio's inline subject/scene picker |
-| `GET /v1/identity-references/{id}` | Return one prepared local Identity Edit reference by opaque id |
+| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP managed input for Identity Edit or structure control; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
+| `GET /v1/identity-references` | Return up to 24 most recently uploaded prepared references |
+| `GET /v1/identity-references/{id}` | Return one prepared local managed reference by opaque id |
 | `GET /v1/identity-references/{id}/thumbnail` | Return a cached 128 px WebP picker thumbnail for one prepared reference |
 | `POST /v1/images/delete` | Delete up to 500 catalog images by id; returns `deleted`, `missing`, and `failed` identifiers |
 | `POST /v1/images/archive` | Stream up to 500 catalog images back as one ZIP grouped by origin; HTTP 413 above 1 GiB |

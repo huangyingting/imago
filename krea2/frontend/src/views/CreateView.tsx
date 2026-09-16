@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import {
   memo,
+  type ChangeEvent,
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
@@ -104,6 +105,7 @@ import type {
   ComposerChoiceOption,
   ComposerOptions,
   GenerationDefaults,
+  IdentityReference,
   Recipe,
   RecipeDraft,
   Job,
@@ -322,6 +324,15 @@ function CreateViewComponent({
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
+  const [structureReference, setStructureReference] =
+    useState<IdentityReference | null>(
+      initialRemix?.structureControl?.reference ??
+        initialDraft?.structureControl?.reference ??
+        null,
+    );
+  const [structureUploadBusy, setStructureUploadBusy] = useState(false);
+  const [structureUploadError, setStructureUploadError] =
+    useState<string | null>(null);
   const recipeDataReady = defaults !== null && recipesLoaded;
   const [descriptionDialog, setDescriptionDialog] = useState<
     ImageDescriptionSession & { open: boolean }
@@ -335,9 +346,23 @@ function CreateViewComponent({
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
   latestValuesRef.current = values;
+  const structureControlAvailable =
+    options?.structure_control?.available === true &&
+    options.structure_control.compatible_models.includes(values.model);
   const promptQueue = useMemo(
-    () => planPromptQueue(values, queueEachLine, locale),
-    [locale, queueEachLine, values],
+    () =>
+      planPromptQueue(values, queueEachLine, locale, {
+        identityEnabled: false,
+        structureControlAvailable,
+        structureControlReference: structureReference,
+      }),
+    [
+      locale,
+      structureControlAvailable,
+      queueEachLine,
+      structureReference,
+      values,
+    ],
   );
   const promptQueueOverLimit =
     queueEachLine &&
@@ -418,8 +443,16 @@ function CreateViewComponent({
         subject: null,
         scene: null,
       },
+      structureControl: {
+        reference: structureReference,
+      },
     });
-  }, [overrides, selectedRecipeId, onDraftChange]);
+  }, [
+    overrides,
+    selectedRecipeId,
+    structureReference,
+    onDraftChange,
+  ]);
 
   useEffect(() => onDraftFlush, [onDraftFlush]);
 
@@ -484,6 +517,17 @@ function CreateViewComponent({
   }, []);
 
   useEffect(() => {
+    if (
+      options &&
+      options.structure_control?.available !== true &&
+      structureReference
+    ) {
+      setStructureReference(null);
+      setStructureUploadError(null);
+    }
+  }, [options, structureReference]);
+
+  useEffect(() => {
     const controller = new AbortController();
     api
       .recipes(controller.signal)
@@ -529,6 +573,59 @@ function CreateViewComponent({
     },
     [],
   );
+
+  const uploadStructureReference = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const capability = options?.structure_control;
+    if (!capability?.available) {
+      setStructureUploadError(
+        c("Structure reference is unavailable on this worker."),
+      );
+      return;
+    }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setStructureUploadError(c("Choose a PNG, JPEG, or WebP image."));
+      return;
+    }
+    if (file.size > capability.max_upload_bytes) {
+      setStructureUploadError(
+        c("Image must be at most {size}.", {
+          size: formatBytes(capability.max_upload_bytes),
+        }),
+      );
+      return;
+    }
+    setStructureUploadBusy(true);
+    setStructureUploadError(null);
+    try {
+      const response = await api.uploadStructureReference(file);
+      setStructureReference(response.reference);
+      setField(
+        "structureControlType",
+        capability.default_type,
+      );
+      setTouched((current) => {
+        const next = new Set(current);
+        next.delete("structureControl");
+        return next;
+      });
+      setSubmitError(null);
+    } catch (error) {
+      setStructureUploadError(errorMessage(error));
+    } finally {
+      setStructureUploadBusy(false);
+    }
+  };
+
+  const removeStructureReference = () => {
+    setStructureReference(null);
+    setStructureUploadError(null);
+    setSubmitError(null);
+  };
 
   const selectVisualRelayPreset = (
     stage: "source" | "target",
@@ -1250,9 +1347,16 @@ function CreateViewComponent({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (structureUploadBusy) {
+      return;
+    }
     setAttempted(true);
     setSubmitError(null);
-    const nextPlan = planPromptQueue(values, queueEachLine, locale);
+    const nextPlan = planPromptQueue(values, queueEachLine, locale, {
+      identityEnabled: false,
+      structureControlAvailable,
+      structureControlReference: structureReference,
+    });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);
       window.requestAnimationFrame(() => {
@@ -1352,6 +1456,8 @@ function CreateViewComponent({
     displayedError("dimensions") ??
     displayedError("width") ??
     displayedError("height");
+  const structureError =
+    structureUploadError ?? displayedError("structureControl");
   const basePromptError = displayedError("prompt");
   const promptError =
     basePromptError && queueEachLine && promptQueue.invalidLine !== null
@@ -1474,6 +1580,9 @@ function CreateViewComponent({
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return controlItems.length > 0;
     if (group === "image") return imageControlItems.length > 0;
+    if (group === "structure") {
+      return options?.structure_control?.available === true;
+    }
     return true;
   });
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
@@ -1485,6 +1594,16 @@ function CreateViewComponent({
   } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
     finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""
   }`;
+  const structureSummary = structureReference
+    ? c("Depth · {width} × {height}", {
+        width: structureReference.width ?? c("unknown"),
+        height: structureReference.height ?? c("unknown"),
+      })
+    : c("Upload an image to preserve its layout");
+  const structureStrength = Number(values.structureControlStrength);
+  const structureStrengthLabel = Number.isFinite(structureStrength)
+    ? structureStrength.toFixed(2)
+    : "—";
 
   return (
     <div className="view create-view">
@@ -1799,8 +1918,12 @@ function CreateViewComponent({
                 <button
                   type="submit"
                   className="button button--primary button--generate"
-                  disabled={submitting || defaults === null}
-                  aria-busy={submitting}
+                  disabled={
+                    submitting ||
+                    structureUploadBusy ||
+                    defaults === null
+                  }
+                  aria-busy={submitting || structureUploadBusy}
                 >
                   {submitting ? (
                     <LoaderCircle
@@ -2151,6 +2274,144 @@ function CreateViewComponent({
                   )}
                 </div>
               </SettingsSection>
+
+              {options?.structure_control?.available === true && (
+                <SettingsSection
+                  id="settings-structure"
+                  title={c("Structure reference")}
+                  summary={structureSummary}
+                  open={openSettings.has("structure")}
+                  onToggle={() => toggleSettings("structure")}
+                >
+                  <div className="advanced-grid">
+                    <Field
+                      id="structure-reference"
+                      label={c("Reference image")}
+                      error={structureError}
+                      hint={c(
+                        "Depth keeps the reference layout and pose while your prompt controls the new image.",
+                      )}
+                      className="field--wide"
+                    >
+                      {structureReference && (
+                        <div className="structure-control__card">
+                          <img
+                            src={
+                              structureReference.thumbnail_url ??
+                              structureReference.url
+                            }
+                            alt={c("Structure reference preview")}
+                          />
+                          <div className="structure-control__details">
+                            <strong>{c("Depth reference ready")}</strong>
+                            <span>
+                              {structureReference.width &&
+                              structureReference.height
+                                ? `${structureReference.width} × ${structureReference.height}`
+                                : c("Normalized upload")}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            onClick={removeStructureReference}
+                            aria-label={c("Remove structure reference")}
+                            title={c("Remove structure reference")}
+                          >
+                            <X aria-hidden="true" size={15} />
+                          </button>
+                        </div>
+                      )}
+                      <input
+                        id="structure-reference"
+                        className="structure-control__file"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        disabled={structureUploadBusy}
+                        aria-invalid={Boolean(structureError)}
+                        aria-describedby={controlDescription(
+                          "structure-reference",
+                          structureError,
+                          c(
+                            "Depth keeps the reference layout and pose while your prompt controls the new image.",
+                          ),
+                        )}
+                        onChange={uploadStructureReference}
+                      />
+                      {structureUploadBusy && (
+                        <span
+                          className="structure-control__uploading"
+                          role="status"
+                        >
+                          <LoaderCircle
+                            aria-hidden="true"
+                            className="spin"
+                            size={14}
+                          />
+                          {c("Uploading reference…")}
+                        </span>
+                      )}
+                    </Field>
+                    {structureReference && (
+                      <Field
+                        id="structure-control-strength"
+                        label={c("Structure strength")}
+                        inline
+                        error={displayedError(
+                          "structureControlStrength",
+                        )}
+                        hint={c(
+                          "Higher values follow depth more strictly; lower values give the prompt more freedom.",
+                        )}
+                        className="field--wide"
+                      >
+                        <div className="structure-control__strength">
+                          <input
+                            id="structure-control-strength"
+                            type="range"
+                            min={
+                              options.structure_control.min_strength
+                            }
+                            max={
+                              options.structure_control.max_strength
+                            }
+                            step="0.05"
+                            value={values.structureControlStrength}
+                            onChange={(event) =>
+                              setField(
+                                "structureControlStrength",
+                                event.currentTarget.value,
+                              )
+                            }
+                            aria-invalid={Boolean(
+                              displayedError(
+                                "structureControlStrength",
+                              ),
+                            )}
+                            aria-describedby={controlDescription(
+                              "structure-control-strength",
+                              displayedError(
+                                "structureControlStrength",
+                              ),
+                              c(
+                                "Higher values follow depth more strictly; lower values give the prompt more freedom.",
+                              ),
+                            )}
+                          />
+                          <output htmlFor="structure-control-strength">
+                            {structureStrengthLabel}
+                          </output>
+                        </div>
+                      </Field>
+                    )}
+                    <p className="field__hint field--wide">
+                      {c(
+                        "Requires CFG 1. Visual Relay, negative guidance, anatomy review, and tiled redraw must be off.",
+                      )}
+                    </p>
+                  </div>
+                </SettingsSection>
+              )}
 
               <SettingsSection
                 id="settings-model"

@@ -176,6 +176,15 @@ class RelayResult:
     source_height: int
 
 
+@dataclass(frozen=True)
+class StructureControlResult:
+    """One user reference, its control map, and the generated target."""
+
+    image: Tensor
+    source: Tensor
+    control: Tensor
+
+
 class _ControlLoRALinear(nn.Module):
     """Add one immutable low-rank ControlNet update to a BF16 linear."""
 
@@ -471,6 +480,113 @@ def _control_forward(
 
 
 @torch.no_grad()
+def _run_controlled_target(
+    pipe: Krea2Pipeline,
+    *,
+    source: Tensor,
+    target_prompt: str,
+    width: int,
+    height: int,
+    seed: int,
+    steps: int,
+    sampler: str,
+    scheduler: str,
+    grounding_px: int,
+    grounding_system_prompt: str,
+    depth_model: Path,
+    control_model: str,
+    depth_strength: float,
+    identity_lora: str | None,
+    clean_reference_boost: float,
+    progress: Callable[[str], None],
+) -> tuple[Tensor, Tensor]:
+    """Generate one target from a normalized source image and depth control."""
+    progress("estimating reference depth")
+    depth = estimate_depth(source, depth_model, pipe.device)
+
+    progress("grounding the prompt with the reference image")
+    target_cond = pipe.encode_grounded(
+        target_prompt,
+        [source],
+        grounding_px,
+        grounding_system_prompt,
+    )
+
+    model = pipe.dit
+    if identity_lora is not None:
+        apply_lora(
+            model,
+            load_lora_file(identity_lora),
+            1.0,
+            lora_name=identity_lora,
+        )
+    control_projection = install_depth_control(
+        model,
+        control_model,
+        depth_strength,
+    )
+
+    target_latent = pipe.empty_latent(width, height)
+    fitted_depth = edit.fit_reference_pixels(
+        depth,
+        target_latent.shape[-2],
+        target_latent.shape[-1],
+    )
+    control_latent = vae_module.process_latent_in(
+        pipe.vae_encode(fitted_depth).to(pipe.device)
+    ).to(pipe.dtype)
+    context = pipe._prepare_context(target_cond, 1, 0.0, 1.0)
+
+    prepared_edit = None
+    if clean_reference_boost > 0:
+        source_latents = pipe.prepare_edit_sources(
+            [source],
+            int(source.shape[2]),
+            int(source.shape[1]),
+        )
+        prepared_edit = edit.prepare_edit(
+            model,
+            source_latents,
+            target_latent.to(pipe.device),
+            context.shape[1],
+            subject_boost=clean_reference_boost,
+        )
+
+    progress(f"sampling controlled target {steps} steps @ {width}x{height}")
+
+    def make_denoiser(_latent_image: Tensor):
+        def denoise(value: Tensor, sigma: Tensor) -> Tensor:
+            return _control_forward(
+                model,
+                value.to(pipe.dtype),
+                sigma.to(pipe.device).float(),
+                context,
+                control_latent,
+                control_projection,
+                prepared_edit,
+            ).float()
+
+        return denoise
+
+    samples = pipe._run_sample(
+        make_denoiser,
+        target_latent,
+        seed,
+        steps,
+        sampler,
+        scheduler,
+        1.0,
+        None,
+        None,
+        True,
+        True,
+        False,
+        True,
+    )
+    return pipe.vae_decode(samples), depth
+
+
+@torch.no_grad()
 def run(
     pipe: Krea2Pipeline,
     *,
@@ -522,95 +638,81 @@ def run(
         latent_is_empty=True,
     )
     source = pipe.vae_decode(source_samples)
-
-    progress("[relay 2/4] estimating source depth")
-    depth = estimate_depth(source, depth_model, pipe.device)
-
-    progress("[relay 3/4] grounding target medium")
-    target_cond = pipe.encode_grounded(
-        target_prompt,
-        [source],
-        grounding_px,
-        grounding_system_prompt,
-    )
-
-    model = pipe.dit
-    if identity_lora is not None:
-        apply_lora(
-            model,
-            load_lora_file(identity_lora),
-            1.0,
-            lora_name=identity_lora,
-        )
-    control_projection = install_depth_control(
-        model,
-        control_model,
-        depth_strength,
-    )
-
-    target_latent = pipe.empty_latent(width, height)
-    fitted_depth = edit.fit_reference_pixels(
-        depth,
-        target_latent.shape[-2],
-        target_latent.shape[-1],
-    )
-    control_latent = vae_module.process_latent_in(
-        pipe.vae_encode(fitted_depth).to(pipe.device)
-    ).to(pipe.dtype)
-    context = pipe._prepare_context(target_cond, 1, 0.0, 1.0)
-
-    prepared_edit = None
-    if mode == "fidelity":
-        source_latents = pipe.prepare_edit_sources(
-            [source],
-            source_width,
-            source_height,
-        )
-        prepared_edit = edit.prepare_edit(
-            model,
-            source_latents,
-            target_latent.to(pipe.device),
-            context.shape[1],
-            subject_boost=clean_reference_boost,
-        )
-
-    progress(f"[relay 4/4] target medium {steps} steps @ {width}x{height}")
-
-    def make_denoiser(_latent_image: Tensor):
-        def denoise(value: Tensor, sigma: Tensor) -> Tensor:
-            return _control_forward(
-                model,
-                value.to(pipe.dtype),
-                sigma.to(pipe.device).float(),
-                context,
-                control_latent,
-                control_projection,
-                prepared_edit,
-            ).float()
-
-        return denoise
-
-    samples = pipe._run_sample(
-        make_denoiser,
-        target_latent,
-        seed,
-        steps,
-        sampler,
-        scheduler,
-        1.0,
-        None,
-        None,
-        True,
-        True,
-        False,
-        True,
+    image, depth = _run_controlled_target(
+        pipe,
+        source=source,
+        target_prompt=target_prompt,
+        width=width,
+        height=height,
+        seed=seed,
+        steps=steps,
+        sampler=sampler,
+        scheduler=scheduler,
+        grounding_px=grounding_px,
+        grounding_system_prompt=grounding_system_prompt,
+        depth_model=depth_model,
+        control_model=control_model,
+        depth_strength=depth_strength,
+        identity_lora=identity_lora,
+        clean_reference_boost=(
+            clean_reference_boost if mode == "fidelity" else 0.0
+        ),
+        progress=lambda message: progress(f"[relay] {message}"),
     )
     return RelayResult(
-        image=pipe.vae_decode(samples),
+        image=image,
         source=source,
         depth=depth,
         source_prompt=source_prompt,
         target_prompt=target_prompt,
         source_width=source_width,
         source_height=source_height,
+    )
+
+
+@torch.no_grad()
+def run_from_image(
+    pipe: Krea2Pipeline,
+    *,
+    source: Tensor,
+    prompt: str,
+    width: int,
+    height: int,
+    seed: int,
+    steps: int,
+    sampler: str,
+    scheduler: str,
+    grounding_px: int,
+    grounding_system_prompt: str,
+    depth_model: Path,
+    control_model: str,
+    depth_strength: float,
+    progress: Callable[[str], None],
+) -> StructureControlResult:
+    """Generate directly from one uploaded image using depth guidance."""
+    if source.ndim != 4 or source.shape[0] != 1 or source.shape[-1] != 3:
+        raise ValueError("structure reference must be one BHWC RGB image")
+    image, depth = _run_controlled_target(
+        pipe,
+        source=source,
+        target_prompt=prompt,
+        width=width,
+        height=height,
+        seed=seed,
+        steps=steps,
+        sampler=sampler,
+        scheduler=scheduler,
+        grounding_px=grounding_px,
+        grounding_system_prompt=grounding_system_prompt,
+        depth_model=depth_model,
+        control_model=control_model,
+        depth_strength=depth_strength,
+        identity_lora=None,
+        clean_reference_boost=0.0,
+        progress=lambda message: progress(f"[structure control] {message}"),
+    )
+    return StructureControlResult(
+        image=image,
+        source=source,
+        control=depth,
     )

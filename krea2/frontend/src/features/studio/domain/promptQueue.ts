@@ -3,6 +3,7 @@ import {
   validateGenerationForm,
   type GenerationFormValues,
   type GenerationValidation,
+  type GenerationValidationContext,
 } from "../../../lib/generation";
 import type { JobSubmission } from "../../../types/api";
 
@@ -43,10 +44,11 @@ export function planPromptQueue(
   values: GenerationFormValues,
   enabled: boolean,
   locale: Locale,
+  context: GenerationValidationContext = {},
 ): PromptQueuePlan {
   const totalBytes = utf8ByteLength(values.prompt);
   if (!enabled) {
-    const validation = validateGenerationForm(values, locale);
+    const validation = validateGenerationForm(values, locale, context);
     return {
       prompts: validation.payload
         ? [validation.payload.prompt]
@@ -65,6 +67,7 @@ export function planPromptQueue(
     const validation = validateGenerationForm(
       { ...values, prompt: "multiline prompt" },
       locale,
+      context,
     );
     return {
       prompts: [],
@@ -84,7 +87,7 @@ export function planPromptQueue(
 
   const entries = promptQueueEntries(values.prompt);
   if (entries.length === 0) {
-    const validation = validateGenerationForm(values, locale);
+    const validation = validateGenerationForm(values, locale, context);
     return {
       prompts: entries.map((entry) => entry.prompt),
       payloads: [],
@@ -100,6 +103,7 @@ export function planPromptQueue(
     result: validateGenerationForm(
       { ...values, prompt: entry.prompt },
       locale,
+      context,
     ),
   }));
   const invalid = validations.find(({ result }) => !result.payload);

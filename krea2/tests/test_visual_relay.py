@@ -143,3 +143,98 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
             "triggers": [],
         }
     ]
+
+
+def test_workflow_uses_uploaded_image_directly_for_structure_control(
+    monkeypatch,
+):
+    source = torch.full((1, 32, 48, 3), 0.25)
+    depth = torch.full((1, 32, 48, 3), 0.5)
+    image = torch.full((1, 64, 64, 3), 0.75)
+    observed = {}
+
+    class FakePipeline:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def release_dit(self):
+            pass
+
+    def fake_run_from_image(_pipe, **kwargs):
+        observed.update(kwargs)
+        return visual_relay.StructureControlResult(
+            image=image,
+            source=kwargs["source"],
+            control=depth,
+        )
+
+    monkeypatch.setattr(workflow, "Krea2Pipeline", FakePipeline)
+    monkeypatch.setattr(
+        workflow,
+        "_load_input_image",
+        lambda _path: workflow.LoadedInput(
+            source,
+            {"sha256": "source-hash"},
+        ),
+    )
+    monkeypatch.setattr(visual_relay, "run_from_image", fake_run_from_image)
+    monkeypatch.setattr(
+        visual_relay,
+        "validate_depth_model",
+        lambda *_args: Path("/models/depth"),
+    )
+    monkeypatch.setattr(
+        workflow.loaders,
+        "require_model",
+        lambda *_args: "/models/control.safetensors",
+    )
+
+    cfg = WorkflowConfig(
+        prompt="turn this pose into a bronze sculpture",
+        width=64,
+        height=64,
+        structure_control_image="/state/reference.png",
+        structure_control_strength=0.8,
+        loras=[],
+        run_seedvr2=False,
+        run_blend=False,
+        save=False,
+        device="cpu",
+    )
+    output = workflow._run_workflow(
+        cfg,
+        inputs=(None, None, None),
+    )
+
+    assert observed["source"] is source
+    assert observed["prompt"] == cfg.prompt
+    assert observed["depth_strength"] == 0.8
+    assert output.rendered_prompt == cfg.prompt
+    assert output.result.stages["control_source"] is source
+    assert output.result.stages["control_depth"] is depth
+    assert torch.equal(output.result.image, image)
+
+
+def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
+    reference = tmp_path / "reference.png"
+    reference.write_bytes(b"normalized reference pixels")
+    cfg = WorkflowConfig(
+        prompt="a bronze sculpture",
+        structure_control_image=str(reference),
+        structure_control_strength=0.75,
+    )
+
+    manifest = metadata.build_generation_manifest(
+        cfg,
+        cfg.resolve_effective_prompt(),
+        1024,
+        1024,
+    )
+    control = manifest["base"]["structure_control"]
+
+    assert control["enabled"] is True
+    assert control["type"] == "depth"
+    assert control["strength"] == 0.75
+    assert control["input"]["sha256"]
+    assert control["control_model"] == cfg.visual_relay_control_name
+    assert control["depth_model"] == cfg.visual_relay_depth_model_name

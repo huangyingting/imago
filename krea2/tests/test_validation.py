@@ -259,6 +259,73 @@ def test_visual_relay_limits_direct_target_to_four_megapixels():
         validation.validate_settings(cfg)
 
 
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        ({"batch_size": 2}, "batch-size=1"),
+        ({"cfg": 2.0}, "cfg=1"),
+        ({"visual_relay_mode": "fast"}, "visual relay"),
+        ({"edit_subject_image": "subject.png"}, "Identity Edit"),
+        (
+            {
+                "negative_guidance_strength": 0.2,
+                "negative_prompt": "blur",
+            },
+            "negative-conditioning",
+        ),
+        ({"seed_variance_strength": 0.2}, "seed variance"),
+        ({"prompt_adherence_strength": 0.2}, "prompt adherence"),
+        ({"anatomy_review": True}, "anatomy review"),
+        ({"run_tiled_redraw": True}, "tiled redraw"),
+    ],
+)
+def test_structure_control_rejects_unsupported_combinations(updates, message):
+    cfg = WorkflowConfig(
+        structure_control_image="reference.png",
+        run_seedvr2=False,
+        run_blend=False,
+        **updates,
+    )
+
+    with pytest.raises(ValueError, match=message):
+        validation.validate_settings(cfg)
+
+
+@pytest.mark.parametrize("strength", [0, -0.1, 2.1])
+def test_structure_control_rejects_out_of_range_strength(strength):
+    with pytest.raises(ValueError, match="greater than 0 and at most 2"):
+        validation.validate_settings(
+            WorkflowConfig(structure_control_strength=strength)
+        )
+
+
+def test_structure_control_limits_direct_target_to_four_megapixels():
+    cfg = WorkflowConfig(
+        structure_control_image="reference.png",
+        width=4096,
+        height=4096,
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    with pytest.raises(ValueError, match="4,300,000 pixels"):
+        validation.validate_settings(cfg)
+
+
+def test_depth_control_rejects_quantized_dit_linear_weights(tmp_path):
+    normal = tmp_path / "normal.safetensors"
+    quantized = tmp_path / "quantized.safetensors"
+    save_file({"block.weight": torch.zeros(1, 1)}, normal)
+    save_file(
+        {"block.weight": torch.zeros(1, 1, dtype=torch.int8)},
+        quantized,
+    )
+
+    validation._validate_depth_control_dit_weights(normal)
+    with pytest.raises(ValueError, match="compute-dtype Krea 2"):
+        validation._validate_depth_control_dit_weights(quantized)
+
+
 def test_enhancement_stage_dependencies_are_explicit():
     with pytest.raises(ValueError, match="ColorMatch requires tiled redraw"):
         validation.validate_settings(

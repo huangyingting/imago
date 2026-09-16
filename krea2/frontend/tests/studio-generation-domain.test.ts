@@ -213,4 +213,27 @@ describe("planPromptQueue", () => {
       "多行提示词文本总大小最多为 2 MB。",
     );
   });
+
+  it("attaches the same structure reference to every queued prompt", () => {
+    const reference = {
+      id: "d".repeat(32),
+      url: `/v1/identity-references/${"d".repeat(32)}`,
+    };
+    const plan = planPromptQueue(
+      { ...queueForm, prompt: "first scene\n\nsecond scene" },
+      true,
+      "en-US",
+      {
+        structureControlAvailable: true,
+        structureControlReference: reference,
+      },
+    );
+
+    expect(plan.payloads).toHaveLength(2);
+    expect(plan.sourceLines).toEqual([1, 3]);
+    expect(plan.payloads.map((payload) => payload.control)).toEqual([
+      { image: reference.id, type: "depth", strength: 1 },
+      { image: reference.id, type: "depth", strength: 1 },
+    ]);
+  });
 });

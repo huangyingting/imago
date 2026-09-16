@@ -326,6 +326,92 @@ describe("validateGenerationForm", () => {
     expect(result.payload).toBeNull();
   });
 
+  it("submits an uploaded depth reference as per-job control", () => {
+    const reference = {
+      id: "a".repeat(32),
+      url: `/v1/identity-references/${"a".repeat(32)}`,
+      width: 1200,
+      height: 800,
+    };
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A paper city in this composition",
+        structureControlStrength: "0.85",
+      },
+      "en-US",
+      {
+        structureControlAvailable: true,
+        structureControlReference: reference,
+      },
+    );
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.control).toEqual({
+      image: reference.id,
+      type: "depth",
+      strength: 0.85,
+    });
+  });
+
+  it.each([
+    [
+      { structureControlAvailable: false },
+      "structureControl",
+      "Structure control is unavailable on this worker.",
+    ],
+    [
+      { structureControlAvailable: true },
+      "structureControlStrength",
+      "Structure strength must be between 0.01 and 2.",
+    ],
+  ] as const)(
+    "rejects unusable structure control",
+    (context, field, message) => {
+      const result = validateGenerationForm(
+        {
+          ...COMPLETE_FORM,
+          prompt: "A paper city",
+          structureControlStrength: "3",
+        },
+        "en-US",
+        {
+          ...context,
+          structureControlReference: {
+            id: "b".repeat(32),
+            url: `/v1/identity-references/${"b".repeat(32)}`,
+          },
+        },
+      );
+
+      expect(result.payload).toBeNull();
+      expect(result.errors[field]).toBe(message);
+    },
+  );
+
+  it("rejects structure control combined with Visual Relay", () => {
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A paper city",
+        visualRelayMode: "fast",
+      },
+      "en-US",
+      {
+        structureControlAvailable: true,
+        structureControlReference: {
+          id: "c".repeat(32),
+          url: `/v1/identity-references/${"c".repeat(32)}`,
+        },
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.structureControl).toBe(
+      "Structure control cannot be combined with Visual Relay.",
+    );
+  });
+
   it("validates final cleanup strength", () => {
     const invalid = validateGenerationForm({
       ...COMPLETE_FORM,
@@ -983,6 +1069,40 @@ describe("generationRemixFromJob", () => {
       error: null,
       url: "/v1/jobs/relay-effective",
     })?.values.visualRelayMode).toBe("fidelity");
+  });
+
+  it("restores and retries the exact uploaded structure control", () => {
+    const id = "f".repeat(32);
+    const job: Job = {
+      id: "structure-control",
+      state: "failed",
+      request: {
+        prompt: "A ceramic garden",
+        control: { image: id, type: "depth", strength: 0.7 },
+      },
+      attempts: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: "2026-01-01T00:00:01Z",
+      finished_at: "2026-01-01T00:00:02Z",
+      result: null,
+      error: "worker restarted",
+      url: "/v1/jobs/structure-control",
+    };
+
+    const remix = generationRemixFromJob(job);
+
+    expect(remix?.values).toMatchObject({
+      structureControlType: "depth",
+      structureControlStrength: "0.7",
+    });
+    expect(remix?.structureControl?.reference).toEqual({
+      id,
+      url: `/v1/identity-references/${id}`,
+      thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+    });
+    expect(jobResubmission(job)?.control).toEqual(
+      job.request.control,
+    );
   });
 });
 

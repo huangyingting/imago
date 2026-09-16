@@ -195,6 +195,14 @@ export interface JobSubmitParams {
   loras?: LoraSelection[];
 }
 
+export type StructureControlType = "depth";
+
+export interface ImageControlReference {
+  image: string;
+  type: StructureControlType;
+  strength: number;
+}
+
 export interface JobSubmission {
   prompt: string;
   params?: JobSubmitParams;
@@ -203,6 +211,7 @@ export interface JobSubmission {
     subject: string;
     scene?: string;
   };
+  control?: ImageControlReference;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -222,6 +231,7 @@ export interface JobRequest {
     subject: string;
     scene?: string;
   };
+  control?: ImageControlReference;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -303,6 +313,16 @@ export interface ComposerOptions {
   identity_edit: {
     available: boolean;
     sizes: SizePresetOption[];
+    max_upload_bytes: number;
+  };
+  structure_control?: {
+    available: boolean;
+    compatible_models: string[];
+    types: Array<ComposerChoiceOption<StructureControlType>>;
+    default_type: StructureControlType;
+    default_strength: number;
+    min_strength: number;
+    max_strength: number;
     max_upload_bytes: number;
   };
   enhancement?: {

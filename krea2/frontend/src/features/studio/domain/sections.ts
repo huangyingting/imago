@@ -33,6 +33,15 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "seedvr2ColorCorrection",
     ],
   },
+  {
+    group: "structure",
+    id: "settings-structure",
+    fields: [
+      "structureControl",
+      "structureControlType",
+      "structureControlStrength",
+    ],
+  },
   { group: "model", id: "settings-model", fields: ["model"] },
   {
     group: "sampling",
