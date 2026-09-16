@@ -18,6 +18,7 @@ from krea2pipe.mcp_server import (
     Krea2ApiError,
     Krea2ImageContent,
     McpHttpServer,
+    base_dimensions,
     build_mcp_server,
 )
 
@@ -25,6 +26,38 @@ from krea2pipe.mcp_server import (
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+def _base_job(
+    *,
+    state: str = "queued",
+    result: dict | None = None,
+) -> dict:
+    return {
+        "job": {
+            "id": "job-1",
+            "state": state,
+            "attempts": 0,
+            "request": {
+                "prompt": "test image",
+                "params": {
+                    "seed": "random",
+                    "width": 1024,
+                    "height": 1024,
+                    "loras": [],
+                    "anatomy_review": False,
+                    "visual_relay_mode": "off",
+                    "final_cleanup": False,
+                    "tonal_balance": False,
+                },
+                "enhancement": {
+                    "preset": "base-only",
+                    "revision": 1,
+                },
+            },
+            "result": result,
+        }
+    }
 
 
 class StubApi(AbstractContextManager["StubApi"]):
@@ -38,7 +71,7 @@ class StubApi(AbstractContextManager["StubApi"]):
         media_type: str = "image/webp",
     ) -> None:
         self.status = status
-        self.payload = payload or {"job": {"id": "job-1", "state": "queued"}}
+        self.payload = payload or _base_job()
         self.path = path
         self.media = media
         self.media_type = media_type
@@ -108,9 +141,36 @@ def test_api_client_accepts_only_fixed_loopback_origins():
     )
 
     assert client.base_url == "http://127.0.0.1:8787"
-    assert client.asset_url("/v1/images/abc") == (
-        "https://studio.example.com/krea2/v1/images/abc"
-    )
+    assert client.public_base_url == "https://studio.example.com/krea2"
+
+
+@pytest.mark.parametrize(
+    ("aspect_ratio", "scale_factor", "expected"),
+    [
+        ("1:1", 1, (1024, 1024)),
+        ("16:9", 1, (1024, 576)),
+        ("9:16", 2, (1152, 2048)),
+        ("3:2", 2, (2048, 1368)),
+        ("4:1", 1, (1024, 256)),
+    ],
+)
+def test_base_dimensions_uses_ratio_and_bounded_scale(
+    aspect_ratio,
+    scale_factor,
+    expected,
+):
+    assert base_dimensions(aspect_ratio, scale_factor) == expected
+
+
+@pytest.mark.parametrize("aspect_ratio", ["wide", "1:0", "5:1", "1.5:1"])
+def test_base_dimensions_rejects_invalid_ratios(aspect_ratio):
+    with pytest.raises(ValueError, match="aspect_ratio"):
+        base_dimensions(aspect_ratio)
+
+
+def test_base_dimensions_rejects_scale_above_two():
+    with pytest.raises(ValueError, match="scale_factor"):
+        base_dimensions("1:1", 3)
 
 
 @pytest.mark.parametrize(
@@ -154,7 +214,14 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
 
     def create_generation(payload: dict) -> dict:
         submitted.append(payload)
-        return {"job": {"id": "job-1", "state": "queued"}}
+        return {
+            "job": {
+                "id": "job-1",
+                "state": "queued",
+                "attempts": 0,
+                "request": payload,
+            }
+        }
 
     monkeypatch.setattr(client, "create_generation", create_generation)
     server = build_mcp_server(client)
@@ -162,115 +229,60 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
     async with Client(server, raise_exceptions=True) as mcp:
         tools = await mcp.list_tools()
         result = await mcp.call_tool(
-            "krea2_create_generation",
+            "krea2_generate",
             {
                 "prompt": "A red kite above a winter beach",
-                "params": {
-                    "width": 1536,
-                    "height": 1024,
-                    "loras": [
-                        {
-                            "name": "film.safetensors",
-                            "strength": 0.7,
-                        }
-                    ],
-                },
-                "enhancement": {
-                    "preset": "base-only",
-                    "revision": 1,
-                },
-                "identity": {
-                    "subject": "a" * 32,
-                    "scene": "b" * 32,
-                },
-                "control": {
-                    "image": "c" * 32,
-                    "type": "depth",
-                    "mode": "fidelity",
-                    "strength": 0.6,
-                },
-                "output": {"subdir": "mcp-demo", "format": "webp"},
+                "aspect_ratio": "16:9",
+                "scale_factor": 2,
             },
         )
 
     assert {tool.name for tool in tools.tools} == {
-        "krea2_create_generation",
-        "krea2_get_job",
-        "krea2_list_images",
-        "krea2_get_image",
+        "krea2_generate",
+        "krea2_get_generation",
+        "krea2_get_generation_image",
+    }
+    schemas = {tool.name: tool.input_schema for tool in tools.tools}
+    assert set(schemas["krea2_generate"]["properties"]) == {
+        "prompt",
+        "aspect_ratio",
+        "scale_factor",
+        "seed",
+    }
+    assert set(schemas["krea2_get_generation"]["properties"]) == {"job_id"}
+    assert set(schemas["krea2_get_generation_image"]["properties"]) == {
+        "job_id",
+        "variant",
+        "max_side",
     }
     assert result.is_error is False
     assert result.structured_content == {
-        "job": {"id": "job-1", "state": "queued"}
+        "job_id": "job-1",
+        "state": "queued",
+        "image_ready": False,
+        "image_count": 0,
+        "resolution": {"width": 2048, "height": 1152},
+        "attempts": 0,
     }
     assert submitted == [
         {
             "prompt": "A red kite above a winter beach",
             "params": {
-                "width": 1536,
-                "height": 1024,
-                "loras": [
-                    {
-                        "name": "film.safetensors",
-                        "strength": 0.7,
-                    }
-                ],
+                "seed": "random",
+                "width": 2048,
+                "height": 1152,
+                "loras": [],
+                "anatomy_review": False,
+                "visual_relay_mode": "off",
+                "final_cleanup": False,
+                "tonal_balance": False,
             },
             "enhancement": {
                 "preset": "base-only",
                 "revision": 1,
             },
-            "identity": {
-                "subject": "a" * 32,
-                "scene": "b" * 32,
-            },
-            "control": {
-                "image": "c" * 32,
-                "type": "depth",
-                "mode": "fidelity",
-                "strength": 0.6,
-            },
-            "output": {"subdir": "mcp-demo", "format": "webp"},
         }
     ]
-
-
-@pytest.mark.anyio
-async def test_mcp_returns_public_image_urls(monkeypatch):
-    client = Krea2ApiClient(
-        "http://127.0.0.1:8787",
-        public_base_url="https://studio.example.com/krea2",
-    )
-
-    def request_json(_method, path, **_kwargs):
-        if path == "/v1/images":
-            return {
-                "images": [
-                    {
-                        "id": "image-1",
-                        "urls": {
-                            "image": "/v1/images/image-1",
-                            "thumbnail": (
-                                "/v1/images/image-1/thumbnail"
-                            ),
-                        },
-                    }
-                ]
-            }
-        raise AssertionError(path)
-
-    monkeypatch.setattr(client, "request_json", request_json)
-    server = build_mcp_server(client)
-
-    async with Client(server, raise_exceptions=True) as mcp:
-        images = await mcp.call_tool("krea2_list_images")
-
-    assert images.structured_content["images"][0]["public_urls"] == {
-        "image": "https://studio.example.com/krea2/v1/images/image-1",
-        "thumbnail": (
-            "https://studio.example.com/krea2/v1/images/image-1/thumbnail"
-        ),
-    }
 
 
 def test_api_client_fetches_preview_and_full_image_bytes():
@@ -300,22 +312,32 @@ def test_api_client_fetches_preview_and_full_image_bytes():
 async def test_mcp_returns_inline_preview_and_full_image_content(monkeypatch):
     client = Krea2ApiClient("http://127.0.0.1:8787")
     calls: list[tuple[str, str, int]] = []
+    job = _base_job(
+        state="succeeded",
+        result={"paths": ["/data/krea2/job-output/image.png"]},
+    )
 
     def image_content(image_id, *, variant, max_side):
         calls.append((image_id, variant, max_side))
         return Krea2ImageContent(b"image-bytes", "image/png")
 
+    monkeypatch.setattr(client, "get_job", lambda _job_id: job)
+    monkeypatch.setattr(
+        client,
+        "resolve_image_path",
+        lambda _path: {"image": {"id": "image-1"}},
+    )
     monkeypatch.setattr(client, "image_content", image_content)
     server = build_mcp_server(client)
 
     async with Client(server, raise_exceptions=True) as mcp:
         preview = await mcp.call_tool(
-            "krea2_get_image",
-            {"image_id": "image-1", "max_side": 640},
+            "krea2_get_generation_image",
+            {"job_id": "job-1", "max_side": 640},
         )
         full = await mcp.call_tool(
-            "krea2_get_image",
-            {"image_id": "image-1", "variant": "full"},
+            "krea2_get_generation_image",
+            {"job_id": "job-1", "variant": "full"},
         )
 
     assert preview.is_error is False
@@ -324,7 +346,7 @@ async def test_mcp_returns_inline_preview_and_full_image_content(monkeypatch):
     assert preview.content[0].mime_type == "image/png"
     assert preview.structured_content == {
         "image": {
-            "id": "image-1",
+            "job_id": "job-1",
             "variant": "preview",
             "mime_type": "image/png",
             "bytes": 11,
@@ -333,7 +355,7 @@ async def test_mcp_returns_inline_preview_and_full_image_content(monkeypatch):
     }
     assert full.structured_content == {
         "image": {
-            "id": "image-1",
+            "job_id": "job-1",
             "variant": "full",
             "mime_type": "image/png",
             "bytes": 11,
@@ -357,13 +379,31 @@ async def test_mcp_returns_rest_failures_as_tool_errors(monkeypatch):
 
     async with Client(server, raise_exceptions=True) as mcp:
         result = await mcp.call_tool(
-            "krea2_get_job",
+            "krea2_get_generation",
             {"job_id": "job-1"},
         )
 
     assert result.is_error is True
     assert result.structured_content is None
     assert "HTTP 503 (not_ready): worker is starting" in result.content[0].text
+
+
+@pytest.mark.anyio
+async def test_mcp_rejects_jobs_outside_restricted_base_profile(monkeypatch):
+    client = Krea2ApiClient("http://127.0.0.1:8787")
+    job = _base_job()
+    job["job"]["request"]["params"]["model"] = "other.safetensors"
+    monkeypatch.setattr(client, "get_job", lambda _job_id: job)
+    server = build_mcp_server(client)
+
+    async with Client(server, raise_exceptions=True) as mcp:
+        result = await mcp.call_tool(
+            "krea2_get_generation",
+            {"job_id": "job-1"},
+        )
+
+    assert result.is_error is True
+    assert "restricted MCP base profile" in result.content[0].text
 
 
 @pytest.mark.anyio
@@ -376,13 +416,18 @@ async def test_streamable_http_mcp_calls_local_api():
         ) as service:
             async with Client(service.url) as mcp:
                 result = await mcp.call_tool(
-                    "krea2_get_job",
+                    "krea2_get_generation",
                     {"job_id": "job-1"},
                 )
 
     assert result.is_error is False
     assert result.structured_content == {
-        "job": {"id": "job-1", "state": "queued"}
+        "job_id": "job-1",
+        "state": "queued",
+        "image_ready": False,
+        "image_count": 0,
+        "resolution": {"width": 1024, "height": 1024},
+        "attempts": 0,
     }
 
 

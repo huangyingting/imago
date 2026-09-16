@@ -21,7 +21,7 @@ import uvicorn
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
@@ -29,6 +29,22 @@ from starlette.types import ASGIApp
 logger = logging.getLogger(__name__)
 
 DEFAULT_REQUEST_TIMEOUT = 15.0
+BASE_LONG_EDGE = 1024
+MAX_SCALE_FACTOR = 2
+MIN_BASE_SHORT_EDGE = 256
+MCP_ENHANCEMENT_PRESET = "base-only"
+MCP_BASE_PARAM_FIELDS = frozenset(
+    {
+        "seed",
+        "width",
+        "height",
+        "loras",
+        "anatomy_review",
+        "visual_relay_mode",
+        "final_cleanup",
+        "tonal_balance",
+    }
+)
 MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_FULL_IMAGE_BYTES = 32 * 1024 * 1024
@@ -333,156 +349,12 @@ class Krea2ApiClient:
             f"/v1/jobs/{self._segment(job_id)}",
         )
 
-    def list_images(
-        self,
-        *,
-        limit: int,
-        cursor: str | None,
-        query_text: str | None,
-        origin: Literal["job", "source"] | None,
-        favorite: bool | None,
-    ) -> dict[str, Any]:
-        result = self.request_json(
+    def resolve_image_path(self, path: str) -> dict[str, Any]:
+        return self.request_json(
             "GET",
-            "/v1/images",
-            query={
-                "limit": limit,
-                "cursor": cursor,
-                "q": query_text,
-                "origin": origin,
-                "favorite": favorite,
-            },
+            "/v1/images/resolve",
+            query={"path": path},
         )
-        images = result.get("images")
-        if isinstance(images, list):
-            for image in images:
-                if not isinstance(image, dict):
-                    continue
-                urls = image.get("urls")
-                if not isinstance(urls, dict):
-                    continue
-                image["public_urls"] = {
-                    key: self.asset_url(value)
-                    for key, value in urls.items()
-                    if isinstance(key, str) and isinstance(value, str)
-                }
-        result["asset_base_url"] = self.public_base_url
-        return result
-
-    def asset_url(self, path: str) -> str:
-        if not path.startswith("/") or path.startswith("//"):
-            raise Krea2ApiUnavailable(
-                "Krea2 API returned an unsafe asset URL"
-            )
-        return f"{self.public_base_url}{path}"
-
-class _StrictModel(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        strict=True,
-        allow_inf_nan=False,
-    )
-
-
-class LoraSelection(_StrictModel):
-    name: str = Field(description="LoRA model ID from generation options.")
-    strength: float = Field(description="LoRA strength accepted by the deployment.")
-    triggers: list[str] | None = Field(
-        default=None,
-        description="Optional ordered trigger phrases for this LoRA.",
-    )
-
-
-class GenerationParams(_StrictModel):
-    seed: int | Literal["random"] | None = None
-    width: int | None = Field(default=None, ge=64, le=4096)
-    height: int | None = Field(default=None, ge=64, le=4096)
-    steps: int | None = Field(default=None, ge=1, le=100)
-    model: str | None = None
-    negative_prompt: str | None = None
-    negative_guidance_strength: float | None = Field(
-        default=None,
-        ge=0,
-        le=1,
-    )
-    negative_guidance_steps: int | None = Field(default=None, ge=1, le=100)
-    cfg: float | None = Field(default=None, gt=0)
-    sampler: str | None = None
-    scheduler: str | None = None
-    anatomy_review: bool | None = None
-    visual_relay_mode: Literal["off", "fast", "fidelity"] | None = None
-    visual_relay_source_prefix: str | None = None
-    visual_relay_target_prefix: str | None = None
-    final_cleanup: bool | None = None
-    final_cleanup_strength: float | None = Field(default=None, ge=0, le=1)
-    tonal_balance: bool | None = None
-    loras: list[LoraSelection] | None = Field(default=None, max_length=16)
-
-
-class GenerationIdentity(_StrictModel):
-    subject: str = Field(description="Managed subject reference ID.")
-    scene: str | None = Field(
-        default=None,
-        description="Optional managed scene reference ID.",
-    )
-
-
-class GenerationControl(_StrictModel):
-    image: str = Field(description="Managed structure reference ID.")
-    type: Literal["depth"] = "depth"
-    mode: Literal["fast", "fidelity"] | None = None
-    strength: float = Field(default=0.7, ge=0, le=1)
-
-
-class GenerationOutput(_StrictModel):
-    subdir: str = Field(description="Contained subdirectory under job-output-dir.")
-    format: Literal["png", "jpg", "webp"] | None = None
-
-
-class TiledRedrawSettings(_StrictModel):
-    enabled: bool
-    upscale_model: str
-    upscale_by: float = Field(gt=0)
-    steps: int = Field(ge=1, le=100)
-    sampler: str
-    scheduler: str
-    denoise: float = Field(ge=0, le=1)
-    traversal: str
-    seed: int | Literal["random"]
-
-
-class ColorMatchSettings(_StrictModel):
-    enabled: bool
-    method: str
-    strength: float = Field(ge=0, le=1)
-
-
-class SeedVR2Settings(_StrictModel):
-    enabled: bool
-    model: str
-    resolution: int = Field(gt=0)
-    max_resolution: int = Field(gt=0)
-    color_correction: str
-    seed: int
-
-
-class BlendSettings(_StrictModel):
-    enabled: bool
-    upscale_model: str
-    refiner_model: str | None
-    factor: float = Field(ge=0, le=1)
-    mode: str
-
-
-class GenerationEnhancement(_StrictModel):
-    preset: str = Field(
-        description="Versioned preset ID from generation options.",
-    )
-    revision: int | None = Field(default=None, ge=1)
-    tiled_redraw: TiledRedrawSettings | None = None
-    color_match: ColorMatchSettings | None = None
-    seedvr2: SeedVR2Settings | None = None
-    blend: BlendSettings | None = None
 
 
 def _call_api(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -494,10 +366,179 @@ def _call_api(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         raise ToolError(str(exc)) from exc
 
 
+def base_dimensions(
+    aspect_ratio: str,
+    scale_factor: Literal[1, 2] = 1,
+) -> tuple[int, int]:
+    """Resolve an aspect ratio at a 1024 or 2048 pixel long edge."""
+
+    parts = aspect_ratio.split(":")
+    if len(parts) != 2:
+        raise ValueError("aspect_ratio must use WIDTH:HEIGHT, for example 16:9")
+    try:
+        ratio_width, ratio_height = (int(part) for part in parts)
+    except ValueError as exc:
+        raise ValueError(
+            "aspect_ratio must use positive integers, for example 16:9"
+        ) from exc
+    if ratio_width <= 0 or ratio_height <= 0:
+        raise ValueError("aspect_ratio values must be positive")
+    long_ratio = max(ratio_width, ratio_height)
+    short_ratio = min(ratio_width, ratio_height)
+    if long_ratio > short_ratio * 4:
+        raise ValueError("aspect_ratio must be between 1:4 and 4:1")
+    if scale_factor not in {1, MAX_SCALE_FACTOR}:
+        raise ValueError("scale_factor must be 1 or 2")
+    long_edge = BASE_LONG_EDGE * scale_factor
+    short_edge = round(
+        long_edge * short_ratio / long_ratio / 8
+    ) * 8
+    if short_edge < MIN_BASE_SHORT_EDGE:
+        raise ValueError(
+            f"aspect_ratio produces an edge below {MIN_BASE_SHORT_EDGE} pixels"
+        )
+    if ratio_width >= ratio_height:
+        return long_edge, short_edge
+    return short_edge, long_edge
+
+
+def _job_payload(response: dict[str, Any]) -> dict[str, Any]:
+    job = response.get("job")
+    if (
+        not isinstance(job, dict)
+        or not isinstance(job.get("id"), str)
+        or not isinstance(job.get("state"), str)
+    ):
+        raise Krea2ApiUnavailable("Krea2 API returned a malformed job response")
+    return job
+
+
+def _validate_mcp_base_job(job: dict[str, Any]) -> None:
+    request = job.get("request")
+    params = request.get("params") if isinstance(request, dict) else None
+    enhancement = (
+        request.get("enhancement")
+        if isinstance(request, dict)
+        else None
+    )
+    width = params.get("width") if isinstance(params, dict) else None
+    height = params.get("height") if isinstance(params, dict) else None
+    if (
+        not isinstance(params, dict)
+        or set(params) != MCP_BASE_PARAM_FIELDS
+        or params.get("loras") != []
+        or params.get("anatomy_review") is not False
+        or params.get("visual_relay_mode") != "off"
+        or params.get("final_cleanup") is not False
+        or params.get("tonal_balance") is not False
+        or not isinstance(width, int)
+        or not isinstance(height, int)
+        or max(width, height) not in {BASE_LONG_EDGE, BASE_LONG_EDGE * 2}
+        or min(width, height) < MIN_BASE_SHORT_EDGE
+        or width % 8
+        or height % 8
+        or not isinstance(enhancement, dict)
+        or enhancement.get("preset") != MCP_ENHANCEMENT_PRESET
+    ):
+        raise Krea2ApiUnavailable(
+            "generation was not created with the restricted MCP base profile"
+        )
+
+
+def _generation_summary(response: dict[str, Any]) -> dict[str, Any]:
+    job = _job_payload(response)
+    _validate_mcp_base_job(job)
+    request = job.get("request")
+    params = request.get("params") if isinstance(request, dict) else None
+    resolution = (
+        {
+            "width": params["width"],
+            "height": params["height"],
+        }
+        if (
+            isinstance(params, dict)
+            and isinstance(params.get("width"), int)
+            and isinstance(params.get("height"), int)
+        )
+        else None
+    )
+    result = job.get("result")
+    paths = result.get("paths") if isinstance(result, dict) else None
+    image_count = (
+        len(paths)
+        if isinstance(paths, list)
+        and all(isinstance(path, str) for path in paths)
+        else 0
+    )
+    summary: dict[str, Any] = {
+        "job_id": job["id"],
+        "state": job["state"],
+        "image_ready": job["state"] == "succeeded" and image_count > 0,
+        "image_count": image_count,
+    }
+    if resolution is not None:
+        summary["resolution"] = resolution
+    for name in (
+        "attempts",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "error",
+    ):
+        if job.get(name) is not None:
+            summary[name] = job[name]
+    return summary
+
+
+def _call_generation(
+    operation: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    response = _call_api(operation)
+    try:
+        return _generation_summary(response)
+    except Krea2ApiUnavailable as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _generation_image_id(
+    client: Krea2ApiClient,
+    job_id: str,
+) -> str:
+    response = _call_api(lambda: client.get_job(job_id))
+    try:
+        job = _job_payload(response)
+        _validate_mcp_base_job(job)
+        if job["state"] != "succeeded":
+            raise ToolError(
+                f"generation {job_id} is {job['state']}; "
+                "the image is available after it succeeds"
+            )
+        result = job.get("result")
+        paths = result.get("paths") if isinstance(result, dict) else None
+        if (
+            not isinstance(paths, list)
+            or not paths
+            or not isinstance(paths[0], str)
+        ):
+            raise Krea2ApiUnavailable(
+                f"generation {job_id} succeeded without an output image"
+            )
+        resolved = _call_api(lambda: client.resolve_image_path(paths[0]))
+        image = resolved.get("image")
+        if not isinstance(image, dict) or not isinstance(image.get("id"), str):
+            raise Krea2ApiUnavailable(
+                "Krea2 API returned a malformed resolved image response"
+            )
+        return image["id"]
+    except Krea2ApiUnavailable as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def _image_tool_result(
     client: Krea2ApiClient,
     image_id: str,
     *,
+    job_id: str,
     variant: Literal["preview", "full"],
     max_side: int,
 ) -> CallToolResult:
@@ -520,7 +561,7 @@ def _image_tool_result(
         ],
         structuredContent={
             "image": {
-                "id": image_id,
+                "job_id": job_id,
                 "variant": variant,
                 "mime_type": image.mime_type,
                 "bytes": len(image.data),
@@ -545,9 +586,11 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
         title="Krea2 image service",
         version=_package_version(),
         instructions=(
-            "Create a generation, poll its job ID, list catalog images, and "
-            "retrieve a preview or full image as inline MCP image content. "
-            "Omitted generation settings use the active Krea2 defaults."
+            "Call krea2_generate with a prompt and optional aspect ratio. "
+            "Poll krea2_get_generation with the returned job ID, then call "
+            "krea2_get_generation_image with that same ID. Generation always "
+            "uses Base-only output processing; scale_factor 1 is a 1024-pixel "
+            "long edge and 2 is a 2048-pixel long edge."
         ),
         log_level="WARNING",
     )
@@ -565,11 +608,11 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
     )
 
     @server.tool(
-        name="krea2_create_generation",
-        title="Create a Krea2 image generation",
+        name="krea2_generate",
+        title="Generate a Krea2 image",
         annotations=enqueue,
     )
-    def create_generation(
+    def generate(
         prompt: Annotated[
             str,
             Field(
@@ -578,75 +621,74 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
                 description="Positive generation prompt.",
             ),
         ],
-        params: GenerationParams | None = None,
-        enhancement: GenerationEnhancement | None = None,
-        identity: GenerationIdentity | None = None,
-        control: GenerationControl | None = None,
-        output: GenerationOutput | None = None,
+        aspect_ratio: Annotated[
+            str,
+            Field(
+                pattern=r"^[1-9][0-9]?:[1-9][0-9]?$",
+                description=(
+                    "Width:height ratio between 1:4 and 4:1, such as "
+                    "1:1, 3:2, 4:3, or 16:9."
+                ),
+            ),
+        ] = "1:1",
+        scale_factor: Literal[1, 2] = 1,
+        seed: (
+            Annotated[int, Field(ge=0, le=(1 << 64) - 1)]
+            | Literal["random"]
+        ) = "random",
     ) -> dict[str, Any]:
-        """Queue one durable image job; omitted settings use the active default recipe."""
+        """Queue one Base-only image with a 1024 or 2048 pixel long edge."""
 
-        payload: dict[str, Any] = {"prompt": prompt}
-        for key, value in (
-            ("params", params),
-            ("enhancement", enhancement),
-            ("identity", identity),
-            ("control", control),
-            ("output", output),
-        ):
-            if value is not None:
-                payload[key] = value.model_dump(exclude_none=True)
-        return _call_api(lambda: client.create_generation(payload))
-
-    @server.tool(
-        name="krea2_get_job",
-        title="Get a Krea2 generation job",
-        annotations=read_only,
-    )
-    def get_job(job_id: str) -> dict[str, Any]:
-        """Get one job's state, effective settings, output paths, or error."""
-
-        return _call_api(lambda: client.get_job(job_id))
-
-    @server.tool(
-        name="krea2_list_images",
-        title="List Krea2 images",
-        annotations=read_only,
-    )
-    def list_images(
-        limit: Annotated[int, Field(ge=1, le=200)] = 50,
-        cursor: str | None = None,
-        query: str | None = None,
-        origin: Literal["job", "source"] | None = None,
-        favorite: bool | None = None,
-    ) -> dict[str, Any]:
-        """List image metadata and public image/thumbnail URLs with optional filters."""
-
-        return _call_api(
-            lambda: client.list_images(
-                limit=limit,
-                cursor=cursor,
-                query_text=query,
-                origin=origin,
-                favorite=favorite,
-            )
-        )
+        try:
+            width, height = base_dimensions(aspect_ratio, scale_factor)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        payload = {
+            "prompt": prompt,
+            "params": {
+                "seed": seed,
+                "width": width,
+                "height": height,
+                "loras": [],
+                "anatomy_review": False,
+                "visual_relay_mode": "off",
+                "final_cleanup": False,
+                "tonal_balance": False,
+            },
+            "enhancement": {
+                "preset": MCP_ENHANCEMENT_PRESET,
+                "revision": 1,
+            },
+        }
+        return _call_generation(lambda: client.create_generation(payload))
 
     @server.tool(
-        name="krea2_get_image",
-        title="Retrieve a Krea2 image",
+        name="krea2_get_generation",
+        title="Get a Krea2 generation",
         annotations=read_only,
     )
-    def get_image(
-        image_id: str,
+    def get_generation(job_id: str) -> dict[str, Any]:
+        """Get compact status for a generation; poll until image_ready is true."""
+
+        return _call_generation(lambda: client.get_job(job_id))
+
+    @server.tool(
+        name="krea2_get_generation_image",
+        title="Retrieve a generated Krea2 image",
+        annotations=read_only,
+    )
+    def get_generation_image(
+        job_id: str,
         variant: Literal["preview", "full"] = "preview",
         max_side: Annotated[int, Field(ge=128, le=2048)] = 1024,
     ) -> CallToolResult:
-        """Return preview or full-resolution bytes as inline MCP image content."""
+        """Return this job's preview or full image as inline MCP image content."""
 
+        image_id = _generation_image_id(client, job_id)
         return _image_tool_result(
             client,
             image_id,
+            job_id=job_id,
             variant=variant,
             max_side=max_side,
         )
