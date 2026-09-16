@@ -1443,7 +1443,8 @@ LoRA-only, and combined configuration comparisons. Four focused built-in
 suites cover the capability families exercised by prior LoRA probes:
 
 - **Visual effect and content retention** checks people, exact clothing,
-  mature faces, motion, mechanical objects, materials, and surreal scenes.
+  mature faces, motion, materials, surreal scenes, and a strict no-person
+  clockwork-fox/red-plum still life for pure mechanical and object retention.
   This catches the wardrobe leakage, identity convergence, dropped objects,
   and subject replacement observed in style collections.
 - **People and character consistency** checks a character across headshots,
@@ -1463,6 +1464,26 @@ at a configurable start, end, and step over one to four matched-seed batches.
 Strength zero is always added as the adapter-off reference and the swept LoRA
 cannot also appear in the fixed stack. The UI previews the exact schedule and
 render count before submission.
+
+Sweep prompt choices expose the selected LoRA profile's complete scenario set
+and deterministic Quick recommendations. Required prompt-contract concepts are
+inserted into applicable built-in prompts and into custom sweep prompts, and
+the additions are retained in each case. Trigger isolation is an additive
+`sweep_mode` that renders exactly three matched variants: LoRA off, LoRA on
+without its trigger, and LoRA on with one published trigger. Omitting
+`sweep_mode` retains the original strength-sweep behavior.
+
+Template matrices accept one to four deterministic seed batches. Batch one
+retains the original case IDs and seeds; later batches add stable seed
+repetitions while remaining subject to the same 64-render and 128 Mi-pixel
+limits. Preview plans report whether configuration A and B differ by one or
+multiple pixel-affecting variables. Multiple changes remain valid for backward
+compatibility but carry an attribution warning. Setting
+`strict_attribution: true` on a suite instead rejects any plan whose
+configuration difference count is not exactly one. Each LoRA addition,
+removal, or shared-LoRA strength change counts separately; changing only the
+relative order of shared adapters counts as one LoRA-order change, including
+when other adapters are added or removed in the same comparison.
 
 Every variant in a template pair, or every strength within a sweep batch, uses
 the same effective prompt, browser-safe stable seed, dimensions, step count,
@@ -1486,10 +1507,13 @@ English and Chinese prompts deterministically. A constrained coverage planner
 selects profile-appropriate scenarios across framing, people count, era,
 setting, light, pose, and declared semantic pairs without constructing a
 Cartesian product. Quick is a strict prefix of Standard, which is a strict
-prefix of Deep where the profile supports those protocols. Canonical sampling
-isolates the target effect. Sampling robustness rotates Euler/beta,
-ER-SDE/simple, Euler ancestral/normal, and Heun++/SGM uniform while preserving
-the paired invariant inside every case.
+prefix of Deep where the profile supports those protocols. Canonical sampling isolates the target effect. Sampling robustness rotates the
+four strongest tested native pairs—Euler/beta, Heun++ 2/simple, exponential
+Heun 2/SGM uniform, and DPM++ SDE GPU/simple—while preserving the paired
+invariant inside every case. The custom-sampling panel also provides named
+presets for the tested 1 MP, combined 2 MP base/quality-speed, LoRA-detail,
+clean-output, and fastest-acceptable recommendations. Every finalist sampler
+remains available for manual selection.
 
 The versioned LoRA evaluation contracts validate published
 strength ranges, sensitive-content requirements, trigger policy, and
@@ -1531,7 +1555,18 @@ browsing, labelling samples, and Gallery thumbnail prewarming. The
 rejected in ordinary jobs and recipes. Comparison notifications reconcile
 aggregate run progress, so one variant cannot report the entire run as complete
 or failed. Run definitions and durable job IDs live beside their jobs in the
-submitted-job SQLite database. The result toolbar keeps management behind one
+submitted-job SQLite database. Version-2 comparison plans remain readable
+alongside retained version-1 plans. Revisioned per-case reviews are stored in a
+separate `comparison_reviews` table, support blind A/B/same decisions,
+per-variant defect tags and notes, plus candidate/hold/reject disposition, and
+are removed with their run. Paired cases use only A/B/same decisions, while
+unpaired strength sweeps use only a preferred variant. The API rejects payloads
+that mix those review modes. `PUT /v1/comparisons/{id}/review` saves a review;
+`GET /v1/comparisons/{id}/export?format=json|markdown` downloads a durable
+review snapshot together with derived completion, A/B/same, per-tag defect,
+and hard-failure counts. Hard failures are anatomy, artifacts, content loss,
+identity, prompt-adherence, and trigger-leakage defects. The result toolbar
+keeps management behind one
 compact action: rename changes only the display name, **Use settings** opens a
 fresh planner without mutating the retained run, and guarded deletion removes
 one terminal plan with its exact WebP result tree. Retention keeps active runs
@@ -1866,7 +1901,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
-| `sampler` | `er_sde`, `euler`, `euler_ancestral`, or `heunpp2` |
+| `sampler` | `dpm_2_ancestral`, `dpmpp_2s_ancestral`, `dpmpp_sde_gpu`, `er_sde`, `euler`, `euler_ancestral`, `exp_heun_2_x0`, `heun`, `heunpp2`, `res_multistep`, or `sa_solver_pece` |
 | `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
 | `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
 | `final_cleanup` | Boolean enabling edge-aware cleanup after blend and before tonal balance |
@@ -2248,7 +2283,7 @@ src/krea2pipe/
   config.py        TOML service configuration
   accel.py         transparent backend tuning and regional torch.compile
   pipeline.py      Krea2Pipeline: encode / sample / decode
-  sampling.py      flow-model schedules and Euler-family samplers
+  sampling.py      flow-model schedules and native samplers
   models/          dit.py (Krea 2 single-stream DiT), vae.py (Wan VAE), text_encoder.py
   edit.py          grounded-reference fitting, RoPE, attention bias, and edit forward
   loaders.py       model-root checkpoint loading

@@ -1,4 +1,4 @@
-"""Flow-model schedules, deterministic noise, and Euler samplers."""
+"""Flow-model schedules, deterministic noise, and native samplers."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import math
 from typing import Callable
 
 import torch
+import torchsde
 from torch import Tensor
 from tqdm.auto import trange
 
@@ -170,9 +171,119 @@ def default_noise_sampler(x: Tensor, seed: int | None = None):
     )
 
 
+class _BrownianTreeNoiseSampler:
+    """Seeded Brownian increments kept on the latent device."""
+
+    def __init__(
+        self,
+        x: Tensor,
+        sigma_min: Tensor,
+        sigma_max: Tensor,
+        seed: int | None,
+    ):
+        start = sigma_min.detach().to(
+            device=x.device, dtype=torch.float32
+        )
+        end = sigma_max.detach().to(
+            device=x.device, dtype=torch.float32
+        )
+        entropy = (
+            seed
+            if seed is not None
+            else int(torch.randint(0, 2**63 - 1, ()).item())
+        )
+        self._tree = torchsde.BrownianTree(
+            start,
+            torch.zeros_like(x),
+            end,
+            entropy=entropy,
+        )
+
+    def __call__(self, sigma: Tensor, sigma_next: Tensor) -> Tensor:
+        start = sigma.to(dtype=torch.float32)
+        end = sigma_next.to(dtype=torch.float32)
+        sign = 1.0
+        if float(start.detach()) > float(end.detach()):
+            start, end = end, start
+            sign = -1.0
+        increment = self._tree(start, end)
+        return increment * sign / (end - start).abs().sqrt()
+
+
 # --- samplers -----------------------------------------------------------------------
 
 Denoiser = Callable[[Tensor, Tensor], Tensor]
+
+
+def _zero_step_flags(
+    sigmas: Tensor,
+    zero_steps: tuple[bool, ...] | None,
+) -> tuple[bool, ...]:
+    if zero_steps is not None:
+        return zero_steps
+    return tuple(value == 0.0 for value in sigmas[1:].detach().cpu().tolist())
+
+
+def _offset_first_flow_sigma(
+    sigmas: Tensor,
+    model_sampling: FlowModelSampling,
+) -> Tensor:
+    adjusted = sigmas.clone()
+    adjusted[0] = torch.where(
+        adjusted[0] >= 1.0,
+        adjusted.new_tensor(model_sampling.percent_to_sigma(1e-4)),
+        adjusted[0],
+    )
+    return adjusted
+
+
+def _flow_lambda(sigma: Tensor) -> Tensor:
+    return torch.logit(sigma).neg()
+
+
+def _flow_sigma(lambda_value: Tensor) -> Tensor:
+    return lambda_value.neg().sigmoid()
+
+
+def _ancestral_step(
+    sigma_from: Tensor,
+    sigma_to: Tensor,
+    eta: float,
+) -> tuple[Tensor, Tensor]:
+    if eta <= 0:
+        return sigma_to, sigma_to.new_zeros(())
+    sigma_up = torch.minimum(
+        sigma_to,
+        eta
+        * (
+            sigma_to.square()
+            * (sigma_from.square() - sigma_to.square())
+            / sigma_from.square()
+        ).clamp_min(0).sqrt(),
+    )
+    return (sigma_to.square() - sigma_up.square()).clamp_min(0).sqrt(), sigma_up
+
+
+def _flow_ancestral_step(
+    sigma: Tensor,
+    sigma_next: Tensor,
+    eta: float,
+) -> tuple[Tensor, Tensor, Tensor]:
+    ratio = 1 + (sigma_next / sigma - 1) * eta
+    sigma_down = sigma_next * ratio
+    alpha_next = 1 - sigma_next
+    alpha_down = 1 - sigma_down
+    noise = (
+        sigma_next.square()
+        - sigma_down.square() * alpha_next.square() / alpha_down.square()
+    ).clamp_min(0).sqrt()
+    return sigma_down, alpha_next / alpha_down, noise
+
+
+def _phi_2_times_h(value: Tensor) -> Tensor:
+    regular = (torch.expm1(value) - value) / value
+    series = value / 2 + value.square() / 6
+    return torch.where(value.abs() < 1e-4, series, regular)
 
 
 @torch.no_grad()
@@ -217,6 +328,38 @@ def sample_euler(model: Denoiser, x: Tensor, sigmas: Tensor, seed: int | None = 
             callback(i, sigmas[i], denoised)
         dt = sigmas[i + 1] - sigma_hat
         x = x + d * dt
+    return x
+
+
+@torch.no_grad()
+def sample_heun(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    **kwargs,
+) -> Tensor:
+    """Second-order Heun solver with an Euler final step."""
+    del seed, kwargs
+    s_in = x.new_ones([x.shape[0]])
+    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    for i in trange(len(sigmas) - 1, disable=disable):
+        sigma = sigmas[i]
+        denoised = model(x, sigma * s_in)
+        derivative = (x - denoised) / sigma
+        if callback is not None:
+            callback(i, sigma, denoised)
+        dt = sigmas[i + 1] - sigma
+        if zero_steps[i]:
+            x = x + derivative * dt
+            continue
+        predicted = x + derivative * dt
+        denoised_next = model(predicted, sigmas[i + 1] * s_in)
+        derivative_next = (predicted - denoised_next) / sigmas[i + 1]
+        x = x + (derivative + derivative_next) * (dt / 2)
     return x
 
 
@@ -272,6 +415,448 @@ def sample_heunpp2(
             )
         x = x + derivative_prime * dt
     return x
+
+
+@torch.no_grad()
+def sample_exp_heun_2_x0(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    model_sampling: FlowModelSampling | None = None,
+    **kwargs,
+) -> Tensor:
+    """Exponential Heun method in data prediction and log-SNR time."""
+    del seed, kwargs
+    if model_sampling is None:
+        raise ValueError("exp_heun_2_x0 requires model_sampling")
+    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    sigmas = _offset_first_flow_sigma(sigmas, model_sampling)
+    s_in = x.new_ones([x.shape[0]])
+    for i in trange(len(sigmas) - 1, disable=disable):
+        sigma = sigmas[i]
+        denoised = model(x, sigma * s_in)
+        if callback is not None:
+            callback(i, sigma, denoised)
+        if zero_steps[i]:
+            x = denoised
+            continue
+
+        sigma_next = sigmas[i + 1]
+        lambda_start = _flow_lambda(sigma)
+        lambda_end = _flow_lambda(sigma_next)
+        h = lambda_end - lambda_start
+        alpha_next = 1 - sigma_next
+        predicted = (
+            sigma_next / sigma * x
+            - alpha_next * torch.expm1(-h) * denoised
+        )
+        denoised_next = model(predicted, sigma_next * s_in)
+        b2 = _phi_2_times_h(-h)
+        b1 = torch.expm1(-h) - b2
+        x = (
+            sigma_next / sigma * x
+            - alpha_next * (b1 * denoised + b2 * denoised_next)
+        )
+    return x
+
+
+@torch.no_grad()
+def sample_dpm_2_ancestral(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    eta: float = 1.0,
+    s_noise: float = 1.0,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    **kwargs,
+) -> Tensor:
+    """Second-order ancestral DPM solver specialized for flow sigmas."""
+    del kwargs
+    noise_sampler = default_noise_sampler(x, seed=seed)
+    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    s_in = x.new_ones([x.shape[0]])
+    for i in trange(len(sigmas) - 1, disable=disable):
+        sigma = sigmas[i]
+        denoised = model(x, sigma * s_in)
+        if callback is not None:
+            callback(i, sigma, denoised)
+        if zero_steps[i]:
+            x = denoised
+            continue
+
+        sigma_down, alpha_ratio, noise_scale = _flow_ancestral_step(
+            sigma, sigmas[i + 1], eta
+        )
+        derivative = (x - denoised) / sigma
+        sigma_mid = sigma.log().lerp(sigma_down.log(), 0.5).exp()
+        predicted = x + derivative * (sigma_mid - sigma)
+        denoised_mid = model(predicted, sigma_mid * s_in)
+        derivative_mid = (predicted - denoised_mid) / sigma_mid
+        x = x + derivative_mid * (sigma_down - sigma)
+        if eta > 0:
+            x = (
+                alpha_ratio * x
+                + noise_sampler(sigma, sigmas[i + 1])
+                * s_noise
+                * noise_scale
+            )
+    return x
+
+
+@torch.no_grad()
+def sample_dpmpp_2s_ancestral(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    eta: float = 1.0,
+    s_noise: float = 1.0,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    **kwargs,
+) -> Tensor:
+    """Two-stage ancestral DPM-Solver++ specialized for flow sigmas."""
+    del kwargs
+    noise_sampler = default_noise_sampler(x, seed=seed)
+    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    s_in = x.new_ones([x.shape[0]])
+    for i in trange(len(sigmas) - 1, disable=disable):
+        sigma = sigmas[i]
+        denoised = model(x, sigma * s_in)
+        if callback is not None:
+            callback(i, sigma, denoised)
+        if zero_steps[i]:
+            x = denoised
+            continue
+
+        sigma_down, alpha_ratio, noise_scale = _flow_ancestral_step(
+            sigma, sigmas[i + 1], eta
+        )
+        if float(sigma.detach()) >= 1.0:
+            sigma_mid = sigma.new_tensor(0.9999)
+        else:
+            lambda_start = _flow_lambda(sigma)
+            lambda_end = _flow_lambda(sigma_down)
+            sigma_mid = _flow_sigma(
+                torch.lerp(lambda_start, lambda_end, 0.5)
+            )
+        ratio_mid = sigma_mid / sigma
+        predicted = ratio_mid * x + (1 - ratio_mid) * denoised
+        denoised_mid = model(predicted, sigma_mid * s_in)
+        ratio_down = sigma_down / sigma
+        x = ratio_down * x + (1 - ratio_down) * denoised_mid
+        if eta > 0:
+            x = (
+                alpha_ratio * x
+                + noise_sampler(sigma, sigmas[i + 1])
+                * s_noise
+                * noise_scale
+            )
+    return x
+
+
+@torch.no_grad()
+def sample_res_multistep(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    **kwargs,
+) -> Tensor:
+    """Deterministic second-order residual multistep solver."""
+    del seed, kwargs
+    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    s_in = x.new_ones([x.shape[0]])
+    previous_sigma = None
+    previous_denoised = None
+    for i in trange(len(sigmas) - 1, disable=disable):
+        sigma = sigmas[i]
+        denoised = model(x, sigma * s_in)
+        if callback is not None:
+            callback(i, sigma, denoised)
+        sigma_next = sigmas[i + 1]
+        if zero_steps[i]:
+            x = denoised
+        elif previous_denoised is None:
+            x = x + (x - denoised) / sigma * (sigma_next - sigma)
+        else:
+            time = -sigma.log()
+            previous_time = -sigmas[i - 1].log()
+            previous_down_time = -previous_sigma.log()
+            next_time = -sigma_next.log()
+            h = next_time - time
+            c2 = (previous_time - previous_down_time) / h
+            phi1 = torch.expm1(-h) / -h
+            phi2 = (phi1 - 1) / -h
+            b1 = torch.nan_to_num(phi1 - phi2 / c2)
+            b2 = torch.nan_to_num(phi2 / c2)
+            x = (
+                torch.exp(-h) * x
+                + h * (b1 * denoised + b2 * previous_denoised)
+            )
+        previous_denoised = denoised
+        previous_sigma = sigma_next
+    return x
+
+
+@torch.no_grad()
+def sample_dpmpp_sde_gpu(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    eta: float = 1.0,
+    s_noise: float = 1.0,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    model_sampling: FlowModelSampling | None = None,
+    **kwargs,
+) -> Tensor:
+    """Two-stage stochastic DPM-Solver++ with device-local Brownian noise."""
+    del kwargs
+    if model_sampling is None:
+        raise ValueError("dpmpp_sde_gpu requires model_sampling")
+    if len(sigmas) <= 1:
+        return x
+    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    positive = sigmas[sigmas > 0]
+    noise_sampler = _BrownianTreeNoiseSampler(
+        x, positive.min(), positive.max(), seed
+    )
+    sigmas = _offset_first_flow_sigma(sigmas, model_sampling)
+    s_in = x.new_ones([x.shape[0]])
+    r = 0.5
+    fac = 1 / (2 * r)
+
+    for i in trange(len(sigmas) - 1, disable=disable):
+        sigma = sigmas[i]
+        denoised = model(x, sigma * s_in)
+        if callback is not None:
+            callback(i, sigma, denoised)
+        if zero_steps[i]:
+            x = denoised
+            continue
+
+        sigma_next = sigmas[i + 1]
+        lambda_start = _flow_lambda(sigma)
+        lambda_end = _flow_lambda(sigma_next)
+        h = lambda_end - lambda_start
+        lambda_mid = lambda_start + r * h
+        sigma_mid = _flow_sigma(lambda_mid)
+        alpha_start = 1 - sigma
+        alpha_mid = 1 - sigma_mid
+        alpha_next = 1 - sigma_next
+
+        effective_start = torch.exp(-lambda_start)
+        effective_mid = torch.exp(-lambda_mid)
+        sigma_down, sigma_up = _ancestral_step(
+            effective_start, effective_mid, eta
+        )
+        adjusted_mid = -sigma_down.log()
+        adjusted_h = adjusted_mid - lambda_start
+        predicted = (
+            alpha_mid / alpha_start * torch.exp(-adjusted_h) * x
+            - alpha_mid * torch.expm1(-adjusted_h) * denoised
+        )
+        if eta > 0 and s_noise > 0:
+            predicted = (
+                predicted
+                + alpha_mid
+                * noise_sampler(sigma, sigma_mid)
+                * s_noise
+                * sigma_up
+            )
+        denoised_mid = model(predicted, sigma_mid * s_in)
+
+        effective_next = torch.exp(-lambda_end)
+        sigma_down, sigma_up = _ancestral_step(
+            effective_start, effective_next, eta
+        )
+        adjusted_end = -sigma_down.log()
+        adjusted_h = adjusted_end - lambda_start
+        denoised_mix = (1 - fac) * denoised + fac * denoised_mid
+        x = (
+            alpha_next / alpha_start * torch.exp(-adjusted_h) * x
+            - alpha_next * torch.expm1(-adjusted_h) * denoised_mix
+        )
+        if eta > 0 and s_noise > 0:
+            x = (
+                x
+                + alpha_next
+                * noise_sampler(sigma, sigma_next)
+                * s_noise
+                * sigma_up
+            )
+    return x
+
+
+def _sa_coefficients(
+    sigma_next: Tensor,
+    lambdas: Tensor,
+    lambda_start: Tensor,
+    lambda_end: Tensor,
+    tau: float,
+) -> Tensor:
+    order = lambdas.shape[0]
+    tau_multiplier = 1 + tau**2
+    h = lambda_end - lambda_start
+    powers = torch.arange(order, dtype=lambdas.dtype, device=lambdas.device)
+    products = (
+        lambda_end**powers
+        - lambda_start**powers * torch.exp(-tau_multiplier * h)
+    )
+    depths = powers.unsqueeze(1) - powers.unsqueeze(0)
+    coefficients = (
+        (powers + 1).lgamma().unsqueeze(1)
+        - (powers + 1).lgamma().unsqueeze(0)
+    )
+    if tau > 0:
+        coefficients = coefficients - depths * math.log(tau_multiplier)
+    signs = torch.where(depths.remainder(2) == 0, 1.0, -1.0)
+    integrals = (coefficients.exp() * signs).tril() @ products
+    vandermonde = torch.vander(lambdas, order, increasing=True).T
+    return sigma_next * lambda_end.exp() * torch.linalg.solve(
+        vandermonde, integrals
+    )
+
+
+@torch.no_grad()
+def sample_sa_solver_pece(
+    model: Denoiser,
+    x: Tensor,
+    sigmas: Tensor,
+    seed: int | None = None,
+    s_noise: float = 1.0,
+    disable: bool = False,
+    callback=None,
+    zero_steps: tuple[bool, ...] | None = None,
+    model_sampling: FlowModelSampling | None = None,
+    predictor_order: int = 3,
+    corrector_order: int = 4,
+    **kwargs,
+) -> Tensor:
+    """Stochastic Adams predictor-evaluate-correct-evaluate solver."""
+    del kwargs
+    if model_sampling is None:
+        raise ValueError("sa_solver_pece requires model_sampling")
+    if len(sigmas) <= 1:
+        return x
+    zero_steps = _zero_step_flags(sigmas, zero_steps)
+    sigmas = _offset_first_flow_sigma(sigmas, model_sampling)
+    lambdas = _flow_lambda(sigmas)
+    noise_sampler = default_noise_sampler(x, seed=seed)
+    s_in = x.new_ones([x.shape[0]])
+    tau_start = model_sampling.percent_to_sigma(0.2)
+    tau_end = model_sampling.percent_to_sigma(0.8)
+    maximum_order = max(predictor_order, corrector_order)
+    predicted = x
+    previous_h = x.new_zeros(())
+    previous_tau = 0.0
+    previous_noise: Tensor | float = 0.0
+    predictions: list[Tensor] = []
+    lower_order_to_end = bool(float(sigmas[-1].detach()) == 0.0)
+
+    for i in trange(len(sigmas) - 1, disable=disable):
+        denoised = model(predicted, sigmas[i] * s_in)
+        if callback is not None:
+            callback(i, sigmas[i], denoised)
+        predictions.append(denoised)
+        predictions = predictions[-maximum_order:]
+        predictor_used = min(predictor_order, len(predictions))
+        corrector_used = 0 if i == 0 else min(
+            corrector_order, len(predictions)
+        )
+        if lower_order_to_end:
+            predictor_used = min(
+                predictor_used, len(sigmas) - 2 - i
+            )
+            corrector_used = min(
+                corrector_used, len(sigmas) - 1 - i
+            )
+
+        if corrector_used == 0:
+            x = predicted
+        else:
+            current_lambdas = lambdas[
+                i - corrector_used + 1:i + 1
+            ]
+            coefficients = _sa_coefficients(
+                sigmas[i],
+                current_lambdas,
+                lambdas[i - 1],
+                lambdas[i],
+                previous_tau,
+            )
+            matrix = torch.stack(
+                predictions[-corrector_used:], dim=1
+            )
+            correction = torch.tensordot(
+                matrix, coefficients, dims=([1], [0])
+            )
+            x = (
+                sigmas[i] / sigmas[i - 1]
+                * torch.exp(-(previous_tau**2) * previous_h)
+                * x
+                + correction
+            )
+            if previous_tau > 0 and s_noise > 0:
+                x = x + previous_noise
+            denoised = model(x, sigmas[i] * s_in)
+            predictions[-1] = denoised
+
+        if zero_steps[i]:
+            predicted = denoised
+            continue
+
+        sigma_next = sigmas[i + 1]
+        sigma_value = float(sigma_next.detach())
+        tau = 1.0 if tau_start >= sigma_value >= tau_end else 0.0
+        current_lambdas = lambdas[
+            i - predictor_used + 1:i + 1
+        ]
+        coefficients = _sa_coefficients(
+            sigma_next,
+            current_lambdas,
+            lambdas[i],
+            lambdas[i + 1],
+            tau,
+        )
+        matrix = torch.stack(predictions[-predictor_used:], dim=1)
+        prediction = torch.tensordot(
+            matrix, coefficients, dims=([1], [0])
+        )
+        h = lambdas[i + 1] - lambdas[i]
+        predicted = (
+            sigma_next / sigmas[i]
+            * torch.exp(-(tau**2) * h)
+            * x
+            + prediction
+        )
+        if tau > 0 and s_noise > 0:
+            previous_noise = (
+                noise_sampler(sigmas[i], sigma_next)
+                * sigma_next
+                * torch.expm1(-2 * tau**2 * h).neg().sqrt()
+                * s_noise
+            )
+            predicted = predicted + previous_noise
+        else:
+            previous_noise = 0.0
+        previous_h = h
+        previous_tau = tau
+    return predicted
 
 
 @torch.no_grad()
@@ -393,10 +978,17 @@ def sample_er_sde(
 
 
 SAMPLERS: dict[str, Callable] = {
+    "dpm_2_ancestral": sample_dpm_2_ancestral,
+    "dpmpp_2s_ancestral": sample_dpmpp_2s_ancestral,
+    "dpmpp_sde_gpu": sample_dpmpp_sde_gpu,
+    "er_sde": sample_er_sde,
     "euler_ancestral": sample_euler_ancestral_rf,
     "euler": sample_euler,
+    "exp_heun_2_x0": sample_exp_heun_2_x0,
+    "heun": sample_heun,
     "heunpp2": sample_heunpp2,
-    "er_sde": sample_er_sde,
+    "res_multistep": sample_res_multistep,
+    "sa_solver_pece": sample_sa_solver_pece,
 }
 
 

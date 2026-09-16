@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
 
 from krea2pipe.comparisons import (
+    COMPARISON_STORE_VERSION,
     MAX_COMPARISON_RUNS,
     ComparisonNotFoundError,
+    ComparisonReviewConflictError,
     ComparisonStore,
     InvalidComparisonRequest,
     attach_job_ids,
+    comparison_export_json,
+    comparison_export_markdown,
     comparison_options,
     plan_comparison,
     preview_comparison,
@@ -26,6 +31,7 @@ from krea2pipe.evaluations import (
     scenario_json,
     select_scenarios,
 )
+from krea2pipe.jobs import SubmittedJobQueue
 from krea2pipe.workflow import (
     LoraTriggerBucket,
     WorkflowConfig,
@@ -154,6 +160,7 @@ def test_prompt_catalog_covers_requested_evaluation_dimensions():
 
     assert {prompt.locale for prompt in prompts} == {"en", "zh"}
     assert {prompt.attributes["people"] for prompt in prompts} == {
+        "none",
         "one",
         "two",
         "group",
@@ -186,6 +193,27 @@ def test_prompt_catalog_covers_requested_evaluation_dimensions():
         for prompt in prompts
         if prompt.sensitive
     )
+
+
+def test_visual_template_has_a_strict_no_person_object_regression():
+    scenario = SCENARIOS["clockwork-red-plum-still-life-en"]
+    prompt = compile_scenario(scenario)
+    serialized = scenario_json(scenario)
+
+    assert scenario.blueprint == "still-life"
+    assert scenario.attributes["people"] == "none"
+    assert "wardrobe" not in scenario.components
+    assert "exactly three red plums" in prompt
+    assert "no people, hands, faces, or human figures" in prompt
+    assert "four paws" in prompt
+    assert serialized["people"] == "none"
+    assert {
+        "no-person",
+        "object-count",
+        "mechanical-structure",
+        "object-separation",
+        "material-retention",
+    } <= set(serialized["checks"])
 
 
 def test_adult_protocols_are_nested_bounded_and_complete():
@@ -400,6 +428,7 @@ def test_plan_comparison_accepts_only_unified_kinds(tmp_path, kind):
 def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     options = comparison_options(_config(tmp_path))
 
+    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.5.0"
     assert [template["id"] for template in options["templates"]] == [
         "template.visual-content@1",
         "template.people-consistency@1",
@@ -408,11 +437,33 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     ]
     visual_template = options["templates"][0]
     assert visual_template["native_label"] == "画面效果与内容保持"
-    assert visual_template["scenario_count"] == 16
+    assert visual_template["scenario_count"] == 17
     assert visual_template["budgets"] == {
         "quick": 4,
         "standard": 10,
-        "deep": 16,
+        "deep": 17,
+    }
+    presets = options["sampling_presets"]
+    assert len(presets) == len(
+        {
+            (preset["sampler"], preset["scheduler"], preset["size"])
+            for preset in presets
+        }
+    )
+    assert {
+        (
+            preset["id"],
+            preset["sampler"],
+            preset["scheduler"],
+            preset["size"],
+        )
+        for preset in presets
+    } == {
+        ("best-1mp", "heunpp2", "simple", 1024),
+        ("best-2mp-base", "euler", "beta", 2048),
+        ("best-with-loras", "exp_heun_2_x0", "sgm_uniform", 2048),
+        ("cleanest", "dpmpp_sde_gpu", "simple", 2048),
+        ("fastest-acceptable", "er_sde", "beta", 2048),
     }
     people_template = options["templates"][1]
     assert people_template["native_label"] == "人物与角色稳定性"
@@ -425,13 +476,92 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "deep": 32,
     }
     assert pose_template["requires_sensitive"] is True
+    still_life = next(
+        scenario for scenario in options["scenarios"]
+        if scenario["id"] == "clockwork-red-plum-still-life-en"
+    )
+    assert still_life["people"] == "none"
     assert options["limits"] == {
         "max_lora_stack": 4,
         "max_renders": 64,
         "max_pixels": 128 * 1024 * 1024,
         "max_sweep_strengths": 12,
         "max_sweep_batches": 4,
+        "max_suite_seed_batches": 4,
     }
+
+
+def test_lora_options_publish_profile_scenarios_and_recommendations(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(cfg)
+
+    option = next(
+        item for item in comparison_options(cfg)["loras"]
+        if item["id"] == target
+    )
+    profile = PROFILES["image.material-texture@1"]
+    recommended, _coverage = select_scenarios(
+        profile,
+        "quick",
+        include_sensitive=True,
+    )
+
+    assert option["evaluation"]["profile"]["scenario_ids"] == list(
+        profile.scenario_ids
+    )
+    assert option["evaluation"]["profile"]["recommended_scenario_ids"] == [
+        scenario.scenario_id for scenario in recommended
+    ]
+
+
+def test_sweeps_inject_and_record_required_prompt_concepts(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(cfg)
+    sidecar = (
+        Path(cfg.model_root)
+        / "loras"
+        / "controls"
+        / ".krea2-evaluation.json"
+    )
+    payload = json.loads(sidecar.read_text())
+    payload["defaults"]["prompt_contract"] = {
+        "required_concepts": [
+            {"en": "precise woven fabric", "zh": "精确的织物纹理"}
+        ]
+    }
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+
+    custom, _requests = plan_comparison(
+        {
+            "kind": "sweep",
+            "sweep_lora": target,
+            "prompt": "A studio material study.",
+            "strength_start": 0.5,
+            "strength_end": 0.5,
+            "strength_step": 0.1,
+        },
+        cfg,
+    )
+    custom_prompt = custom["cases"][0]["prompt"]
+    assert custom_prompt["prompt"].startswith("precise woven fabric, ")
+    assert custom_prompt["evaluation_concepts"] == [
+        "precise woven fabric"
+    ]
+
+    built_in, _requests = plan_comparison(
+        {
+            "kind": "sweep",
+            "sweep_lora": target,
+            "scenario_ids": ["tonal-material-room-zh"],
+            "strength_start": 0.5,
+            "strength_end": 0.5,
+            "strength_step": 0.1,
+        },
+        cfg,
+    )
+    assert built_in["cases"][0]["prompt"]["prompt"].startswith(
+        "精确的织物纹理，"
+    )
 
 
 def test_visual_and_people_templates_prioritize_probe_regressions():
@@ -444,7 +574,7 @@ def test_visual_and_people_templates_prioritize_probe_regressions():
     assert [scenario.scenario_id for scenario in visual_quick] == [
         "studio-headshot-en",
         "strict-hosiery-fashion-en",
-        "clockwork-workshop-en",
+        "clockwork-red-plum-still-life-en",
         "surreal-glass-whale-city-en",
     ]
     visual_deep, _coverage = select_scenarios(
@@ -452,10 +582,11 @@ def test_visual_and_people_templates_prioritize_probe_regressions():
         "deep",
         include_sensitive=False,
     )
-    assert len(visual_deep) == 16
+    assert len(visual_deep) == 17
     assert {
         "distinctive-mature-face-en",
         "strict-hosiery-fashion-en",
+        "clockwork-red-plum-still-life-en",
         "clockwork-workshop-en",
         "surreal-glass-whale-city-en",
     } <= {scenario.scenario_id for scenario in visual_deep}
@@ -632,6 +763,7 @@ def test_strength_sweep_uses_matched_seeds_per_batch(tmp_path):
 
     assert plan["kind"] == "sweep"
     assert plan["sweep"] == {
+        "mode": "strength",
         "lora_id": swept,
         "strengths": [0.0, 0.5, 1.0],
         "strength_start": 0.0,
@@ -678,6 +810,382 @@ def test_strength_sweep_uses_matched_seeds_per_batch(tmp_path):
                 request["prompt"],
                 buckets,
             ) == case["prompt"]["prompt"]
+
+
+def test_trigger_isolation_builds_exact_three_variant_batches(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="triggered",
+        trigger_words=["material-control", "alternate-control"],
+        trigger_policy="required_one",
+        min_strength=0,
+        max_strength=2,
+        recommended_min_strength=0.5,
+        recommended_max_strength=1.5,
+    )
+    sidecar = (
+        Path(cfg.model_root)
+        / "loras"
+        / "controls"
+        / ".krea2-evaluation.json"
+    )
+    payload = json.loads(sidecar.read_text())
+    payload["defaults"]["prompt_contract"] = {
+        "required_concepts": [
+            {"en": "visible textile detail", "zh": "可见的织物细节"}
+        ]
+    }
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "sweep",
+            "sweep_mode": "trigger-isolation",
+            "sweep_lora": target,
+            "prompt": "A neutral studio portrait.",
+            "trigger_strength": 0.8,
+            "trigger_word": "alternate-control",
+            "seed_batches": 2,
+        },
+        cfg,
+    )
+
+    assert plan["sweep"]["mode"] == "trigger-isolation"
+    assert plan["sweep"]["trigger_strength"] == 0.8
+    assert plan["render_count"] == len(requests) == 6
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit_many(
+            requests,
+            cfg,
+            allow_reserved_output=True,
+            allow_comparison_trigger_omissions=True,
+        )
+    assert len(submitted) == 6
+    assert plan["difference"]["status"] == "single"
+    for case_index, case in enumerate(plan["cases"]):
+        assert [item["id"] for item in case["variants"]] == [
+            "lora-off",
+            "lora-on-no-trigger",
+            "lora-on-with-trigger",
+        ]
+        assert case["prompt"]["prompt"].startswith(
+            "visible textile detail, "
+        )
+        batch = requests[case_index * 3 : case_index * 3 + 3]
+        assert [len(item["params"]["loras"]) for item in batch] == [0, 1, 1]
+        assert "_comparison_required_trigger_omissions" not in batch[0]
+        assert batch[1]["_comparison_required_trigger_omissions"] == [target]
+        assert batch[2]["_comparison_required_trigger_omissions"] == [target]
+        assert batch[0]["prompt"] == batch[1]["prompt"]
+        assert batch[2]["prompt"] == (
+            f"alternate-control, {batch[1]['prompt']}"
+        )
+        assert {
+            request["params"]["seed"] for request in batch
+        } == {case["seed"]}
+        assert set(case["review_pair"]) == {
+            "a_variant_id",
+            "b_variant_id",
+            "reference_variant_id",
+        }
+        assert case["review_pair"]["reference_variant_id"] == "lora-off"
+
+
+def test_trigger_isolation_rejects_a_fixed_lora_trigger_collision(tmp_path):
+    cfg = _config(tmp_path)
+    fixed = _control_lora(
+        cfg,
+        item_id="fixed",
+        trigger_words=["shared-trigger"],
+    )
+    target = _control_lora(
+        cfg,
+        item_id="isolated",
+        trigger_words=["shared-trigger"],
+        trigger_policy="required_one",
+        min_strength=0,
+        max_strength=2,
+        recommended_min_strength=0.5,
+        recommended_max_strength=1.5,
+    )
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="fixed LoRA triggers already contain the isolated trigger",
+    ):
+        plan_comparison(
+            {
+                "kind": "sweep",
+                "sweep_mode": "trigger-isolation",
+                "base_model": "base.safetensors",
+                "base_loras": [{"id": fixed, "strength": 0.7}],
+                "sweep_lora": target,
+                "prompt": "A neutral studio portrait.",
+                "trigger_strength": 0.8,
+                "trigger_word": "shared-trigger",
+                "seed_batches": 1,
+            },
+            cfg,
+        )
+
+
+def test_suite_seed_batches_preserve_first_batch_and_report_differences(
+    tmp_path,
+):
+    cfg = _config(tmp_path)
+    target = _control_lora(cfg, item_id="detail")
+    base_request = {
+        "kind": "suite",
+        "base_model": "base.safetensors",
+        "target_model": "target.safetensors",
+        "template_id": "template.visual-content@1",
+        "protocol": "quick",
+    }
+    original, _requests = plan_comparison(base_request, cfg)
+    batched, requests = plan_comparison(
+        {**base_request, "seed_batches": 2},
+        cfg,
+    )
+
+    assert batched["schema"] == COMPARISON_STORE_VERSION
+    assert batched["seed_batches"] == 2
+    assert batched["strict_attribution"] is False
+    assert batched["render_count"] == len(requests) == 16
+    assert [case["id"] for case in batched["cases"][:4]] == [
+        case["id"] for case in original["cases"]
+    ]
+    assert [case["seed"] for case in batched["cases"][:4]] == [
+        case["seed"] for case in original["cases"]
+    ]
+    assert all(
+        case["id"].endswith("-seed-02")
+        for case in batched["cases"][4:]
+    )
+    assert batched["difference"]["status"] == "single"
+    assert batched["warnings"] == []
+
+    multiple, _requests = plan_comparison(
+        {
+            **base_request,
+            "target_loras": [{"id": target, "strength": 1}],
+        },
+        cfg,
+    )
+    assert multiple["difference"]["status"] == "multiple"
+    assert {
+        item["kind"] for item in multiple["difference"]["variables"]
+    } == {"model", "lora-added"}
+    assert multiple["warnings"][0]["code"] == "multiple_pixel_variables"
+
+    strict, _requests = plan_comparison(
+        {**base_request, "strict_attribution": True},
+        cfg,
+    )
+    assert strict["strict_attribution"] is True
+    assert strict["difference"]["count"] == 1
+    assert strict["warnings"] == []
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="strict_attribution requires exactly one",
+    ):
+        plan_comparison(
+            {
+                **base_request,
+                "target_loras": [{"id": target, "strength": 1}],
+                "strict_attribution": True,
+            },
+            cfg,
+        )
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="strict_attribution must be a boolean",
+    ):
+        plan_comparison(
+            {**base_request, "strict_attribution": "true"},
+            cfg,
+        )
+
+    with pytest.raises(InvalidComparisonRequest, match="64"):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "target_model": "target.safetensors",
+                "template_id": "template.chinese-woman-poses@1",
+                "protocol": "deep",
+                "include_sensitive": True,
+                "seed_batches": 2,
+            },
+            cfg,
+        )
+
+
+def test_suite_difference_counts_each_lora_causal_variable(tmp_path):
+    cfg = _config(tmp_path)
+    first = _control_lora(cfg, item_id="first")
+    second = _control_lora(cfg, item_id="second")
+    third = _control_lora(cfg, item_id="third")
+    fourth = _control_lora(cfg, item_id="fourth")
+    shared = {
+        "kind": "suite",
+        "target_model": "base.safetensors",
+        "template_id": "template.visual-content@1",
+    }
+
+    added, _requests = plan_comparison(
+        {
+            **shared,
+            "target_loras": [
+                {"id": first, "strength": 0.5},
+                {"id": second, "strength": 0.75},
+            ],
+        },
+        cfg,
+    )
+    assert added["difference"]["count"] == 2
+    assert [
+        variable["kind"]
+        for variable in added["difference"]["variables"]
+    ] == ["lora-added", "lora-added"]
+    assert [
+        variable["lora_id"]
+        for variable in added["difference"]["variables"]
+    ] == [first, second]
+    assert added["difference"]["variables"][0]["baseline"] is None
+    assert added["difference"]["variables"][0]["candidate"] == {
+        "id": first,
+        "position": 1,
+        "strength": 0.5,
+    }
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="strict_attribution requires exactly one",
+    ):
+        plan_comparison(
+            {
+                **shared,
+                "target_loras": [
+                    {"id": first, "strength": 0.5},
+                    {"id": second, "strength": 0.75},
+                ],
+                "strict_attribution": True,
+            },
+            cfg,
+        )
+
+    replaced, _requests = plan_comparison(
+        {
+            **shared,
+            "base_loras": [{"id": first, "strength": 0.5}],
+            "target_loras": [{"id": second, "strength": 0.75}],
+        },
+        cfg,
+    )
+    assert replaced["difference"]["count"] == 2
+    assert [
+        (variable["kind"], variable["lora_id"])
+        for variable in replaced["difference"]["variables"]
+    ] == [
+        ("lora-removed", first),
+        ("lora-added", second),
+    ]
+    assert replaced["difference"]["variables"][0]["baseline"] == {
+        "id": first,
+        "position": 1,
+        "strength": 0.5,
+    }
+    assert replaced["difference"]["variables"][0]["candidate"] is None
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="strict_attribution requires exactly one",
+    ):
+        plan_comparison(
+            {
+                **shared,
+                "base_loras": [{"id": first, "strength": 0.5}],
+                "target_loras": [{"id": second, "strength": 0.75}],
+                "strict_attribution": True,
+            },
+            cfg,
+        )
+
+    reordered, _requests = plan_comparison(
+        {
+            **shared,
+            "base_loras": [
+                {"id": first, "strength": 0.5},
+                {"id": second, "strength": 0.75},
+            ],
+            "target_loras": [
+                {"id": second, "strength": 0.75},
+                {"id": first, "strength": 0.5},
+            ],
+            "strict_attribution": True,
+        },
+        cfg,
+    )
+    assert reordered["difference"] == {
+        "status": "single",
+        "count": 1,
+        "variables": [
+            {
+                "kind": "lora-order",
+                "label": "LoRA order",
+                "baseline": [first, second],
+                "candidate": [second, first],
+            }
+        ],
+    }
+
+    membership_and_order, _requests = plan_comparison(
+        {
+            **shared,
+            "base_loras": [
+                {"id": first, "strength": 0.5},
+                {"id": second, "strength": 0.6},
+                {"id": third, "strength": 0.7},
+            ],
+            "target_loras": [
+                {"id": third, "strength": 0.7},
+                {"id": second, "strength": 0.6},
+                {"id": fourth, "strength": 0.8},
+            ],
+        },
+        cfg,
+    )
+    assert membership_and_order["difference"]["count"] == 3
+    assert [
+        variable["kind"]
+        for variable in membership_and_order["difference"]["variables"]
+    ] == ["lora-removed", "lora-added", "lora-order"]
+    order = membership_and_order["difference"]["variables"][2]
+    assert order["baseline"] == [second, third]
+    assert order["candidate"] == [third, second]
+
+    strengths, _requests = plan_comparison(
+        {
+            **shared,
+            "base_loras": [
+                {"id": first, "strength": 0.5},
+                {"id": second, "strength": 0.75},
+            ],
+            "target_loras": [
+                {"id": first, "strength": 0.6},
+                {"id": second, "strength": 0.8},
+            ],
+        },
+        cfg,
+    )
+    assert strengths["difference"]["count"] == 2
+    assert [
+        (variable["kind"], variable["lora_id"])
+        for variable in strengths["difference"]["variables"]
+    ] == [
+        ("lora-strength", first),
+        ("lora-strength", second),
+    ]
 
 
 def test_unified_comparisons_enforce_isolation_and_resource_limits(tmp_path):
@@ -803,6 +1311,46 @@ def test_robustness_sampling_rejects_pair_overrides(tmp_path):
             },
             cfg,
         )
+
+
+def test_robustness_sampling_rotates_strongest_native_pairs(tmp_path):
+    cfg = _config(tmp_path)
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "target_model": "target.safetensors",
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+            "sampling_profile": "robustness",
+        },
+        cfg,
+    )
+
+    expected = [
+        ("euler", "beta"),
+        ("heunpp2", "simple"),
+        ("exp_heun_2_x0", "sgm_uniform"),
+        ("dpmpp_sde_gpu", "simple"),
+    ]
+    assert [
+        (case["sampler"], case["scheduler"])
+        for case in plan["cases"]
+    ] == expected
+    assert [
+        (
+            requests[index * 2]["params"]["sampler"],
+            requests[index * 2]["params"]["scheduler"],
+        )
+        for index in range(len(expected))
+    ] == expected
+    assert all(
+        requests[index]["params"]["sampler"]
+        == requests[index + 1]["params"]["sampler"]
+        and requests[index]["params"]["scheduler"]
+        == requests[index + 1]["params"]["scheduler"]
+        for index in range(0, len(requests), 2)
+    )
 
 
 def test_fixed_lora_stacks_reject_duplicates_and_fingerprint_order(tmp_path):
@@ -1022,7 +1570,7 @@ def test_comparison_store_persists_attached_job_ids(tmp_path):
 def test_comparison_store_renames_and_deletes_runs(tmp_path):
     store = ComparisonStore(tmp_path / "state")
     run = {
-        "schema": 1,
+        "schema": COMPARISON_STORE_VERSION,
         "id": "a" * 32,
         "name": "Original name",
         "created_at": "2026-01-01T00:00:00Z",
@@ -1044,7 +1592,7 @@ def test_comparison_store_preserves_active_runs_during_retention(tmp_path):
     for index in range(MAX_COMPARISON_RUNS + 1):
         store.create(
             {
-                "schema": 1,
+                "schema": COMPARISON_STORE_VERSION,
                 "id": f"{index:032x}",
                 "created_at": f"2026-01-01T00:00:{index:03d}Z",
                 "cases": (
@@ -1070,4 +1618,320 @@ def test_comparison_store_preserves_active_runs_during_retention(tmp_path):
         store.get(f"{1:032x}")
     assert store.get(f"{MAX_COMPARISON_RUNS:032x}")["id"] == (
         f"{MAX_COMPARISON_RUNS:032x}"
+    )
+
+
+def test_comparison_store_reads_schema_one_and_normalizes_sweep_mode(tmp_path):
+    store = ComparisonStore(tmp_path / "state")
+    legacy = {
+        "schema": 1,
+        "id": "b" * 32,
+        "name": "Legacy sweep",
+        "kind": "sweep",
+        "created_at": "2026-01-01T00:00:00Z",
+        "sweep": {"lora_id": "legacy.safetensors"},
+        "cases": [],
+    }
+    legacy_suite = {
+        "schema": 1,
+        "id": "c" * 32,
+        "name": "Legacy suite",
+        "kind": "suite",
+        "created_at": "2026-01-01T00:00:01Z",
+        "cases": [],
+    }
+    with sqlite3.connect(store.path) as connection:
+        connection.executemany(
+            """
+            INSERT INTO comparison_runs(run_id, created_at, run_json)
+            VALUES (?, ?, ?)
+            """,
+            [
+                (
+                    run["id"],
+                    run["created_at"],
+                    json.dumps(run),
+                )
+                for run in (legacy, legacy_suite)
+            ],
+        )
+
+    loaded = store.get(legacy["id"])
+    loaded_suite = store.get(legacy_suite["id"])
+
+    assert loaded["schema"] == 1
+    assert loaded["sweep"]["mode"] == "strength"
+    assert loaded["warnings"] == []
+    assert loaded_suite["strict_attribution"] is False
+
+
+def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
+    cfg = _config(tmp_path)
+    plan, _requests = plan_comparison(
+        {
+            "kind": "suite",
+            "target_model": "target.safetensors",
+            "template_id": "template.visual-content@1",
+        },
+        cfg,
+    )
+    store = ComparisonStore(tmp_path / "state")
+    store.create(plan)
+    case = plan["cases"][0]
+    second_case = plan["cases"][1]
+    third_case = plan["cases"][2]
+    review = store.save_review(
+        plan["id"],
+        {
+            "expected_revision": 0,
+            "blind": True,
+            "cases": {
+                case["id"]: {
+                    "decision": "a",
+                    "defects": {
+                        "candidate": ["anatomy", "texture"],
+                    },
+                    "notes": "Candidate has a visible hand defect.",
+                },
+                second_case["id"]: {
+                    "decision": "b",
+                    "defects": {
+                        "baseline": ["content-loss"],
+                    },
+                },
+                third_case["id"]: {
+                    "decision": "same",
+                    "defects": {
+                        "candidate": ["style"],
+                    },
+                },
+            },
+            "overall": "hold",
+            "notes": "Needs another seed.",
+        },
+    )
+
+    assert review["revision"] == 1
+    assert store.get_review(plan["id"]) == review
+    reopened = ComparisonStore(tmp_path / "state")
+    assert reopened.get_review(plan["id"]) == review
+    with pytest.raises(ComparisonReviewConflictError):
+        store.save_review(
+            plan["id"],
+            {"expected_revision": 0, "cases": {}},
+        )
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="preferred_variant_id must be null for a paired review",
+    ):
+        store.save_review(
+            plan["id"],
+            {
+                "expected_revision": 1,
+                "cases": {
+                    case["id"]: {
+                        "decision": "a",
+                        "preferred_variant_id": "candidate",
+                    }
+                },
+            },
+        )
+    with pytest.raises(InvalidComparisonRequest, match="is invalid"):
+        store.save_review(
+            plan["id"],
+            {
+                "expected_revision": 1,
+                "cases": {
+                    case["id"]: {
+                        "defects": {"candidate": ["unknown-defect"]}
+                    }
+                },
+            },
+        )
+
+    exported = comparison_export_json(plan, review)
+    assert exported["outcomes"][case["id"]]["decision"] == "a"
+    assert exported["outcomes"][case["id"]]["resolved_variant_id"] in {
+        "baseline",
+        "candidate",
+    }
+    assert exported["review"] == review
+    assert exported["review_summary"] == {
+        "reviewed_cases": 3,
+        "unreviewed_cases": 1,
+        "completed_cases": 3,
+        "remaining_cases": 1,
+        "total_cases": 4,
+        "decision_counts": {"a": 1, "b": 1, "same": 1},
+        "defect_count": 4,
+        "defect_case_count": 3,
+        "defect_counts": {
+            "anatomy": 1,
+            "content-loss": 1,
+            "style": 1,
+            "texture": 1,
+        },
+        "hard_failure_count": 2,
+        "hard_failure_case_count": 2,
+        "hard_failure_defect_tags": [
+            "anatomy",
+            "artifacts",
+            "content-loss",
+            "identity",
+            "prompt-adherence",
+            "trigger-leakage",
+        ],
+        "overall": "hold",
+        "updated_at": review["updated_at"],
+        "revision": 1,
+    }
+    markdown = comparison_export_markdown(plan, review)
+    assert "# " + plan["name"] in markdown
+    assert "## Review summary" in markdown
+    assert "- Completed cases: 3/4" in markdown
+    assert "- Decisions: A 1, B 1, Same 1" in markdown
+    assert "- Hard failures: 2 across 2 cases" in markdown
+    assert "## Stored review" in markdown
+    assert "Needs another seed." in markdown
+    assert "Candidate has a visible hand defect." in markdown
+
+    store.delete(plan["id"])
+    with sqlite3.connect(store.path) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM comparison_reviews WHERE run_id = ?",
+            (plan["id"],),
+        ).fetchone()[0] == 0
+
+
+def test_review_lookup_accepts_a_retained_run_snapshot_after_deletion(tmp_path):
+    cfg = _config(tmp_path)
+    plan, _requests = plan_comparison(
+        {
+            "kind": "suite",
+            "target_model": "target.safetensors",
+            "template_id": "template.visual-content@1",
+        },
+        cfg,
+    )
+    store = ComparisonStore(tmp_path / "state")
+    store.create(plan)
+    snapshot = store.get(plan["id"])
+
+    store.delete(plan["id"])
+
+    review = store.get_review_for_run(snapshot)
+    assert review["run_id"] == plan["id"]
+    assert review["revision"] == 0
+    assert review["cases"] == {}
+
+
+def test_comparison_enum_fields_reject_non_string_values(tmp_path):
+    cfg = _config(tmp_path)
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="sweep_mode must be strength or trigger-isolation",
+    ):
+        plan_comparison(
+            {
+                "kind": "sweep",
+                "sweep_mode": [],
+                "sweep_lora": "missing.safetensors",
+                "prompt": "A neutral studio object.",
+            },
+            cfg,
+        )
+
+    plan, _requests = plan_comparison(
+        {
+            "kind": "suite",
+            "target_model": "target.safetensors",
+            "template_id": "template.visual-content@1",
+        },
+        cfg,
+    )
+    store = ComparisonStore(tmp_path / "state")
+    store.create(plan)
+    case_id = plan["cases"][0]["id"]
+    for review, message in (
+        ({"expected_revision": 0, "overall": []}, "overall must be"),
+        (
+            {
+                "expected_revision": 0,
+                "cases": {case_id: {"decision": []}},
+            },
+            f"cases.{case_id}.decision must be",
+        ),
+    ):
+        with pytest.raises(InvalidComparisonRequest, match=message):
+            store.save_review(plan["id"], review)
+
+
+def test_unpaired_review_rejects_decisions_and_accepts_preferred_variant(
+    tmp_path,
+):
+    cfg = _config(tmp_path)
+    target = _control_lora(cfg, item_id="review-sweep")
+    plan, _requests = plan_comparison(
+        {
+            "kind": "sweep",
+            "sweep_lora": target,
+            "prompt": "A neutral studio object.",
+            "strength_start": 0,
+            "strength_end": 1,
+            "strength_step": 1,
+        },
+        cfg,
+    )
+    case = plan["cases"][0]
+    assert "review_pair" not in case
+    store = ComparisonStore(tmp_path / "state")
+    store.create(plan)
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="preferred_variant_id must be a string or null",
+    ):
+        store.save_review(
+            plan["id"],
+            {
+                "expected_revision": 0,
+                "cases": {
+                    case["id"]: {
+                        "preferred_variant_id": [],
+                    }
+                },
+            },
+        )
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="decision must be null without a review pair",
+    ):
+        store.save_review(
+            plan["id"],
+            {
+                "expected_revision": 0,
+                "cases": {
+                    case["id"]: {
+                        "decision": "a",
+                        "preferred_variant_id": case["variants"][0]["id"],
+                    }
+                },
+            },
+        )
+
+    review = store.save_review(
+        plan["id"],
+        {
+            "expected_revision": 0,
+            "cases": {
+                case["id"]: {
+                    "preferred_variant_id": case["variants"][1]["id"],
+                }
+            },
+        },
+    )
+    assert review["cases"][case["id"]]["decision"] is None
+    assert review["cases"][case["id"]]["preferred_variant_id"] == (
+        case["variants"][1]["id"]
     )

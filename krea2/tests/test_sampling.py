@@ -331,10 +331,105 @@ def test_er_sde_rejects_invalid_stage():
         )
 
 
-def test_samplers_registry():
-    assert {"euler", "euler_ancestral", "heunpp2", "er_sde"} <= set(
-        sampling.SAMPLERS
+@pytest.mark.parametrize(
+    "sampler_name",
+    [
+        "dpm_2_ancestral",
+        "dpmpp_2s_ancestral",
+        "dpmpp_sde_gpu",
+        "exp_heun_2_x0",
+        "heun",
+        "res_multistep",
+        "sa_solver_pece",
+    ],
+)
+def test_native_finalist_samplers_are_finite_and_repeatable(sampler_name):
+    sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
+    x = torch.randn(1, 4, 4, 4)
+    kwargs = {"model_sampling": sampling.FlowModelSampling()}
+
+    first = sampling.SAMPLERS[sampler_name](
+        lambda value, sigma: value * 0.5,
+        x.clone(),
+        sigmas,
+        seed=13,
+        disable=True,
+        **kwargs,
     )
+    second = sampling.SAMPLERS[sampler_name](
+        lambda value, sigma: value * 0.5,
+        x.clone(),
+        sigmas,
+        seed=13,
+        disable=True,
+        **kwargs,
+    )
+
+    assert torch.isfinite(first).all()
+    assert torch.equal(first, second)
+
+
+@pytest.mark.parametrize(
+    "sampler_name",
+    [
+        "dpm_2_ancestral",
+        "dpmpp_2s_ancestral",
+        "dpmpp_sde_gpu",
+        "sa_solver_pece",
+    ],
+)
+def test_native_stochastic_finalists_use_the_seed(sampler_name):
+    sigmas = torch.tensor([1.0, 0.7, 0.4, 0.0])
+    x = torch.randn(1, 4, 4, 4)
+    kwargs = {"model_sampling": sampling.FlowModelSampling()}
+
+    first = sampling.SAMPLERS[sampler_name](
+        lambda value, sigma: value * 0.5,
+        x.clone(),
+        sigmas,
+        seed=13,
+        disable=True,
+        **kwargs,
+    )
+    second = sampling.SAMPLERS[sampler_name](
+        lambda value, sigma: value * 0.5,
+        x.clone(),
+        sigmas,
+        seed=14,
+        disable=True,
+        **kwargs,
+    )
+
+    assert not torch.equal(first, second)
+
+
+def test_sa_solver_supports_partial_schedule_without_zero_endpoint():
+    output = sampling.sample_sa_solver_pece(
+        lambda value, sigma: value * 0.5,
+        torch.ones(1, 4, 4, 4),
+        torch.tensor([0.9, 0.7, 0.5]),
+        seed=13,
+        disable=True,
+        model_sampling=sampling.FlowModelSampling(),
+    )
+
+    assert torch.isfinite(output).all()
+
+
+def test_samplers_registry():
+    assert {
+        "dpm_2_ancestral",
+        "dpmpp_2s_ancestral",
+        "dpmpp_sde_gpu",
+        "er_sde",
+        "euler",
+        "euler_ancestral",
+        "exp_heun_2_x0",
+        "heun",
+        "heunpp2",
+        "res_multistep",
+        "sa_solver_pece",
+    } == set(sampling.SAMPLERS)
 
 
 # --- LoRA ------------------------------------------------------------------------------

@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -256,9 +256,14 @@ def _loras(value: object) -> tuple[JobLora, ...]:
     return tuple(stack)
 
 
-def validate_lora_trigger_policy(cfg: WorkflowConfig) -> None:
+def validate_lora_trigger_policy(
+    cfg: WorkflowConfig,
+    *,
+    allow_missing_required: Collection[str] = (),
+) -> None:
     """Validate frozen trigger choices against the currently published catalog."""
 
+    allowed_missing = set(allow_missing_required)
     published = {
         item["path"]: item
         for collection in loaders.available_lora_collections(cfg.model_root)
@@ -286,10 +291,25 @@ def validate_lora_trigger_policy(cfg: WorkflowConfig) -> None:
                         f"for {name!r}"
                     )
         policy = item.get("trigger_policy", "optional") if item else "optional"
-        if policy == "required_one" and len(triggers) != 1:
+        if (
+            policy == "required_one"
+            and len(triggers) != 1
+            and name not in allowed_missing
+        ):
             raise InvalidJobRequest(
                 f"params.loras entry {name!r} requires exactly one trigger"
             )
+        if name in allowed_missing:
+            if policy != "required_one" or triggers:
+                raise InvalidJobRequest(
+                    "comparison trigger-policy exemption must identify a "
+                    "required LoRA without an automatic trigger"
+                )
+            allowed_missing.remove(name)
+    if allowed_missing:
+        raise InvalidJobRequest(
+            "comparison trigger-policy exemption references an inactive LoRA"
+        )
 
 
 def normalize_job_output(
@@ -1781,18 +1801,37 @@ class SubmittedJobQueue:
         identity_resolver: Callable[[str], os.PathLike] | None,
         default_output: tuple[str, str | None] | None,
         allow_reserved_output: bool,
+        allow_comparison_trigger_omissions: bool,
     ) -> _PreparedSubmission:
         payload = request if isinstance(request, dict) else {"prompt": request}
-        unknown = set(payload) - {
+        allowed_fields = {
             "prompt",
             "params",
             "enhancement",
             "identity",
             "output",
         }
+        if allow_comparison_trigger_omissions:
+            allowed_fields.add("_comparison_required_trigger_omissions")
+        unknown = set(payload) - allowed_fields
         if unknown:
             raise InvalidJobRequest(
                 f"unknown request field: {sorted(unknown)[0]}"
+            )
+        raw_trigger_omissions = payload.get(
+            "_comparison_required_trigger_omissions",
+            [],
+        )
+        if (
+            not isinstance(raw_trigger_omissions, list)
+            or any(
+                not isinstance(name, str) or not name
+                for name in raw_trigger_omissions
+            )
+            or len(set(raw_trigger_omissions)) != len(raw_trigger_omissions)
+        ):
+            raise InvalidJobRequest(
+                "comparison trigger-policy exemptions must be unique LoRA names"
             )
         normalized = self._normalize_prompt(payload.get("prompt"))
         parameters = JobParameters.from_json(payload.get("params"))
@@ -1836,7 +1875,10 @@ class SubmittedJobQueue:
                 render_config,
                 validate_resources=payload.get("enhancement") is not None,
             )
-            validate_lora_trigger_policy(render_config)
+            validate_lora_trigger_policy(
+                render_config,
+                allow_missing_required=raw_trigger_omissions,
+            )
             if identity is not None:
                 if identity_resolver is None:
                     raise InvalidJobRequest(
@@ -1906,6 +1948,7 @@ class SubmittedJobQueue:
         ]
         | None = None,
         allow_reserved_output: bool = False,
+        allow_comparison_trigger_omissions: bool = False,
     ) -> list[SubmittedJob]:
         """Validate and enqueue a batch atomically in the supplied order.
 
@@ -1923,6 +1966,7 @@ class SubmittedJobQueue:
                 identity_resolver,
                 default_output,
                 allow_reserved_output,
+                allow_comparison_trigger_omissions,
             )
             for request in candidates
         ]

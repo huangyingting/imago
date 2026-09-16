@@ -35,10 +35,14 @@ from . import blend, color_match, sampling, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
     ComparisonNotFoundError,
+    ComparisonReviewConflictError,
     ComparisonStore,
     InvalidComparisonRequest,
     attach_job_ids,
+    comparison_export_json,
+    comparison_export_markdown,
     comparison_options,
+    comparison_review_summary,
     comparison_summary,
     plan_comparison,
     preview_comparison,
@@ -143,6 +147,8 @@ MAX_CACHED_MANIFESTS = 128
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MAX_JOB_REQUEST_BYTES = 64 * 1024
+# A 32-case review can contain 68,000 Unicode characters of valid notes.
+MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
 # Bulk gallery actions are interactive, so they are bounded to what a reader
 # can plausibly curate in one pass rather than to the whole catalog.
 MAX_BULK_IMAGE_IDS = 500
@@ -1818,6 +1824,7 @@ class HttpApiServer:
         )
         self.config_valid = dict(config_valid or {})
         self._defaults_lock = threading.RLock()
+        self._comparison_delete_lock = threading.Lock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
             self.recipes.initialize(
@@ -2187,11 +2194,22 @@ class HttpApiServer:
                 + states.count("missing")
             ),
         }
+        review = self.comparisons.get_review_for_run(payload)
+        review_summary = comparison_review_summary(
+            review,
+            len(payload["cases"]),
+        )
         if include_cases:
             payload["progress"] = progress
+            payload["review"] = review
+            payload["review_summary"] = review_summary
             return payload
 
-        return {**comparison_summary(payload), "progress": progress}
+        return {
+            **comparison_summary(payload),
+            "progress": progress,
+            "review_summary": review_summary,
+        }
 
     def _delete_comparison_output(self, run_id: str) -> bool:
         if self.job_config is None:
@@ -2238,22 +2256,23 @@ class HttpApiServer:
         catalog_changed = False
         for run_id in candidates:
             try:
-                run = self.comparisons.get(run_id)
-                run_job_ids = {
-                    variant["job_id"]
-                    for case in run.get("cases", [])
-                    if isinstance(case, dict)
-                    for variant in case.get("variants", [])
-                    if isinstance(variant, dict)
-                    and isinstance(variant.get("job_id"), str)
-                }
-                if run_job_ids & self.submitted_jobs.active_job_ids():
-                    continue
-                catalog_changed = (
-                    self._delete_comparison_output(run_id)
-                    or catalog_changed
-                )
-                self.comparisons.delete(run_id)
+                with self._comparison_delete_lock:
+                    run = self.comparisons.get(run_id)
+                    run_job_ids = {
+                        variant["job_id"]
+                        for case in run.get("cases", [])
+                        if isinstance(case, dict)
+                        for variant in case.get("variants", [])
+                        if isinstance(variant, dict)
+                        and isinstance(variant.get("job_id"), str)
+                    }
+                    if run_job_ids & self.submitted_jobs.active_job_ids():
+                        continue
+                    catalog_changed = (
+                        self._delete_comparison_output(run_id)
+                        or catalog_changed
+                    )
+                    self.comparisons.delete(run_id)
             except ComparisonNotFoundError:
                 continue
             except (OSError, sqlite3.DatabaseError):
@@ -2778,6 +2797,75 @@ class HttpApiServer:
                                 ],
                             },
                         )
+                        return
+                    if (
+                        len(parts) == 4
+                        and parts[:2] == ["v1", "comparisons"]
+                        and parts[3] == "export"
+                    ):
+                        if submitted_jobs is None or job_config is None:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "not_found",
+                                "comparison generation is not enabled",
+                            )
+                            return
+                        query = self._query(target.query, {"format"})
+                        export_format = query.get("format")
+                        if export_format not in {"json", "markdown"}:
+                            raise InvalidImageRequest(
+                                "comparison export format must be json or "
+                                "markdown"
+                            )
+                        try:
+                            run = comparisons.get(parts[2])
+                            payload = api._comparison_run_payload(
+                                run,
+                                include_cases=True,
+                            )
+                        except ComparisonNotFoundError as exc:
+                            self._error(
+                                HTTPStatus.NOT_FOUND,
+                                "comparison_not_found",
+                                str(exc.args[0]),
+                            )
+                            return
+                        except (OSError, sqlite3.DatabaseError):
+                            logger.exception("comparison export failed")
+                            self._error(
+                                HTTPStatus.INTERNAL_SERVER_ERROR,
+                                "comparison_store_error",
+                                "comparison export is unavailable",
+                            )
+                            return
+                        review = payload.pop("review")
+                        payload.pop("review_summary", None)
+                        if export_format == "json":
+                            raw = json.dumps(
+                                comparison_export_json(payload, review),
+                                allow_nan=False,
+                                ensure_ascii=False,
+                                indent=2,
+                            ).encode()
+                            content_type = "application/json; charset=utf-8"
+                            extension = "json"
+                        else:
+                            raw = comparison_export_markdown(
+                                payload,
+                                review,
+                            ).encode()
+                            content_type = "text/markdown; charset=utf-8"
+                            extension = "md"
+                        self._headers(
+                            HTTPStatus.OK,
+                            content_type,
+                            len(raw),
+                            disposition=(
+                                "attachment; filename="
+                                f'"comparison-{parts[2]}.{extension}"'
+                            ),
+                        )
+                        self.wfile.write(raw)
                         return
                     if (
                         len(parts) == 3
@@ -3392,46 +3480,47 @@ class HttpApiServer:
                             "comparison generation is not enabled",
                         )
                         return
-                    try:
-                        run = comparisons.get(parts[2])
-                    except ComparisonNotFoundError as exc:
-                        self._error(
-                            HTTPStatus.NOT_FOUND,
-                            "comparison_not_found",
-                            str(exc.args[0]),
-                        )
-                        return
-                    try:
-                        active = []
-                        for case in run["cases"]:
-                            for variant in case["variants"]:
-                                job_id = variant.get("job_id")
-                                if not isinstance(job_id, str):
-                                    continue
-                                try:
-                                    job = submitted_jobs.get(job_id)
-                                except JobNotFoundError:
-                                    continue
-                                if job.state in {"queued", "running"}:
-                                    active.append(job_id)
-                        if active:
+                    with api._comparison_delete_lock:
+                        try:
+                            run = comparisons.get(parts[2])
+                        except ComparisonNotFoundError as exc:
                             self._error(
-                                HTTPStatus.CONFLICT,
-                                "comparison_active",
-                                "an active comparison cannot be deleted",
+                                HTTPStatus.NOT_FOUND,
+                                "comparison_not_found",
+                                str(exc.args[0]),
                             )
                             return
-                        api._delete_comparison_output(parts[2])
-                        comparisons.delete(parts[2])
-                        catalog.invalidate()
-                    except (OSError, sqlite3.DatabaseError):
-                        logger.exception("comparison deletion failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "comparison_store_error",
-                            "comparison could not be deleted",
-                        )
-                        return
+                        try:
+                            active = []
+                            for case in run["cases"]:
+                                for variant in case["variants"]:
+                                    job_id = variant.get("job_id")
+                                    if not isinstance(job_id, str):
+                                        continue
+                                    try:
+                                        job = submitted_jobs.get(job_id)
+                                    except JobNotFoundError:
+                                        continue
+                                    if job.state in {"queued", "running"}:
+                                        active.append(job_id)
+                            if active:
+                                self._error(
+                                    HTTPStatus.CONFLICT,
+                                    "comparison_active",
+                                    "an active comparison cannot be deleted",
+                                )
+                                return
+                            api._delete_comparison_output(parts[2])
+                            comparisons.delete(parts[2])
+                            catalog.invalidate()
+                        except (OSError, sqlite3.DatabaseError):
+                            logger.exception("comparison deletion failed")
+                            self._error(
+                                HTTPStatus.INTERNAL_SERVER_ERROR,
+                                "comparison_store_error",
+                                "comparison could not be deleted",
+                            )
+                            return
                     self._headers(
                         HTTPStatus.NO_CONTENT,
                         "application/json",
@@ -3808,6 +3897,7 @@ class HttpApiServer:
                                 job_config,
                                 before_commit=persist_plan,
                                 allow_reserved_output=True,
+                                allow_comparison_trigger_omissions=True,
                             )
                     except (InvalidComparisonRequest, InvalidJobRequest) as exc:
                         self._error(
@@ -3998,7 +4088,19 @@ class HttpApiServer:
                     and submitted_jobs is not None
                     and job_config is not None
                 )
-                if not (is_defaults or is_recipe or is_comparison):
+                is_comparison_review = (
+                    len(parts) == 4
+                    and parts[:2] == ["v1", "comparisons"]
+                    and parts[3] == "review"
+                    and submitted_jobs is not None
+                    and job_config is not None
+                )
+                if not (
+                    is_defaults
+                    or is_recipe
+                    or is_comparison
+                    or is_comparison_review
+                ):
                     self._method_not_allowed()
                     return
                 if target.query:
@@ -4032,8 +4134,13 @@ class HttpApiServer:
                         "Content-Length must be an integer",
                     )
                     return
-                if length < 0 or length > MAX_JOB_REQUEST_BYTES:
-                    too_large = length > MAX_JOB_REQUEST_BYTES
+                request_limit = (
+                    MAX_COMPARISON_REVIEW_REQUEST_BYTES
+                    if is_comparison_review
+                    else MAX_JOB_REQUEST_BYTES
+                )
+                if length < 0 or length > request_limit:
+                    too_large = length > request_limit
                     self._error(
                         (
                             HTTPStatus.REQUEST_ENTITY_TOO_LARGE
@@ -4069,6 +4176,47 @@ class HttpApiServer:
                         "invalid_json",
                         "request body must be valid UTF-8 JSON",
                     )
+                    return
+                if is_comparison_review:
+                    try:
+                        run = comparisons.get(parts[2])
+                        review = comparisons.save_review(parts[2], payload)
+                    except ComparisonNotFoundError as exc:
+                        self._error(
+                            HTTPStatus.NOT_FOUND,
+                            "comparison_not_found",
+                            str(exc.args[0]),
+                        )
+                    except ComparisonReviewConflictError as exc:
+                        self._error(
+                            HTTPStatus.CONFLICT,
+                            "comparison_review_conflict",
+                            str(exc),
+                        )
+                    except InvalidComparisonRequest as exc:
+                        self._error(
+                            HTTPStatus.BAD_REQUEST,
+                            "invalid_comparison_review",
+                            str(exc),
+                        )
+                    except (OSError, sqlite3.DatabaseError):
+                        logger.exception("comparison review update failed")
+                        self._error(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "comparison_store_error",
+                            "comparison review could not be saved",
+                        )
+                    else:
+                        self._json(
+                            HTTPStatus.OK,
+                            {
+                                "review": review,
+                                "review_summary": comparison_review_summary(
+                                    review,
+                                    len(run.get("cases", [])),
+                                ),
+                            },
+                        )
                     return
                 if is_comparison:
                     try:
