@@ -2635,6 +2635,16 @@ textarea:focus-visible {
   padding-top: 0;
 }
 
+.visual-guidance__source {
+  display: flex;
+  width: 100%;
+}
+
+.visual-guidance__source .segmented__option {
+  flex: 1;
+  justify-content: center;
+}
+
 .structure-control__card {
   display: grid;
   grid-template-columns: 52px minmax(0, 1fr) 30px;

@@ -1642,12 +1642,13 @@ personal reference images.
 
 Studio groups generated-reference Visual Relay and uploaded references under
 **Visual guidance** because both feed the same controlled target sampler. They
-remain mutually exclusive source choices: Visual Relay generates an
-intermediate image first, while an upload replaces that first stage with the
-user's prepared image. The current uploaded control type is `depth`: the image
-goes directly through Depth Anything V2 Large, grounded image conditioning,
-and the pinned Krea 2 Depth ControlNet-LoRA before target sampling. The per-job
-request is:
+remain mutually exclusive source choices behind one master switch. When
+enabled, Studio asks for either **Two-stage** or **Reference image** and renders
+only that source's controls: Visual Relay generates an intermediate image
+first, while an upload replaces that first stage with the user's prepared
+image. The current uploaded control type is `depth`: the image goes directly
+through Depth Anything V2 Large, grounded image conditioning, and the pinned
+Krea 2 Depth ControlNet-LoRA before target sampling. The per-job request is:
 
 ```json
 {

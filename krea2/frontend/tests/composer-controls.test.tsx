@@ -1721,9 +1721,13 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLInputElement>("#visual-guidance-enabled")
+        ?.click();
+    });
     await openMenu(harness, "visual-relay-mode");
     expect(menuOptions()).toEqual([
-      "OffGenerate the requested image directly.",
       "FastFaster. Preserves composition with a reference image and depth guidance.",
       "FidelitySlower. Adds identity guidance to preserve the subject more closely.",
     ]);
@@ -1754,6 +1758,11 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLInputElement>("#visual-guidance-enabled")
+        ?.click();
+    });
     await openMenu(harness, "visual-relay-mode");
     await chooseOption(harness, "Fast");
     await openMenu(harness, "visual-relay-target-preset");
