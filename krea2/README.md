@@ -1789,7 +1789,11 @@ interaction without changing the image layout. The viewer enumerates
 row/column and right-edge/bottom-edge placements for every viewport shape,
 maximizes the complete uncropped image
 area, and uses a source-ratio grid with zero gaps or rounded corners between
-results. New and recent work share the sidebar through tabs. The
+results. The reserved image track and panel placement are independent: the
+panel itself is physically anchored to `top/right/bottom: 0` for a side layout
+or `left/right/bottom: 0` for a footer layout, so centering and subpixel sizing
+of either a single image or a same-case group cannot pull controls away from
+the viewport edge. New and recent work share the sidebar through tabs. The
 sidebar and result surface are
 independent scroll regions, including while the sidebar is collapsed, and the
 result surface uses four edge-to-edge images per desktop row. Result
