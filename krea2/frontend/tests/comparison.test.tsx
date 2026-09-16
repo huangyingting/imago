@@ -2766,6 +2766,11 @@ describe("CompareView", () => {
         ".comparison-review__overall textarea",
       )?.maxLength,
     ).toBe(4_000);
+    expect(
+      reviewPanel.querySelector<HTMLButtonElement>(
+        ".comparison-review__save",
+      )?.classList.contains("button--small"),
+    ).toBe(true);
     harness.unmount();
   });
 
