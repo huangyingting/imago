@@ -110,8 +110,8 @@ describe("shared theme styles", () => {
 
     expect(gridScrollRule).toContain("min-height: 0");
     expect(resultsBodyRule).toContain("background: var(--surface)");
-    expect(resultContentRule).toContain("min-height: 100%");
-    expect(resultContentRule).toContain("background: var(--surface)");
+    expect(resultContentRule).not.toContain("min-height");
+    expect(resultContentRule).not.toContain("background");
     expect(reviewSwitchRule).toContain("min-height: 34px");
     expect(reviewSwitchRule).toContain("border-radius: 999px");
     expect(reviewRule).toContain("margin: 0");
