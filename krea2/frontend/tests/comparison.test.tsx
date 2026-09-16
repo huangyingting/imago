@@ -1121,6 +1121,10 @@ describe("CompareView", () => {
 
     expect(document.querySelectorAll(".comparison-stack__member")).toHaveLength(2);
     expect(
+      document.querySelector(".comparison-stack__member strong")
+        ?.getAttribute("title"),
+    ).toBe("IU");
+    expect(
       document.querySelector<HTMLInputElement>(
         'input[aria-label="Strength for Detail"]',
       )?.value,
