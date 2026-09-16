@@ -1723,8 +1723,8 @@ describe("Configuration sections", () => {
     await openMenu(harness, "visual-relay-mode");
     expect(menuOptions()).toEqual([
       "OffGenerate the requested image directly.",
-      "FastFaster, using grounded reference + Depth.",
-      "FidelitySlower, adding Identity + 1024 clean-latent.",
+      "FastFaster. Preserves composition with a reference image and depth guidance.",
+      "FidelitySlower. Adds identity guidance to preserve the subject more closely.",
     ]);
     await chooseOption(harness, "Fidelity");
     await openMenu(harness, "visual-relay-target-preset");
@@ -1909,10 +1909,10 @@ describe("Composer rail density", () => {
       "Sampler",
       "Scheduler",
       "CFG",
-      "Anatomy review",
-      "Neutral tonal range",
+      "Check anatomy and retry",
+      "Automatic tonal correction",
       "Storage format",
-      "Finish preset",
+      "Finishing preset",
     ]));
     const sections = [
       ...harness.container.querySelectorAll(".settings-section"),
@@ -1932,7 +1932,7 @@ describe("Composer rail density", () => {
       "Sampling",
       "Style",
       "Negative prompt",
-      "Delivery & safety",
+      "Finishing & safety checks",
     ]);
     expect(
       harness.container
@@ -1963,7 +1963,11 @@ describe("Composer rail density", () => {
       (node) => node.textContent,
     );
 
-    expect(labels).toEqual(["Prompt", "Strength", "Lead steps"]);
+    expect(labels).toEqual([
+      "Content to avoid",
+      "Negative guidance strength",
+      "Steps using negative guidance",
+    ]);
     expect(
       harness.container.querySelector("#settings-sampling-content #cfg"),
     ).not.toBeNull();

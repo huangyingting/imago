@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   Check,
   ExternalLink,
-  Info,
   Loader2,
   Maximize2,
   RefreshCw,
@@ -151,9 +150,16 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
 
   return (
     <section className="labelling" aria-labelledby="labelling-title">
-      <h1 id="labelling-title" className="sr-only">{t("Label")}</h1>
       <header className="labelling__head">
         <div className="labelling__summary">
+          <div className="labelling__intro">
+            <h1 id="labelling-title">{t("Label")}</h1>
+            <p>
+              {t(
+                "Flag anatomical defects. Unflagged images are saved as clean.",
+              )}
+            </p>
+          </div>
           {batch && (
             <div className="labelling__stats" role="status">
               <strong>
@@ -170,20 +176,6 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
               </span>
             </div>
           )}
-          <Tooltip
-            label={t(
-              "Flag anatomical defects. Unflagged images are saved as clean.",
-            )}
-            placement="bottom"
-          >
-            <button
-              type="button"
-              className="field__info"
-              aria-label={t("About labelling")}
-            >
-              <Info size={14} aria-hidden="true" />
-            </button>
-          </Tooltip>
         </div>
         <div className="labelling__actions">
           {confirmNewBatch ? (

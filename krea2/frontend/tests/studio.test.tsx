@@ -285,7 +285,7 @@ describe("studio shell", () => {
         node?.dispatchEvent(new Event("input", { bubbles: true }));
       }
     });
-    for (const view of ["Gallery", "Studio"]) {
+    for (const view of ["Gallery", "Create"]) {
       await harness.act(() => {
         [...harness.container.querySelectorAll<HTMLButtonElement>(".topnav__item")]
           .find((button) => button.textContent === view)?.click();
@@ -327,7 +327,7 @@ describe("studio shell", () => {
         "#prompt-queue-each-line",
       )?.click();
     });
-    for (const label of ["Gallery", "Studio"]) {
+    for (const label of ["Gallery", "Create"]) {
       await harness.act(async () => {
         [...harness.container.querySelectorAll<HTMLButtonElement>(
           ".topnav__item",
@@ -357,7 +357,7 @@ describe("studio shell", () => {
     expect(html).toContain(">Studio<");
     expect(html).not.toContain(">Face transfer<");
     expect(html).toContain(">Gallery<");
-    expect(html).toContain(">Compare<");
+    expect(html).toContain(">Compare settings<");
     expect(html).not.toContain(">Label<");
     expect(html).not.toContain('aria-current="page">Queue');
   });
@@ -435,7 +435,7 @@ describe("studio shell", () => {
           ".topnav__item",
         ),
       ];
-      navigation.find((item) => item.textContent?.includes("Studio"))?.click();
+      navigation.find((item) => item.textContent?.includes("Create"))?.click();
     });
     await harness.act(async () => {
       const navigation = [
@@ -537,7 +537,7 @@ describe("studio shell", () => {
           ".topnav__item",
         ),
       ];
-      navigation.find((item) => item.textContent?.includes("Studio"))?.click();
+      navigation.find((item) => item.textContent?.includes("Create"))?.click();
     });
     await harness.act(async () => {
       const navigation = [
@@ -635,7 +635,7 @@ describe("studio shell", () => {
     expect(harness.container.textContent).toContain("Remixing remix-me.jpg");
     expect(
       harness.container.querySelector('[aria-current="page"]')?.textContent,
-    ).toContain("Studio");
+    ).toContain("Create");
     expect(submit).not.toHaveBeenCalled();
     harness.unmount();
   });
@@ -658,7 +658,7 @@ describe("queue drawer", () => {
 
     const drawer = document.querySelector('[role="dialog"]');
     expect(drawer).not.toBeNull();
-    expect(drawer?.getAttribute("aria-label")).toBe("Queue");
+    expect(drawer?.getAttribute("aria-label")).toBe("Jobs");
     expect(drawer?.querySelector(".queue-panel")).not.toBeNull();
 
     await harness.act(async () => {
