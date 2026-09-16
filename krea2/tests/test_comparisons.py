@@ -428,7 +428,7 @@ def test_plan_comparison_accepts_only_unified_kinds(tmp_path, kind):
 def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     options = comparison_options(_config(tmp_path))
 
-    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.8.0"
+    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.8.1"
     assert [template["id"] for template in options["templates"]] == [
         "template.visual-content@1",
         "template.people-consistency@1",
@@ -1032,6 +1032,7 @@ def test_adult_intimate_expression_template_requires_consent_and_nests_32_cases(
         "pre-orgasm-tension",
         "orgasmic-release",
         "vocal-climax",
+        "ahegao-climax",
         "post-orgasm-relief",
     }
     assert all(
@@ -1055,6 +1056,13 @@ def test_adult_intimate_expression_template_requires_consent_and_nests_32_cases(
     }
     assert "languid bedroom-eyed look" in by_expression["bedroom-eyes"]
     assert "showing orgasmic release" in by_expression["orgasmic-release"]
+    assert (
+        "both eyes crossed upward toward the bridge of the nose"
+        in by_expression["ahegao-climax"]
+    )
+    assert "tongue extended over the lower lip" in by_expression[
+        "ahegao-climax"
+    ]
     assert "showing post-orgasm relief" in by_expression["post-orgasm-relief"]
     assert all(
         request["prompt"]
