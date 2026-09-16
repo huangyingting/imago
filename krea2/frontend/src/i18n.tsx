@@ -56,6 +56,8 @@ const EN_US = {
     "Faces, age, hair, full bodies, and multi-person consistency.",
   "The same face across 32 observable expressions, from subtle social cues to intense emotion.":
     "The same face across 32 observable expressions, from subtle social cues to intense emotion.",
+  "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.":
+    "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.",
   "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.":
     "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
   "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.":
@@ -699,6 +701,8 @@ const ZH_CN: Record<MessageKey, string> = {
     "检查面部、年龄、发型、全身、双人和多人场景中的人物是否稳定。",
   "The same face across 32 observable expressions, from subtle social cues to intense emotion.":
     "用同一张脸测试 32 种可观察表情，覆盖细微社交信号到强烈情绪，并检查身份与面部结构是否稳定。",
+  "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.":
+    "用同一张明确成年人的脸测试 32 种亲密表情，覆盖调情、欲望、性兴奋、快感、高潮和余韵。",
   "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.":
     "用同一名成年中国女性测试 32 种成人姿势中的人数、肢体和接触位置。",
   "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.":

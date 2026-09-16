@@ -436,6 +436,22 @@ const expressionTemplateProfile: ComparisonEvaluationProfile = {
   ],
 };
 
+const intimateExpressionTemplateProfile: ComparisonEvaluationProfile = {
+  ...expressionTemplateProfile,
+  id: "template.adult-intimate-expressions@1",
+  label: "Adult intimate expressions · 32",
+  native_label: "成年亲密表情 · 32 种",
+  supports_sensitive: true,
+  requires_sensitive: true,
+  target_metrics: [
+    "expression-adherence",
+    "arousal-progression",
+    "climax-legibility",
+    "facial-anatomy",
+    "identity-consistency",
+  ],
+};
+
 async function mount(
   locale: "en-US" | "zh-CN" = "en-US",
   focus?: ComparisonFocus,
@@ -1248,6 +1264,44 @@ describe("CompareView", () => {
       "用同一张脸测试 32 种可观察表情",
     );
     expect(harness.container.textContent).toContain("全面32");
+    harness.unmount();
+  });
+
+  it("marks the 32 intimate-expression template as adult-only", async () => {
+    const intimateExpressionTemplate: ComparisonTemplate = {
+      ...intimateExpressionTemplateProfile,
+      category: "suite",
+      scenario_count: 32,
+      budgets: { quick: 8, standard: 16, deep: 32 },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: {
+        ...options,
+        profiles: [...options.profiles, intimateExpressionTemplateProfile],
+        templates: [...options.templates, intimateExpressionTemplate],
+      },
+      runs: [],
+    });
+    const harness = await mount("zh-CN");
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        "#comparison-template",
+      )?.click();
+    });
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.includes("成年亲密表情"))
+        ?.click();
+    });
+    expect(harness.container.textContent).toContain(
+      "覆盖调情、欲望、性兴奋、快感、高潮和余韵",
+    );
+    const adultToggle = [...harness.container.querySelectorAll("label")]
+      .find((item) => item.textContent?.includes("成人内容确认"))
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(adultToggle?.checked).toBe(false);
+    expect(button(harness, "开始生成")?.disabled).toBe(true);
     harness.unmount();
   });
 

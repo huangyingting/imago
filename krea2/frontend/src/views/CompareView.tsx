@@ -636,6 +636,9 @@ function templateDescription(
     "template.human-expressions@1": t(
       "The same face across 32 observable expressions, from subtle social cues to intense emotion.",
     ),
+    "template.adult-intimate-expressions@1": t(
+      "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.",
+    ),
     "template.chinese-woman-poses@1": t(
       "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
     ),
