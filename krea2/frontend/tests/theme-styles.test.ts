@@ -51,7 +51,7 @@ describe("shared theme styles", () => {
       /\.comparison-image-viewer__controls\s*\{[^}]*display:\s*grid/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__info\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\)/s,
+      /\.comparison-image-viewer__info\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\) auto/s,
     );
     expect(styles).toMatch(
       /\.comparison-image-viewer__prompt-overlay\s*\{[^}]*z-index:\s*3;[^}]*overflow:\s*auto;[^}]*backdrop-filter:\s*blur\(10px\)/s,

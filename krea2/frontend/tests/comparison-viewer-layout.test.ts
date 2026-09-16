@@ -83,13 +83,20 @@ describe("comparison viewer layout", () => {
     expect(sectionRule).toContain("grid-template-rows: minmax(0, 1fr)");
     expect(styles).not.toContain(".comparison-image-viewer__toolbar");
     expect(controlsRule).toContain("display: grid");
+    expect(controlsRule).toContain("grid-column: 1");
+    expect(controlsRule).toContain("grid-row: 2");
+    expect(controlsRule).toContain("border-top: 1px solid var(--line)");
     expect(controlsRule).toContain('"title actions"');
     expect(controlsRule).toContain('"mode mode"');
     expect(titleRule).toContain("font-size: var(--step-3)");
     expect(contentRule).toContain("overflow-y: auto");
     expect(contentRule).toContain("overscroll-behavior: contain");
     expect(contentRule).toContain("font-size: var(--step-1)");
+    expect(contentRule).toContain("grid-row: 1");
     expect(infoRule).toContain("overflow: hidden");
+    expect(infoRule).toContain(
+      "grid-template-rows: minmax(0, 1fr) auto",
+    );
     expect(styles).toMatch(
       /\.comparison-image-viewer__prompt-overlay\s*\{[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain/s,
     );
