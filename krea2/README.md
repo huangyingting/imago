@@ -1437,11 +1437,13 @@ shown in Studio. Saving Studio defaults also persists the selected image format.
 
 The **Compare** workspace exposes two universal workflows. **Template matrix**
 runs one to eight configurations over a reusable built-in prompt suite. The
-familiar A/B setup remains the default; remove B for a single-configuration
-template batch, or add C through H for a wider matrix. Each configuration
-selects its own checkpoint and an ordered stack of up to four fixed-strength
-LoRAs, so the same workflow covers model-only, LoRA-only, and combined
-configuration comparisons. Four focused built-in
+planner exposes **Capability run** for one configuration and **Compare
+configurations** for two to eight; the familiar A/B setup remains the default,
+and C through H can be added for a wider matrix. Capability runs disable
+comparative attribution and apply one fixed configuration across the selected
+template. Each configuration selects its own checkpoint and an ordered stack
+of up to four fixed-strength LoRAs, so the same workflow covers model-only,
+LoRA-only, and combined configuration comparisons. Four focused built-in
 suites cover the capability families exercised by prior LoRA probes:
 
 - **Visual effect and content retention** checks people, exact clothing,
@@ -1777,11 +1779,13 @@ explanations use help tooltips, and the sweep renders its schedule as
 scan-friendly chips. Selecting a retained comparison closes the sidebar for an
 unobstructed result surface, and selecting an image opens a fixed, full-viewport
 single/group viewer. That viewer has no dedicated top bar: title, mode,
-navigation, and close controls live in the same compact side or bottom region
-as the result metadata. Its layout enumerates row/column and side/bottom
-placements, maximizes the complete uncropped image area, and uses a
-source-ratio grid with zero gaps or rounded corners between results. New and
-recent work share the sidebar through tabs. The
+navigation, and close controls live in a compact adaptive side or bottom
+region. Result metadata is hidden until an `i` control on the selected image
+opens a scrollable translucent layer over that image, matching the compact
+Comparison grid interaction without changing the image layout. The viewer
+enumerates row/column and side/bottom placements, maximizes the complete
+uncropped image area, and uses a source-ratio grid with zero gaps or rounded
+corners between results. New and recent work share the sidebar through tabs. The
 sidebar and result surface are
 independent scroll regions, including while the sidebar is collapsed, and the
 result surface uses four edge-to-edge images per desktop row. Result
@@ -1791,19 +1795,19 @@ available image region; group mode keeps the result grid joined to its adaptive
 information region.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
-gives larger images; controls and details split that band horizontally. A side
-panel is used only when it produces more complete image pixels. Narrow screens
-stack controls above the independently scrolling details within the bottom
-region, so nothing is pushed past the viewport or placed over an image. Images
-can be paged by swiping the picture sideways as well as by the arrows and arrow
-keys. A swipe has to travel at least 56 px and be clearly more sideways than
-vertical, so a tap on a control and a vertical scroll of the details below both
-still do what they say; mouse drags are ignored so text selection keeps
-working. Controls sized for a dense desktop rail — the segmented filters, the
-flag and favourite badges, the small buttons — grow to a 36 px minimum
-wherever the pointer is coarse, and the label info affordance keeps its glyph
-size while its pressable area extends past it, so the inspector rows keep their
-alignment. Nothing floats over the canvas. Every hint uses an in-app tooltip
+gives larger images; a side control panel is used only when it produces more
+complete image pixels. Narrow screens wrap the controls within the bottom
+region, so nothing is pushed past the viewport. The selected image's details
+layer scrolls independently when its content exceeds the image. Images can be
+paged by swiping the picture sideways as well as by the arrows and arrow keys.
+A swipe has to travel at least 56 px and be clearly more sideways than vertical,
+so a tap on a control and a vertical scroll of the details layer both still do
+what they say; mouse drags are ignored so text selection keeps working.
+Controls sized for a dense desktop rail — the segmented filters, the flag and
+favourite badges, the small buttons — grow to a 36 px minimum wherever the
+pointer is coarse, and the label info affordance keeps its glyph size while its
+pressable area extends past it, so the inspector rows keep their alignment.
+Every hint uses an in-app tooltip
 instead of the platform `title` bubble, so hints appear instantly and share the
 interface typography. Studio can optionally queue every non-empty prompt line
 as a separate job with the same generation settings. This multiline mode

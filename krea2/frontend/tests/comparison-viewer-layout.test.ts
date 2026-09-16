@@ -50,7 +50,7 @@ describe("comparison viewer layout", () => {
     );
   });
 
-  it("keeps primary controls fixed while long result details scroll", () => {
+  it("keeps controls fixed while image-overlay details scroll", () => {
     const styles = readFileSync(
       resolve("frontend/src/styles.css"),
       "utf8",
@@ -81,6 +81,12 @@ describe("comparison viewer layout", () => {
     expect(contentRule).toContain("overscroll-behavior: contain");
     expect(contentRule).toContain("font-size: var(--step-1)");
     expect(infoRule).toContain("overflow: hidden");
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__details\s*\{[^}]*container:\s*comparison-viewer-details \/ inline-size/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__details-toggle\s*\{[^}]*align-self:\s*start;[^}]*justify-self:\s*end/s,
+    );
     expect(styles).not.toMatch(
       /@container comparison-viewer-info[^}]+\{[^}]*\.comparison-image-viewer__mode-switch[^}]*display:\s*none/s,
     );

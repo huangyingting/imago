@@ -675,6 +675,12 @@ describe("CompareView", () => {
       .mockResolvedValue({ preview });
 
     const harness = await mount();
+    expect(
+      button(harness, "Capability run")?.getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(
+      button(harness, "Compare configurations")?.getAttribute("aria-pressed"),
+    ).toBe("true");
     await harness.act(async () => {
       button(harness, "Add configuration")?.click();
     });
@@ -732,11 +738,19 @@ describe("CompareView", () => {
     );
 
     await harness.act(async () => {
-      harness.container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Remove configuration B"]',
-      )?.click();
+      button(harness, "Capability run")?.click();
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
+    expect(
+      button(harness, "Capability run")?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(harness.container.textContent).toContain("Capability configuration");
+    expect(harness.container.textContent).toContain(
+      "Run one fixed configuration across the selected template",
+    );
+    expect(harness.container.textContent).not.toContain(
+      "Require one meaningful change",
+    );
     expect(previewComparison.mock.calls.at(-1)?.[0]).toEqual({
       kind: "suite",
       configurations: [{ model: "base.safetensors", loras: [] }],
@@ -749,6 +763,15 @@ describe("CompareView", () => {
       include_sensitive: false,
     });
     expect(harness.container.textContent).toContain("1 / 64 renders");
+
+    await harness.act(async () => {
+      button(harness, "Compare configurations")?.click();
+    });
+    expect(
+      harness.container.querySelector(
+        'button[aria-label="Remove configuration B"]',
+      ),
+    ).not.toBeNull();
     harness.unmount();
   });
 
@@ -2212,6 +2235,26 @@ describe("CompareView", () => {
     ).toMatch(/^(right|bottom)$/);
     expect(imageDialog?.querySelector("h2")?.textContent).toBe("Baseline");
     expect(
+      imageDialog?.querySelector(".comparison-image-viewer__details"),
+    ).toBeNull();
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__meta"),
+    ).toBeNull();
+    const viewerDetailsButton = imageDialog?.querySelector<HTMLButtonElement>(
+      ".comparison-image-viewer__details-toggle",
+    );
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__stage")
+        ?.contains(viewerDetailsButton ?? null),
+    ).toBe(true);
+    expect(viewerDetailsButton?.getAttribute("aria-expanded")).toBe("false");
+    expect(viewerDetailsButton?.getAttribute("aria-pressed")).toBe("false");
+    await harness.act(async () => {
+      viewerDetailsButton?.click();
+    });
+    expect(viewerDetailsButton?.getAttribute("aria-expanded")).toBe("true");
+    expect(viewerDetailsButton?.getAttribute("aria-pressed")).toBe("true");
+    expect(
       imageDialog?.querySelector(".comparison-image-viewer__meta")
         ?.textContent,
     ).toContain("euler/beta");
@@ -2230,6 +2273,10 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__info img"),
     ).toBeNull();
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__content")
+        ?.parentElement?.classList.contains("comparison-image-viewer__details"),
+    ).toBe(true);
     const viewerControls = imageDialog?.querySelector(
       ".comparison-image-viewer__controls",
     );
@@ -2260,10 +2307,9 @@ describe("CompareView", () => {
         ?.contains(imageDialog.querySelector(".comparison-image-viewer__close")!),
     ).toBe(true);
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__content")?.parentElement,
-    ).toBe(
-      imageDialog?.querySelector(".comparison-image-viewer__info"),
-    );
+      imageDialog?.querySelector(".comparison-image-viewer__info")
+        ?.contains(imageDialog.querySelector(".comparison-image-viewer__content")!),
+    ).toBe(false);
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__state"),
     ).toBeNull();
@@ -2275,7 +2321,7 @@ describe("CompareView", () => {
       imageDialog?.querySelector('[aria-label="Previous group"]')
         ?.parentElement?.classList.contains("comparison-image-viewer__paging"),
     ).toBe(true);
-    expect(imageDialog?.querySelectorAll("button")).toHaveLength(7);
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(8);
     expect(
       imageDialog?.querySelector<HTMLButtonElement>(
         '[aria-label="Previous group"]',
@@ -2295,6 +2341,9 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__index")
         ?.textContent,
     ).toContain("2 / 2");
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__details"),
+    ).toBeNull();
     await harness.act(async () => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
@@ -3400,6 +3449,11 @@ describe("CompareView", () => {
       )?.click();
     });
     const blindViewer = document.querySelector(".comparison-image-viewer");
+    await harness.act(async () => {
+      blindViewer?.querySelector<HTMLButtonElement>(
+        ".comparison-image-viewer__details-toggle",
+      )?.click();
+    });
     expect(
       blindViewer?.querySelector(".comparison-image-viewer__prompt")
         ?.textContent,
@@ -3746,7 +3800,7 @@ describe("CompareView", () => {
     await harness.act(async () => {
       button(harness, "Delete comparison")?.click();
     });
-    expect(document.querySelector('[role="dialog"]')?.textContent)
+    expect(document.querySelector(".comparison-run-dialog")?.textContent)
       .toContain("This cannot be undone.");
     await harness.act(async () => {
       button(harness, "Delete")?.click();
@@ -3761,7 +3815,7 @@ describe("CompareView", () => {
     expect(
       window.localStorage.getItem("krea2-studio:selected-comparison"),
     ).toBeNull();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector(".comparison-run-dialog")).toBeNull();
     harness.unmount();
   });
 
