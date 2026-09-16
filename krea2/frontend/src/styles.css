@@ -7644,7 +7644,8 @@ textarea:focus-visible {
   gap: clamp(4px, 0.7vmin, 10px);
   min-width: 0;
   min-height: 0;
-  padding: clamp(4px, 0.7vmin, 10px);
+  padding-block: clamp(4px, 0.7vmin, 10px);
+  padding-inline: 0;
   overflow: hidden;
   background: var(--mat);
 }
@@ -7737,7 +7738,6 @@ textarea:focus-visible {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   text-align: left;
 }
 
