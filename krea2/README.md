@@ -1436,10 +1436,12 @@ The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
 The **Compare** workspace exposes two universal workflows. **Template matrix**
-compares configuration A with configuration B over a reusable built-in prompt
-suite. Each configuration selects its own checkpoint and an ordered stack of
-up to four fixed-strength LoRAs, so the same workflow covers model-only,
-LoRA-only, and combined configuration comparisons. Four focused built-in
+runs one to eight configurations over a reusable built-in prompt suite. The
+familiar A/B setup remains the default; remove B for a single-configuration
+template batch, or add C through H for a wider matrix. Each configuration
+selects its own checkpoint and an ordered stack of up to four fixed-strength
+LoRAs, so the same workflow covers model-only, LoRA-only, and combined
+configuration comparisons. Four focused built-in
 suites cover the capability families exercised by prior LoRA probes:
 
 - **Visual effect and content retention** checks people, exact clothing,
@@ -1456,7 +1458,37 @@ suites cover the capability families exercised by prior LoRA probes:
   catalog.
 
 Quick, Standard, and Deep select nested coverage sizes within the chosen
-suite. The two configurations must differ.
+suite. Every configuration must be unique. A single configuration is valid;
+when there are several, each alternative must differ from configuration A.
+
+Suite callers can send the complete matrix explicitly:
+
+```json
+{
+  "kind": "suite",
+  "configurations": [
+    {"model": "base.safetensors", "loras": []},
+    {
+      "model": "candidate.safetensors",
+      "loras": [{"id": "style.example", "strength": 0.75}]
+    },
+    {
+      "model": "base.safetensors",
+      "loras": [{"id": "control.example", "strength": 1.0}]
+    }
+  ],
+  "template_id": "template.visual-content@1",
+  "protocol": "quick",
+  "seed_batches": 1
+}
+```
+
+The existing `base_model`/`base_loras` and
+`target_model`/`target_loras` A/B request remains accepted for compatibility,
+but it cannot be mixed with `configurations`. Responses keep the legacy base
+and target projection and additionally expose the normalized
+`configurations` list. The eight-configuration ceiling is also constrained by
+the final 64-render and 128 Mi-pixel budgets.
 
 **LoRA strength sweep** fixes one checkpoint, an optional ordered LoRA stack,
 and exactly one built-in or custom prompt. It then renders one distinct LoRA
@@ -1476,24 +1508,26 @@ without its trigger, and LoRA on with one published trigger. Omitting
 Template matrices accept one to four deterministic seed batches. Batch one
 retains the original case IDs and seeds; later batches add stable seed
 repetitions while remaining subject to the same 64-render and 128 Mi-pixel
-limits. Preview plans report whether configuration A and B differ by one or
-multiple pixel-affecting variables. Multiple changes remain valid for backward
-compatibility but carry an attribution warning. Setting
+limits. Preview plans report whether each alternative differs from
+configuration A by one or multiple pixel-affecting variables. Multiple changes
+remain valid for backward compatibility but carry an attribution warning.
+Setting
 `strict_attribution: true` on a suite instead rejects any plan whose
-configuration difference count is not exactly one. Each LoRA addition,
-removal, or shared-LoRA strength change counts separately; changing only the
-relative order of shared adapters counts as one LoRA-order change, including
-when other adapters are added or removed in the same comparison.
+difference count from A is not exactly one for every alternative. Each LoRA
+addition, removal, or shared-LoRA strength change counts separately; changing
+only the relative order of shared adapters counts as one LoRA-order change,
+including when other adapters are added or removed in the same comparison.
 
-Every variant in a template pair, or every strength within a sweep batch, uses
-the same effective prompt, browser-safe stable seed, dimensions, step count,
-sampler, and scheduler. When the two configurations require different trigger
-words, the planner inserts one deterministic union into both prompts and
-disables per-variant trigger reinjection, preserving byte-for-byte prompt
-equivalence. The planner explicitly selects `base-only@1`, clears unrelated
-LoRAs and negative guidance, and submits the complete run through one atomic
-`SubmittedJobQueue.submit_many()` transaction, including the persistent run
-plan. Comparison requests accept only the `suite` and `sweep` kinds.
+Every variant in a template configuration group, or every strength within a
+sweep batch, uses the same effective prompt, browser-safe stable seed,
+dimensions, step count, sampler, and scheduler. When configurations require
+different trigger words, the planner inserts one deterministic union into
+every prompt and disables per-variant trigger reinjection, preserving
+byte-for-byte prompt equivalence. The planner explicitly selects
+`base-only@1`, clears unrelated LoRAs and negative guidance, and submits the
+complete run through one atomic `SubmittedJobQueue.submit_many()` transaction,
+including the persistent run plan. Comparison requests accept only the
+`suite` and `sweep` kinds.
 
 Every LoRA can own an independent `.krea2-evaluation.json` contract that
 selects a versioned profile, effect mode, strength schedule, trigger strategy,
@@ -1557,11 +1591,13 @@ aggregate run progress, so one variant cannot report the entire run as complete
 or failed. Run definitions and durable job IDs live beside their jobs in the
 submitted-job SQLite database. Version-2 comparison plans remain readable
 alongside retained version-1 plans. Revisioned per-case reviews are stored in a
-separate `comparison_reviews` table, support blind A/B/same decisions,
-per-variant defect tags and notes, plus candidate/hold/reject disposition, and
-are removed with their run. Paired cases use only A/B/same decisions, while
-unpaired strength sweeps use only a preferred variant. The API rejects payloads
-that mix those review modes. `PUT /v1/comparisons/{id}/review` saves a review;
+separate `comparison_reviews` table and are removed with their run. Exactly
+two configurations retain blind A/B/same decisions, per-variant defect tags
+and notes, plus candidate/hold/reject disposition. Single-configuration,
+three-or-more-configuration, and strength-sweep cases use a preferred result
+instead; multi-configuration blind review assigns a stable anonymous A–H order
+per case. The API rejects payloads that mix those review modes.
+`PUT /v1/comparisons/{id}/review` saves a review;
 `GET /v1/comparisons/{id}/export?format=json|markdown` downloads a durable
 review snapshot together with derived completion, A/B/same, per-tag defect,
 and hard-failure counts. Hard failures are anatomy, artifacts, content loss,
@@ -1735,10 +1771,13 @@ their independent migration guarantees.
 Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
 and filters. Compare places Template matrix and LoRA strength sweep planners
-beside run history in a collapsible right sidebar. Compact configuration cards
-combine one model with an ordered LoRA stack; secondary explanations use help
-tooltips, and the sweep renders its schedule as scan-friendly chips. New and
-recent work share the sidebar through tabs. The sidebar and result surface are
+beside run history in a collapsible right sidebar. One to eight compact
+configuration cards combine one model with an ordered LoRA stack; secondary
+explanations use help tooltips, and the sweep renders its schedule as
+scan-friendly chips. Selecting a retained comparison closes the sidebar for an
+unobstructed result surface, and selecting an image opens a fixed, full-viewport
+single/group viewer. New and recent work share the sidebar through tabs. The
+sidebar and result surface are
 independent scroll regions, including while the sidebar is collapsed, and the
 result surface uses four edge-to-edge images per desktop row. Result
 annotations use a compact caption below each image rather than covering
@@ -1971,7 +2010,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
 | `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
 | `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
-| `POST /v1/comparisons` | Atomically queue a built-in template matrix between two model-plus-LoRA configurations or one matched-seed LoRA strength sweep; an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive templates, prompts, or LoRAs require explicit opt-in |
+| `POST /v1/comparisons` | Atomically queue a built-in template matrix for one to eight unique model-plus-LoRA configurations, or one matched-seed LoRA strength sweep; legacy A/B suite fields remain accepted, an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive templates, prompts, or LoRAs require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |

@@ -739,6 +739,7 @@ class RaidContractTests(unittest.TestCase):
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
             "loras/styles/v0id-krea2__v1.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
+            "loras/styles/kreapinup__v1.0.0.safetensors",
             "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
             (
                 "loras/independent-characters/"
@@ -765,6 +766,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
         self.assertIn("models/3069190?fileId=2947960", MODEL_MANIFEST)
         self.assertIn("models/3298760?fileId=3183633", MODEL_MANIFEST)
+        self.assertIn("models/3274012?fileId=3157953", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
         self.assertIn(
             "d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591",
@@ -785,8 +787,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
         self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
         self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 139)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 139)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 140)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 140)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -920,7 +922,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 10,
-                "styles": 11,
+                "styles": 12,
             },
         )
         for directory, collection in collections.items():
@@ -949,7 +951,7 @@ class RaidContractTests(unittest.TestCase):
                     MODEL_MANIFEST,
                 )
 
-    def test_style_catalog_centralizes_sensitive_kreakult(self):
+    def test_style_catalog_centralizes_sensitive_illustration_loras(self):
         collection = json.loads(
             STYLE_COLLECTION_PATH.read_text(encoding="utf-8")
         )
@@ -960,7 +962,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 11)
+        self.assertEqual(len(collection["items"]), 12)
         item = next(
             item for item in collection["items"] if item["id"] == "kreakult"
         )
@@ -976,6 +978,26 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(source["trigger_words"], ["Bradhamel art style"])
         self.assertIn(source["source"]["sha256"], MODEL_MANIFEST)
         self.assertIn("permission separately confirmed", source["guidance"])
+        pinup = next(
+            item for item in collection["items"] if item["id"] == "kreapinup"
+        )
+        self.assertTrue(pinup["sensitive"])
+        self.assertEqual(pinup["default_strength"], 0.75)
+        self.assertEqual(pinup["recommended_max_strength"], 0.75)
+        pinup_source = next(
+            item for item in metadata["items"] if item["id"] == "kreapinup"
+        )
+        self.assertEqual(pinup_source["trigger_policy"], "required_one")
+        self.assertEqual(
+            pinup_source["trigger_words"],
+            ["Bradhamel art style"],
+        )
+        self.assertIn("clothing removal", pinup_source["guidance"])
+        self.assertIn(
+            "permission separately confirmed",
+            pinup_source["guidance"],
+        )
+        self.assertIn(pinup_source["source"]["sha256"], MODEL_MANIFEST)
         self.assertIn(
             "lora-catalog/styles/.krea2-collection.json",
             MODEL_MANIFEST,
@@ -1047,7 +1069,7 @@ class RaidContractTests(unittest.TestCase):
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 11),
+            "styles": ("styles", 12),
         }
 
         for path in LORA_EVALUATION_PATHS:

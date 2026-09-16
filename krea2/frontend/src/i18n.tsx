@@ -39,10 +39,14 @@ const EN_US = {
   "Comparison workflow": "Comparison workflow",
   "Compare two complete configurations":
     "Compare two complete configurations",
+  "Compare one to N complete configurations":
+    "Compare 1–N complete configurations",
   "Find a LoRA's useful range": "Find a LoRA's useful range",
   "Choose a prompt template": "Choose a prompt template",
   "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.":
     "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.",
+  "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.":
+    "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.",
   "People, clothing, mechanical objects, motion, and complex-scene retention.":
     "People, clothing, mechanical objects, motion, and complex-scene retention.",
   "Faces, age, hair, full bodies, and multi-person consistency.":
@@ -56,16 +60,24 @@ const EN_US = {
   "prompts": "prompts",
   "Build configurations": "Build configurations",
   "{count} / {max} renders": "{count} / {max} renders",
+  "{count} configurations": "{count} configurations",
   "Baseline configuration": "Baseline configuration",
   "Candidate configuration": "Candidate configuration",
+  "Configuration {label}": "Configuration {label}",
+  "Remove configuration {label}": "Remove configuration {label}",
+  "Add configuration": "Add configuration",
   "Base configuration": "Base configuration",
   "versus": "versus",
   "Copy baseline": "Copy baseline",
   "Change model, LoRA order, or strength in configuration B.":
     "Change model, LoRA order, or strength in configuration B.",
+  "Every configuration must use a unique model and LoRA stack.":
+    "Every configuration must use a unique model and LoRA stack.",
   "Require one meaningful change": "Require one meaningful change",
   "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.":
     "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.",
+  "Require every alternative to differ from configuration A in exactly one meaningful way.":
+    "Require every alternative to differ from configuration A in exactly one meaningful way.",
   "Strict attribution is on": "Strict attribution is on",
   "Preview must find exactly one meaningful change.":
     "Preview must find exactly one meaningful change.",
@@ -86,8 +98,8 @@ const EN_US = {
   "End": "End",
   "Step": "Step",
   "Seed batches": "Seed batches",
-  "Repeat every planned pair with another matched seed.":
-    "Repeat every planned pair with another matched seed.",
+  "Repeat every planned configuration group with another matched seed.":
+    "Repeat every planned configuration group with another matched seed.",
   "Strength schedule": "Strength schedule",
   "Off · 0": "Off · 0",
   "Each seed batch repeats the full schedule with one matched seed.":
@@ -156,6 +168,8 @@ const EN_US = {
   "Fixed variables": "Fixed variables",
   "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
     "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
+  "Prompt, seed, size, steps, and sampling stay matched within every configuration group.":
+    "Prompt, seed, size, steps, and sampling stay matched within every configuration group.",
   "Evaluation settings": "Settings",
   "Sampling": "Sampling",
   "Sampling coverage": "Sampling",
@@ -184,6 +198,8 @@ const EN_US = {
   "Strength for {label}": "Strength for {label}",
   "Same effective prompt and settings within every pair.":
     "Same effective prompt and settings within every pair.",
+  "Same effective prompt and settings within every configuration group.":
+    "Same effective prompt and settings within every configuration group.",
   "Queuing…": "Queuing…",
   "Queue comparison": "Run",
   "Comparison queued": "Comparison queued",
@@ -222,6 +238,7 @@ const EN_US = {
   "Record decisions, defects, and notes, then save explicitly.":
     "Record decisions, defects, and notes, then save explicitly.",
   "Blind A/B": "Blind A/B",
+  "Blind review": "Blind review",
   "Blind comparison": "Blind comparison",
   "Not reviewed": "Not reviewed",
   "Decision for {label}": "Decision for {label}",
@@ -642,7 +659,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Human control": "人物控制",
   "Image control": "图像控制",
   "Other LoRA": "其他 LoRA",
-  "Template matrix": "两套配置批量对比",
+  "Template matrix": "多套配置批量对比",
   "Strength sweep": "LoRA 多强度对比",
   "Strength range": "强度范围",
   "Trigger isolation": "触发词隔离",
@@ -651,10 +668,13 @@ const ZH_CN: Record<MessageKey, string> = {
     "对比不启用 LoRA、启用 LoRA 但不加触发词，以及启用 LoRA 并加入触发词。",
   "Comparison workflow": "选择对比方式",
   "Compare two complete configurations": "用相同内容对比两套配置",
+  "Compare one to N complete configurations": "用相同内容对比 1–N 套配置",
   "Find a LoRA's useful range": "找出 LoRA 合适的强度",
   "Choose a prompt template": "选择一组测试内容",
   "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.":
     "系统会用这组内置提示词生成图片；配置 A 和 B 使用相同的提示词和随机种子。",
+  "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.":
+    "系统会用这组内置提示词生成图片；所有配置使用相同的提示词和随机种子。",
   "People, clothing, mechanical objects, motion, and complex-scene retention.":
     "用人物、服装、机械物体、动作和复杂场景，检查画面效果以及原内容是否被改坏。",
   "Faces, age, hair, full bodies, and multi-person consistency.":
@@ -665,18 +685,26 @@ const ZH_CN: Record<MessageKey, string> = {
     "检查裸体、男女身体细节、双人及多人互动和束缚场景。",
   "Reusable built-in prompt coverage.": "可复用的内置提示词评测集。",
   "prompts": "条提示词",
-  "Build configurations": "设置要对比的两套配置",
+  "Build configurations": "设置要批量运行的配置",
   "{count} / {max} renders": "将生成 {count} 张图片，上限 {max} 张",
+  "{count} configurations": "{count} 套配置",
   "Baseline configuration": "配置 A（对照）",
   "Candidate configuration": "配置 B（要比较）",
+  "Configuration {label}": "配置 {label}",
+  "Remove configuration {label}": "删除配置 {label}",
+  "Add configuration": "添加配置",
   "Base configuration": "保持不变的配置",
   "versus": "与",
   "Copy baseline": "复制配置 A",
   "Change model, LoRA order, or strength in configuration B.":
     "请让配置 B 与 A 有所不同：更改模型、LoRA 顺序或强度。",
+  "Every configuration must use a unique model and LoRA stack.":
+    "每套配置必须使用不同的模型或 LoRA 堆栈。",
   "Require one meaningful change": "只允许一个有效变量变化",
   "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.":
     "如果模型、LoRA 增减、顺序或强度中有多个有效变化，则拒绝此计划。",
+  "Require every alternative to differ from configuration A in exactly one meaningful way.":
+    "要求每套备选配置相对配置 A 恰好只有一个有效变量发生变化。",
   "Strict attribution is on": "已启用严格归因",
   "Preview must find exactly one meaningful change.":
     "预览必须确认只有一个有效变量发生变化。",
@@ -697,8 +725,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "End": "结束强度",
   "Step": "每次增加",
   "Seed batches": "随机种子组数",
-  "Repeat every planned pair with another matched seed.":
-    "用新的匹配随机种子重复全部计划对比。",
+  "Repeat every planned configuration group with another matched seed.":
+    "使用另一组匹配随机种子重复每个配置组。",
   "Strength schedule": "要生成的强度",
   "Off · 0": "不使用 LoRA · 0",
   "Each seed batch repeats the full schedule with one matched seed.":
@@ -766,6 +794,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Fixed variables": "保持不变的设置",
   "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
     "每组对比的提示词、种子、尺寸、步数和采样设置保持一致。",
+  "Prompt, seed, size, steps, and sampling stay matched within every configuration group.":
+    "每组配置的提示词、种子、尺寸、步数和采样设置保持一致。",
   "Evaluation settings": "更多生成设置",
   "Sampling": "采样设置",
   "Sampling coverage": "采样设置范围",
@@ -794,6 +824,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "Strength for {label}": "{label} 的强度",
   "Same effective prompt and settings within every pair.":
     "每组保持最终提示词和所有设置完全相同。",
+  "Same effective prompt and settings within every configuration group.":
+    "每组配置保持最终提示词和所有生成设置完全相同。",
   "Queuing…": "正在提交…",
   "Queue comparison": "开始生成",
   "Comparison queued": "已提交，正在等待生成",
@@ -829,6 +861,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Record decisions, defects, and notes, then save explicitly.":
     "记录每组结论、问题和备注，然后手动保存。",
   "Blind A/B": "盲测 A/B",
+  "Blind review": "盲测",
   "Blind comparison": "盲测对比",
   "Not reviewed": "未评审",
   "Decision for {label}": "{label} 的评审结论",

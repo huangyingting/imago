@@ -47,6 +47,7 @@ MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
 MAX_CUSTOM_PROMPTS = 32
 MAX_LORA_STACK = 4
+MAX_COMPARISON_CONFIGURATIONS = 8
 MAX_COMPARISON_RENDERS = 64
 MAX_COMPARISON_PIXELS = 128 * 1024 * 1024
 MAX_SWEEP_STRENGTHS = 12
@@ -345,6 +346,7 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
         ],
         "limits": {
             "max_lora_stack": MAX_LORA_STACK,
+            "max_configurations": MAX_COMPARISON_CONFIGURATIONS,
             "max_renders": MAX_COMPARISON_RENDERS,
             "max_pixels": MAX_COMPARISON_PIXELS,
             "max_sweep_strengths": MAX_SWEEP_STRENGTHS,
@@ -488,6 +490,24 @@ def _fixed_lora_stack(
         target["_fixed_strength"] = strength
         resolved.append(target)
     return resolved
+
+
+def _sweep_activation_strength(target: dict[str, Any]) -> float:
+    minimum = float(target["min_strength"])
+    maximum = float(target["max_strength"])
+    for field in (
+        "default_strength",
+        "recommended_min_strength",
+        "recommended_max_strength",
+        "min_strength",
+        "max_strength",
+    ):
+        strength = float(target[field])
+        if strength != 0 and minimum <= strength <= maximum:
+            return strength
+    raise InvalidComparisonRequest(
+        f"{target['label']} has no published non-zero strength to sweep"
+    )
 
 
 def _target_requires_sensitive(target: dict[str, Any]) -> bool:
@@ -846,7 +866,13 @@ def _configuration_difference(
             )
     count = len(variables)
     return {
-        "status": "single" if count == 1 else "multiple",
+        "status": (
+            "none"
+            if count == 0
+            else "single"
+            if count == 1
+            else "multiple"
+        ),
         "count": count,
         "variables": variables,
     }
@@ -860,8 +886,26 @@ def _assign_review_pairs(
     fingerprint: str,
 ) -> None:
     if kind == "suite":
-        pair = ("baseline", "candidate")
-        reference: str | None = None
+        for case in cases:
+            variant_ids = [
+                variant["id"]
+                for variant in case.get("variants", [])
+                if isinstance(variant, dict)
+                and isinstance(variant.get("id"), str)
+            ]
+            order = sorted(
+                variant_ids,
+                key=lambda variant_id: hashlib.sha256(
+                    f"{fingerprint}:{case['id']}:{variant_id}".encode()
+                ).digest(),
+            )
+            case["review_order"] = order
+            if len(order) == 2:
+                case["review_pair"] = {
+                    "a_variant_id": order[0],
+                    "b_variant_id": order[1],
+                }
+        return
     elif sweep_mode == "trigger-isolation":
         pair = ("lora-on-no-trigger", "lora-on-with-trigger")
         reference = "lora-off"
@@ -906,6 +950,7 @@ def _plan_unified_comparison(
     }
     kind_fields = (
         {
+            "configurations",
             "target_model",
             "target_loras",
             "template_id",
@@ -938,18 +983,96 @@ def _plan_unified_comparison(
         raise InvalidComparisonRequest("include_sensitive must be a boolean")
 
     models = available_models("diffusion_models", cfg.model_root)
-    base_model = value.get("base_model", cfg.dit_model_name)
-    if base_model not in models:
-        raise InvalidComparisonRequest(
-            f"base model {base_model!r} is not installed"
-        )
     published = {target["id"]: target for target in _lora_targets(cfg)}
-    base_stack = _fixed_lora_stack(
-        value.get("base_loras"),
-        "base_loras",
-        published,
-        include_sensitive=include_sensitive,
+    raw_configurations = (
+        value.get("configurations")
+        if kind == "suite"
+        else None
     )
+    suite_configurations: list[dict[str, Any]] = []
+    if raw_configurations is not None:
+        conflicting = {
+            "base_model",
+            "base_loras",
+            "target_model",
+            "target_loras",
+        } & set(value)
+        if conflicting:
+            raise InvalidComparisonRequest(
+                "configurations cannot be combined with legacy field "
+                f"{sorted(conflicting)[0]}"
+            )
+        if (
+            not isinstance(raw_configurations, list)
+            or not raw_configurations
+            or len(raw_configurations) > MAX_COMPARISON_CONFIGURATIONS
+        ):
+            raise InvalidComparisonRequest(
+                "configurations must contain between 1 and "
+                f"{MAX_COMPARISON_CONFIGURATIONS} configurations"
+            )
+        signatures: set[tuple[str, tuple[tuple[str, float], ...]]] = set()
+        for index, raw_configuration in enumerate(raw_configurations):
+            field = f"configurations[{index}]"
+            if not isinstance(raw_configuration, dict):
+                raise InvalidComparisonRequest(f"{field} must be an object")
+            unknown_configuration = set(raw_configuration) - {
+                "model",
+                "loras",
+            }
+            if unknown_configuration:
+                raise InvalidComparisonRequest(
+                    f"unknown {field} field: "
+                    f"{sorted(unknown_configuration)[0]}"
+                )
+            model = _text(
+                raw_configuration.get("model"),
+                f"{field}.model",
+                255,
+            )
+            if model not in models:
+                raise InvalidComparisonRequest(
+                    f"{field} model {model!r} is not installed"
+                )
+            stack = _fixed_lora_stack(
+                raw_configuration.get("loras"),
+                f"{field}.loras",
+                published,
+                include_sensitive=include_sensitive,
+            )
+            signature = (
+                model,
+                tuple(
+                    (target["id"], target["_fixed_strength"])
+                    for target in stack
+                ),
+            )
+            if signature in signatures:
+                raise InvalidComparisonRequest(
+                    "configurations must not contain duplicate configurations"
+                )
+            signatures.add(signature)
+            suite_configurations.append(
+                {
+                    "id": f"configuration-{chr(ord('a') + index)}",
+                    "model": model,
+                    "stack": stack,
+                }
+            )
+        base_model = suite_configurations[0]["model"]
+        base_stack = suite_configurations[0]["stack"]
+    else:
+        base_model = value.get("base_model", cfg.dit_model_name)
+        if base_model not in models:
+            raise InvalidComparisonRequest(
+                f"base model {base_model!r} is not installed"
+            )
+        base_stack = _fixed_lora_stack(
+            value.get("base_loras"),
+            "base_loras",
+            published,
+            include_sensitive=include_sensitive,
+        )
 
     selected_scenarios: list[ScenarioSpec] = []
     prompt_payload: dict[str, Any] | None = None
@@ -984,34 +1107,62 @@ def _plan_unified_comparison(
             raise InvalidComparisonRequest(
                 "protocol is not available for the selected template"
             )
-        target_model = value.get("target_model", base_model)
-        if target_model not in models:
-            raise InvalidComparisonRequest(
-                f"target model {target_model!r} is not installed"
+        if raw_configurations is None:
+            target_model = value.get("target_model", base_model)
+            if target_model not in models:
+                raise InvalidComparisonRequest(
+                    f"target model {target_model!r} is not installed"
+                )
+            target_stack = _fixed_lora_stack(
+                value.get("target_loras"),
+                "target_loras",
+                published,
+                include_sensitive=include_sensitive,
             )
-        target_stack = _fixed_lora_stack(
-            value.get("target_loras"),
-            "target_loras",
-            published,
-            include_sensitive=include_sensitive,
-        )
-        baseline_signature = (
-            base_model,
-            tuple(
-                (target["id"], target["_fixed_strength"])
-                for target in base_stack
-            ),
-        )
-        candidate_signature = (
-            target_model,
-            tuple(
-                (target["id"], target["_fixed_strength"])
-                for target in target_stack
-            ),
-        )
-        if baseline_signature == candidate_signature:
+            baseline_signature = (
+                base_model,
+                tuple(
+                    (target["id"], target["_fixed_strength"])
+                    for target in base_stack
+                ),
+            )
+            candidate_signature = (
+                target_model,
+                tuple(
+                    (target["id"], target["_fixed_strength"])
+                    for target in target_stack
+                ),
+            )
+            if baseline_signature == candidate_signature:
+                raise InvalidComparisonRequest(
+                    "baseline and candidate configurations must differ"
+                )
+            suite_configurations = [
+                {
+                    "id": "baseline",
+                    "model": base_model,
+                    "stack": base_stack,
+                },
+                {
+                    "id": "candidate",
+                    "model": target_model,
+                    "stack": target_stack,
+                },
+            ]
+        else:
+            target_model = (
+                suite_configurations[1]["model"]
+                if len(suite_configurations) > 1
+                else None
+            )
+            target_stack = (
+                suite_configurations[1]["stack"]
+                if len(suite_configurations) > 1
+                else []
+            )
+        if strict_attribution and len(suite_configurations) < 2:
             raise InvalidComparisonRequest(
-                "baseline and candidate configurations must differ"
+                "strict_attribution requires at least two configurations"
             )
         raw_scenario_ids = value.get("scenario_ids")
         if raw_scenario_ids is not None:
@@ -1042,9 +1193,22 @@ def _plan_unified_comparison(
         coverage["axes"]["seed_batch"] = [
             str(index + 1) for index in range(seed_batches)
         ]
+        configuration_labels = [
+            _configuration_label(
+                configuration["model"],
+                configuration["stack"],
+            )
+            for configuration in suite_configurations
+        ]
         name_default = (
-            f"{_configuration_label(base_model, base_stack)} vs "
-            f"{_configuration_label(target_model, target_stack)}"
+            f"{configuration_labels[0]} · template matrix"
+            if len(configuration_labels) == 1
+            else " vs ".join(configuration_labels)
+            if len(configuration_labels) <= 3
+            else (
+                f"{configuration_labels[0]} vs "
+                f"{len(configuration_labels) - 1} alternatives"
+            )
         )
     else:
         profile = PROFILES["sweep.lora-strength@1"]
@@ -1068,7 +1232,14 @@ def _plan_unified_comparison(
                 f"sweep LoRA {sweep_lora_id!r} is not published"
             )
         sweep_target = _fixed_lora_stack(
-            [{"id": sweep_lora_id}],
+            [
+                {
+                    "id": sweep_lora_id,
+                    "strength": _sweep_activation_strength(
+                        sweep_target_source,
+                    ),
+                }
+            ],
             "sweep_lora",
             published,
             include_sensitive=include_sensitive,
@@ -1196,9 +1367,18 @@ def _plan_unified_comparison(
         )
 
     all_targets: list[dict[str, Any]] = []
-    for target in [*base_stack, *target_stack]:
-        if all(item["id"] != target["id"] for item in all_targets):
-            all_targets.append(target)
+    configured_stacks = (
+        [
+            configuration["stack"]
+            for configuration in suite_configurations
+        ]
+        if kind == "suite"
+        else [base_stack, target_stack]
+    )
+    for stack in configured_stacks:
+        for target in stack:
+            if all(item["id"] != target["id"] for item in all_targets):
+                all_targets.append(target)
     if sweep_target is not None:
         all_targets.append(sweep_target)
     if (
@@ -1360,21 +1540,18 @@ def _plan_unified_comparison(
         seed = stable_seed(seed_index)
         case_sampler, case_scheduler = pairs[seed_index % len(pairs)]
         if kind == "suite":
-            assert target_model is not None
             assert scenario is not None
             specs = [
                 {
-                    "id": "baseline",
-                    "label": _configuration_label(base_model, base_stack),
-                    "model": base_model,
-                    "stack": base_stack,
-                },
-                {
-                    "id": "candidate",
-                    "label": _configuration_label(target_model, target_stack),
-                    "model": target_model,
-                    "stack": target_stack,
-                },
+                    "id": configuration["id"],
+                    "label": _configuration_label(
+                        configuration["model"],
+                        configuration["stack"],
+                    ),
+                    "model": configuration["model"],
+                    "stack": configuration["stack"],
+                }
+                for configuration in suite_configurations
             ]
             base_case_id = (
                 f"{scenario_index + 1:02d}-{scenario.scenario_id}"
@@ -1564,30 +1741,77 @@ def _plan_unified_comparison(
         int(width),
         int(height),
     )
-    base_payloads = [
-        _target_payload(target, [target["_fixed_strength"]])
-        for target in base_stack
-    ]
-    target_payloads = (
+    configuration_payloads = (
         [
-            _target_payload(target, [target["_fixed_strength"]])
-            for target in target_stack
+            {
+                "id": configuration["id"],
+                "label": _configuration_label(
+                    configuration["model"],
+                    configuration["stack"],
+                ),
+                "model": configuration["model"],
+                "loras": [
+                    _target_payload(target, [target["_fixed_strength"]])
+                    for target in configuration["stack"]
+                ],
+            }
+            for configuration in suite_configurations
         ]
+        if kind == "suite"
+        else []
+    )
+    base_payloads = (
+        configuration_payloads[0]["loras"]
+        if kind == "suite"
+        else [
+            _target_payload(target, [target["_fixed_strength"]])
+            for target in base_stack
+        ]
+    )
+    target_payloads = (
+        configuration_payloads[1]["loras"]
+        if kind == "suite" and len(configuration_payloads) > 1
+        else []
         if kind == "suite"
         else [_target_payload(sweep_target, sweep_strengths[1:])]
     )
+    differences: list[dict[str, Any]] = []
     if kind == "suite":
-        assert target_model is not None
-        difference = _configuration_difference(
-            base_model,
-            base_stack,
-            target_model,
-            target_stack,
+        for configuration, configuration_payload in zip(
+            suite_configurations[1:],
+            configuration_payloads[1:],
+            strict=True,
+        ):
+            differences.append(
+                {
+                    "configuration_id": configuration["id"],
+                    "configuration_label": configuration_payload["label"],
+                    **_configuration_difference(
+                        base_model,
+                        base_stack,
+                        configuration["model"],
+                        configuration["stack"],
+                    ),
+                }
+            )
+        difference = (
+            {
+                "status": "none",
+                "count": 0,
+                "variables": [],
+            }
+            if not differences
+            else {
+                key: differences[0][key]
+                for key in ("status", "count", "variables")
+            }
         )
-        if strict_attribution and difference["count"] != 1:
+        if strict_attribution and any(
+            item["count"] != 1 for item in differences
+        ):
             raise InvalidComparisonRequest(
                 "strict_attribution requires exactly one pixel-affecting "
-                "configuration difference"
+                "configuration difference for every alternative"
             )
     elif sweep_mode == "trigger-isolation":
         difference = {
@@ -1619,12 +1843,17 @@ def _plan_unified_comparison(
             {
                 "code": "multiple_pixel_variables",
                 "message": (
-                    "baseline and candidate change more than one "
-                    "pixel-affecting configuration variable"
+                    "one or more alternatives change more than one "
+                    "pixel-affecting configuration variable from "
+                    "configuration A"
                 ),
             }
         ]
-        if difference["status"] == "multiple"
+        if any(item["status"] == "multiple" for item in differences)
+        or (
+            kind != "suite"
+            and difference["status"] == "multiple"
+        )
         else []
     )
     fingerprint_payload = {
@@ -1645,6 +1874,21 @@ def _plan_unified_comparison(
         ],
         "base_model": base_model,
         "target_model": target_model,
+        "configurations": [
+            {
+                "id": configuration["id"],
+                "model": configuration["model"],
+                "loras": [
+                    {
+                        "id": target["id"],
+                        "source_sha256": target.get("source_sha256"),
+                        "strength": target["_fixed_strength"],
+                    }
+                    for target in configuration["stack"]
+                ],
+            }
+            for configuration in suite_configurations
+        ],
         "base_loras": [
             {
                 "id": target["id"],
@@ -1653,22 +1897,28 @@ def _plan_unified_comparison(
             }
             for target in base_stack
         ],
-        "target_loras": [
-            {
-                "id": target["id"],
-                "source_sha256": target.get("source_sha256"),
-                "strengths": target_payload["strengths"],
-            }
-            for target, target_payload in zip(
-                (
-                    target_stack
-                    if kind == "suite"
-                    else [sweep_target]
-                ),
-                target_payloads,
-                strict=True,
-            )
-        ],
+        "target_loras": (
+            [
+                {
+                    "id": target["id"],
+                    "source_sha256": target.get("source_sha256"),
+                    "strengths": target_payload["strengths"],
+                }
+                for target, target_payload in zip(
+                    target_stack,
+                    target_payloads,
+                    strict=True,
+                )
+            ]
+            if kind == "suite"
+            else [
+                {
+                    "id": sweep_target["id"],
+                    "source_sha256": sweep_target.get("source_sha256"),
+                    "strengths": target_payloads[0]["strengths"],
+                }
+            ]
+        ),
         "sampling_profile": sampling_profile,
         "width": width,
         "height": height,
@@ -1719,6 +1969,7 @@ def _plan_unified_comparison(
         "profile": profile.as_json(),
         "effect_mode": profile.effect_mode,
         "difference": difference,
+        "differences": differences,
         "warnings": warnings,
         "coverage": coverage,
         "fingerprint": fingerprint,
@@ -1726,6 +1977,7 @@ def _plan_unified_comparison(
         "base_loras": base_payloads,
         "target_model": target_model,
         "target_loras": target_payloads,
+        "configurations": configuration_payloads,
         "include_sensitive": include_sensitive,
         "sampling_profile": sampling_profile,
         "width": width,
@@ -1842,6 +2094,48 @@ def normalize_comparison_run(run: dict[str, Any]) -> dict[str, Any]:
     if normalized.get("kind") == "suite":
         normalized.setdefault("seed_batches", 1)
         normalized.setdefault("strict_attribution", False)
+        if (
+            "configurations" not in normalized
+            and isinstance(normalized.get("base_model"), str)
+        ):
+            configurations = [
+                {
+                    "id": "baseline",
+                    "label": _configuration_label(
+                        normalized["base_model"],
+                        normalized.get("base_loras", []),
+                    ),
+                    "model": normalized["base_model"],
+                    "loras": normalized.get("base_loras", []),
+                }
+            ]
+            if normalized.get("target_model") is not None:
+                configurations.append(
+                    {
+                        "id": "candidate",
+                        "label": _configuration_label(
+                            normalized["target_model"],
+                            normalized.get("target_loras", []),
+                        ),
+                        "model": normalized["target_model"],
+                        "loras": normalized.get("target_loras", []),
+                    }
+                )
+            normalized["configurations"] = configurations
+        if (
+            "differences" not in normalized
+            and normalized.get("target_model") is not None
+            and isinstance(normalized.get("difference"), dict)
+        ):
+            candidate = normalized["configurations"][1]
+            normalized["differences"] = [
+                {
+                    "configuration_id": candidate["id"],
+                    "configuration_label": candidate["label"],
+                    **normalized["difference"],
+                }
+            ]
+        normalized.setdefault("differences", [])
     sweep = normalized.get("sweep")
     if isinstance(sweep, dict):
         sweep.setdefault("mode", "strength")
@@ -1849,7 +2143,11 @@ def normalize_comparison_run(run: dict[str, Any]) -> dict[str, Any]:
         normalized.get("fingerprint")
         and isinstance(normalized.get("cases"), list)
         and not any(
-            isinstance(case, dict) and "review_pair" in case
+            isinstance(case, dict)
+            and (
+                "review_pair" in case
+                or "review_order" in case
+            )
             for case in normalized["cases"]
         )
     ):
@@ -2493,6 +2791,8 @@ def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
                 "sweep",
                 "difference",
                 "warnings",
+                "configurations",
+                "differences",
             )
             if key in run
         }
