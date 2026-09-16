@@ -1812,6 +1812,8 @@ function FullscreenResult({
           className="comparison-image-viewer__layout"
           data-view-mode={mode}
           data-info-position={layout.infoPosition}
+          data-stage-fill-axis={layout.stageFillAxis}
+          data-uniform-aspect-ratio={layout.uniformAspectRatio}
           {...swipe}
         >
           <div className="comparison-image-viewer__stage">
