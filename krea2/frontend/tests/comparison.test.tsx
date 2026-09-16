@@ -418,6 +418,24 @@ const poseTemplatePreview = {
   })),
 } as ComparisonPlan;
 
+const expressionTemplateProfile: ComparisonEvaluationProfile = {
+  ...target.evaluation.profile!,
+  id: "template.human-expressions@1",
+  label: "Human facial expressions · 32",
+  native_label: "人类面部表情 · 32 种",
+  category: "template",
+  effect_mode: "configuration-comparison",
+  protocols: ["quick", "standard", "deep"],
+  supports_sensitive: false,
+  requires_sensitive: false,
+  target_metrics: [
+    "expression-adherence",
+    "expression-separation",
+    "facial-anatomy",
+    "identity-consistency",
+  ],
+};
+
 async function mount(
   locale: "en-US" | "zh-CN" = "en-US",
   focus?: ComparisonFocus,
@@ -1196,6 +1214,40 @@ describe("CompareView", () => {
     expect(harness.container.textContent).toContain(
       "同一名成年中国女性测试 32 种成人姿势",
     );
+    harness.unmount();
+  });
+
+  it("explains the 32-expression template in Chinese", async () => {
+    const expressionTemplate: ComparisonTemplate = {
+      ...expressionTemplateProfile,
+      category: "suite",
+      scenario_count: 32,
+      budgets: { quick: 8, standard: 16, deep: 32 },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: {
+        ...options,
+        profiles: [...options.profiles, expressionTemplateProfile],
+        templates: [...options.templates, expressionTemplate],
+      },
+      runs: [],
+    });
+    const harness = await mount("zh-CN");
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        "#comparison-template",
+      )?.click();
+    });
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.includes("人类面部表情"))
+        ?.click();
+    });
+    expect(harness.container.textContent).toContain(
+      "用同一张脸测试 32 种可观察表情",
+    );
+    expect(harness.container.textContent).toContain("全面32");
     harness.unmount();
   });
 

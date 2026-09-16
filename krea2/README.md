@@ -1447,7 +1447,7 @@ At count one, comparative attribution is hidden and one fixed configuration is
 applied across the selected template. Each configuration selects its own
 checkpoint and an ordered stack of up to four fixed-strength LoRAs, so the same
 workflow covers model-only, LoRA-only, and combined configuration comparisons.
-Four focused built-in
+Five focused built-in
 suites cover the capability families exercised by prior LoRA probes:
 
 - **Visual effect and content retention** checks people, exact clothing,
@@ -1457,6 +1457,12 @@ suites cover the capability families exercised by prior LoRA probes:
   and subject replacement observed in style collections.
 - **People and character consistency** checks a character across headshots,
   hair, full bodies, historical settings, and multi-person scenes.
+- **Human facial expressions · 32** keeps one adult face, camera, wardrobe,
+  background, and lighting fixed while varying only observable brow, eye,
+  cheek, mouth, jaw, gaze, and head-position cues. It spans neutral and
+  positive affect, surprise, cognitive and social cues, self-conscious
+  emotions, sadness, threat, aversion, and pain; Quick, Standard, and Deep
+  cover nested 8-, 16-, and 32-expression sets.
 - **Adult content and anatomy** spans nudity, female and male anatomy,
   partnered and group interaction, and bondage equipment.
 - **Adult Chinese woman · 32 intimate poses** stresses participant count,

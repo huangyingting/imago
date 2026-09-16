@@ -54,6 +54,8 @@ const EN_US = {
     "People, clothing, mechanical objects, motion, and complex-scene retention.",
   "Faces, age, hair, full bodies, and multi-person consistency.":
     "Faces, age, hair, full bodies, and multi-person consistency.",
+  "The same face across 32 observable expressions, from subtle social cues to intense emotion.":
+    "The same face across 32 observable expressions, from subtle social cues to intense emotion.",
   "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.":
     "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
   "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.":
@@ -695,6 +697,8 @@ const ZH_CN: Record<MessageKey, string> = {
     "用人物、服装、机械物体、动作和复杂场景，检查画面效果以及原内容是否被改坏。",
   "Faces, age, hair, full bodies, and multi-person consistency.":
     "检查面部、年龄、发型、全身、双人和多人场景中的人物是否稳定。",
+  "The same face across 32 observable expressions, from subtle social cues to intense emotion.":
+    "用同一张脸测试 32 种可观察表情，覆盖细微社交信号到强烈情绪，并检查身份与面部结构是否稳定。",
   "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.":
     "用同一名成年中国女性测试 32 种成人姿势中的人数、肢体和接触位置。",
   "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.":
