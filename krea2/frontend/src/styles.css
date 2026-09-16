@@ -6158,12 +6158,6 @@ textarea:focus-visible {
   min-width: 0;
 }
 
-.comparison-config-add {
-  width: 100%;
-  min-height: 32px;
-  border-style: dashed;
-}
-
 .comparison-config-stack {
   min-width: 0;
 }
@@ -6207,22 +6201,52 @@ textarea:focus-visible {
   flex: none;
 }
 
-.comparison-capability-note {
+.comparison-configuration-count {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  padding: 6px 7px;
-  color: var(--ink-soft);
-  background: var(--accent-soft);
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 7px 6px 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--radius-xs);
-  font-size: 0.58rem;
-  line-height: 1.35;
 }
 
-.comparison-capability-note svg {
-  flex: none;
+.comparison-configuration-count > span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.comparison-configuration-count strong {
+  color: var(--ink);
+  font-size: var(--step-0);
+}
+
+.comparison-configuration-count small {
+  color: var(--muted);
+  font-size: 0.56rem;
+}
+
+.comparison-configuration-count__stepper {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.comparison-configuration-count__stepper .icon-button {
+  width: 28px;
+  height: 28px;
+}
+
+.comparison-configuration-count__stepper output {
+  min-width: 26px;
   color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--step-1);
+  font-weight: 750;
+  text-align: center;
 }
 
 .comparison-strict-attribution {
