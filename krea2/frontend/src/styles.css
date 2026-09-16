@@ -7662,6 +7662,8 @@ textarea:focus-visible {
   height: 100%;
   min-width: 0;
   min-height: 0;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
   background: var(--mat);
   touch-action: pan-y;
@@ -7687,13 +7689,13 @@ textarea:focus-visible {
   height: var(--viewer-stage-height, 100%);
   max-width: 100%;
   max-height: 100%;
-  justify-self: end;
+  justify-self: center;
   align-self: center;
   gap: 0;
   min-width: 0;
   min-height: 0;
-  padding-block: 0;
-  padding-inline: 0;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
   background: var(--mat);
 }
@@ -7703,6 +7705,7 @@ textarea:focus-visible {
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+  margin: 0;
   padding: 0;
   overflow: hidden;
   color: var(--ink);
@@ -7729,6 +7732,8 @@ textarea:focus-visible {
   display: grid;
   min-width: 0;
   min-height: 0;
+  margin: 0;
+  padding: 0;
   place-items: center;
   overflow: hidden;
 }
@@ -7741,13 +7746,10 @@ textarea:focus-visible {
   height: 100%;
   max-width: none;
   max-height: none;
+  margin: 0;
+  padding: 0;
   object-fit: contain;
   object-position: center;
-}
-
-.comparison-image-viewer__layout[data-view-mode="single"]
-  .comparison-image-viewer__stage {
-  justify-self: center;
 }
 
 .comparison-image-viewer__layout[data-view-mode="single"]
@@ -7839,14 +7841,14 @@ textarea:focus-visible {
 
 .comparison-image-viewer__layout[data-info-position="bottom"]
   .comparison-image-viewer__stage {
-  justify-self: center;
-  align-self: end;
+  align-self: center;
 }
 
 .comparison-image-viewer__content {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: center;
+  justify-content: center;
   gap: clamp(6px, 1cqb, 10px);
   width: 100%;
   height: 100%;
@@ -7857,13 +7859,13 @@ textarea:focus-visible {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  text-align: left;
+  text-align: center;
 }
 
 .comparison-image-viewer__meta {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 5px 10px;
   flex-wrap: wrap;
   color: var(--muted);
@@ -7899,12 +7901,14 @@ textarea:focus-visible {
   color: var(--ink-soft);
   font-size: var(--step-1);
   line-height: 1.4;
+  text-align: center;
 }
 
 .comparison-image-viewer__checks {
   display: flex;
   align-items: center;
   align-content: flex-start;
+  justify-content: center;
   gap: 4px;
   flex-wrap: wrap;
   color: var(--muted);

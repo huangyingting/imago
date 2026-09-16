@@ -43,6 +43,8 @@ describe("comparison viewer layout", () => {
     expect(rule).toContain("inset: 0");
     expect(rule).toContain("width: 100%");
     expect(rule).toContain("height: 100%");
+    expect(rule).toContain("margin: 0");
+    expect(rule).toContain("padding: 0");
     expect(rule).toContain("object-fit: contain");
     expect(rule).toContain("object-position: center");
     expect(styles).not.toMatch(
@@ -92,7 +94,7 @@ describe("comparison viewer layout", () => {
     );
   });
 
-  it("joins image tiles and the information panel without gutters", () => {
+  it("centers seamless image tiles without gutters", () => {
     const styles = readFileSync(
       resolve("frontend/src/styles.css"),
       "utf8",
@@ -106,16 +108,26 @@ describe("comparison viewer layout", () => {
     const tileRule = styles.match(
       /\.comparison-image-viewer__tile\s*\{([^}]+)\}/,
     )?.[1];
+    const mediaRule = styles.match(
+      /\.comparison-image-viewer__media\s*\{([^}]+)\}/,
+    )?.[1];
 
     expect(layoutRule).toContain("gap: 0");
+    expect(layoutRule).toContain("margin: 0");
+    expect(layoutRule).toContain("padding: 0");
     expect(stageRule).toContain("gap: 0");
-    expect(stageRule).toContain("padding-block: 0");
-    expect(stageRule).toContain("padding-inline: 0");
-    expect(stageRule).toContain("justify-self: end");
-    expect(styles).toMatch(
-      /\.comparison-image-viewer__layout\[data-view-mode="single"\]\s+\.comparison-image-viewer__stage\s*\{[^}]*justify-self:\s*center/s,
-    );
+    expect(stageRule).toContain("margin: 0");
+    expect(stageRule).toContain("padding: 0");
+    expect(stageRule).toContain("justify-self: center");
+    expect(stageRule).toContain("align-self: center");
+    expect(tileRule).toContain("margin: 0");
+    expect(tileRule).toContain("padding: 0");
     expect(tileRule).toContain("border-radius: 0");
+    expect(mediaRule).toContain("margin: 0");
+    expect(mediaRule).toContain("padding: 0");
+    expect(styles).not.toMatch(
+      /\.comparison-image-viewer__stage\s*\{[^}]*(?:justify-self|align-self):\s*end/s,
+    );
   });
 
   it("maximizes a mixed image grid before assigning the remaining strip", () => {
@@ -238,6 +250,22 @@ describe("comparison viewer layout", () => {
       const cellHeight = layout.stageHeight / layout.rows;
 
       expect(cellWidth / cellHeight).toBeCloseTo(1);
+      if (count > 1) {
+        expect(
+          layout.images.some((image, index) =>
+            layout.images.slice(index + 1).some((candidate) =>
+              (
+                image.row === candidate.row
+                && Math.abs(image.column - candidate.column) === 1
+              )
+              || (
+                image.column === candidate.column
+                && Math.abs(image.row - candidate.row) === 1
+              )
+            )
+          ),
+        ).toBe(true);
+      }
       expect(
         layout.infoPosition === "right"
           ? layout.stageWidth + layout.infoSize
