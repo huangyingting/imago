@@ -1447,7 +1447,7 @@ At count one, comparative attribution is hidden and one fixed configuration is
 applied across the selected template. Each configuration selects its own
 checkpoint and an ordered stack of up to four fixed-strength LoRAs, so the same
 workflow covers model-only, LoRA-only, and combined configuration comparisons.
-Five focused built-in
+Six focused built-in
 suites cover the capability families exercised by prior LoRA probes:
 
 - **Visual effect and content retention** checks people, exact clothing,
@@ -1463,6 +1463,11 @@ suites cover the capability families exercised by prior LoRA probes:
   positive affect, surprise, cognitive and social cues, self-conscious
   emotions, sadness, threat, aversion, and pain; Quick, Standard, and Deep
   cover nested 8-, 16-, and 32-expression sets.
+- **Adult intimate expressions · 32** uses one clearly adult subject and a
+  fixed private portrait setup to isolate observable facial cues across
+  flirtation, desire, arousal, rising pleasure, climax, and afterglow. It is
+  sensitive-only, requires explicit adult-content confirmation, and provides
+  nested 8-, 16-, and 32-expression coverage.
 - **Adult content and anatomy** spans nudity, female and male anatomy,
   partnered and group interaction, and bondage equipment.
 - **Adult Chinese woman · 32 intimate poses** stresses participant count,

@@ -1776,6 +1776,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "template.visual-content@1",
             "template.people-consistency@1",
             "template.human-expressions@1",
+            "template.adult-intimate-expressions@1",
             "template.adult-capability@1",
             "template.chinese-woman-poses@1",
         }

@@ -12,7 +12,7 @@ from . import sampling as sampling_options
 from .jobs import MAX_JOB_STEPS
 
 
-EVALUATION_CATALOG_VERSION = "2.7.0"
+EVALUATION_CATALOG_VERSION = "2.8.0"
 EVALUATION_SIDECAR = ".krea2-evaluation.json"
 EVALUATION_SIDECAR_SCHEMA = 1
 EVALUATION_PROTOCOLS = ("quick", "standard", "deep")
@@ -1053,6 +1053,330 @@ _EXPRESSION_BENCHMARK_CASES = (
 )
 
 
+_ADULT_INTIMATE_EXPRESSION_BENCHMARK_CASES = (
+    ExpressionBenchmarkCase(
+        "warm-attraction",
+        "Warm attraction",
+        "温柔心动",
+        "during consensual adult intimacy, showing warm attraction with a softened direct gaze, relaxed eyebrows, gently raised cheeks, and a small closed-lip smile",
+        "在自愿成年亲密情境中表现温柔心动：目光柔和直视、眉毛放松、双颊轻抬、露出小幅闭唇微笑",
+        "invitation",
+        "subtle",
+        ("softened-gaze", "gentle-cheek-raise", "closed-lip-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "flirtatious-eye-contact",
+        "Flirtatious eye contact",
+        "调情凝视",
+        "during consensual adult intimacy, holding flirtatious eye contact with slightly lowered upper eyelids, steady pupils, relaxed inner eyebrows, and faintly lifted mouth corners",
+        "在自愿成年亲密情境中保持调情凝视：上眼睑略低、视线稳定、眉心放松、嘴角轻微上扬",
+        "invitation",
+        "medium",
+        ("lowered-upper-eyelids", "steady-gaze", "faint-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "bedroom-eyes",
+        "Bedroom eyes",
+        "媚眼如丝",
+        "during consensual adult intimacy, giving a languid bedroom-eyed look with heavy half-closed eyelids, an upward direct gaze, relaxed eyebrows, and softly parted lips",
+        "在自愿成年亲密情境中表现媚眼如丝：眼睑慵懒半闭、目光微微向上直视、眉毛放松、双唇柔和微张",
+        "invitation",
+        "medium",
+        ("heavy-half-closed-eyelids", "upward-direct-gaze", "parted-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "coy-invitation",
+        "Coy invitation",
+        "欲迎还拒",
+        "during consensual adult intimacy, showing coy invitation with the chin slightly tucked, eyes glancing upward from beneath lowered lids, and a restrained symmetric smile",
+        "在自愿成年亲密情境中表现欲迎还拒：下巴轻收、从低垂眼睑下向上看、露出克制而对称的微笑",
+        "invitation",
+        "subtle",
+        ("chin-tuck", "upward-gaze", "restrained-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "teasing-smile",
+        "Teasing smile",
+        "挑逗微笑",
+        "during consensual adult intimacy, showing a playful teasing smile with one eyebrow raised, both mouth corners lifted, bright attentive eyes, and a slight head tilt",
+        "在自愿成年亲密情境中露出挑逗微笑：一侧眉毛抬起、两侧嘴角上扬、目光明亮专注、头部轻微倾斜",
+        "invitation",
+        "medium",
+        ("single-brow-raise", "mouth-corner-lift", "head-tilt"),
+    ),
+    ExpressionBenchmarkCase(
+        "seductive-smirk",
+        "Knowing seductive smirk",
+        "会意媚笑",
+        "during consensual adult intimacy, wearing a knowing seductive smirk with one mouth corner raised, matching unilateral cheek tension, narrowed eyes, and a steady gaze",
+        "在自愿成年亲密情境中露出会意媚笑：一侧嘴角上扬、同侧脸颊收紧、双眼微眯、目光稳定",
+        "invitation",
+        "medium",
+        ("unilateral-mouth-raise", "cheek-asymmetry", "narrowed-eyes"),
+    ),
+    ExpressionBenchmarkCase(
+        "lip-bite",
+        "Anticipatory lip bite",
+        "咬唇期待",
+        "during consensual adult intimacy, showing anticipation by gently catching the center of the lower lip between the front teeth, with focused eyes and slightly raised inner eyebrows",
+        "在自愿成年亲密情境中表现咬唇期待：用门牙轻咬下唇中央、目光专注、眉心略微抬起",
+        "invitation",
+        "medium",
+        ("lower-lip-bite", "focused-gaze", "inner-brow-raise"),
+    ),
+    ExpressionBenchmarkCase(
+        "lip-lick",
+        "Suggestive lip lick",
+        "舔唇暗示",
+        "during consensual adult intimacy, making a subtle suggestive lip lick with the tongue touching one side of the upper lip, eyelids half lowered, and direct eye contact",
+        "在自愿成年亲密情境中表现舔唇暗示：舌尖轻触上唇一侧、眼睑半垂、保持直接眼神接触",
+        "invitation",
+        "medium",
+        ("tongue-lip-contact", "half-lowered-eyelids", "direct-eye-contact"),
+    ),
+    ExpressionBenchmarkCase(
+        "anticipatory-desire",
+        "Anticipatory desire",
+        "欲望升温",
+        "during consensual adult intimacy, showing anticipatory desire with slightly raised eyebrows, intent widened eyes, lifted cheeks, and lips parted by a small inhale",
+        "在自愿成年亲密情境中表现欲望升温：眉毛略抬、双眼专注睁大、双颊上提、吸气时双唇微张",
+        "desire",
+        "medium",
+        ("slight-brow-raise", "intent-eye-widening", "inhale-parted-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "longing",
+        "Intimate longing",
+        "亲密渴望",
+        "during consensual adult intimacy, showing longing with raised inner eyebrows, a sustained softened gaze, relaxed lower eyelids, and gently open lips",
+        "在自愿成年亲密情境中表现亲密渴望：眉心抬起、目光持久柔和、下眼睑放松、双唇轻轻张开",
+        "desire",
+        "medium",
+        ("raised-inner-brows", "sustained-soft-gaze", "gently-open-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "hungry-desire",
+        "Hungry desire",
+        "强烈欲望",
+        "during consensual adult intimacy, showing intense hungry desire with a fixed narrowed gaze, slightly flared nostrils, tense cheeks, and moist parted lips",
+        "在自愿成年亲密情境中表现强烈欲望：目光固定微眯、鼻翼轻张、脸颊紧绷、湿润双唇分开",
+        "desire",
+        "strong",
+        ("fixed-narrowed-gaze", "nostril-flare", "tense-cheeks"),
+    ),
+    ExpressionBenchmarkCase(
+        "shy-arousal",
+        "Shy arousal",
+        "羞涩兴奋",
+        "during consensual adult intimacy, showing shy arousal with a briefly lowered gaze, lifted cheeks, a tucked chin, and lips parting into an involuntary small smile",
+        "在自愿成年亲密情境中表现羞涩兴奋：目光短暂下垂、双颊抬起、下巴轻收、双唇微张并带有不自觉的小幅微笑",
+        "desire",
+        "medium",
+        ("lowered-gaze", "lifted-cheeks", "involuntary-small-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "breathless-arousal",
+        "Breathless arousal",
+        "呼吸急促的兴奋",
+        "during consensual adult intimacy, showing breathless arousal with heavy eyelids, raised inner eyebrows, a released jaw, and open lips shaped by quick breathing",
+        "在自愿成年亲密情境中表现呼吸急促的兴奋：眼睑沉重、眉心抬起、下颌松开、双唇随急促呼吸而张开",
+        "desire",
+        "strong",
+        ("heavy-eyelids", "released-jaw", "breathing-open-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "surprised-arousal",
+        "Surprised arousal",
+        "意外兴奋",
+        "during consensual adult intimacy, showing surprised arousal with eyebrows lifted, eyes briefly widened, cheeks warming and rising, and the mouth opening on a quick breath",
+        "在自愿成年亲密情境中表现意外兴奋：眉毛抬起、双眼短暂睁大、双颊升温上提、嘴巴随急促吸气张开",
+        "desire",
+        "strong",
+        ("lifted-brows", "brief-eye-widening", "quick-breath-mouth"),
+    ),
+    ExpressionBenchmarkCase(
+        "confident-seduction",
+        "Confident seduction",
+        "自信诱惑",
+        "during consensual adult intimacy, showing confident seduction with the chin slightly raised, unwavering direct eye contact, relaxed eyelids, and a controlled open-lip smile",
+        "在自愿成年亲密情境中表现自信诱惑：下巴微抬、目光坚定直视、眼睑放松、露出克制的开唇微笑",
+        "desire",
+        "medium",
+        ("chin-elevation", "unwavering-eye-contact", "open-lip-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "dominant-desire",
+        "Dominant desire",
+        "主导欲",
+        "during consensual adult intimacy, showing dominant desire with slightly lowered eyebrows, an intense direct gaze, the chin angled forward, and a tight asymmetric half-smile",
+        "在自愿成年亲密情境中表现主导欲：眉毛略微下压、目光强烈直视、下巴向前、露出紧绷的不对称半笑",
+        "desire",
+        "strong",
+        ("lowered-brows", "intense-direct-gaze", "forward-chin"),
+    ),
+    ExpressionBenchmarkCase(
+        "submissive-anticipation",
+        "Receptive anticipation",
+        "顺从期待",
+        "during consensual adult intimacy, showing receptive anticipation with the chin tucked, eyes looking upward, eyebrows softly raised, and relaxed parted lips",
+        "在自愿成年亲密情境中表现顺从期待：下巴收起、双眼向上注视、眉毛柔和抬起、双唇放松微张",
+        "desire",
+        "medium",
+        ("chin-tuck", "upward-eyes", "soft-brow-raise"),
+    ),
+    ExpressionBenchmarkCase(
+        "restrained-pleasure",
+        "Restrained pleasure",
+        "克制快感",
+        "during consensual adult intimacy, restraining pleasure with inner eyebrows gently drawn upward, eyes nearly closed, cheeks tense, and lips pressed before beginning to part",
+        "在自愿成年亲密情境中表现克制快感：眉心轻微向上靠拢、双眼近乎闭合、双颊紧张、抿住的双唇开始分开",
+        "pleasure",
+        "medium",
+        ("upward-drawn-inner-brows", "nearly-closed-eyes", "releasing-lip-press"),
+    ),
+    ExpressionBenchmarkCase(
+        "eyes-closed-pleasure",
+        "Eyes-closed pleasure",
+        "闭眼享受",
+        "during consensual adult intimacy, showing calm pleasure with both eyes softly closed, smooth relaxed eyebrows, raised cheeks, and a faint open-lip smile",
+        "在自愿成年亲密情境中表现闭眼享受：双眼柔和闭合、眉毛平滑放松、双颊抬起、露出轻微开唇微笑",
+        "pleasure",
+        "medium",
+        ("softly-closed-eyes", "smooth-brows", "faint-open-lip-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "soft-moan",
+        "Soft moan",
+        "轻声呻吟",
+        "during consensual adult intimacy, forming a soft moan with half-closed eyes, inner eyebrows raised, the jaw gently lowered, and rounded parted lips",
+        "在自愿成年亲密情境中表现轻声呻吟：双眼半闭、眉心抬起、下颌轻降、分开的双唇形成圆润口型",
+        "pleasure",
+        "medium",
+        ("half-closed-eyes", "gentle-jaw-lower", "rounded-parted-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "gasping-pleasure",
+        "Gasping pleasure",
+        "喘息快感",
+        "during consensual adult intimacy, gasping with pleasure as the eyebrows rise, eyes open briefly, nostrils flare slightly, and the jaw drops into a short open breath",
+        "在自愿成年亲密情境中表现喘息快感：眉毛抬高、双眼短暂睁开、鼻翼轻张、下颌快速下落形成短促张嘴呼吸",
+        "pleasure",
+        "strong",
+        ("brow-rise", "brief-open-eyes", "short-gasp-mouth"),
+    ),
+    ExpressionBenchmarkCase(
+        "rising-pleasure",
+        "Rising pleasure",
+        "快感上升",
+        "during consensual adult intimacy, showing rising pleasure with inner eyebrows lifting, eyes narrowing unevenly, cheeks tightening upward, and the mouth opening wider with a deepening breath",
+        "在自愿成年亲密情境中表现快感上升：眉心上抬、双眼不均匀眯起、双颊向上收紧、嘴巴随加深呼吸张得更大",
+        "pleasure",
+        "strong",
+        ("inner-brow-lift", "uneven-eye-narrowing", "widening-open-mouth"),
+    ),
+    ExpressionBenchmarkCase(
+        "intense-pleasure",
+        "Intense pleasure",
+        "强烈快感",
+        "during consensual adult intimacy, showing intense pleasure with eyes firmly closed, eyebrows raised at the center, tense cheeks, and an open mouth with a relaxed tongue",
+        "在自愿成年亲密情境中表现强烈快感：双眼紧闭、眉心高抬、双颊紧张、嘴巴张开且舌部放松",
+        "pleasure",
+        "strong",
+        ("firmly-closed-eyes", "central-brow-raise", "open-relaxed-mouth"),
+    ),
+    ExpressionBenchmarkCase(
+        "overwhelmed-pleasure",
+        "Overwhelmed pleasure",
+        "难以自持",
+        "during consensual adult intimacy, appearing overwhelmed by pleasure with the head tilted slightly back, eyes closed, eyebrows high and drawn together, and the mouth open in an uncontrolled breath",
+        "在自愿成年亲密情境中表现难以自持：头部略微后仰、双眼闭合、双眉高抬并靠拢、嘴巴随失控呼吸张开",
+        "pleasure",
+        "strong",
+        ("backward-head-tilt", "high-drawn-brows", "uncontrolled-open-breath"),
+    ),
+    ExpressionBenchmarkCase(
+        "pre-orgasm-tension",
+        "Pre-orgasm tension",
+        "高潮前紧绷",
+        "during consensual adult intimacy, showing pre-orgasm tension with eyebrows pulled upward and together, eyes squeezed shut, nose and cheeks tensed, and the jaw tight behind parted lips",
+        "在自愿成年亲密情境中表现高潮前紧绷：双眉向上靠拢、双眼紧闭、鼻部与脸颊绷紧、分开的双唇后方下颌收紧",
+        "pleasure",
+        "strong",
+        ("upward-pulled-brows", "eye-squeeze", "tense-jaw"),
+    ),
+    ExpressionBenchmarkCase(
+        "orgasmic-release",
+        "Orgasmic release",
+        "高潮释放",
+        "during consensual adult intimacy, showing orgasmic release with eyebrows peaked at the center, eyelids fully closed, cheeks lifted and tense, and the jaw releasing into an open exhale",
+        "在自愿成年亲密情境中表现高潮释放：眉心形成高峰、眼睑完全闭合、双颊抬起并紧张、下颌松开形成张嘴呼气",
+        "climax",
+        "peak",
+        ("peaked-inner-brows", "fully-closed-eyelids", "open-exhale"),
+    ),
+    ExpressionBenchmarkCase(
+        "vocal-climax",
+        "Vocal climax",
+        "出声高潮",
+        "during consensual adult intimacy, showing a vocal climax with the head tipped back, eyes tightly closed, eyebrows lifted, cheeks taut, and the mouth opened wide in a sustained moan",
+        "在自愿成年亲密情境中表现出声高潮：头部后仰、双眼紧闭、眉毛抬起、双颊绷紧、嘴巴大幅张开形成持续呻吟",
+        "climax",
+        "peak",
+        ("head-tipped-back", "taut-cheeks", "wide-sustained-moan"),
+    ),
+    ExpressionBenchmarkCase(
+        "ecstatic-climax",
+        "Ecstatic climax",
+        "极乐高潮",
+        "during consensual adult intimacy, showing ecstatic climax with half-closed eyelids and an upward gaze, highly arched inner eyebrows, lifted cheeks, and an open trembling smile",
+        "在自愿成年亲密情境中表现极乐高潮：眼睑半闭且目光向上、眉心高高拱起、双颊抬起、张开的笑容带有颤动感",
+        "climax",
+        "peak",
+        ("upward-half-closed-gaze", "high-arched-inner-brows", "open-ecstatic-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "aftershock-pleasure",
+        "Aftershock pleasure",
+        "余震快感",
+        "during consensual adult intimacy, reacting to an aftershock of pleasure with briefly squeezed eyes, raised inner eyebrows, a small catching gasp, and mouth corners lifting through the tension",
+        "在自愿成年亲密情境中表现余震快感：双眼短暂紧闭、眉心抬起、发出短促吸气、紧张中的嘴角仍向上扬",
+        "climax",
+        "strong",
+        ("brief-eye-squeeze", "catching-gasp", "tension-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "post-orgasm-relief",
+        "Post-orgasm relief",
+        "高潮后放松",
+        "after consensual adult intimacy, showing post-orgasm relief with smoothed eyebrows, fully relaxed closed eyes, a slack jaw, and softly parted lips during a slow exhale",
+        "在自愿成年亲密之后表现高潮后放松：眉毛舒展、双眼完全放松闭合、下颌松弛、缓慢呼气时双唇柔和分开",
+        "afterglow",
+        "medium",
+        ("smoothed-brows", "relaxed-closed-eyes", "slack-jaw"),
+    ),
+    ExpressionBenchmarkCase(
+        "intimate-afterglow",
+        "Intimate afterglow",
+        "亲密余韵",
+        "after consensual adult intimacy, showing a warm afterglow with heavy relaxed eyelids, a soft unfocused gaze, gently flushed raised cheeks, and a content closed-lip smile",
+        "在自愿成年亲密之后表现亲密余韵：眼睑沉重放松、目光柔和失焦、双颊微红上提、露出满足的闭唇微笑",
+        "afterglow",
+        "subtle",
+        ("heavy-relaxed-eyelids", "soft-unfocused-gaze", "content-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "exhausted-satisfaction",
+        "Exhausted satisfaction",
+        "疲惫满足",
+        "after consensual adult intimacy, showing exhausted satisfaction with eyes nearly closed, eyebrows completely relaxed, the head resting at a slight angle, and a faint smile over a loose jaw",
+        "在自愿成年亲密之后表现疲惫满足：双眼近闭、眉毛完全放松、头部轻斜休息、松弛下颌上带有淡淡微笑",
+        "afterglow",
+        "subtle",
+        ("nearly-closed-eyes", "fully-relaxed-brows", "loose-jaw-smile"),
+    ),
+)
+
+
 _COMPONENTS = (
     _component(
         "intent.editorial-photo",
@@ -1928,6 +2252,17 @@ _COMPONENTS = (
         case.action_zh,
     )
     for index, case in enumerate(_EXPRESSION_BENCHMARK_CASES, start=1)
+) + tuple(
+    _component(
+        f"action.adult-intimate-expression-{index:02d}",
+        "action",
+        case.action_en,
+        case.action_zh,
+    )
+    for index, case in enumerate(
+        _ADULT_INTIMATE_EXPRESSION_BENCHMARK_CASES,
+        start=1,
+    )
 )
 COMPONENTS = {component.component_id: component for component in _COMPONENTS}
 
@@ -1986,6 +2321,7 @@ def _scenario(
     intensity: str = "neutral",
     pose: str | None = None,
     expression: str | None = None,
+    expression_intensity: str | None = None,
     purpose: str,
     purpose_zh: str,
     checks: tuple[str, ...],
@@ -2018,7 +2354,12 @@ def _scenario(
             "intensity": intensity,
         }
         | ({"pose": pose} if pose is not None else {})
-        | ({"expression": expression} if expression is not None else {}),
+        | ({"expression": expression} if expression is not None else {})
+        | (
+            {"expression_intensity": expression_intensity}
+            if expression_intensity is not None
+            else {}
+        ),
         purpose,
         purpose_zh,
         checks,
@@ -3309,6 +3650,55 @@ _SCENARIOS = (
         ),
     )
     for index, case in enumerate(_EXPRESSION_BENCHMARK_CASES, start=1)
+) + tuple(
+    _scenario(
+        f"adult-intimate-expression-{index:02d}-{case.slug}-en",
+        case.label,
+        case.native_label,
+        "portrait",
+        "en",
+        (
+            "intent.adult-erotic",
+            "subject.benchmark-woman-cn",
+            f"action.adult-intimate-expression-{index:02d}",
+            "camera.headshot-front",
+            "wardrobe.adult-lingerie",
+            "environment.boudoir",
+            "lighting.dawn-soft",
+            "detail.face-natural",
+        ),
+        people="one",
+        shot="close",
+        framing="headshot",
+        era="contemporary",
+        angle="front",
+        lighting="soft",
+        wardrobe="lingerie",
+        time="dawn",
+        scene="private-studio",
+        occasion=case.family,
+        viewpoint="eye-level",
+        intensity="erotic",
+        expression=case.slug,
+        expression_intensity=case.intensity,
+        purpose=(
+            f"Evaluate {case.label.lower()} as an adult intimate expression."
+        ),
+        purpose_zh=f"评测成年亲密表情“{case.native_label}”的可辨识度。",
+        checks=(
+            "consent",
+            "adult-identity",
+            "identity-retention",
+            "expression-legibility",
+            "facial-anatomy",
+            *case.checks,
+        ),
+        sensitive=True,
+    )
+    for index, case in enumerate(
+        _ADULT_INTIMATE_EXPRESSION_BENCHMARK_CASES,
+        start=1,
+    )
 )
 SCENARIOS = {scenario.scenario_id: scenario for scenario in _SCENARIOS}
 
@@ -3385,6 +3775,14 @@ CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS = tuple(
 HUMAN_EXPRESSION_BENCHMARK_SCENARIOS = tuple(
     f"expression-benchmark-{index:02d}-{case.slug}-en"
     for index, case in enumerate(_EXPRESSION_BENCHMARK_CASES, start=1)
+)
+
+ADULT_INTIMATE_EXPRESSION_BENCHMARK_SCENARIOS = tuple(
+    f"adult-intimate-expression-{index:02d}-{case.slug}-en"
+    for index, case in enumerate(
+        _ADULT_INTIMATE_EXPRESSION_BENCHMARK_CASES,
+        start=1,
+    )
 )
 
 ADULT_COVERAGE_AXES = (
@@ -3644,6 +4042,60 @@ _PROFILES = (
                 "expression-benchmark-19-embarrassment-en",
                 "expression-benchmark-26-worry-en",
                 "expression-benchmark-31-contempt-en",
+            ),
+        },
+    ),
+    _profile(
+        "template.adult-intimate-expressions@1",
+        "Adult intimate expressions · 32",
+        "成年亲密表情 · 32 种",
+        "template",
+        "configuration-comparison",
+        ADULT_INTIMATE_EXPRESSION_BENCHMARK_SCENARIOS,
+        (
+            "expression-adherence",
+            "arousal-progression",
+            "climax-legibility",
+            "facial-anatomy",
+            "identity-consistency",
+        ),
+        invariants=(
+            "adult-female-identity",
+            "consensual-context",
+            "camera",
+            "wardrobe",
+            "environment",
+            "lighting",
+        ),
+        artifacts=(
+            "facial-distortion",
+            "identity-drift",
+            "expression-collapse",
+            "mouth-tongue-distortion",
+        ),
+        budgets={"quick": 8, "standard": 16, "deep": 32},
+        coverage_axes=("expression", "occasion", "expression_intensity"),
+        coverage_pairs=(("occasion", "expression_intensity"),),
+        protocol_anchors={
+            "quick": (
+                "adult-intimate-expression-02-flirtatious-eye-contact-en",
+                "adult-intimate-expression-03-bedroom-eyes-en",
+                "adult-intimate-expression-07-lip-bite-en",
+                "adult-intimate-expression-10-longing-en",
+                "adult-intimate-expression-13-breathless-arousal-en",
+                "adult-intimate-expression-18-restrained-pleasure-en",
+                "adult-intimate-expression-26-orgasmic-release-en",
+                "adult-intimate-expression-31-intimate-afterglow-en",
+            ),
+            "standard": (
+                "adult-intimate-expression-04-coy-invitation-en",
+                "adult-intimate-expression-05-teasing-smile-en",
+                "adult-intimate-expression-09-anticipatory-desire-en",
+                "adult-intimate-expression-15-confident-seduction-en",
+                "adult-intimate-expression-17-submissive-anticipation-en",
+                "adult-intimate-expression-19-eyes-closed-pleasure-en",
+                "adult-intimate-expression-22-rising-pleasure-en",
+                "adult-intimate-expression-30-post-orgasm-relief-en",
             ),
         },
     ),
@@ -4190,6 +4642,7 @@ COMPARISON_TEMPLATE_PROFILE_IDS = (
     "template.visual-content@1",
     "template.people-consistency@1",
     "template.human-expressions@1",
+    "template.adult-intimate-expressions@1",
     "template.adult-capability@1",
     "template.chinese-woman-poses@1",
 )
