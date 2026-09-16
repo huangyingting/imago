@@ -82,9 +82,12 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("joins the collapsed review directly to the result grid", () => {
+  it("toggles a seamless inline review from the compact toolbar", () => {
     const gridScrollRule = styles.match(
       /\.comparison-grid-scroll\s*\{([^}]+)\}/,
+    )?.[1];
+    const reviewSwitchRule = styles.match(
+      /\.comparison-review-switch\s*\{([^}]+)\}/,
     )?.[1];
     const reviewRule = styles.match(
       /\.comparison-review\s*\{([^}]+)\}/,
@@ -100,6 +103,8 @@ describe("shared theme styles", () => {
     )?.[1];
 
     expect(gridScrollRule).toContain("min-height: 0");
+    expect(reviewSwitchRule).toContain("min-height: 34px");
+    expect(reviewSwitchRule).toContain("border-radius: 999px");
     expect(reviewRule).toContain("margin: 0");
     expect(reviewRule).toContain("padding: 0");
     expect(reviewRule).toContain("border-radius: 0");
