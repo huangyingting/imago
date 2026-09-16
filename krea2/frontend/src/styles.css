@@ -5699,7 +5699,7 @@ textarea:focus-visible {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--paper);
+  background: var(--paper-sunk);
 }
 
 .comparison__toolbar {
