@@ -26,12 +26,6 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "seedvr2Resolution",
       "seedvr2MaxResolution",
       "seedvr2ColorCorrection",
-    ],
-  },
-  {
-    group: "structure",
-    id: "settings-structure",
-    fields: [
       "structureControl",
       "structureControlType",
       "structureControlMode",

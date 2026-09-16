@@ -1396,14 +1396,16 @@ configuration matrices and LoRA strength sweeps. Studio reads
 have applied, so the form shows real numbers instead of "Default" placeholders.
 Recipe-aware discard actions restore the selected recipe, while temporary
 settings can be discarded back to the active default. The workspace
-organizes its right-side inspector as Framing & upscale, Model, Sampling,
+organizes its right-side inspector as Image pipeline, Model, Sampling,
 Style, Image, Character, Human controls, Negative prompt, and Delivery &
 safety. Base steps and CFG are part of Sampling, while negative text and its
 negative-guidance strength and lead steps have their own section immediately
-before Delivery & safety. Framing & upscale
-contains only the ratio, versioned pipeline preset, calculated final size, and
-conditional blend status. Stage parameters, precision, memory, and fallback
-choices remain service-managed. The workspace
+before Delivery & safety. Image pipeline contains the framing, output-processing
+preset, calculated final size, conditional blend status, and Visual guidance.
+Visual guidance is shown only when the selected output processing does not use
+tiled redraw; choosing a tiled-redraw preset turns active guidance off before
+hiding its controls. Stage parameters, precision, memory, and fallback choices
+remain service-managed. The workspace
 retains unsaved prompt and configuration edits through navigation
 and reloads within the browser tab; this draft is kept in session storage,
 not on the server or shared across tabs. Edits stay local to the composer and
@@ -1641,14 +1643,22 @@ reference ids; recipes intentionally store creative settings rather than
 personal reference images.
 
 Studio groups generated-reference Visual Relay and uploaded references under
-**Visual guidance** because both feed the same controlled target sampler. They
-remain mutually exclusive source choices behind one master switch. When
-enabled, Studio asks for either **Two-stage** or **Reference image** and renders
-only that source's controls: Visual Relay generates an intermediate image
-first, while an upload replaces that first stage with the user's prepared
-image. The current uploaded control type is `depth`: the image goes directly
-through Depth Anything V2 Large, grounded image conditioning, and the pinned
-Krea 2 Depth ControlNet-LoRA before target sampling. The per-job request is:
+**Visual guidance** inside **Image pipeline**, next to **Output processing**,
+because both affect the same image path. Guidance appears only for compatible
+output processing; a preset that enables tiled redraw turns guidance off and
+hides it, while Base only, SeedVR2, and Blend remain compatible. Each relay mode
+also publishes its compatible diffusion models, so changing checkpoints removes
+unsupported choices before submission. Its two sources remain mutually
+exclusive behind one master switch. When enabled, Studio asks for either
+**Two-stage** or **Reference image** and renders only that source's controls:
+Visual Relay generates an intermediate image first, while an upload replaces
+that first stage with the user's prepared image. References parked by an
+automatic compatibility change remain in the tab draft and return when the
+user re-enables the compatible source; explicitly choosing Two-stage still
+clears the uploaded reference. The current uploaded control type is `depth`:
+the image goes directly through Depth Anything V2 Large, grounded image
+conditioning, and the pinned Krea 2 Depth ControlNet-LoRA before target
+sampling. The per-job request is:
 
 ```json
 {
@@ -1737,7 +1747,7 @@ workflow is not reproduced. Studio shows the calculated final output dimensions
 directly below the ratio and preset while keeping base pixels, stage toggles,
 models, factors, and other enhancement parameters internal.
 When the selected preset includes the final blend, a compact read-only blend
-row appears in the same **Framing & upscale** section; presets without that
+row appears in the same **Image pipeline** section; presets without that
 stage omit the row entirely.
 There are no manual width and height fields; a remix carrying a size this
 deployment no longer offers gets its own **Custom** entry rather than leaving
@@ -1746,7 +1756,7 @@ slider over the 6-12 band this pipeline is tuned for, defaulting to 8. There is
 no seed field at all, because a fresh random seed is what an interactive
 composer almost always wants; a remix that carries an exact seed says so in a
 small status strip with a **Randomize** action, so reproducibility stays
-available without occupying the rail. Independently collapsible, framed sections separate **Framing & upscale**,
+available without occupying the rail. Independently collapsible, framed sections separate **Image pipeline**,
 **Model**, **Sampling**, **Style**, **Image**, **Character**,
 **Human controls**, **Negative prompt**, and **Delivery & safety**.
 Each section shows its current values in a compact summary; **Expand all** and

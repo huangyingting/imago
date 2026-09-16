@@ -2645,6 +2645,37 @@ textarea:focus-visible {
   justify-content: center;
 }
 
+.pipeline-subsection {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+}
+
+.pipeline-subsection__heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pipeline-subsection__heading h3 {
+  color: var(--ink);
+  font-size: var(--step-2);
+  font-weight: 650;
+}
+
+.pipeline-subsection__heading span {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .structure-control__card {
   display: grid;
   grid-template-columns: 52px minmax(0, 1fr) 30px;

@@ -194,6 +194,11 @@ describe("CreateView defaults", () => {
       identityEnabled: false,
       identity: { subject: null, scene: null },
       structureControl: { reference: null },
+      visualGuidance: {
+        source: "generated",
+        lastSource: "generated",
+        lastRelayMode: "fast",
+      },
     });
     await harness.act(async () => navigate(true));
     expect(field<HTMLTextAreaElement>(harness.container, "prompt").value).toBe("edit 19");

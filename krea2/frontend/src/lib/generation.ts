@@ -213,6 +213,11 @@ export type GenerationField =
   | "dimensions"
   | "identity"
   | "structureControl";
+export type VisualGuidanceSource = "off" | "generated" | "reference";
+export type ActiveVisualGuidanceSource = Exclude<
+  VisualGuidanceSource,
+  "off"
+>;
 export interface GenerationDraft {
   values: Partial<GenerationFormValues>;
   recipeId: string;
@@ -223,6 +228,11 @@ export interface GenerationDraft {
   };
   structureControl?: {
     reference: IdentityReference | null;
+  };
+  visualGuidance?: {
+    source: VisualGuidanceSource;
+    lastSource: ActiveVisualGuidanceSource;
+    lastRelayMode: Exclude<VisualRelayMode, "off">;
   };
 }
 
