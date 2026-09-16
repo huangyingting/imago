@@ -46,18 +46,18 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("keeps viewer controls persistent while details overlay the image", () => {
+  it("keeps checks in the viewer panel while prompts overlay the image", () => {
     expect(styles).toMatch(
       /\.comparison-image-viewer__controls\s*\{[^}]*display:\s*grid/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__info\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto/s,
+      /\.comparison-image-viewer__info\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\)/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__details\s*\{[^}]*z-index:\s*3;[^}]*backdrop-filter:\s*blur\(10px\)/s,
+      /\.comparison-image-viewer__prompt-overlay\s*\{[^}]*z-index:\s*3;[^}]*overflow:\s*auto;[^}]*backdrop-filter:\s*blur\(10px\)/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__details-toggle\s*\{[^}]*z-index:\s*4;[^}]*align-self:\s*start;[^}]*justify-self:\s*end/s,
+      /\.comparison-image-viewer__prompt-toggle\s*\{[^}]*z-index:\s*4;[^}]*align-self:\s*start;[^}]*justify-self:\s*end/s,
     );
     expect(styles).toMatch(
       /\.comparison-image-viewer__content\s*\{[^}]*overflow-y:\s*auto/s,
@@ -69,7 +69,7 @@ describe("shared theme styles", () => {
       /\.comparison-image-viewer__prompt\s*\{[^}]*text-align:\s*left/s,
     );
     expect(styles).toMatch(
-      /@container comparison-viewer-details \(min-width:\s*620px\)[\s\S]*?grid-template-areas:[\s\S]*?"meta prompt"/,
+      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*2/s,
     );
   });
 
