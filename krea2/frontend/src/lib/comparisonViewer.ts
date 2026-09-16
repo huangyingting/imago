@@ -35,6 +35,8 @@ const GRID_GAP = 1;
 const SIDE_PANEL_MIN_WIDTH = 340;
 const SIDE_PANEL_MAX_WIDTH = 400;
 const SIDE_PANEL_VIEWPORT_RATIO = 0.25;
+const WIDE_WORKSPACE_MIN_WIDTH = 900;
+const WIDE_WORKSPACE_MIN_RATIO = 1.2;
 
 function imageRatio(image: ComparisonViewerImage): number {
   return image.width > 0 && image.height > 0
@@ -180,15 +182,23 @@ export function calculateComparisonViewerLayout(
     Math.max(SIDE_PANEL_MIN_WIDTH, safeWidth * SIDE_PANEL_VIEWPORT_RATIO),
   );
   const minimumInfoHeight = Math.min(
-    220,
-    Math.max(150, safeHeight * 0.16),
+    320,
+    Math.max(120, safeHeight * 0.28),
+    safeHeight * 0.45,
   );
+  const workspaceRatio = safeWidth / safeHeight;
+  const rightOnly =
+    safeWidth >= WIDE_WORKSPACE_MIN_WIDTH
+    && workspaceRatio >= WIDE_WORKSPACE_MIN_RATIO;
+  const bottomOnly = workspaceRatio < 1;
   let best: LayoutCandidate | null = null;
 
   for (let columns = 1; columns <= safeImages.length; columns += 1) {
     const rows = Math.ceil(safeImages.length / columns);
     const candidates = [
-      candidateForRightInfo(
+      bottomOnly
+        ? null
+        : candidateForRightInfo(
         safeImages,
         safeWidth,
         safeHeight,
@@ -196,7 +206,9 @@ export function calculateComparisonViewerLayout(
         rows,
         sidePanelWidth,
       ),
-      candidateForBottomInfo(
+      rightOnly
+        ? null
+        : candidateForBottomInfo(
         safeImages,
         safeWidth,
         safeHeight,
@@ -228,13 +240,20 @@ export function calculateComparisonViewerLayout(
   }
 
   if (!best) {
+    const fallbackInfoHeight = Math.min(
+      minimumInfoHeight,
+      Math.max(0, safeHeight - GRID_GAP - 1),
+    );
     return {
       columns: 1,
       rows: safeImages.length,
       images: imagePlacements(safeImages, 1),
       infoPosition: "bottom",
       stageWidth: safeWidth,
-      stageHeight: Math.max(1, safeHeight - 1),
+      stageHeight: Math.max(
+        1,
+        safeHeight - fallbackInfoHeight - GRID_GAP,
+      ),
     };
   }
 
