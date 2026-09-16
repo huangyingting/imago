@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
 
@@ -10,6 +11,7 @@ interface DismissiblePopoverOptions {
   open: boolean;
   containerRef: RefObject<HTMLElement | null>;
   triggerRef: RefObject<HTMLElement | null>;
+  onOpen?: () => void;
   onClose: () => void;
   initialFocusSelector?: string;
   keyboardNavigation?: boolean;
@@ -19,19 +21,30 @@ export function useDismissiblePopover({
   open,
   containerRef,
   triggerRef,
+  onOpen,
   onClose,
   initialFocusSelector = "button:not(:disabled)",
   keyboardNavigation = false,
 }: DismissiblePopoverOptions) {
+  const openRef = useRef(onOpen);
   const closeRef = useRef(onClose);
+  const initialFocusEdgeRef = useRef<"first" | "last">("first");
+  openRef.current = onOpen;
   closeRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const frame = window.requestAnimationFrame(() => {
-      containerRef.current
-        ?.querySelector<HTMLElement>(initialFocusSelector)
-        ?.focus({ preventScroll: true });
+      const items = [
+        ...(containerRef.current?.querySelectorAll<HTMLElement>(
+          initialFocusSelector,
+        ) ?? []),
+      ];
+      const target = initialFocusEdgeRef.current === "last"
+        ? items.at(-1)
+        : items[0];
+      initialFocusEdgeRef.current = "first";
+      target?.focus({ preventScroll: true });
     });
     const closeOutside = (event: PointerEvent) => {
       if (
@@ -98,5 +111,25 @@ export function useDismissiblePopover({
     [],
   );
 
-  return { onBlur };
+  const onTriggerKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (
+        open
+        || !keyboardNavigation
+        || (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+        || event.altKey
+        || event.ctrlKey
+        || event.metaKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      initialFocusEdgeRef.current =
+        event.key === "ArrowUp" ? "last" : "first";
+      openRef.current?.();
+    },
+    [keyboardNavigation, open],
+  );
+
+  return { onBlur, onTriggerKeyDown };
 }

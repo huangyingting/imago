@@ -356,7 +356,10 @@ function CreateViewComponent({
     open: recipeMenuOpen,
     containerRef: recipeMenuRef,
     triggerRef: recipeMenuButtonRef,
+    onOpen: () => setRecipeMenuOpen(true),
     onClose: () => setRecipeMenuOpen(false),
+    initialFocusSelector: '[role="menuitem"]:not(:disabled)',
+    keyboardNavigation: true,
   });
   const recipeEditorReturnTargetRef = useRef<"save" | "more">("save");
   const recipeSwitchCancelRef = useRef<HTMLButtonElement>(null);
@@ -1534,6 +1537,7 @@ function CreateViewComponent({
               menuButtonRef: recipeMenuButtonRef,
               saveButtonRef: saveRecipeRef,
               onMenuBlur: recipeMenu.onBlur,
+              onMenuButtonKeyDown: recipeMenu.onTriggerKeyDown,
             }}
             displayName={recipeDisplayName}
             text={c}

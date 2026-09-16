@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   memo,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useId,
@@ -529,6 +530,7 @@ export function QueuePanel({
   const clearTriggerRef = useRef<HTMLButtonElement>(null);
   const clearKeepRef = useRef<HTMLButtonElement>(null);
   const queueFallbackFocusRef = useRef<HTMLButtonElement>(null);
+  const filterButtonRefs = useRef(new Map<Filter, HTMLButtonElement>());
   const restoreClearFocusRef = useRef(false);
   const focusQueueAfterClearRef = useRef(false);
   const lastRevision = useRef(revision);
@@ -591,6 +593,49 @@ export function QueuePanel({
       queueFallbackFocusRef.current?.focus({ preventScroll: true });
     }
   }, [confirmClear]);
+
+  const cancelClear = useCallback(() => {
+    restoreClearFocusRef.current = true;
+    setConfirmClear(false);
+  }, []);
+
+  const handlePanelKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (
+        event.key !== "Escape"
+        || event.defaultPrevented
+        || !confirmClear
+        || clearing
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      cancelClear();
+    },
+    [cancelClear, clearing, confirmClear],
+  );
+
+  const handleFilterKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>, current: Filter) => {
+      const currentIndex = FILTERS.findIndex((option) => option.id === current);
+      let nextIndex: number | null = null;
+      if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = FILTERS.length - 1;
+      else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        nextIndex = (currentIndex + 1) % FILTERS.length;
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        nextIndex = (currentIndex - 1 + FILTERS.length) % FILTERS.length;
+      }
+      if (nextIndex === null) return;
+      event.preventDefault();
+      const next = FILTERS[nextIndex]?.id;
+      if (!next) return;
+      setFilter(next);
+      filterButtonRefs.current.get(next)?.focus({ preventScroll: true });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!polling.data) return;
@@ -719,9 +764,13 @@ export function QueuePanel({
   }, [locale, onNotify, refresh, t]);
 
   return (
-    <div className="queue-panel">
+    <div className="queue-panel" onKeyDown={handlePanelKeyDown}>
       <div className="queue-panel__toolbar">
-        <div className="segmented" role="group" aria-label={t("Filter jobs")}>
+        <div
+          className="segmented"
+          role="radiogroup"
+          aria-label={t("Filter jobs")}
+        >
           {FILTERS.map((option) => (
             <button
               type="button"
@@ -730,8 +779,15 @@ export function QueuePanel({
                 filter === option.id ? "is-active" : ""
               }`}
               onClick={() => setFilter(option.id)}
-              aria-pressed={filter === option.id}
-              ref={option.id === "all" ? queueFallbackFocusRef : undefined}
+              onKeyDown={(event) => handleFilterKeyDown(event, option.id)}
+              role="radio"
+              aria-checked={filter === option.id}
+              tabIndex={filter === option.id ? 0 : -1}
+              ref={(node) => {
+                if (node) filterButtonRefs.current.set(option.id, node);
+                else filterButtonRefs.current.delete(option.id);
+                if (option.id === "all") queueFallbackFocusRef.current = node;
+              }}
             >
               {t(option.label)}
               <small>
@@ -776,10 +832,7 @@ export function QueuePanel({
               <button
                 type="button"
                 className="button button--secondary button--small"
-                onClick={() => {
-                  restoreClearFocusRef.current = true;
-                  setConfirmClear(false);
-                }}
+                onClick={cancelClear}
                 disabled={clearing}
                 aria-describedby={clearQuestionId}
                 ref={clearKeepRef}

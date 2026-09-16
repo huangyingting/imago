@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Loader2,
   Maximize2,
@@ -9,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   memo,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -57,6 +60,10 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LabelCandidate | null>(null);
   const [confirmNewBatch, setConfirmNewBatch] = useState(false);
+  const newBatchRef = useRef<HTMLButtonElement>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const restoreNewBatchFocusRef = useRef(false);
+  const focusAfterNewBatchRef = useRef(false);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -95,6 +102,22 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (confirmNewBatch) {
+      confirmCancelRef.current?.focus({ preventScroll: true });
+    } else if (restoreNewBatchFocusRef.current) {
+      restoreNewBatchFocusRef.current = false;
+      newBatchRef.current?.focus({ preventScroll: true });
+    }
+  }, [confirmNewBatch]);
+
+  useEffect(() => {
+    if (!loading && focusAfterNewBatchRef.current) {
+      focusAfterNewBatchRef.current = false;
+      newBatchRef.current?.focus({ preventScroll: true });
+    }
+  }, [loading]);
 
   const toggle = useCallback((path: string) => {
     setFlagged((current) => {
@@ -148,6 +171,38 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
     }
   }, [images, flagged, locale, onNotify, load, t]);
 
+  const cancelNewBatch = useCallback(() => {
+    restoreNewBatchFocusRef.current = true;
+    setConfirmNewBatch(false);
+  }, []);
+
+  const discardAndLoad = useCallback(() => {
+    focusAfterNewBatchRef.current = true;
+    void load();
+  }, [load]);
+
+  const navigatePreview = useCallback(
+    (destination: -1 | 1 | "first" | "last") => {
+      setSelected((current) => {
+        if (!current || !images.length) return current;
+        const index = images.findIndex((image) => image.id === current.id);
+        if (index < 0) return current;
+        const next =
+          destination === "first"
+            ? 0
+            : destination === "last"
+              ? images.length - 1
+              : Math.min(images.length - 1, Math.max(0, index + destination));
+        return images[next] ?? current;
+      });
+    },
+    [images],
+  );
+
+  const selectedIndex = selected
+    ? images.findIndex((image) => image.id === selected.id)
+    : -1;
+
   return (
     <section className="labelling" aria-labelledby="labelling-title">
       <header className="labelling__head">
@@ -183,12 +238,18 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
               className="labelling__confirm"
               role="group"
               aria-label={t("Discard unsaved labels")}
+              onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+                if (event.key !== "Escape" || event.defaultPrevented) return;
+                event.preventDefault();
+                event.stopPropagation();
+                cancelNewBatch();
+              }}
             >
               <span>{t("Discard changes?")}</span>
               <button
                 type="button"
                 className="button button--danger button--small"
-                onClick={() => void load()}
+                onClick={discardAndLoad}
                 disabled={loading || saving}
               >
                 {t("Discard")}
@@ -196,8 +257,9 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
               <button
                 type="button"
                 className="text-button"
-                onClick={() => setConfirmNewBatch(false)}
+                onClick={cancelNewBatch}
                 disabled={loading || saving}
+                ref={confirmCancelRef}
               >
                 {t("Cancel")}
               </button>
@@ -209,6 +271,7 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
             onClick={() => dirty ? setConfirmNewBatch(true) : void load()}
             disabled={loading || saving}
             aria-busy={loading}
+            ref={newBatchRef}
           >
             <RefreshCw
               size={16}
@@ -281,7 +344,10 @@ function LabelViewComponent({ onNotify }: LabelViewProps) {
           flagged={flagged.has(selected.path)}
           onToggle={toggle}
           onClose={() => setSelected(null)}
+          onNavigate={navigatePreview}
           disabled={loading || saving}
+          position={selectedIndex + 1}
+          total={images.length}
         />
       )}
     </section>
@@ -345,23 +411,59 @@ interface LabelPreviewProps {
   image: LabelCandidate;
   flagged: boolean;
   disabled: boolean;
+  position: number;
+  total: number;
   onToggle: (path: string) => void;
   onClose: () => void;
+  onNavigate: (destination: -1 | 1 | "first" | "last") => void;
 }
 
 function LabelPreview({
   image,
   flagged,
   disabled,
+  position,
+  total,
   onToggle,
   onClose,
+  onNavigate,
 }: LabelPreviewProps) {
   const { t } = useI18n();
   const [fullResolution, setFullResolution] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
+  const flagRef = useRef<HTMLButtonElement>(null);
   const preview = previewSource(image);
   useScrollLock(true);
-  useDialogFocus(true, onClose, dialogRef);
+  useDialogFocus(true, onClose, dialogRef, flagRef);
+
+  useEffect(() => {
+    setFullResolution(false);
+  }, [image.id]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented
+        || event.isComposing
+        || event.altKey
+        || event.ctrlKey
+        || event.metaKey
+      ) {
+        return;
+      }
+      let destination: -1 | 1 | "first" | "last" | null = null;
+      if (event.key === "ArrowLeft" || event.key === "PageUp") destination = -1;
+      else if (event.key === "ArrowRight" || event.key === "PageDown") {
+        destination = 1;
+      } else if (event.key === "Home") destination = "first";
+      else if (event.key === "End") destination = "last";
+      if (destination === null) return;
+      event.preventDefault();
+      onNavigate(destination);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onNavigate]);
 
   // Same containing-block trap as the detail dialog: the animated view wrapper
   // would otherwise capture this fixed overlay.
@@ -379,12 +481,14 @@ function LabelPreview({
         role="dialog"
         aria-modal="true"
         aria-labelledby="labelling-preview-title"
+        aria-keyshortcuts="ArrowLeft ArrowRight PageUp PageDown Home End Escape"
         ref={dialogRef}
       >
         <header className="labelling-preview__bar">
           <div className="labelling-preview__title">
             <h2 id="labelling-preview-title">{image.path}</h2>
             <p>
+              {position} / {total} ·{" "}
               {fullResolution
                 ? t("Full {width} × {height}", {
                     width: image.width,
@@ -397,11 +501,36 @@ function LabelPreview({
             </p>
           </div>
           <div className="labelling-preview__tools">
+            <Tooltip label={t("Previous image (←)")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Previous image")}
+                aria-keyshortcuts="ArrowLeft PageUp Home"
+                disabled={position <= 1}
+                onClick={() => onNavigate(-1)}
+              >
+                <ChevronLeft size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label={t("Next image (→)")} placement="bottom">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Next image")}
+                aria-keyshortcuts="ArrowRight PageDown End"
+                disabled={position >= total}
+                onClick={() => onNavigate(1)}
+              >
+                <ChevronRight size={17} aria-hidden="true" />
+              </button>
+            </Tooltip>
             <button
               type="button"
               className={`button ${
                 flagged ? "button--secondary" : "button--danger"
               }`}
+              ref={flagRef}
               aria-pressed={flagged}
               disabled={disabled}
               onClick={() => onToggle(image.path)}

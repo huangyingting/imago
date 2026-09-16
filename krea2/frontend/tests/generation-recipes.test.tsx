@@ -593,6 +593,26 @@ describe("Studio recipes", () => {
     harness.unmount();
   });
 
+  it("opens the recipe menu from the keyboard and focuses its first action", async () => {
+    const { harness } = await mount([]);
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-label="More recipe actions"]',
+    )!;
+    await harness.act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      );
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(harness.container.querySelector('[role="menu"]')).not.toBeNull();
+    expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
+    expect(document.activeElement?.textContent).toContain("Duplicate recipe");
+    harness.unmount();
+  });
+
   it("reveals invalid settings before opening the recipe editor", async () => {
     const { harness } = await mount();
     await openSection(harness, "settings-sampling");

@@ -104,7 +104,13 @@ describe("LabelView", () => {
     expect(load).toHaveBeenCalledTimes(1);
     expect(harness.container.querySelector('[aria-label="Discard unsaved review results"]')).not.toBeNull();
     expect(overlay().querySelector('[role="dialog"]')).toBeNull();
-    await harness.act(() => { button("Cancel").click(); });
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    await harness.act(() => {
+      button("Cancel").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(document.activeElement?.textContent).toContain("Load another batch");
     expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
     await harness.act(() => { button("Load another batch").click(); });
     await harness.act(() => { button("Discard").click(); });
@@ -211,6 +217,42 @@ describe("LabelView", () => {
     expect(dialog?.textContent).toContain("AIID/0.jpg");
     expect(image?.getAttribute("src")).toContain("max_side=1024");
     expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("navigates and flags the preview without leaving the keyboard", async () => {
+    vi.spyOn(api, "labelBatch").mockResolvedValue(
+      makeBatch([makeCandidate(0), makeCandidate(1)]),
+    );
+    const harness = await mount(<LabelView onNotify={vi.fn()} />);
+    const origin = tiles(harness)[0]!;
+    await harness.act(() => {
+      origin.focus();
+      origin.click();
+    });
+    const flag = overlay().querySelector<HTMLButtonElement>(
+      ".labelling-preview__tools .button",
+    )!;
+    expect(document.activeElement).toBe(flag);
+
+    await harness.act(() => {
+      flag.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    expect(overlay().querySelector("h2")?.textContent).toBe("AIID/1.jpg");
+    expect(document.activeElement).toBe(flag);
+
+    await harness.act(() => {
+      flag.click();
+    });
+    expect(flagButtons(harness)[1]?.getAttribute("aria-pressed")).toBe("true");
+
+    await harness.act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(document.activeElement).toBe(origin);
   });
 
   it("loads the original image from the preview dialog", async () => {
