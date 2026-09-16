@@ -1812,15 +1812,16 @@ mixed-ratio groups retain contained images. The adaptive panel centers its
 selected-result metadata, purpose, and checks within the available panel
 content area.
 
-The result toolbar has a dedicated Review switch. Review is off by default;
-turning it on inserts the review region flush beneath the result grid, where
-the blind-review control, case rows, and overall decision form make one
-continuous, gap-free surface. Each case remains independently collapsible, and
-unsaved drafts survive toggling the panel or changing retained runs. JSON and
-Markdown exports live in the adjacent overflow menu instead of occupying
-permanent toolbar buttons. When Review is off, the area below a short result
-grid keeps the normal result-surface color rather than exposing the darker
-media mat.
+The result toolbar has a dedicated Review switch. Review is off by default and
+the review region is then absent from both the DOM and the result layout, with
+no reserved height beneath the grid. Turning it on inserts the review region
+flush beneath the result grid, where the blind-review control, case rows, and
+overall decision form make one continuous, gap-free surface. Each case remains
+independently collapsible, and unsaved drafts survive toggling the panel or
+changing retained runs. JSON and Markdown exports live in the adjacent
+overflow menu instead of occupying permanent toolbar buttons. Any viewport
+space beyond a short result grid belongs to the ordinary results canvas rather
+than a hidden review container.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; its metadata, purpose, and checks occupy the left side,
