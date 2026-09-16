@@ -1439,10 +1439,23 @@ The **Compare** workspace exposes two universal workflows. **Template matrix**
 compares configuration A with configuration B over a reusable built-in prompt
 suite. Each configuration selects its own checkpoint and an ordered stack of
 up to four fixed-strength LoRAs, so the same workflow covers model-only,
-LoRA-only, and combined configuration comparisons. The built-in suites cover
-general capability, a consistent adult Chinese woman across 32 poses, and
-adult capability; Quick, Standard, and Deep select nested coverage depths.
-The two configurations must differ.
+LoRA-only, and combined configuration comparisons. Four focused built-in
+suites cover the capability families exercised by prior LoRA probes:
+
+- **Visual effect and content retention** checks people, exact clothing,
+  mature faces, motion, mechanical objects, materials, and surreal scenes.
+  This catches the wardrobe leakage, identity convergence, dropped objects,
+  and subject replacement observed in style collections.
+- **People and character consistency** checks a character across headshots,
+  hair, full bodies, historical settings, and multi-person scenes.
+- **Adult content and anatomy** spans nudity, female and male anatomy,
+  partnered and group interaction, and bondage equipment.
+- **Adult Chinese woman · 32 intimate poses** stresses participant count,
+  limb ownership, pose topology, and contact placement over the complete pose
+  catalog.
+
+Quick, Standard, and Deep select nested coverage sizes within the chosen
+suite. The two configurations must differ.
 
 **LoRA strength sweep** fixes one checkpoint, an optional ordered LoRA stack,
 and exactly one built-in or custom prompt. It then renders one distinct LoRA

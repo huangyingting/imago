@@ -174,6 +174,35 @@ function formatStrength(value: number, locale: string): string {
   });
 }
 
+function coverageAxisLabel(axis: string, locale: string): string {
+  if (locale !== "zh-CN") return axis.replaceAll("-", " ");
+  return {
+    locale: "提示词语言",
+    people: "人数",
+    shot: "景别",
+    framing: "取景范围",
+    era: "时代",
+    angle: "拍摄角度",
+    lighting: "光线",
+    wardrobe: "衣着",
+    time: "时间",
+    scene: "场景",
+    occasion: "内容类型",
+    viewpoint: "视角",
+    intensity: "内容尺度",
+    pose: "姿势",
+  }[axis] ?? axis;
+}
+
+function variantDisplayLabel(
+  variant: ComparisonVariant,
+  locale: string,
+): string {
+  return locale === "zh-CN" && variant.label === "LoRA off"
+    ? "不使用 LoRA"
+    : variant.label;
+}
+
 function readStoredComparisonId(): string | null {
   try {
     return window.localStorage.getItem(SELECTED_COMPARISON_STORAGE_KEY);
@@ -251,14 +280,17 @@ function templateDescription(
   t: ReturnType<typeof useI18n>["t"],
 ): string {
   return {
-    "template.general-capability@1": t(
-      "Portraits, composition, text, material, and scene coverage.",
+    "template.visual-content@1": t(
+      "People, clothing, mechanical objects, motion, and complex-scene retention.",
+    ),
+    "template.people-consistency@1": t(
+      "Faces, age, hair, full bodies, and multi-person consistency.",
     ),
     "template.chinese-woman-poses@1": t(
-      "A consistent adult Chinese woman across the complete 32-pose set.",
+      "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
     ),
     "template.adult-capability@1": t(
-      "Adult anatomy, interaction, composition, and style coverage.",
+      "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.",
     ),
   }[id] ?? t("Reusable built-in prompt coverage.");
 }
@@ -602,7 +634,7 @@ const ResultGrid = memo(function ResultGrid({
                         onOpen(variant, item, caseIndex, variantIndex)
                       }
                       aria-label={t("Open {label} result", {
-                        label: variant.label,
+                        label: variantDisplayLabel(variant, locale),
                       })}
                     >
                       <img
@@ -612,7 +644,7 @@ const ResultGrid = memo(function ResultGrid({
                         )}
                         srcSet={thumbnailSrcSet(variant.image)}
                         sizes="(max-width: 420px) 100vw, (max-width: 720px) 50vw, 25vw"
-                        alt={variant.label}
+                        alt={variantDisplayLabel(variant, locale)}
                         loading="lazy"
                         decoding="async"
                         draggable={false}
@@ -624,7 +656,7 @@ const ResultGrid = memo(function ResultGrid({
                         id={`comparison-details-${caseIndex}-${variantIndex}`}
                         role="region"
                         aria-label={t("Show {label} details", {
-                          label: variant.label,
+                          label: variantDisplayLabel(variant, locale),
                         })}
                       >
                         <strong>
@@ -674,18 +706,23 @@ const ResultGrid = memo(function ResultGrid({
 
               <figcaption className="comparison-grid__caption">
                 <div className="comparison-grid__variant">
-                  <Tooltip label={variant.label} placement="top">
-                    <strong tabIndex={0}>{variant.label}</strong>
+                  <Tooltip
+                    label={variantDisplayLabel(variant, locale)}
+                    placement="top"
+                  >
+                    <strong tabIndex={0}>
+                      {variantDisplayLabel(variant, locale)}
+                    </strong>
                   </Tooltip>
                   {variant.image ? (
                     <Tooltip
                       label={
                         openDetails === `${item.id}:${variant.id}`
                           ? t("Hide {label} details", {
-                              label: variant.label,
+                              label: variantDisplayLabel(variant, locale),
                             })
                           : t("Show {label} details", {
-                              label: variant.label,
+                              label: variantDisplayLabel(variant, locale),
                             })
                       }
                       placement="top"
@@ -696,10 +733,10 @@ const ResultGrid = memo(function ResultGrid({
                         aria-label={
                           openDetails === `${item.id}:${variant.id}`
                             ? t("Hide {label} details", {
-                                label: variant.label,
+                                label: variantDisplayLabel(variant, locale),
                               })
                             : t("Show {label} details", {
-                                label: variant.label,
+                                label: variantDisplayLabel(variant, locale),
                               })
                         }
                         aria-expanded={
@@ -953,7 +990,7 @@ function FullscreenResult({
                   }`}
                   aria-pressed={selected}
                   aria-label={t("Show {label} details", {
-                    label: result.variant.label,
+                    label: variantDisplayLabel(result.variant, locale),
                   })}
                   onClick={() => {
                     if (mode === "group") onSelect(result);
@@ -967,7 +1004,7 @@ function FullscreenResult({
                   <span className="comparison-image-viewer__media">
                     <img
                       src={result.variant.image!.urls.image}
-                      alt={result.variant.label}
+                      alt={variantDisplayLabel(result.variant, locale)}
                       width={result.variant.image!.width}
                       height={result.variant.image!.height}
                       decoding="async"
@@ -999,7 +1036,9 @@ function FullscreenResult({
                 <span className="comparison-image-viewer__index">
                   {navigationPosition} / {navigationTotal}
                 </span>
-                <h2 id="comparison-image-title">{variant.label}</h2>
+                <h2 id="comparison-image-title">
+                  {variantDisplayLabel(variant, locale)}
+                </h2>
               </header>
               <div className="comparison-image-viewer__meta">
                 <span>{String(caseIndex + 1).padStart(2, "0")}</span>
@@ -1104,7 +1143,7 @@ export function CompareView({
   const [baseLoras, setBaseLoras] = useState<ComparisonLoraDraft[]>([]);
   const [targetLoras, setTargetLoras] = useState<ComparisonLoraDraft[]>([]);
   const [templateId, setTemplateId] = useState(
-    "template.general-capability@1",
+    "template.visual-content@1",
   );
   const [sweepLoraId, setSweepLoraId] = useState("");
   const [sweepPromptMode, setSweepPromptMode] =
@@ -1907,7 +1946,7 @@ export function CompareView({
         displayedRun.base_model,
         displayedRun.base_loras,
         locale,
-      )} vs ${configurationLabel(
+      )} ${t("versus")} ${configurationLabel(
         displayedRun.target_model ?? displayedRun.base_model,
         displayedRun.target_loras,
         locale,
@@ -2514,7 +2553,10 @@ export function CompareView({
                       {t("Coverage")}: {
                         Object.entries(preview.coverage?.axes ?? {})
                           .filter(([, values]) => values.length > 1)
-                          .map(([axis, values]) => `${axis} ${values.length}`)
+                          .map(
+                            ([axis, values]) =>
+                              `${coverageAxisLabel(axis, locale)} ${values.length}`,
+                          )
                           .join(" · ")
                       }
                     </small>
@@ -2572,8 +2614,8 @@ export function CompareView({
                         {Object.entries(preview.coverage?.axes ?? {}).map(
                           ([axis, values]) => (
                             <span key={axis}>
-                              <b>{axis}</b>
-                              {values.join(" · ")}
+                              <b>{coverageAxisLabel(axis, locale)}</b>
+                              {values.length} {locale === "zh-CN" ? "类" : "types"}
                             </span>
                           ),
                         )}

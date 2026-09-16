@@ -1615,7 +1615,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         request = {
             "kind": "suite",
             "target_model": "target.safetensors",
-            "template_id": "template.general-capability@1",
+            "template_id": "template.visual-content@1",
             "protocol": "quick",
             "sampling_profile": "robustness",
         }
@@ -1765,9 +1765,10 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             template["id"]
             for template in listing["options"]["templates"]
         } >= {
-            "template.general-capability@1",
-            "template.chinese-woman-poses@1",
+            "template.visual-content@1",
+            "template.people-consistency@1",
             "template.adult-capability@1",
+            "template.chinese-woman-poses@1",
         }
         assert listing["options"]["limits"]["max_renders"] == 64
         assert listing["runs"][0]["id"] == run["id"]
