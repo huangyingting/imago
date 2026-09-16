@@ -88,6 +88,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "先生成中间图，再将其转换为目标媒介。",
   "Use an uploaded image directly for Depth guidance.":
     "直接使用上传图片进行 Depth 引导。",
+  "Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.":
+    "Depth 会保留参考图的布局与姿势，提示词用于控制新图。每次只能使用一张参考图。",
   "Upload a reference image before generating.":
     "请先上传参考图再生成。",
   "Structure reference preview": "结构参考图预览",
