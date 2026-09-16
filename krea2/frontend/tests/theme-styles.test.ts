@@ -178,6 +178,21 @@ describe("shared theme styles", () => {
     );
   });
 
+  it("keeps the global topbar compact without a full-width bottom line", () => {
+    const rootRule = styles.match(/:root\s*\{([^}]+)\}/)?.[1];
+    const topbarRule = styles.match(/\.topbar\s*\{([^}]+)\}/)?.[1];
+    const topbarInnerRule = styles.match(
+      /\.topbar__inner\s*\{([^}]+)\}/,
+    )?.[1];
+    const queueRule = styles.match(/\.status__queue\s*\{([^}]+)\}/)?.[1];
+
+    expect(rootRule).toContain("--topbar-h: 52px");
+    expect(topbarRule).not.toContain("border-bottom");
+    expect(topbarInnerRule).toContain("min-height: var(--topbar-h)");
+    expect(queueRule).toContain("height: 30px");
+    expect(styles).not.toContain(".status__thread");
+  });
+
   it("keeps notifications in the lower-left away from right-side panels", () => {
     expect(styles).toMatch(
       /\.notification-stack\s*\{[^}]*position:\s*fixed;[^}]*left:[^;]+;[^}]*bottom:[^;]+;[^}]*width:\s*min\(370px,\s*calc\(100vw - 24px\)\)/s,
