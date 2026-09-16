@@ -12,7 +12,7 @@ from . import sampling as sampling_options
 from .jobs import MAX_JOB_STEPS
 
 
-EVALUATION_CATALOG_VERSION = "2.6.0"
+EVALUATION_CATALOG_VERSION = "2.7.0"
 EVALUATION_SIDECAR = ".krea2-evaluation.json"
 EVALUATION_SIDECAR_SCHEMA = 1
 EVALUATION_PROTOCOLS = ("quick", "standard", "deep")
@@ -189,6 +189,18 @@ class PoseBenchmarkCase:
     angle: str
     viewpoint: str
     detail: str
+    checks: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ExpressionBenchmarkCase:
+    slug: str
+    label: str
+    native_label: str
+    action_en: str
+    action_zh: str
+    family: str
+    intensity: str
     checks: tuple[str, ...]
 
 
@@ -713,6 +725,330 @@ _POSE_BENCHMARK_CASES = (
         "rear",
         "detail.partnered-anatomy",
         ("standing-balance", "rear-entry-alignment", "vaginal-contact"),
+    ),
+)
+
+
+_EXPRESSION_BENCHMARK_CASES = (
+    ExpressionBenchmarkCase(
+        "neutral",
+        "Neutral",
+        "中性",
+        "facing the camera with a neutral expression, relaxed eyebrows, naturally open eyes, gently closed lips, and a resting jaw",
+        "正面看向镜头并保持中性表情：眉毛放松、双眼自然睁开、双唇轻闭、下颌处于休息状态",
+        "baseline",
+        "neutral",
+        ("brow-relaxation", "mouth-rest", "jaw-rest"),
+    ),
+    ExpressionBenchmarkCase(
+        "gentle-smile",
+        "Gentle smile",
+        "浅笑",
+        "showing a subtle closed-lip smile with both mouth corners slightly raised, relaxed eyebrows, and softly engaged eyes",
+        "露出轻微的闭唇微笑：两侧嘴角略微上扬、眉毛放松、眼神柔和",
+        "positive",
+        "subtle",
+        ("lip-corner-lift", "relaxed-eyes", "closed-lip-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "broad-joy",
+        "Broad joy",
+        "开怀喜悦",
+        "showing clear joy with a broad tooth-revealing smile, raised cheeks, and natural crinkles at both outer eye corners",
+        "表现明显喜悦：露齿大笑、双颊抬高、双眼外角出现自然笑纹",
+        "positive",
+        "strong",
+        ("cheek-raise", "eye-crinkle", "tooth-revealing-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "laughter",
+        "Laughter",
+        "大笑",
+        "caught in genuine laughter with the mouth naturally open, cheeks lifted high, eyes narrowed symmetrically, and visible laugh lines",
+        "处于真实大笑中：嘴巴自然张开、双颊高抬、双眼对称眯起、笑纹清晰",
+        "positive",
+        "strong",
+        ("open-mouth-smile", "eye-narrowing", "laugh-lines"),
+    ),
+    ExpressionBenchmarkCase(
+        "amused-smirk",
+        "Amused smirk",
+        "会心坏笑",
+        "wearing an amused asymmetric smirk with one mouth corner raised, a slight unilateral cheek lift, and relaxed eyes",
+        "露出带有趣味的不对称坏笑：一侧嘴角上扬、同侧脸颊轻抬、双眼放松",
+        "positive",
+        "subtle",
+        ("mouth-asymmetry", "cheek-asymmetry", "relaxed-eyes"),
+    ),
+    ExpressionBenchmarkCase(
+        "pride",
+        "Pride",
+        "自豪",
+        "showing quiet pride with the chin slightly raised, a controlled closed-lip smile, steady eyes, and relaxed eyebrows",
+        "表现克制的自豪：下巴微抬、闭唇微笑、目光稳定、眉毛放松",
+        "positive",
+        "medium",
+        ("chin-elevation", "controlled-smile", "steady-gaze"),
+    ),
+    ExpressionBenchmarkCase(
+        "relief",
+        "Relief",
+        "如释重负",
+        "showing relief after tension, with softened eyebrows, relaxed eyelids, a released jaw, and lips slightly parted during an exhale",
+        "表现紧张后的如释重负：眉毛舒展、眼睑放松、下颌松开、呼气时双唇微张",
+        "positive",
+        "medium",
+        ("eyelid-relaxation", "jaw-release", "parted-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "tenderness",
+        "Tenderness",
+        "温柔",
+        "showing tenderness with a softened direct gaze, relaxed inner eyebrows, gently raised mouth corners, and an unstrained jaw",
+        "表现温柔：目光柔和并直视镜头、眉心放松、嘴角轻扬、下颌无紧绷",
+        "positive",
+        "subtle",
+        ("softened-gaze", "gentle-smile", "jaw-relaxation"),
+    ),
+    ExpressionBenchmarkCase(
+        "excitement",
+        "Excitement",
+        "兴奋",
+        "showing excitement with raised eyebrows, bright wide eyes, lifted cheeks, and an open tooth-revealing smile",
+        "表现兴奋：眉毛上扬、双眼明亮睁大、双颊抬起、张嘴露齿微笑",
+        "positive",
+        "strong",
+        ("brow-raise", "eye-widening", "open-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "pleasant-surprise",
+        "Pleasant surprise",
+        "惊喜",
+        "showing pleasant surprise with arched eyebrows, widened eyes, raised cheeks, and a softly open smiling mouth",
+        "表现惊喜：眉毛拱起、双眼睁大、双颊抬起、嘴巴带笑地轻轻张开",
+        "surprise",
+        "medium",
+        ("arched-brows", "eye-widening", "smiling-open-mouth"),
+    ),
+    ExpressionBenchmarkCase(
+        "shock",
+        "Shock",
+        "震惊",
+        "showing sudden shock with both eyebrows raised high, eyes fully widened, and the jaw dropped into a rounded open mouth",
+        "表现突然震惊：双眉高高抬起、双眼完全睁大、下颌下落形成圆形张嘴",
+        "surprise",
+        "strong",
+        ("high-brow-raise", "full-eye-widening", "jaw-drop"),
+    ),
+    ExpressionBenchmarkCase(
+        "curiosity",
+        "Curiosity",
+        "好奇",
+        "showing curiosity with one eyebrow slightly raised, a subtle head tilt, attentive eyes, and relaxed closed lips",
+        "表现好奇：一侧眉毛略抬、头部轻微倾斜、目光专注、双唇放松闭合",
+        "cognitive",
+        "subtle",
+        ("eyebrow-asymmetry", "head-tilt", "attentive-gaze"),
+    ),
+    ExpressionBenchmarkCase(
+        "concentration",
+        "Concentration",
+        "专注",
+        "showing focused concentration with eyebrows gently drawn together, eyes fixed forward, and lips pressed lightly without anger",
+        "表现专注思考：双眉轻微靠拢、目光固定向前、双唇轻抿但不显愤怒",
+        "cognitive",
+        "medium",
+        ("brow-draw", "focused-gaze", "light-lip-press"),
+    ),
+    ExpressionBenchmarkCase(
+        "confusion",
+        "Confusion",
+        "困惑",
+        "showing confusion with knitted inner eyebrows, one eyebrow higher than the other, a slight head tilt, and lips faintly parted",
+        "表现困惑：眉心皱起、两侧眉毛高低不同、头部轻斜、双唇微张",
+        "cognitive",
+        "medium",
+        ("inner-brow-knit", "eyebrow-asymmetry", "parted-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "skepticism",
+        "Skepticism",
+        "怀疑",
+        "showing skepticism with one eyebrow sharply raised, eyelids slightly narrowed, and closed lips shifted subtly to one side",
+        "表现怀疑：一侧眉毛明显抬高、眼睑略微眯起、闭合的双唇轻偏向一侧",
+        "cognitive",
+        "medium",
+        ("sharp-eyebrow-asymmetry", "eye-narrowing", "mouth-shift"),
+    ),
+    ExpressionBenchmarkCase(
+        "suspicion",
+        "Suspicion",
+        "猜疑",
+        "showing suspicion with uneven lowered eyebrows, narrowed eyes looking slightly sideways, and tightly closed lips",
+        "表现猜疑：双眉不对称地下压、眯眼略向侧方注视、双唇紧闭",
+        "cognitive",
+        "medium",
+        ("uneven-lowered-brows", "side-gaze", "lip-tension"),
+    ),
+    ExpressionBenchmarkCase(
+        "boredom",
+        "Boredom",
+        "无聊",
+        "showing boredom with half-lidded eyes, a flat relaxed mouth, minimally engaged eyebrows, and the head tilted slightly to one side",
+        "表现无聊：双眼半睁、嘴部平直放松、眉毛几乎无动作、头部轻偏一侧",
+        "cognitive",
+        "subtle",
+        ("half-lidded-eyes", "flat-mouth", "low-brow-engagement"),
+    ),
+    ExpressionBenchmarkCase(
+        "impatience",
+        "Impatience",
+        "不耐烦",
+        "showing impatience with compressed lips, one inner eyebrow slightly raised, tense lower eyelids, and a brief sideways glance",
+        "表现不耐烦：双唇紧抿、一侧眉心略抬、下眼睑紧张、目光短暂侧移",
+        "cognitive",
+        "medium",
+        ("lip-compression", "inner-brow-raise", "side-gaze"),
+    ),
+    ExpressionBenchmarkCase(
+        "embarrassment",
+        "Embarrassment",
+        "尴尬",
+        "showing embarrassment with a downward averted gaze, a constrained uneven smile, slightly raised cheeks, and a subtly tucked chin",
+        "表现尴尬：视线向下回避、笑容克制且略不对称、双颊微抬、下巴轻收",
+        "self-conscious",
+        "medium",
+        ("downward-gaze", "constrained-smile", "chin-tuck"),
+    ),
+    ExpressionBenchmarkCase(
+        "shyness",
+        "Shyness",
+        "害羞",
+        "showing shyness with the head slightly lowered, eyes looking upward toward the camera, and a small symmetric closed-lip smile",
+        "表现害羞：头部微低、双眼向上看向镜头、露出小幅对称的闭唇微笑",
+        "self-conscious",
+        "subtle",
+        ("lowered-head", "upward-gaze", "small-closed-smile"),
+    ),
+    ExpressionBenchmarkCase(
+        "guilt",
+        "Guilt",
+        "内疚",
+        "showing guilt with lowered eyes, inner eyebrows raised and drawn together, lips pressed gently, and the chin tucked",
+        "表现内疚：目光下垂、眉心上抬并靠拢、双唇轻抿、下巴收起",
+        "self-conscious",
+        "medium",
+        ("lowered-eyes", "raised-drawn-inner-brows", "lip-press"),
+    ),
+    ExpressionBenchmarkCase(
+        "shame",
+        "Shame",
+        "羞愧",
+        "showing shame with the head bowed, gaze directed downward, eyebrows drawn together, and both mouth corners lowered",
+        "表现羞愧：头部低垂、目光向下、双眉靠拢、两侧嘴角下垂",
+        "self-conscious",
+        "strong",
+        ("bowed-head", "downcast-gaze", "mouth-downturn"),
+    ),
+    ExpressionBenchmarkCase(
+        "sadness",
+        "Sadness",
+        "悲伤",
+        "showing sadness with raised inner eyebrows, heavy upper eyelids, a softened unfocused gaze, and both mouth corners turned down",
+        "表现悲伤：眉心上抬、上眼睑沉重、目光柔弱失焦、两侧嘴角下垂",
+        "sadness",
+        "medium",
+        ("inner-brow-raise", "heavy-eyelids", "mouth-downturn"),
+    ),
+    ExpressionBenchmarkCase(
+        "grief",
+        "Grief",
+        "悲痛",
+        "showing intense grief with eyebrows arched upward at the center, wet tear tracks on both cheeks, tense lower eyelids, and a trembling open mouth",
+        "表现强烈悲痛：眉心向上拱起、两侧脸颊有湿润泪痕、下眼睑紧张、嘴巴颤抖张开",
+        "sadness",
+        "strong",
+        ("central-brow-arch", "tear-tracks", "trembling-open-mouth"),
+    ),
+    ExpressionBenchmarkCase(
+        "disappointment",
+        "Disappointment",
+        "失望",
+        "showing disappointment with a lowered gaze, a slight brow furrow, pressed lips, and subtly downturned mouth corners",
+        "表现失望：目光下垂、眉间轻皱、双唇抿紧、嘴角略向下",
+        "sadness",
+        "subtle",
+        ("lowered-gaze", "slight-brow-furrow", "pressed-lips"),
+    ),
+    ExpressionBenchmarkCase(
+        "worry",
+        "Worry",
+        "担忧",
+        "showing worry with inner eyebrows raised and drawn together, alert eyes, tense lower eyelids, and lips slightly parted",
+        "表现担忧：眉心上抬并靠拢、双眼警觉、下眼睑紧张、双唇微张",
+        "threat",
+        "medium",
+        ("raised-drawn-inner-brows", "alert-eyes", "tense-lower-eyelids"),
+    ),
+    ExpressionBenchmarkCase(
+        "fear",
+        "Fear",
+        "恐惧",
+        "showing fear with eyebrows raised and drawn together, upper eyelids lifted, lower eyelids tense, and an open mouth with horizontally stretched lips",
+        "表现恐惧：双眉上抬并靠拢、上眼睑抬起、下眼睑紧张、嘴巴张开且双唇横向拉伸",
+        "threat",
+        "strong",
+        ("raised-drawn-brows", "upper-eyelid-lift", "horizontal-lip-stretch"),
+    ),
+    ExpressionBenchmarkCase(
+        "anger",
+        "Anger",
+        "愤怒",
+        "showing controlled anger with eyebrows lowered and drawn together, a hard direct stare, tense lower eyelids, and lips pressed firmly",
+        "表现克制的愤怒：双眉下压并靠拢、目光直接锐利、下眼睑紧张、双唇用力抿紧",
+        "threat",
+        "medium",
+        ("lowered-drawn-brows", "hard-stare", "firm-lip-press"),
+    ),
+    ExpressionBenchmarkCase(
+        "rage",
+        "Rage",
+        "暴怒",
+        "showing intense rage with deeply furrowed lowered eyebrows, glaring wide eyes, flared nostrils, and clenched bared teeth",
+        "表现强烈暴怒：双眉深度下压皱紧、双眼怒视睁大、鼻翼张开、咬紧并露出牙齿",
+        "threat",
+        "strong",
+        ("deep-brow-furrow", "nostril-flare", "bared-teeth"),
+    ),
+    ExpressionBenchmarkCase(
+        "disgust",
+        "Disgust",
+        "厌恶",
+        "showing disgust with a wrinkled nose, raised upper lip, lifted cheeks, narrowed eyes, and a relaxed lower jaw",
+        "表现厌恶：鼻梁皱起、上唇抬高、双颊上提、双眼眯起、下颌保持放松",
+        "aversion",
+        "strong",
+        ("nose-wrinkle", "upper-lip-raise", "cheek-raise"),
+    ),
+    ExpressionBenchmarkCase(
+        "contempt",
+        "Contempt",
+        "轻蔑",
+        "showing contempt with one lip corner tightened and raised into a unilateral sneer, asymmetric cheek tension, and a steady direct gaze",
+        "表现轻蔑：一侧嘴角收紧上扬形成单侧冷笑、脸颊张力不对称、目光稳定直视",
+        "aversion",
+        "medium",
+        ("unilateral-lip-raise", "cheek-asymmetry", "steady-gaze"),
+    ),
+    ExpressionBenchmarkCase(
+        "pain",
+        "Pain",
+        "疼痛",
+        "showing acute pain with eyebrows drawn together and raised at the center, eyes squeezed shut, nose wrinkled, and the mouth stretched into a tense grimace",
+        "表现急性疼痛：双眉靠拢且眉心上抬、双眼紧闭、鼻梁皱起、嘴部拉伸成紧张的痛苦表情",
+        "distress",
+        "strong",
+        ("eye-squeeze", "raised-drawn-brows", "tense-grimace"),
     ),
 )
 
@@ -1584,6 +1920,14 @@ _COMPONENTS = (
         case.action_zh,
     )
     for index, case in enumerate(_POSE_BENCHMARK_CASES, start=1)
+) + tuple(
+    _component(
+        f"action.expression-benchmark-{index:02d}",
+        "action",
+        case.action_en,
+        case.action_zh,
+    )
+    for index, case in enumerate(_EXPRESSION_BENCHMARK_CASES, start=1)
 )
 COMPONENTS = {component.component_id: component for component in _COMPONENTS}
 
@@ -1641,6 +1985,7 @@ def _scenario(
     viewpoint: str = "eye-level",
     intensity: str = "neutral",
     pose: str | None = None,
+    expression: str | None = None,
     purpose: str,
     purpose_zh: str,
     checks: tuple[str, ...],
@@ -1671,7 +2016,9 @@ def _scenario(
             "occasion": occasion,
             "viewpoint": viewpoint,
             "intensity": intensity,
-        } | ({"pose": pose} if pose is not None else {}),
+        }
+        | ({"pose": pose} if pose is not None else {})
+        | ({"expression": expression} if expression is not None else {}),
         purpose,
         purpose_zh,
         checks,
@@ -2922,6 +3269,46 @@ _SCENARIOS = (
         sensitive=True,
     )
     for index, case in enumerate(_POSE_BENCHMARK_CASES, start=1)
+) + tuple(
+    _scenario(
+        f"expression-benchmark-{index:02d}-{case.slug}-en",
+        case.label,
+        case.native_label,
+        "portrait",
+        "en",
+        (
+            "intent.neutral-control",
+            "subject.benchmark-woman-cn",
+            f"action.expression-benchmark-{index:02d}",
+            "camera.headshot-front",
+            "wardrobe.neutral-gray",
+            "environment.gray-studio",
+            "lighting.flat-neutral",
+            "detail.face-natural",
+        ),
+        people="one",
+        shot="close",
+        framing="headshot",
+        era="contemporary",
+        angle="front",
+        lighting="flat",
+        wardrobe="clothed",
+        time="day",
+        scene="studio",
+        occasion=case.family,
+        viewpoint="eye-level",
+        intensity=case.intensity,
+        expression=case.slug,
+        purpose=f"Evaluate the legibility and anatomy of {case.label.lower()}.",
+        purpose_zh=f"评测{case.native_label}的可辨识度和面部结构。",
+        checks=(
+            "identity-retention",
+            "expression-legibility",
+            "facial-anatomy",
+            *case.checks,
+        ),
+    )
+    for index, case in enumerate(_EXPRESSION_BENCHMARK_CASES, start=1)
 )
 SCENARIOS = {scenario.scenario_id: scenario for scenario in _SCENARIOS}
 
@@ -2993,6 +3380,11 @@ ADULT_SCENARIOS = (
 CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS = tuple(
     f"pose-benchmark-{index:02d}-{case.slug}-en"
     for index, case in enumerate(_POSE_BENCHMARK_CASES, start=1)
+)
+
+HUMAN_EXPRESSION_BENCHMARK_SCENARIOS = tuple(
+    f"expression-benchmark-{index:02d}-{case.slug}-en"
+    for index, case in enumerate(_EXPRESSION_BENCHMARK_CASES, start=1)
 )
 
 ADULT_COVERAGE_AXES = (
@@ -3199,6 +3591,59 @@ _PROFILES = (
             "standard": (
                 "distinctive-mature-face-en",
                 "strict-hosiery-fashion-en",
+            ),
+        },
+    ),
+    _profile(
+        "template.human-expressions@1",
+        "Human facial expressions · 32",
+        "人类面部表情 · 32 种",
+        "template",
+        "configuration-comparison",
+        HUMAN_EXPRESSION_BENCHMARK_SCENARIOS,
+        (
+            "expression-adherence",
+            "expression-separation",
+            "facial-anatomy",
+            "identity-consistency",
+        ),
+        invariants=(
+            "adult-female-identity",
+            "ethnicity",
+            "camera",
+            "wardrobe",
+            "environment",
+            "lighting",
+        ),
+        artifacts=(
+            "facial-distortion",
+            "identity-drift",
+            "expression-blending",
+            "asymmetric-feature-collapse",
+        ),
+        budgets={"quick": 8, "standard": 16, "deep": 32},
+        coverage_axes=("expression", "occasion", "intensity"),
+        coverage_pairs=(("occasion", "intensity"),),
+        protocol_anchors={
+            "quick": (
+                "expression-benchmark-01-neutral-en",
+                "expression-benchmark-03-broad-joy-en",
+                "expression-benchmark-11-shock-en",
+                "expression-benchmark-14-confusion-en",
+                "expression-benchmark-23-sadness-en",
+                "expression-benchmark-27-fear-en",
+                "expression-benchmark-28-anger-en",
+                "expression-benchmark-30-disgust-en",
+            ),
+            "standard": (
+                "expression-benchmark-04-laughter-en",
+                "expression-benchmark-06-pride-en",
+                "expression-benchmark-09-excitement-en",
+                "expression-benchmark-13-concentration-en",
+                "expression-benchmark-15-skepticism-en",
+                "expression-benchmark-19-embarrassment-en",
+                "expression-benchmark-26-worry-en",
+                "expression-benchmark-31-contempt-en",
             ),
         },
     ),
@@ -3744,6 +4189,7 @@ PROFILES = {profile.profile_id: profile for profile in _PROFILES}
 COMPARISON_TEMPLATE_PROFILE_IDS = (
     "template.visual-content@1",
     "template.people-consistency@1",
+    "template.human-expressions@1",
     "template.adult-capability@1",
     "template.chinese-woman-poses@1",
 )

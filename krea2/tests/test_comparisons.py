@@ -428,10 +428,11 @@ def test_plan_comparison_accepts_only_unified_kinds(tmp_path, kind):
 def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     options = comparison_options(_config(tmp_path))
 
-    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.6.0"
+    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.7.0"
     assert [template["id"] for template in options["templates"]] == [
         "template.visual-content@1",
         "template.people-consistency@1",
+        "template.human-expressions@1",
         "template.adult-capability@1",
         "template.chinese-woman-poses@1",
     ]
@@ -468,7 +469,16 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     people_template = options["templates"][1]
     assert people_template["native_label"] == "人物与角色稳定性"
     assert people_template["scenario_count"] == 12
-    pose_template = options["templates"][3]
+    expression_template = options["templates"][2]
+    assert expression_template["native_label"] == "人类面部表情 · 32 种"
+    assert expression_template["scenario_count"] == 32
+    assert expression_template["budgets"] == {
+        "quick": 8,
+        "standard": 16,
+        "deep": 32,
+    }
+    assert expression_template["requires_sensitive"] is False
+    pose_template = options["templates"][4]
     assert pose_template["scenario_count"] == 32
     assert pose_template["budgets"] == {
         "quick": 8,
@@ -836,6 +846,98 @@ def test_pose_template_supports_loras_and_uses_the_full_render_budget(tmp_path):
             },
             cfg,
         )
+
+
+def test_human_expression_template_uses_32_observable_matched_prompts(tmp_path):
+    cfg = _config(tmp_path)
+    selected_expressions: dict[str, set[str]] = {}
+
+    for protocol, expected in (("quick", 8), ("standard", 16)):
+        partial, partial_requests = plan_comparison(
+            {
+                "kind": "suite",
+                "configurations": [{"model": "base.safetensors"}],
+                "template_id": "template.human-expressions@1",
+                "protocol": protocol,
+            },
+            cfg,
+        )
+        assert len(partial["cases"]) == expected
+        assert len(partial_requests) == expected
+        selected_expressions[protocol] = {
+            case["prompt"]["attributes"]["expression"]
+            for case in partial["cases"]
+        }
+        assert len(selected_expressions[protocol]) == expected
+
+    assert selected_expressions["quick"] == {
+        "neutral",
+        "broad-joy",
+        "shock",
+        "confusion",
+        "sadness",
+        "fear",
+        "anger",
+        "disgust",
+    }
+    assert selected_expressions["quick"] < selected_expressions["standard"]
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "base_model": "base.safetensors",
+            "target_model": "target.safetensors",
+            "template_id": "template.human-expressions@1",
+            "protocol": "deep",
+        },
+        cfg,
+    )
+
+    assert plan["profile"]["id"] == "template.human-expressions@1"
+    assert len(plan["cases"]) == 32
+    assert plan["render_count"] == len(requests) == 64
+    prompts = [case["prompt"] for case in plan["cases"]]
+    assert len({prompt["prompt"] for prompt in prompts}) == 32
+    deep_expressions = {
+        prompt["attributes"]["expression"] for prompt in prompts
+    }
+    assert len(deep_expressions) == 32
+    assert selected_expressions["standard"] < deep_expressions
+    assert deep_expressions >= {
+        "neutral",
+        "broad-joy",
+        "shock",
+        "confusion",
+        "sadness",
+        "fear",
+        "anger",
+        "disgust",
+        "contempt",
+        "pain",
+    }
+    assert all(
+        prompt["prompt"].startswith("neutral clinical reference photography")
+        and "small beauty mark below her left eye" in prompt["prompt"]
+        and {
+            "identity-retention",
+            "expression-legibility",
+            "facial-anatomy",
+        } <= set(prompt["checks"])
+        and prompt["sensitive"] is False
+        for prompt in prompts
+    )
+    by_expression = {
+        prompt["attributes"]["expression"]: prompt["prompt"]
+        for prompt in prompts
+    }
+    assert "jaw dropped into a rounded open mouth" in by_expression["shock"]
+    assert "unilateral sneer" in by_expression["contempt"]
+    assert all(
+        request["prompt"]
+        == plan["cases"][case_index]["prompt"]["prompt"]
+        for case_index in range(32)
+        for request in requests[case_index * 2 : case_index * 2 + 2]
+    )
 
 
 def test_strength_sweep_uses_matched_seeds_per_batch(tmp_path):
