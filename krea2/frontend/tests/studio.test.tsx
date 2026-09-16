@@ -179,7 +179,105 @@ async function mount() {
 }
 
 describe("studio shell", () => {
+  it("hides unavailable structure control and uploads/removes a depth reference", async () => {
+    let harness = await mount();
+    expect(harness.container.querySelector("#settings-structure")).toBeNull();
+    harness.unmount();
+
+    vi.mocked(api.defaults).mockResolvedValue({
+      ...DEFAULTS,
+      options: {
+        ...DEFAULTS.options,
+        structure_control: {
+          available: true,
+          compatible_models: ["base.safetensors"],
+          types: [{
+            id: "depth",
+            label: "Depth",
+            description: "Preserve spatial structure.",
+          }],
+          default_type: "depth",
+          default_strength: 1,
+          min_strength: 0.01,
+          max_strength: 2,
+          max_upload_bytes: 20 * 1024 * 1024,
+        },
+      },
+    });
+    const id = "a".repeat(32);
+    let finishUpload:
+      | ((value: Awaited<ReturnType<typeof api.uploadStructureReference>>) => void)
+      | undefined;
+    const upload = vi.spyOn(api, "uploadStructureReference").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = resolve;
+        }),
+    );
+    const uploaded = {
+      reference: {
+        id,
+        url: `/v1/identity-references/${id}`,
+        thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+        width: 1200,
+        height: 800,
+      },
+    };
+    harness = await mount();
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          "#settings-structure .settings-section__toggle",
+        )
+        ?.click();
+    });
+    const input = harness.container.querySelector<HTMLInputElement>(
+      "input#structure-reference",
+    )!;
+    const file = new File(["pixels"], "layout.png", {
+      type: "image/png",
+    });
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [file],
+    });
+    await harness.act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(upload).toHaveBeenCalledWith(file);
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(
+        ".button--generate",
+      )?.disabled,
+    ).toBe(true);
+    await harness.act(async () => {
+      finishUpload?.(uploaded);
+      await Promise.resolve();
+    });
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(`/v1/identity-references/${id}/thumbnail`);
+    expect(harness.container.textContent).toContain("1200 × 800");
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Remove structure reference"]',
+        )
+        ?.click();
+    });
+    expect(
+      harness.container.querySelector(".structure-control__card"),
+    ).toBeNull();
+    harness.unmount();
+  });
+
   it("applies a queue remix even when Studio is already open", async () => {
+    const structureId = "b".repeat(32);
     const job: Job = {
       id: "0123456789abcdef",
       state: "succeeded",
@@ -191,6 +289,11 @@ describe("studio shell", () => {
           negative_guidance_steps: 4,
           cfg: 1,
         },
+        control: {
+          image: structureId,
+          type: "depth",
+          strength: 0.75,
+        },
       },
       attempts: 1,
       created_at: "2026-09-01T00:00:00Z",
@@ -200,6 +303,26 @@ describe("studio shell", () => {
       error: null,
       url: "/v1/jobs/0123456789abcdef",
     };
+    vi.mocked(api.defaults).mockResolvedValue({
+      ...DEFAULTS,
+      options: {
+        ...DEFAULTS.options,
+        structure_control: {
+          available: true,
+          compatible_models: ["base.safetensors"],
+          types: [{
+            id: "depth",
+            label: "Depth",
+            description: "Preserve spatial structure.",
+          }],
+          default_type: "depth",
+          default_strength: 1,
+          min_strength: 0.01,
+          max_strength: 2,
+          max_upload_bytes: 20 * 1024 * 1024,
+        },
+      },
+    });
     vi.mocked(api.jobs).mockResolvedValue({ jobs: [job], counts: COUNTS, next_cursor: null });
     const harness = await mount();
     await harness.act(() => {
@@ -217,6 +340,16 @@ describe("studio shell", () => {
       .toBe("The previous negative prompt");
     expect(harness.container.querySelector<HTMLInputElement>("#negative-guidance-strength")?.value)
       .toBe("0.3");
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(`/v1/identity-references/${structureId}/thumbnail`);
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#structure-control-strength",
+      )?.value,
+    ).toBe("0.75");
     expect(overlay().querySelector('[role="dialog"]')).toBeNull();
     harness.unmount();
   });

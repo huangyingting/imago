@@ -204,6 +204,11 @@ const JobRow = memo(function JobRow({
 
   const detailFacts = [
     job.request.identity ? t("Identity Edit") : null,
+    job.request.control
+      ? t("Depth reference {strength}", {
+          strength: job.request.control.strength,
+        })
+      : null,
     outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
     pipeline,
     steps ? t("{count} steps", { count: steps }) : null,

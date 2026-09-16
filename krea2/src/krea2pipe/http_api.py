@@ -108,6 +108,7 @@ from .recipes import (
 )
 from .validation import (
     identity_edit_models_available,
+    structure_control_models_available,
     visual_relay_models_available,
 )
 
@@ -214,13 +215,43 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         )
     except OSError:
         seedvr2_models = []
+    diffusion_models = available_models(
+        "diffusion_models",
+        cfg.model_root,
+    )
+    structure_control_models = [
+        model
+        for model in diffusion_models
+        if structure_control_models_available(
+            replace(cfg, dit_model_name=model)
+        )
+    ]
     return {
         "sizes": aspect_ratio_presets(),
-        "models": available_models("diffusion_models", cfg.model_root),
+        "models": diffusion_models,
         "lora_collections": lora_collections,
         "identity_edit": {
             "available": identity_edit_models_available(cfg),
             "sizes": aspect_ratio_presets(long_side=1_408),
+            "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
+        },
+        "structure_control": {
+            "available": bool(structure_control_models),
+            "compatible_models": structure_control_models,
+            "types": [
+                {
+                    "id": "depth",
+                    "label": "Depth",
+                    "description": (
+                        "Preserve the uploaded image's spatial structure "
+                        "while generating from the prompt."
+                    ),
+                },
+            ],
+            "default_type": "depth",
+            "default_strength": 1.0,
+            "min_strength": 0.01,
+            "max_strength": 2.0,
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "visual_relay_modes": [
@@ -1788,7 +1819,7 @@ class HttpApiServer:
             else (
                 IdentityReferenceStore(
                     catalog.thumbnail_root.parent,
-                    submitted_jobs.active_identity_reference_ids,
+                    submitted_jobs.active_reference_ids,
                 )
                 if submitted_jobs is not None and job_config is not None
                 else None
@@ -4005,7 +4036,10 @@ class HttpApiServer:
                         identity_references.submission_guard()
                         if (
                             identity_references is not None
-                            and payload.get("identity") is not None
+                            and (
+                                payload.get("identity") is not None
+                                or payload.get("control") is not None
+                            )
                         )
                         else nullcontext()
                     )

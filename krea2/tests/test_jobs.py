@@ -24,6 +24,7 @@ from krea2pipe.jobs import (
     JobNotCancellableError,
     JobNotFoundError,
     JobEnhancement,
+    JobImageControl,
     JobLora,
     JobParameters,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
@@ -512,6 +513,87 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
     assert render.edit_grounding_px == 640
     assert render.edit_prompt_prefix == "Keep this person recognizable"
     assert render.run_tiled_redraw is False
+
+
+def test_submitted_job_snapshots_durable_structure_control(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    reference_store = IdentityReferenceStore(state)
+    data = BytesIO()
+    Image.new("RGB", (1_200, 800), "teal").save(data, format="PNG")
+    reference = reference_store.put(data.getvalue(), "image/png")
+    config = WorkflowConfig(
+        job_output_dir=str(tmp_path / "jobs"),
+        width=1_024,
+        height=1_024,
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_structure_control_models",
+        lambda _cfg: None,
+    )
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "turn this composition into a paper diorama",
+                "control": {
+                    "image": reference.reference_id,
+                    "type": "depth",
+                    "strength": 0.85,
+                },
+            },
+            config,
+            reference_store.resolve,
+        )
+        assert submitted.as_json()["request"]["control"] == {
+            "image": reference.reference_id,
+            "type": "depth",
+            "strength": 0.85,
+        }
+        assert queue.active_identity_reference_ids() == {
+            reference.reference_id,
+        }
+
+    with SubmittedJobQueue(state) as queue:
+        restored = queue.get(submitted.job_id)
+        render = restored.render_config(config)
+        claimed = queue.claim_next()
+        assert claimed is not None
+        assert queue.active_identity_reference_ids() == {
+            reference.reference_id,
+        }
+        queue.complete(claimed.job_id, ["output.webp"])
+        assert queue.active_identity_reference_ids() == set()
+
+    assert render.structure_control_enabled is True
+    assert render.structure_control_image == str(reference.path)
+    assert render.structure_control_type == "depth"
+    assert render.structure_control_strength == 0.85
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ([], "JSON object"),
+        ({"image": "a" * 32}, "control.type must be a string"),
+        ({"image": "a" * 32, "mode": "depth"}, "unknown control field"),
+        ({"image": "a" * 32, "type": "canny"}, "must be depth"),
+        (
+            {"image": "a" * 32, "type": "depth", "strength": True},
+            "finite number",
+        ),
+        (
+            {"image": "a" * 32, "type": "depth", "strength": 2.1},
+            "at most 2",
+        ),
+    ],
+)
+def test_structure_control_rejects_invalid_json(payload, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobImageControl.from_json(payload)
 
 
 def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
@@ -2520,7 +2602,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 8
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 9
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

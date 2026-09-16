@@ -158,6 +158,11 @@ class WorkflowConfig:
     visual_relay_depth_strength: float = 1.0
     visual_relay_clean_reference_boost: float = 0.5
 
+    # --- uploaded structure control ---
+    structure_control_image: str | None = None
+    structure_control_type: str = "depth"
+    structure_control_strength: float = 1.0
+
     # --- resolution ---
     aspect_ratio: str = "1:1"
     megapixels: float = 4.0
@@ -360,6 +365,10 @@ class WorkflowConfig:
     def edit_enabled(self) -> bool:
         return self.edit_subject_image is not None
 
+    @property
+    def structure_control_enabled(self) -> bool:
+        return self.structure_control_image is not None
+
     def with_identity_references(
         self,
         subject: str | os.PathLike,
@@ -379,12 +388,28 @@ class WorkflowConfig:
         )
 
     def without_identity_references(self) -> WorkflowConfig:
-        """Return the normal-generation view of this service configuration."""
+        """Return the service configuration without per-job uploaded inputs."""
         return replace(
             self,
             edit_subject_image=None,
             edit_scene_image=None,
             edit_subject_boost_mask=None,
+            structure_control_image=None,
+        )
+
+    def with_structure_control(
+        self,
+        image: str | os.PathLike,
+        control_type: str,
+        strength: float,
+    ) -> WorkflowConfig:
+        """Apply one uploaded structural reference to a render snapshot."""
+
+        return replace(
+            self,
+            structure_control_image=os.fspath(image),
+            structure_control_type=control_type,
+            structure_control_strength=float(strength),
         )
 
     def resolve_anatomy_review(self) -> AnatomyReviewSettings:
@@ -988,6 +1013,109 @@ def _run_visual_relay_workflow(
     )
 
 
+def _run_structure_control_workflow(
+    cfg: WorkflowConfig,
+    say: Callable[[str], None],
+    timings: dict[str, float],
+    width: int,
+    height: int,
+) -> _WorkflowOutput:
+    """Generate from an uploaded image through the pinned depth adapter."""
+    for cached in _PIPELINES.values():
+        cached.release_dit()
+    _PIPELINES.clear()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    source = _load_input_image(cfg.structure_control_image)
+    models = replace(_model_config(cfg), compile_blocks=False)
+    pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
+    prompt = cfg.resolve_effective_prompt()
+    control_path = loaders.require_model(
+        "controlnet",
+        cfg.visual_relay_control_name,
+        cfg.model_root,
+        "structure depth ControlNet-LoRA",
+    )
+    depth_path = visual_relay.validate_depth_model(
+        cfg.model_root,
+        cfg.visual_relay_depth_model_name,
+    )
+
+    try:
+        with _stage(timings, "structure_control", cfg, width, height):
+            controlled = visual_relay.run_from_image(
+                pipe,
+                source=source.tensor,
+                prompt=prompt,
+                width=width,
+                height=height,
+                seed=cfg.seed,
+                steps=cfg.steps,
+                sampler=cfg.sampler_name,
+                scheduler=cfg.scheduler,
+                grounding_px=cfg.visual_relay_grounding_px,
+                grounding_system_prompt=(
+                    cfg.visual_relay_grounding_system_prompt
+                ),
+                depth_model=depth_path,
+                control_model=control_path,
+                depth_strength=cfg.structure_control_strength,
+                progress=say,
+            )
+    finally:
+        pipe.release_dit()
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    base = controlled.image
+    stages = {
+        "control_source": controlled.source,
+        "control_depth": controlled.control,
+        "base": base,
+        "tiled_redraw": base,
+        "color_match": base,
+    }
+    say("[3/8] Tiled redraw skipped")
+    say("[4/8] ColorMatch skipped")
+    final = _run_nondiffusion_enhancements(
+        cfg,
+        base,
+        stages,
+        timings,
+        say,
+        width,
+        height,
+    )
+    cpu_images: dict[int, Tensor] = {}
+    for image in (final, base, *stages.values()):
+        if id(image) not in cpu_images:
+            cpu_images[id(image)] = image.cpu()
+    final = cpu_images[id(final)]
+    base = cpu_images[id(base)]
+    stages = {
+        name: cpu_images[id(image)]
+        for name, image in stages.items()
+    }
+    out_width, out_height, _ = image_dimensions(final)
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final,
+            base_image=base,
+            prompt=prompt,
+            width=out_width,
+            height=out_height,
+            stages=stages,
+            timings=timings,
+            seed=cfg.seed,
+        ),
+        cfg,
+        {},
+        None,
+        prompt,
+    )
+
+
 def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
@@ -1031,6 +1159,14 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     width, height = cfg.resolve_size()
     say(f"base resolution: {width}x{height}")
+    if cfg.structure_control_enabled:
+        return _run_structure_control_workflow(
+            cfg,
+            say,
+            timings,
+            width,
+            height,
+        )
     if cfg.visual_relay_mode != "off":
         return _run_visual_relay_workflow(
             cfg,
