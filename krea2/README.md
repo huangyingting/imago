@@ -1826,7 +1826,11 @@ fixed height and surface treatment, so their dividing line stays aligned. Any
 viewport space beyond a short result grid belongs to the ordinary results
 canvas rather than a hidden review container. That canvas uses the same
 `paper-sunk` background as the image grid, so there is no color seam below the
-last row; only an enabled, rendered review panel paints a review surface.
+last row; only an enabled, rendered review panel paints a review surface. The
+review form uses fixed-height, non-resizable note fields, a compact save action,
+side-by-side variant defect groups, and a one-row overall decision/notes/action
+layout when width permits; its container query collapses that layout cleanly
+for narrow result areas.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; its metadata, purpose, and checks occupy the left side,

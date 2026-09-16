@@ -104,6 +104,20 @@ describe("shared theme styles", () => {
     const reviewCaseRule = styles.match(
       /\.comparison-review__case\s*\{([^}]+)\}/,
     )?.[1];
+    const reviewTextareaRule = [
+      ...styles.matchAll(/\.comparison-review textarea\s*\{([^}]+)\}/g),
+    ].map((match) => match[1]).find(
+      (rule) => rule?.includes("resize: none"),
+    );
+    const reviewVariantsRule = styles.match(
+      /\.comparison-review__variants\s*\{([^}]+)\}/,
+    )?.[1];
+    const reviewOverallRule = styles.match(
+      /\.comparison-review__overall\s*\{([^}]+)\}/,
+    )?.[1];
+    const reviewDefectRule = styles.match(
+      /\.comparison-review__defects label\s*\{([^}]+)\}/,
+    )?.[1];
 
     expect(gridScrollRule).toContain("min-height: 0");
     expect(resultsBodyRule).toContain("background: transparent");
@@ -116,6 +130,24 @@ describe("shared theme styles", () => {
     expect(reviewBodyRule).toContain("gap: 0");
     expect(reviewCasesRule).toContain("gap: 0");
     expect(reviewCaseRule).toContain("border-radius: 0");
+    expect(reviewTextareaRule).toContain("height: 44px");
+    expect(reviewTextareaRule).toContain("max-height: 44px");
+    expect(reviewTextareaRule).toContain("resize: none");
+    expect(reviewVariantsRule).toContain("grid-template-columns: repeat(");
+    expect(reviewOverallRule).toContain(
+      "grid-template-columns: minmax(220px, 0.7fr) minmax(260px, 1fr) auto",
+    );
+    expect(reviewDefectRule).toContain("background: transparent");
+    expect(reviewDefectRule).toContain("border: 0");
+    expect(styles).toMatch(
+      /\.comparison-review__defects label:has\(input:checked\)\s*\{[^}]*background:\s*var\(--accent-soft\)/,
+    );
+    expect(styles).toMatch(
+      /\.comparison-review__defects label\[data-hard-failure\]:has\(input:checked\)\s*\{[^}]*background:\s*var\(--hot-soft\)/,
+    );
+    expect(styles).toMatch(
+      /@container comparison-review \(max-width:\s*680px\)[\s\S]*?\.comparison-review__overall,[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/,
+    );
   });
 
   it("uses one compact header and field typography system in comparison", () => {
