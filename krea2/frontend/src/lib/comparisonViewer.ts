@@ -24,6 +24,8 @@ export interface ComparisonViewerLayout {
   infoSize: number;
   stageWidth: number;
   stageHeight: number;
+  stageFillAxis: "width" | "height" | "both" | "none";
+  uniformAspectRatio: boolean;
 }
 
 interface LayoutCandidate extends ComparisonViewerLayout {
@@ -41,6 +43,13 @@ function imageRatio(image: ComparisonViewerImage): number {
   return image.width > 0 && image.height > 0
     ? image.width / image.height
     : 1;
+}
+
+function sameAspectRatio(images: ComparisonViewerImage[]): boolean {
+  const first = imageRatio(images[0]!);
+  return images.every(
+    (image) => Math.abs(imageRatio(image) - first) < 1e-6,
+  );
 }
 
 function fittedArea(
@@ -94,6 +103,8 @@ function candidateForRightInfo(
     cellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
   const stageHeight =
     fittedCellHeight * rows + GRID_GAP * Math.max(0, rows - 1);
+  const fillsWidth = Math.abs(stageWidth - maximumStageWidth) < 1e-6;
+  const fillsHeight = Math.abs(stageHeight - height) < 1e-6;
   const imageAreas = images.map((image) =>
     fittedArea(image, cellWidth, fittedCellHeight)
   );
@@ -110,6 +121,12 @@ function candidateForRightInfo(
     infoSize: sidePanelWidth,
     stageWidth,
     stageHeight,
+    stageFillAxis: fillsWidth && fillsHeight
+      ? "both"
+      : fillsWidth
+        ? "width"
+        : "height",
+    uniformAspectRatio: sameAspectRatio(images),
     emptyCells,
     infoArea,
     score:
@@ -146,6 +163,8 @@ function candidateForBottomInfo(
     fittedCellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
   const stageHeight =
     cellHeight * rows + GRID_GAP * Math.max(0, rows - 1);
+  const fillsWidth = Math.abs(stageWidth - width) < 1e-6;
+  const fillsHeight = Math.abs(stageHeight - maximumStageHeight) < 1e-6;
   const imageAreas = images.map((image) =>
     fittedArea(image, fittedCellWidth, cellHeight)
   );
@@ -162,6 +181,12 @@ function candidateForBottomInfo(
     infoSize: minimumInfoHeight,
     stageWidth,
     stageHeight,
+    stageFillAxis: fillsWidth && fillsHeight
+      ? "both"
+      : fillsWidth
+        ? "width"
+        : "height",
+    uniformAspectRatio: sameAspectRatio(images),
     emptyCells,
     infoArea,
     score:
@@ -264,6 +289,8 @@ export function calculateComparisonViewerLayout(
         1,
         safeHeight - fallbackInfoHeight - GRID_GAP,
       ),
+      stageFillAxis: "none",
+      uniformAspectRatio: sameAspectRatio(safeImages),
     };
   }
 
@@ -275,5 +302,7 @@ export function calculateComparisonViewerLayout(
     infoSize: best.infoSize,
     stageWidth: best.stageWidth,
     stageHeight: best.stageHeight,
+    stageFillAxis: best.stageFillAxis,
+    uniformAspectRatio: best.uniformAspectRatio,
   };
 }

@@ -47,6 +47,9 @@ describe("comparison viewer layout", () => {
     expect(rule).toContain("padding: 0");
     expect(rule).toContain("object-fit: contain");
     expect(rule).toContain("object-position: center");
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\[data-uniform-aspect-ratio="true"\]\s+\.comparison-image-viewer__media img\s*\{[^}]*object-fit:\s*fill/s,
+    );
     expect(styles).not.toMatch(
       /\.comparison-image-viewer__tile:hover[^}]+transform:\s*scale/,
     );
@@ -128,6 +131,12 @@ describe("comparison viewer layout", () => {
     expect(styles).not.toMatch(
       /\.comparison-image-viewer__stage\s*\{[^}]*(?:justify-self|align-self):\s*end/s,
     );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\[data-stage-fill-axis="width"\][\s\S]*?\.comparison-image-viewer__stage\s*\{[^}]*width:\s*100%/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\[data-stage-fill-axis="height"\][\s\S]*?\.comparison-image-viewer__stage\s*\{[^}]*height:\s*100%/s,
+    );
   });
 
   it("maximizes a mixed image grid before assigning the remaining strip", () => {
@@ -150,6 +159,8 @@ describe("comparison viewer layout", () => {
 
     expect(wide.infoPosition).toBe("right");
     expect(tall.infoPosition).toBe("bottom");
+    expect(wide.uniformAspectRatio).toBe(false);
+    expect(tall.uniformAspectRatio).toBe(false);
     expect(new Set(occupied(wide))).toHaveLength(occupied(wide).length);
     expect(new Set(occupied(tall))).toHaveLength(occupied(tall).length);
     expect(wide.stageWidth).toBeLessThanOrEqual(1920);
@@ -250,6 +261,28 @@ describe("comparison viewer layout", () => {
       const cellHeight = layout.stageHeight / layout.rows;
 
       expect(cellWidth / cellHeight).toBeCloseTo(1);
+      expect(layout.uniformAspectRatio).toBe(true);
+      expect(layout.stageFillAxis).not.toBe("none");
+      if (
+        layout.stageFillAxis === "width"
+        || layout.stageFillAxis === "both"
+      ) {
+        expect(layout.stageWidth).toBeCloseTo(
+          layout.infoPosition === "right"
+            ? 1920 - layout.infoSize
+            : 1920,
+        );
+      }
+      if (
+        layout.stageFillAxis === "height"
+        || layout.stageFillAxis === "both"
+      ) {
+        expect(layout.stageHeight).toBeCloseTo(
+          layout.infoPosition === "bottom"
+            ? 1080 - layout.infoSize
+            : 1080,
+        );
+      }
       if (count > 1) {
         expect(
           layout.images.some((image, index) =>
@@ -292,6 +325,8 @@ describe("comparison viewer layout", () => {
     expect(layout.stageWidth).toBe(1920);
     expect(layout.stageHeight).toBe(960);
     expect(layout.infoSize).toBeCloseTo(118.8);
+    expect(layout.stageFillAxis).toBe("width");
+    expect(layout.uniformAspectRatio).toBe(true);
   });
 
   it("keeps both stage and details viable in a very short viewport", () => {

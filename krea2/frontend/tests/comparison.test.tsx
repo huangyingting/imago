@@ -2239,6 +2239,14 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__layout")
         ?.getAttribute("data-info-position"),
     ).toMatch(/^(right|bottom)$/);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__layout")
+        ?.getAttribute("data-stage-fill-axis"),
+    ).toMatch(/^(width|height|both)$/);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__layout")
+        ?.getAttribute("data-uniform-aspect-ratio"),
+    ).toBe("true");
     expect(imageDialog?.querySelector("h2")?.textContent).toBe("Baseline");
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__prompt-overlay"),

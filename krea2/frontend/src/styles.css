@@ -7700,6 +7700,20 @@ textarea:focus-visible {
   background: var(--mat);
 }
 
+.comparison-image-viewer__layout[data-stage-fill-axis="width"]
+  .comparison-image-viewer__stage,
+.comparison-image-viewer__layout[data-stage-fill-axis="both"]
+  .comparison-image-viewer__stage {
+  width: 100%;
+}
+
+.comparison-image-viewer__layout[data-stage-fill-axis="height"]
+  .comparison-image-viewer__stage,
+.comparison-image-viewer__layout[data-stage-fill-axis="both"]
+  .comparison-image-viewer__stage {
+  height: 100%;
+}
+
 .comparison-image-viewer__tile {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
@@ -7750,6 +7764,11 @@ textarea:focus-visible {
   padding: 0;
   object-fit: contain;
   object-position: center;
+}
+
+.comparison-image-viewer__layout[data-uniform-aspect-ratio="true"]
+  .comparison-image-viewer__media img {
+  object-fit: fill;
 }
 
 .comparison-image-viewer__layout[data-view-mode="single"]
