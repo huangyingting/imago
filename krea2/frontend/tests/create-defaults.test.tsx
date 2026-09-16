@@ -370,7 +370,7 @@ describe("CreateView defaults", () => {
     expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("8");
     expect(harness.container.querySelector("#size-preset")).toBeNull();
     expect(harness.container.textContent).toContain(
-      "does not publish framings",
+      "No framing choices are available",
     );
     harness.unmount();
   });

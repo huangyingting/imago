@@ -8198,6 +8198,29 @@ textarea:focus-visible {
   gap: 10px;
 }
 
+.labelling__summary {
+  min-width: min(100%, 520px);
+  flex: 1;
+}
+
+.labelling__intro {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.labelling__intro h1 {
+  font-size: var(--step-4);
+  letter-spacing: -0.02em;
+}
+
+.labelling__intro p {
+  max-width: 58ch;
+  color: var(--muted);
+  font-size: var(--step-0);
+  line-height: 1.4;
+}
+
 .labelling__confirm {
   flex-wrap: wrap;
   font-size: var(--step-1);
@@ -8213,9 +8236,12 @@ textarea:focus-visible {
 .labelling__stats {
   display: grid;
   gap: 3px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
   margin: 0;
   font-size: var(--step-1);
   color: var(--ink-soft);
+  flex: none;
 }
 
 .labelling__stats span {

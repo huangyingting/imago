@@ -29,9 +29,9 @@ interface NavigationItem {
 }
 
 const NAVIGATION: NavigationItem[] = [
-  { id: "studio", label: "Studio", icon: Sparkles },
-  { id: "gallery", label: "Gallery", icon: Images },
-  { id: "compare", label: "Compare", icon: GitCompareArrows },
+  { id: "studio", label: "Create images", icon: Sparkles },
+  { id: "gallery", label: "Browse images", icon: Images },
+  { id: "compare", label: "Compare settings", icon: GitCompareArrows },
 ];
 
 function Brand() {

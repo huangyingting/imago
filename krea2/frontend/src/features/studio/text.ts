@@ -74,8 +74,11 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Pick a framing; the long side is always 2048.":
     "请选择画幅；长边固定为 2048。",
   Custom: "自定义",
-  "{count} checkpoint in the model library.": "模型库中有 {count} 个检查点。",
-  "{count} checkpoints in the model library.": "模型库中有 {count} 个检查点。",
+  "{count} base model is available on this machine.":
+    "本机可用 {count} 个基础模型。",
+  "{count} base models are available on this machine.":
+    "本机可用 {count} 个基础模型。",
+  "Choose a base model": "请选择基础模型",
   "Filename or model ID only; paths are not accepted.":
     "只能使用文件名或模型 ID，不接受路径。",
   "Adapter stack full at {count}.": "适配器堆栈已达到 {count} 个上限。",
@@ -96,12 +99,12 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Negative guidance off": "负向引导已关闭",
   "Prompt set": "已设置提示词",
   "No negative prompt": "无负向提示词",
-  "Review on": "审查已开启",
-  "Review off": "审查已关闭",
-  "Cleanup on": "清理已开启",
-  "Cleanup off": "清理已关闭",
-  "Tonal balance on": "中性色阶已开启",
-  "Tonal balance off": "中性色阶已关闭",
+  "Anatomy check on": "人体检查已开启",
+  "Anatomy check off": "人体检查已关闭",
+  "Artifact cleanup on": "杂纹清理已开启",
+  "Artifact cleanup off": "杂纹清理已关闭",
+  "Tonal correction on": "色调校正已开启",
+  "Tonal correction off": "色调校正已关闭",
   "Base only": "仅基础生成",
   Off: "关闭",
   On: "开启",
@@ -165,14 +168,24 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Generate: "生成",
   "Generation settings": "生成设置",
   "Generation setup": "生成设置",
+  "Finishing preset": "成品增强方案",
+  "Two-stage style transfer": "两阶段风格转换",
+  "Base render steps": "基础图生成步数",
+  "Content to avoid": "要避免的内容",
+  "Negative guidance strength": "负向引导强度",
+  "Steps using negative guidance": "应用负向引导的前几步",
+  "Finishing & safety checks": "成品处理与安全检查",
+  "Check anatomy and retry": "人体结构检查与重试",
+  "Artifact cleanup": "画面杂纹清理",
+  "Automatic tonal correction": "自动色调校正",
   "Collapse all": "全部收起",
   "Expand all": "全部展开",
   Image: "图像",
   Framing: "画幅",
   "Framing & upscale": "画幅与放大",
   "Choose framing": "选择画幅",
-  "This service does not publish framings; the configured size is used.":
-    "此服务未提供画幅选项，将使用已配置的尺寸。",
+  "No framing choices are available. The configured output size will be used.":
+    "当前没有可选画幅，将使用服务配置的输出尺寸。",
   Model: "模型",
   "Service checkpoint": "服务检查点",
   "Loading checkpoints…": "正在加载检查点…",
@@ -221,14 +234,16 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
     "使用视觉模型检查基础渲染；发现明显人体结构错误时会更换种子重试或中止。",
   "Visual Relay": "视觉中继",
+  Fast: "快速转换",
+  Fidelity: "高保真转换",
   "Translates a generated flat/illustrated intermediate into the profile's target medium.":
     "将生成的扁平/插画中间结果转译为当前配置的目标媒介。",
   "Generate the requested image directly.":
     "直接生成所请求的图像。",
-  "Faster, using grounded reference + Depth.":
-    "更快，使用 grounded reference + Depth。",
-  "Slower, adding Identity + 1024 clean-latent.":
-    "更慢，增加 Identity + 1024 clean-latent。",
+  "Faster. Preserves composition with a reference image and depth guidance.":
+    "速度更快；使用参考图和深度引导保留构图。",
+  "Slower. Adds identity guidance to preserve the subject more closely.":
+    "速度较慢；增加身份引导，更准确地保留主体。",
   "Source medium": "源媒介",
   "Target medium": "目标媒介",
   "Source instructions": "源媒介指令",

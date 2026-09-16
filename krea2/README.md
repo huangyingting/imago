@@ -1670,6 +1670,11 @@ leaving running work to finish. The composer
 uses a flat, paper-and-graphite workspace with a deep-green accent, shared
 with Gallery and Compare in both light and dark themes. The workspace starts
 with its recipe controls, without promotional headings or introductory copy.
+Visible interface copy is task-oriented rather than implementation-oriented:
+navigation names the destination action, background work is shown as jobs and
+renders, advanced Studio fields describe their effect, and comparison review
+choices state the recommendation they record. The retained anatomy-defect
+review page keeps its marking rule visible instead of hiding it behind help.
 On a desktop, the prompt canvas and configuration inspector scroll
 independently. **Describe image** and **Generate** sit directly below the prompt
 editor; image description opens as a focused dialog instead of expanding the

@@ -82,13 +82,15 @@ afterEach(() => {
 });
 
 describe("LabelView", () => {
-  it("keeps batch counts and actions visible without introductory copy", async () => {
+  it("keeps the review rule visible beside batch counts and actions", async () => {
     vi.spyOn(api, "labelBatch").mockResolvedValue(makeBatch([makeCandidate(0)]));
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
-    expect(harness.container.querySelector(".labelling__head h1")).toBeNull();
-    expect(harness.container.querySelector(".labelling__hint")).toBeNull();
+    expect(harness.container.querySelector(".labelling__head h1")?.textContent)
+      .toBe("Anatomy defect review");
+    expect(harness.container.querySelector(".labelling__intro p")?.textContent)
+      .toContain("Mark visible anatomy defects");
     expect(harness.container.querySelector(".labelling__stats")?.textContent)
-      .toContain("0 flagged · 1 clean");
+      .toContain("0 with defects · 1 clear");
     expect(saveButton(harness)?.getAttribute("aria-describedby")).toBe("labelling-save-hint");
   });
 
@@ -98,13 +100,13 @@ describe("LabelView", () => {
     const button = (text: string) => [...harness.container.querySelectorAll<HTMLButtonElement>("button")]
       .find((node) => node.textContent?.includes(text))!;
     await harness.act(() => { flagButtons(harness)[0]?.click(); });
-    await harness.act(() => { button("New batch").click(); });
+    await harness.act(() => { button("Load another batch").click(); });
     expect(load).toHaveBeenCalledTimes(1);
-    expect(harness.container.querySelector('[aria-label="Discard unsaved labels"]')).not.toBeNull();
+    expect(harness.container.querySelector('[aria-label="Discard unsaved review results"]')).not.toBeNull();
     expect(overlay().querySelector('[role="dialog"]')).toBeNull();
     await harness.act(() => { button("Cancel").click(); });
     expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("true");
-    await harness.act(() => { button("New batch").click(); });
+    await harness.act(() => { button("Load another batch").click(); });
     await harness.act(() => { button("Discard").click(); });
     expect(load).toHaveBeenCalledTimes(2);
     expect(flagButtons(harness)[0]?.getAttribute("aria-pressed")).toBe("false");
@@ -169,7 +171,7 @@ describe("LabelView", () => {
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
     await harness.act(() => { saveButton(harness)?.click(); });
     expect(flagButtons(harness)[0]?.disabled).toBe(true);
-    expect(saveButton(harness)?.textContent).toContain("Save 1 labels");
+    expect(saveButton(harness)?.textContent).toContain("Save 1 results");
     expect(saveButton(harness)?.textContent).not.toContain("Saving");
     expect(saveButton(harness)?.getAttribute("aria-busy")).toBe("true");
     await harness.act(() => { flagButtons(harness)[0]?.click(); });
@@ -274,7 +276,7 @@ describe("LabelView", () => {
     const harness = await mount(<LabelView onNotify={vi.fn()} />);
 
     expect(harness.container.textContent).toContain(
-      "Every image has been labelled",
+      "Every image has been reviewed",
     );
   });
 

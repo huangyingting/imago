@@ -110,7 +110,7 @@ describe("App", () => {
       "Model",
       "Style",
       "Sampling",
-      "Delivery &amp; safety",
+      "Finishing &amp; safety checks",
       "Framing &amp; upscale",
     ]) {
       expect(html).toContain(`>${heading}<`);

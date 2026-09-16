@@ -133,11 +133,14 @@ function visualRelayDescription(
     case "off":
       return composerText(locale, "Generate the requested image directly.");
     case "fast":
-      return composerText(locale, "Faster, using grounded reference + Depth.");
+      return composerText(
+        locale,
+        "Faster. Preserves composition with a reference image and depth guidance.",
+      );
     case "fidelity":
       return composerText(
         locale,
-        "Slower, adding Identity + 1024 clean-latent.",
+        "Slower. Adds identity guidance to preserve the subject more closely.",
       );
   }
 }
@@ -162,8 +165,10 @@ function composeVisualRelayModes(
     .filter((mode) => mode === "off" || provided.get(mode)?.available !== false)
     .map((mode) => ({
       id: mode,
-      label:
+      label: composerText(
+        locale,
         provided.get(mode)?.label.trim() || fallbackVisualRelayLabel(mode),
+      ),
       native_label: provided.get(mode)?.native_label,
       description: visualRelayDescription(locale, mode),
       available: provided.get(mode)?.available,
@@ -1401,8 +1406,8 @@ function CreateViewComponent({
   const modelHint = options
     ? c(
         modelChoices.length === 1
-          ? "{count} checkpoint in the model library."
-          : "{count} checkpoints in the model library.",
+          ? "{count} base model is available on this machine."
+          : "{count} base models are available on this machine.",
         { count: modelChoices.length },
       )
     : c("Filename or model ID only; paths are not accepted.");
@@ -1878,14 +1883,14 @@ function CreateViewComponent({
                     ) : (
                       <p className="field__hint">
                         {c(
-                          "This service does not publish framings; the configured size is used.",
+                          "No framing choices are available. The configured output size will be used.",
                         )}
                       </p>
                     )}
                   </Field>
                   <Field
                     id="pipeline-preset"
-                    label={c("Finish preset")}
+                    label={c("Finishing preset")}
                     inline
                     error={displayedError("tiledRedrawEnabled")}
                     hint={c(
@@ -1929,7 +1934,7 @@ function CreateViewComponent({
                   </Field>
                   <Field
                     id="visual-relay-mode"
-                    label={c("Visual Relay")}
+                    label={c("Two-stage style transfer")}
                     inline
                     error={displayedError("visualRelayMode")}
                     hint={visualRelayFieldHint}
@@ -2148,7 +2153,7 @@ function CreateViewComponent({
                 title={c("Model")}
                 summary={
                   values.model.replace(/\.[^.]+$/, "") ||
-                  c("Service checkpoint")
+                  c("Choose a base model")
                 }
                 open={openSettings.has("model")}
                 onToggle={() => toggleSettings("model")}
@@ -2489,7 +2494,7 @@ function CreateViewComponent({
                 </div>
                 <Field
                   id="steps"
-                  label={c("Base steps")}
+                  label={c("Base render steps")}
                   error={displayedError("steps")}
                   hint={stepsHint}
                   action={<span className="field__readout">{stepsValue}</span>}
@@ -2547,7 +2552,7 @@ function CreateViewComponent({
                   <div className="advanced-grid">
                     <Field
                       id="negative-prompt"
-                      label={c("Prompt")}
+                      label={c("Content to avoid")}
                       optional
                       error={displayedError("negativePrompt")}
                       className="field--wide"
@@ -2573,7 +2578,7 @@ function CreateViewComponent({
 
                     <Field
                       id="negative-guidance-strength"
-                      label={c("Strength")}
+                      label={c("Negative guidance strength")}
                       inline
                       error={displayedError("negativeGuidanceStrength")}
                       hint={c(
@@ -2611,7 +2616,7 @@ function CreateViewComponent({
 
                     <Field
                       id="negative-guidance-steps"
-                      label={c("Lead steps")}
+                      label={c("Steps using negative guidance")}
                       inline
                       error={displayedError("negativeGuidanceSteps")}
                       hint={c(
@@ -2648,15 +2653,15 @@ function CreateViewComponent({
 
               <SettingsSection
                 id="settings-delivery"
-                title={c("Delivery & safety")}
-                summary={`${c(values.anatomyReview ? "Review on" : "Review off")} · ${c(values.finalCleanup ? "Cleanup on" : "Cleanup off")} · ${c(values.tonalBalance ? "Tonal balance on" : "Tonal balance off")} · ${outputFormatLabel}`}
+                title={c("Finishing & safety checks")}
+                summary={`${c(values.anatomyReview ? "Anatomy check on" : "Anatomy check off")} · ${c(values.finalCleanup ? "Artifact cleanup on" : "Artifact cleanup off")} · ${c(values.tonalBalance ? "Tonal correction on" : "Tonal correction off")} · ${outputFormatLabel}`}
                 open={openSettings.has("delivery")}
                 onToggle={() => toggleSettings("delivery")}
               >
                 <div className="advanced-grid">
                   <Field
                     id="anatomy-review"
-                    label={c("Anatomy review")}
+                    label={c("Check anatomy and retry")}
                     inline
                     optional
                     error={displayedError("anatomyReview")}
@@ -2690,7 +2695,7 @@ function CreateViewComponent({
 
                   <Field
                     id="final-cleanup"
-                    label={c("Final cleanup")}
+                    label={c("Artifact cleanup")}
                     inline
                     optional
                     hint={c(
@@ -2755,7 +2760,7 @@ function CreateViewComponent({
 
                   <Field
                     id="tonal-balance"
-                    label={c("Neutral tonal range")}
+                    label={c("Automatic tonal correction")}
                     inline
                     optional
                     hint={c(
