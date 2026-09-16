@@ -160,7 +160,9 @@ describe("Gallery selection", () => {
     expect(document.activeElement).toBe(keep);
     expect(keep.getAttribute("aria-describedby")).toBe(question.id);
     await harness.act(async () => {
-      keep.click();
+      keep.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
       await Promise.resolve();
     });
 

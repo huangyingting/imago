@@ -679,6 +679,19 @@ describe("CompareView", () => {
     expect(harness.container.textContent).toContain(
       "Start a comparison",
     );
+    const selectedTab = harness.container.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-selected="true"]',
+    )!;
+    await harness.act(() => {
+      selectedTab.focus();
+      selectedTab.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(harness.container.querySelector(".comparison-sidebar")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Open comparison sidebar",
+    );
     harness.unmount();
   });
 
@@ -2392,6 +2405,24 @@ describe("CompareView", () => {
         ".comparison-image-viewer__tile img",
       )?.getAttribute("src"),
     ).toBe("/v1/images/image-0/file");
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+      );
+    });
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__index")
+        ?.textContent,
+    ).toContain("2 / 2");
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
+      );
+    });
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__index")
+        ?.textContent,
+    ).toContain("1 / 2");
     await harness.act(async () => {
       [...imageDialog!.querySelectorAll<HTMLButtonElement>("button")]
         .find((item) => item.textContent?.includes("Single"))

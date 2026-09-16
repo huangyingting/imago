@@ -16,6 +16,7 @@ const MENU_MAX_HEIGHT = 250;
 
 /** Breathing room kept between the menu and the viewport edge. */
 const EDGE = 8;
+const TYPEAHEAD_RESET_MS = 700;
 
 export interface SelectOption {
   value: string;
@@ -60,6 +61,7 @@ export function Select({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const typeaheadRef = useRef({ value: "", at: 0 });
   const listId = `${useId()}-listbox`;
 
   useEffect(() => {
@@ -191,6 +193,45 @@ export function Select({
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     const start = selectedIndex >= 0 ? selectedIndex : 0;
+    if (
+      event.key.length === 1
+      && event.key !== " "
+      && !event.altKey
+      && !event.ctrlKey
+      && !event.metaKey
+      && !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+      const now = Date.now();
+      const typed = event.key.toLocaleLowerCase();
+      const previous =
+        now - typeaheadRef.current.at <= TYPEAHEAD_RESET_MS
+          ? typeaheadRef.current.value
+          : "";
+      let query = `${previous}${typed}`;
+      const findMatch = (candidate: string) => {
+        for (let offset = 1; offset <= options.length; offset += 1) {
+          const index = (active + offset) % options.length;
+          if (
+            options[index]?.label.toLocaleLowerCase().startsWith(candidate)
+          ) {
+            return index;
+          }
+        }
+        return -1;
+      };
+      let match = findMatch(query);
+      if (match < 0 && previous) {
+        query = typed;
+        match = findMatch(query);
+      }
+      typeaheadRef.current = { value: query, at: now };
+      if (match >= 0) {
+        setActive(match);
+        if (!open) setOpen(true);
+      }
+      return;
+    }
     if (!open) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -205,6 +246,7 @@ export function Select({
     switch (event.key) {
       case "Escape":
         event.preventDefault();
+        event.stopPropagation();
         close(true);
         break;
       case "Tab":

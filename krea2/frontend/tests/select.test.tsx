@@ -106,6 +106,24 @@ describe("Select", () => {
     view.unmount();
   });
 
+  it("finds an option by typing its label", async () => {
+    const view = render(<Harness />);
+    const control = trigger(view.container);
+    await view.act(() => {
+      key(control, "d");
+    });
+
+    const listId = control.getAttribute("aria-controls");
+    expect(control.getAttribute("aria-expanded")).toBe("true");
+    expect(control.getAttribute("aria-activedescendant")).toBe(`${listId}-2`);
+
+    await view.act(() => {
+      key(control, "Enter");
+    });
+    expect(control.textContent).toContain("dpmpp_2m");
+    view.unmount();
+  });
+
   it("marks the current value as the selected option", async () => {
     const view = render(<Harness initial="dpmpp_2m" />);
     await view.act(() => {

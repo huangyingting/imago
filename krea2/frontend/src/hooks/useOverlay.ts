@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 /** Nested overlays share one lock, so the last one out restores scrolling. */
 let locks = 0;
+const dialogStack: symbol[] = [];
 
 export function lockScroll() {
   locks += 1;
@@ -36,6 +37,7 @@ export function useDialogFocus(
   initialFocusRef?: React.RefObject<HTMLElement | null>,
 ) {
   const closeRef = useRef(onClose);
+  const dialogTokenRef = useRef(Symbol("dialog"));
   closeRef.current = onClose;
 
   useEffect(() => {
@@ -46,6 +48,8 @@ export function useDialogFocus(
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    const token = dialogTokenRef.current;
+    dialogStack.push(token);
 
     const focusables = () => [
       ...(dialogRef.current?.querySelectorAll<HTMLElement>(
@@ -67,7 +71,21 @@ export function useDialogFocus(
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented
+        || dialogStack[dialogStack.length - 1] !== token
+      ) {
+        return;
+      }
       if (event.key === "Escape" && !event.isComposing) {
+        const target = event.target instanceof Element ? event.target : null;
+        const childPopupOpen =
+          target?.closest('[role="menu"], [role="listbox"]')
+          || dialogRef.current?.querySelector(
+            '[aria-haspopup][aria-expanded="true"]',
+          );
+        if (childPopupOpen) return;
+        event.preventDefault();
         event.stopPropagation();
         closeRef.current();
         return;
@@ -98,6 +116,8 @@ export function useDialogFocus(
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      const index = dialogStack.lastIndexOf(token);
+      if (index >= 0) dialogStack.splice(index, 1);
       previousFocus?.focus({ preventScroll: true });
     };
   }, [active, dialogRef, initialFocusRef]);
