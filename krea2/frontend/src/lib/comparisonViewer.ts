@@ -21,6 +21,7 @@ export interface ComparisonViewerLayout {
   rows: number;
   images: ComparisonViewerImagePlacement[];
   infoPosition: "right" | "bottom";
+  infoSize: number;
   stageWidth: number;
   stageHeight: number;
 }
@@ -31,12 +32,10 @@ interface LayoutCandidate extends ComparisonViewerLayout {
   infoArea: number;
 }
 
-const GRID_GAP = 1;
-const SIDE_PANEL_MIN_WIDTH = 340;
-const SIDE_PANEL_MAX_WIDTH = 400;
-const SIDE_PANEL_VIEWPORT_RATIO = 0.25;
-const WIDE_WORKSPACE_MIN_WIDTH = 900;
-const WIDE_WORKSPACE_MIN_RATIO = 1.2;
+const GRID_GAP = 0;
+const SIDE_PANEL_MIN_WIDTH = 300;
+const SIDE_PANEL_MAX_WIDTH = 360;
+const SIDE_PANEL_VIEWPORT_RATIO = 0.22;
 
 function imageRatio(image: ComparisonViewerImage): number {
   return image.width > 0 && image.height > 0
@@ -90,9 +89,13 @@ function candidateForRightInfo(
   const cellWidth = maximumCellWidth >= cellHeight * widestRatio
     ? cellHeight * widestRatio
     : maximumCellWidth;
-  const stageWidth = maximumStageWidth;
+  const fittedCellHeight = Math.min(cellHeight, cellWidth / widestRatio);
+  const stageWidth =
+    cellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
+  const stageHeight =
+    fittedCellHeight * rows + GRID_GAP * Math.max(0, rows - 1);
   const imageAreas = images.map((image) =>
-    fittedArea(image, cellWidth, cellHeight)
+    fittedArea(image, cellWidth, fittedCellHeight)
   );
   const emptyCells = columns * rows - images.length;
   const infoArea = sidePanelWidth * height;
@@ -104,8 +107,9 @@ function candidateForRightInfo(
     rows,
     images: imagePlacements(images, columns),
     infoPosition: "right",
+    infoSize: sidePanelWidth,
     stageWidth,
-    stageHeight: height,
+    stageHeight,
     emptyCells,
     infoArea,
     score:
@@ -137,10 +141,13 @@ function candidateForBottomInfo(
   const cellHeight = maximumCellHeight >= cellWidth / narrowestRatio
     ? cellWidth / narrowestRatio
     : maximumCellHeight;
+  const fittedCellWidth = Math.min(cellWidth, cellHeight * narrowestRatio);
+  const stageWidth =
+    fittedCellWidth * columns + GRID_GAP * Math.max(0, columns - 1);
   const stageHeight =
     cellHeight * rows + GRID_GAP * Math.max(0, rows - 1);
   const imageAreas = images.map((image) =>
-    fittedArea(image, cellWidth, cellHeight)
+    fittedArea(image, fittedCellWidth, cellHeight)
   );
   const emptyCells = columns * rows - images.length;
   const infoArea = width * Math.max(0, height - stageHeight - GRID_GAP);
@@ -152,7 +159,8 @@ function candidateForBottomInfo(
     rows,
     images: imagePlacements(images, columns),
     infoPosition: "bottom",
-    stageWidth: width,
+    infoSize: minimumInfoHeight,
+    stageWidth,
     stageHeight,
     emptyCells,
     infoArea,
@@ -182,14 +190,11 @@ export function calculateComparisonViewerLayout(
     Math.max(SIDE_PANEL_MIN_WIDTH, safeWidth * SIDE_PANEL_VIEWPORT_RATIO),
   );
   const minimumInfoHeight = Math.min(
-    320,
-    Math.max(120, safeHeight * 0.28),
-    safeHeight * 0.45,
+    190,
+    Math.max(128, safeHeight * 0.18),
+    safeHeight * 0.42,
   );
   const workspaceRatio = safeWidth / safeHeight;
-  const rightOnly =
-    safeWidth >= WIDE_WORKSPACE_MIN_WIDTH
-    && workspaceRatio >= WIDE_WORKSPACE_MIN_RATIO;
   const bottomOnly = workspaceRatio < 1;
   let best: LayoutCandidate | null = null;
 
@@ -206,9 +211,7 @@ export function calculateComparisonViewerLayout(
         rows,
         sidePanelWidth,
       ),
-      rightOnly
-        ? null
-        : candidateForBottomInfo(
+      candidateForBottomInfo(
         safeImages,
         safeWidth,
         safeHeight,
@@ -249,6 +252,7 @@ export function calculateComparisonViewerLayout(
       rows: safeImages.length,
       images: imagePlacements(safeImages, 1),
       infoPosition: "bottom",
+      infoSize: fallbackInfoHeight,
       stageWidth: safeWidth,
       stageHeight: Math.max(
         1,
@@ -262,6 +266,7 @@ export function calculateComparisonViewerLayout(
     rows: best.rows,
     images: best.images,
     infoPosition: best.infoPosition,
+    infoSize: best.infoSize,
     stageWidth: best.stageWidth,
     stageHeight: best.stageHeight,
   };
