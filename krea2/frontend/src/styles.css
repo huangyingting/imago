@@ -6439,6 +6439,15 @@ textarea {
   white-space: nowrap;
 }
 
+.comparison-stack__member strong {
+  display: block;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
 .comparison-stack__member small,
 .comparison-stack > small {
   color: var(--muted);

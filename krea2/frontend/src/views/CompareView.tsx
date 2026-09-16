@@ -669,7 +669,9 @@ function LoraStackEditor({
               <span>
                 <b>{index + 1}</b>
                 <span>
-                  <strong>{targetLabel(target, locale)}</strong>
+                  <strong title={targetLabel(target, locale)}>
+                    {targetLabel(target, locale)}
+                  </strong>
                   <small>{categoryLabel(target.category, t)}</small>
                 </span>
               </span>
