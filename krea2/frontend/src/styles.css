@@ -7736,7 +7736,7 @@ textarea:focus-visible {
   box-shadow: none;
 }
 
-.comparison-image-viewer__details-toggle {
+.comparison-image-viewer__prompt-toggle {
   z-index: 4;
   display: grid;
   width: 36px;
@@ -7756,25 +7756,28 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
-.comparison-image-viewer__details-toggle:hover,
-.comparison-image-viewer__details-toggle:focus-visible,
-.comparison-image-viewer__details-toggle[aria-expanded="true"] {
+.comparison-image-viewer__prompt-toggle:hover,
+.comparison-image-viewer__prompt-toggle:focus-visible,
+.comparison-image-viewer__prompt-toggle[aria-expanded="true"] {
   color: var(--accent-contrast);
   background: var(--accent);
   border-color: var(--accent);
 }
 
-.comparison-image-viewer__details-toggle:focus-visible {
+.comparison-image-viewer__prompt-toggle:focus-visible {
   outline: 2px solid var(--media-ink);
   outline-offset: 2px;
 }
 
-.comparison-image-viewer__details {
+.comparison-image-viewer__prompt-overlay {
   position: relative;
   z-index: 3;
+  display: grid;
+  place-items: center;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  padding: clamp(18px, 5cqi, 48px);
+  overflow: auto;
   color: var(--media-ink);
   background: color-mix(
     in srgb,
@@ -7783,13 +7786,13 @@ textarea:focus-visible {
   );
   border: 0;
   backdrop-filter: blur(10px);
-  container: comparison-viewer-details / inline-size;
+  overscroll-behavior: contain;
   animation: fade 0.16s var(--ease);
 }
 
 .comparison-image-viewer__info {
   display: grid;
-  grid-template-rows: auto;
+  grid-template-rows: auto minmax(0, 1fr);
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
@@ -7839,7 +7842,7 @@ textarea:focus-visible {
   justify-content: flex-start;
   gap: 5px 10px;
   flex-wrap: wrap;
-  color: color-mix(in srgb, var(--media-ink) 72%, transparent);
+  color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--step-0);
   line-height: 1.4;
@@ -7857,6 +7860,7 @@ textarea:focus-visible {
 }
 
 .comparison-image-viewer__prompt {
+  width: min(100%, 76ch);
   margin: 0;
   color: var(--media-ink);
   font-size: var(--step-1);
@@ -7868,7 +7872,7 @@ textarea:focus-visible {
 
 .comparison-image-viewer__purpose {
   margin: 0;
-  color: var(--media-ink);
+  color: var(--ink-soft);
   font-size: var(--step-1);
   line-height: 1.4;
 }
@@ -7879,45 +7883,15 @@ textarea:focus-visible {
   align-content: flex-start;
   gap: 4px;
   flex-wrap: wrap;
-  color: color-mix(in srgb, var(--media-ink) 72%, transparent);
+  color: var(--muted);
   font-size: var(--step-0);
 }
 
 .comparison-image-viewer__checks span {
   padding: 2px 5px;
-  background: var(--media-control);
-  border: 1px solid var(--media-line);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: 999px;
-}
-
-@container comparison-viewer-details (min-width: 620px) {
-  .comparison-image-viewer__content {
-    display: grid;
-    grid-template-columns: minmax(180px, 0.85fr) minmax(260px, 1.5fr);
-    grid-template-areas:
-      "meta prompt"
-      "purpose prompt"
-      "checks prompt";
-    align-content: center;
-    align-items: start;
-    column-gap: clamp(18px, 4cqi, 42px);
-  }
-
-  .comparison-image-viewer__meta {
-    grid-area: meta;
-  }
-
-  .comparison-image-viewer__purpose {
-    grid-area: purpose;
-  }
-
-  .comparison-image-viewer__checks {
-    grid-area: checks;
-  }
-
-  .comparison-image-viewer__prompt {
-    grid-area: prompt;
-  }
 }
 
 @container comparison-viewer-info (min-width: 621px) {
@@ -7933,9 +7907,25 @@ textarea:focus-visible {
 
 @media (min-width: 900px) {
   .comparison-image-viewer__layout[data-info-position="bottom"]
+    .comparison-image-viewer__info {
+    grid-template-columns: minmax(540px, 0.8fr) minmax(0, 1.2fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .comparison-image-viewer__layout[data-info-position="bottom"]
     .comparison-image-viewer__controls {
+    grid-column: 1;
+    grid-row: 1;
     align-content: center;
+    border-right: 1px solid var(--line);
     border-bottom: 0;
+  }
+
+  .comparison-image-viewer__layout[data-info-position="bottom"]
+    .comparison-image-viewer__content {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: center;
   }
 }
 

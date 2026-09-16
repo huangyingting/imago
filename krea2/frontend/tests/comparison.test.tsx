@@ -2235,25 +2235,25 @@ describe("CompareView", () => {
     ).toMatch(/^(right|bottom)$/);
     expect(imageDialog?.querySelector("h2")?.textContent).toBe("Baseline");
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__details"),
+      imageDialog?.querySelector(".comparison-image-viewer__prompt-overlay"),
     ).toBeNull();
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__meta"),
+      imageDialog?.querySelector(".comparison-image-viewer__prompt"),
     ).toBeNull();
-    const viewerDetailsButton = imageDialog?.querySelector<HTMLButtonElement>(
-      ".comparison-image-viewer__details-toggle",
+    const viewerPromptButton = imageDialog?.querySelector<HTMLButtonElement>(
+      ".comparison-image-viewer__prompt-toggle",
     );
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__stage")
-        ?.contains(viewerDetailsButton ?? null),
+        ?.contains(viewerPromptButton ?? null),
     ).toBe(true);
-    expect(viewerDetailsButton?.getAttribute("aria-expanded")).toBe("false");
-    expect(viewerDetailsButton?.getAttribute("aria-pressed")).toBe("false");
+    expect(viewerPromptButton?.getAttribute("aria-expanded")).toBe("false");
+    expect(viewerPromptButton?.getAttribute("aria-pressed")).toBe("false");
     await harness.act(async () => {
-      viewerDetailsButton?.click();
+      viewerPromptButton?.click();
     });
-    expect(viewerDetailsButton?.getAttribute("aria-expanded")).toBe("true");
-    expect(viewerDetailsButton?.getAttribute("aria-pressed")).toBe("true");
+    expect(viewerPromptButton?.getAttribute("aria-expanded")).toBe("true");
+    expect(viewerPromptButton?.getAttribute("aria-pressed")).toBe("true");
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__meta")
         ?.textContent,
@@ -2275,7 +2275,7 @@ describe("CompareView", () => {
     ).toBeNull();
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__content")
-        ?.parentElement?.classList.contains("comparison-image-viewer__details"),
+        ?.parentElement?.classList.contains("comparison-image-viewer__info"),
     ).toBe(true);
     const viewerControls = imageDialog?.querySelector(
       ".comparison-image-viewer__controls",
@@ -2309,7 +2309,15 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__info")
         ?.contains(imageDialog.querySelector(".comparison-image-viewer__content")!),
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__prompt-overlay")
+        ?.querySelector(".comparison-image-viewer__meta"),
+    ).toBeNull();
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__prompt-overlay")
+        ?.querySelector(".comparison-image-viewer__checks"),
+    ).toBeNull();
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__state"),
     ).toBeNull();
@@ -2342,7 +2350,7 @@ describe("CompareView", () => {
         ?.textContent,
     ).toContain("2 / 2");
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__details"),
+      imageDialog?.querySelector(".comparison-image-viewer__prompt-overlay"),
     ).toBeNull();
     await harness.act(async () => {
       document.dispatchEvent(
@@ -3451,7 +3459,7 @@ describe("CompareView", () => {
     const blindViewer = document.querySelector(".comparison-image-viewer");
     await harness.act(async () => {
       blindViewer?.querySelector<HTMLButtonElement>(
-        ".comparison-image-viewer__details-toggle",
+        ".comparison-image-viewer__prompt-toggle",
       )?.click();
     });
     expect(

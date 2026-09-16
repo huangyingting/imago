@@ -1780,12 +1780,13 @@ scan-friendly chips. Selecting a retained comparison closes the sidebar for an
 unobstructed result surface, and selecting an image opens a fixed, full-viewport
 single/group viewer. That viewer has no dedicated top bar: title, mode,
 navigation, and close controls live in a compact adaptive side or bottom
-region. Result metadata is hidden until an `i` control on the selected image
-opens a scrollable translucent layer over that image, matching the compact
-Comparison grid interaction without changing the image layout. The viewer
-enumerates row/column and side/bottom placements, maximizes the complete
-uncropped image area, and uses a source-ratio grid with zero gaps or rounded
-corners between results. New and recent work share the sidebar through tabs. The
+region together with the selected result's metadata, purpose, and check items.
+An `i` control on the selected image opens only its prompt in a scrollable
+translucent layer over that image, matching the compact Comparison grid
+interaction without changing the image layout. The viewer enumerates
+row/column and side/bottom placements, maximizes the complete uncropped image
+area, and uses a source-ratio grid with zero gaps or rounded corners between
+results. New and recent work share the sidebar through tabs. The
 sidebar and result surface are
 independent scroll regions, including while the sidebar is collapsed, and the
 result surface uses four edge-to-edge images per desktop row. Result
@@ -1796,9 +1797,9 @@ information region.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; a side control panel is used only when it produces more
-complete image pixels. Narrow screens wrap the controls within the bottom
-region, so nothing is pushed past the viewport. The selected image's details
-layer scrolls independently when its content exceeds the image. Images can be
+complete image pixels. Narrow screens wrap the controls and checks within the
+bottom region, so nothing is pushed past the viewport. The selected image's
+prompt layer scrolls independently when its content exceeds the image. Images can be
 paged by swiping the picture sideways as well as by the arrows and arrow keys.
 A swipe has to travel at least 56 px and be clearly more sideways than vertical,
 so a tap on a control and a vertical scroll of the details layer both still do
