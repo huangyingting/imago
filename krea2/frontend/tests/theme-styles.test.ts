@@ -165,14 +165,14 @@ describe("shared theme styles", () => {
     )?.[1];
 
     expect(comparisonRule).toContain("--comparison-header-height: 49px");
-    expect(comparisonRule).toContain("background: var(--paper-sunk)");
+    expect(comparisonRule).toContain("background: var(--workspace-canvas)");
     expect(toolbarRule).toContain("height: var(--comparison-header-height)");
     expect(sidebarHeadRule).toContain(
       "height: var(--comparison-header-height)",
     );
-    expect(toolbarRule).toContain("background: var(--surface)");
-    expect(sidebarHeadRule).toContain("background: var(--surface)");
-    expect(sidebarTabsRule).toContain("background: var(--surface)");
+    expect(toolbarRule).toContain("background: var(--panel-surface)");
+    expect(sidebarHeadRule).toContain("background: var(--panel-surface)");
+    expect(sidebarTabsRule).toContain("background: var(--panel-surface)");
     expect(styles).toMatch(
       /\.comparison-config-card > \.field > label,[\s\S]*?\.comparison-config-card \.comparison-field-label\s*\{[^}]*font-size:\s*var\(--step-0\)/,
     );
@@ -180,7 +180,7 @@ describe("shared theme styles", () => {
 
   it("keeps the global topbar compact without a full-width bottom line", () => {
     const rootRule = styles.match(/:root\s*\{([^}]+)\}/)?.[1];
-    const topbarRule = styles.match(/\.topbar\s*\{([^}]+)\}/)?.[1];
+    const topbarRule = styles.match(/\n\.topbar\s*\{([^}]+)\}/)?.[1];
     const topbarInnerRule = styles.match(
       /\.topbar__inner\s*\{([^}]+)\}/,
     )?.[1];
@@ -191,6 +191,49 @@ describe("shared theme styles", () => {
     expect(topbarInnerRule).toContain("min-height: var(--topbar-h)");
     expect(queueRule).toContain("height: 30px");
     expect(styles).not.toContain(".status__thread");
+  });
+
+  it("uses one canvas background across every page", () => {
+    const rootRule = styles.match(/:root\s*\{([^}]+)\}/)?.[1];
+    const bodyRule = styles.match(/body\s*\{([^}]+)\}/)?.[1];
+    const shellRule = styles.match(/\.app-shell\s*\{([^}]+)\}/)?.[1];
+    const mainRule = styles.match(/\.main-content\s*\{([^}]+)\}/)?.[1];
+    const comparisonRule = styles.match(
+      /\.comparison\s*\{([^}]+)\}/,
+    )?.[1];
+    const gridCanvasRule = styles.match(
+      /\.comparison-grid-scroll\s*\{([^}]+)\}/,
+    )?.[1];
+
+    expect(rootRule).toContain("--workspace-canvas: var(--paper-sunk)");
+    expect(bodyRule).toContain("background-color: var(--workspace-canvas)");
+    expect(shellRule).toContain("background: var(--workspace-canvas)");
+    expect(mainRule).toContain("background: var(--workspace-canvas)");
+    expect(comparisonRule).toContain("background: var(--workspace-canvas)");
+    expect(gridCanvasRule).toContain("background: var(--workspace-canvas)");
+  });
+
+  it("uses the shared semantic surface hierarchy", () => {
+    const rootRule = styles.match(/:root\s*\{([^}]+)\}/)?.[1];
+    const topbarRule = styles.match(/\n\.topbar\s*\{([^}]+)\}/)?.[1];
+    const settingsRule = styles.match(
+      /\.settings-section\s*\{([^}]+)\}/,
+    )?.[1];
+    const fieldRule = styles.match(
+      /\.field input,[\s\S]*?\.prompt-input textarea\s*\{([^}]+)\}/,
+    )?.[1];
+    const mediaRule = styles.match(
+      /\.comparison-grid__media\s*\{([^}]+)\}/,
+    )?.[1];
+
+    expect(rootRule).toContain("--chrome-surface: var(--paper)");
+    expect(rootRule).toContain("--panel-surface: var(--surface)");
+    expect(rootRule).toContain("--control-surface: var(--surface-2)");
+    expect(rootRule).toContain("--media-canvas: var(--mat)");
+    expect(topbarRule).toContain("background: var(--chrome-surface)");
+    expect(settingsRule).toContain("background: var(--panel-surface)");
+    expect(fieldRule).toContain("background: var(--control-surface)");
+    expect(mediaRule).toContain("background: var(--media-canvas)");
   });
 
   it("keeps notifications in the lower-left away from right-side panels", () => {
