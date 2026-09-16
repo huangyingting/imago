@@ -117,6 +117,15 @@ import type {
   SizePresetOption,
 } from "../types/api";
 
+type VisualGuidanceSource = "off" | "generated" | "reference";
+type ActiveVisualGuidanceSource = Exclude<VisualGuidanceSource, "off">;
+
+function isActiveVisualRelayMode(
+  mode: ComposerChoiceOption<VisualRelayMode>,
+): mode is ComposerChoiceOption<Exclude<VisualRelayMode, "off">> {
+  return mode.id !== "off";
+}
+
 function fallbackVisualRelayLabel(mode: VisualRelayMode): string {
   switch (mode) {
     case "off":
@@ -151,7 +160,7 @@ function visualRelayDescription(
 function visualRelayHint(locale: Locale): string {
   return composerText(
     locale,
-    "Generates an intermediate first, then translates it to the target medium. Selecting it removes an uploaded reference.",
+    "Generates an intermediate first, then translates it to the target medium.",
   );
 }
 
@@ -325,12 +334,29 @@ function CreateViewComponent({
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
+  const initialStructureReference =
+    initialRemix?.structureControl?.reference ??
+    initialDraft?.structureControl?.reference ??
+    null;
   const [structureReference, setStructureReference] =
-    useState<IdentityReference | null>(
-      initialRemix?.structureControl?.reference ??
-        initialDraft?.structureControl?.reference ??
-        null,
-    );
+    useState<IdentityReference | null>(initialStructureReference);
+  const [visualGuidanceSource, setVisualGuidanceSource] =
+    useState<VisualGuidanceSource>(() => {
+      if (initialStructureReference) return "reference";
+      return initialOverrides.visualRelayMode &&
+          initialOverrides.visualRelayMode !== "off"
+        ? "generated"
+        : "off";
+    });
+  const lastVisualGuidanceSourceRef = useRef<ActiveVisualGuidanceSource>(
+    initialStructureReference ? "reference" : "generated",
+  );
+  const lastVisualRelayModeRef = useRef<Exclude<VisualRelayMode, "off">>(
+    initialOverrides.visualRelayMode === "fidelity" ? "fidelity" : "fast",
+  );
+  const parkedStructureReferenceRef = useRef<IdentityReference | null>(
+    initialStructureReference,
+  );
   const [structureUploadBusy, setStructureUploadBusy] = useState(false);
   const [structureUploadError, setStructureUploadError] =
     useState<string | null>(null);
@@ -418,6 +444,12 @@ function CreateViewComponent({
   const visualRelayModes = useMemo(
     () => composeVisualRelayModes(locale, options?.visual_relay_modes),
     [locale, options?.visual_relay_modes],
+  );
+  const generatedVisualRelayModes = useMemo<
+    ComposerChoiceOption<Exclude<VisualRelayMode, "off">>[]
+  >(
+    () => visualRelayModes.filter(isActiveVisualRelayMode),
+    [visualRelayModes],
   );
   const visualRelayFieldHint = useMemo(
     () => visualRelayHint(locale),
@@ -599,10 +631,66 @@ function CreateViewComponent({
   );
 
   useEffect(() => {
-    if (values.visualRelayMode === "off" || !structureReference) return;
-    setStructureReference(null);
-    setStructureUploadError(null);
-  }, [structureReference, values.visualRelayMode]);
+    if (values.visualRelayMode === "off") {
+      if (structureReference && visualGuidanceSource !== "reference") {
+        setVisualGuidanceSource("reference");
+        lastVisualGuidanceSourceRef.current = "reference";
+      }
+      return;
+    }
+    lastVisualRelayModeRef.current = values.visualRelayMode;
+    lastVisualGuidanceSourceRef.current = "generated";
+    if (visualGuidanceSource !== "generated") {
+      setVisualGuidanceSource("generated");
+    }
+    if (structureReference) {
+      parkedStructureReferenceRef.current = null;
+      setStructureReference(null);
+      setStructureUploadError(null);
+    }
+  }, [
+    structureReference,
+    values.visualRelayMode,
+    visualGuidanceSource,
+  ]);
+
+  useEffect(() => {
+    if (!options || visualGuidanceSource === "off") return;
+    const generatedAvailable = generatedVisualRelayModes.length > 0;
+    const referenceAvailable =
+      structureControlCapability?.available === true;
+    if (visualGuidanceSource === "generated" && !generatedAvailable) {
+      if (referenceAvailable) {
+        lastVisualGuidanceSourceRef.current = "reference";
+        setVisualGuidanceSource("reference");
+        setField("visualRelayMode", "off");
+      } else {
+        setVisualGuidanceSource("off");
+        setField("visualRelayMode", "off");
+      }
+    } else if (
+      visualGuidanceSource === "reference" &&
+      !referenceAvailable
+    ) {
+      if (generatedAvailable) {
+        const mode = generatedVisualRelayModes[0].id;
+        lastVisualGuidanceSourceRef.current = "generated";
+        lastVisualRelayModeRef.current = mode;
+        setVisualGuidanceSource("generated");
+        setField("visualRelayMode", mode);
+      } else {
+        setVisualGuidanceSource("off");
+      }
+      parkedStructureReferenceRef.current = null;
+      setStructureReference(null);
+    }
+  }, [
+    generatedVisualRelayModes,
+    options,
+    setField,
+    structureControlCapability?.available,
+    visualGuidanceSource,
+  ]);
 
   useEffect(() => {
     if (
@@ -651,7 +739,10 @@ function CreateViewComponent({
     setStructureUploadError(null);
     try {
       const response = await api.uploadStructureReference(file);
+      parkedStructureReferenceRef.current = response.reference;
       setStructureReference(response.reference);
+      setVisualGuidanceSource("reference");
+      lastVisualGuidanceSourceRef.current = "reference";
       setField(
         "structureControlType",
         capability.default_type,
@@ -675,7 +766,88 @@ function CreateViewComponent({
   };
 
   const removeStructureReference = () => {
+    parkedStructureReferenceRef.current = null;
     setStructureReference(null);
+    setStructureUploadError(null);
+    setSubmitError(null);
+  };
+
+  const preferredVisualRelayMode = ():
+    | Exclude<VisualRelayMode, "off">
+    | null => {
+    const preferred = generatedVisualRelayModes.find(
+      (mode) => mode.id === lastVisualRelayModeRef.current,
+    );
+    return preferred?.id ?? generatedVisualRelayModes[0]?.id ?? null;
+  };
+
+  const selectVisualGuidanceSource = (
+    source: ActiveVisualGuidanceSource,
+  ) => {
+    if (structureUploadBusy || source === visualGuidanceSource) return;
+    lastVisualGuidanceSourceRef.current = source;
+    setVisualGuidanceSource(source);
+    setStructureUploadError(null);
+    setSubmitError(null);
+    if (source === "generated") {
+      const mode = preferredVisualRelayMode();
+      if (!mode) return;
+      lastVisualRelayModeRef.current = mode;
+      parkedStructureReferenceRef.current = null;
+      setStructureReference(null);
+      setField("visualRelayMode", mode);
+      return;
+    }
+    if (values.visualRelayMode !== "off") {
+      lastVisualRelayModeRef.current = values.visualRelayMode;
+    }
+    setField("visualRelayMode", "off");
+  };
+
+  const setVisualGuidanceEnabled = (enabled: boolean) => {
+    if (structureUploadBusy) return;
+    if (!enabled) {
+      if (visualGuidanceSource !== "off") {
+        lastVisualGuidanceSourceRef.current = visualGuidanceSource;
+      }
+      if (values.visualRelayMode !== "off") {
+        lastVisualRelayModeRef.current = values.visualRelayMode;
+      }
+      if (structureReference) {
+        parkedStructureReferenceRef.current = structureReference;
+      }
+      setVisualGuidanceSource("off");
+      setField("visualRelayMode", "off");
+      setStructureReference(null);
+      setStructureUploadError(null);
+      setSubmitError(null);
+      return;
+    }
+
+    const generatedAvailable = generatedVisualRelayModes.length > 0;
+    const referenceAvailable =
+      structureControlCapability?.available === true;
+    const preferredSource = lastVisualGuidanceSourceRef.current;
+    const source =
+      preferredSource === "generated" && generatedAvailable
+        ? "generated"
+        : preferredSource === "reference" && referenceAvailable
+          ? "reference"
+          : generatedAvailable
+            ? "generated"
+            : "reference";
+    lastVisualGuidanceSourceRef.current = source;
+    setVisualGuidanceSource(source);
+    if (source === "generated") {
+      const mode = preferredVisualRelayMode();
+      if (mode) {
+        lastVisualRelayModeRef.current = mode;
+        setField("visualRelayMode", mode);
+      }
+    } else {
+      setField("visualRelayMode", "off");
+      setStructureReference(parkedStructureReferenceRef.current);
+    }
     setStructureUploadError(null);
     setSubmitError(null);
   };
@@ -1080,6 +1252,13 @@ function CreateViewComponent({
         ? { seed: restoredSeedRef.current }
         : {}),
     };
+    if (recipeValues.visualRelayMode !== "off") {
+      lastVisualRelayModeRef.current = recipeValues.visualRelayMode;
+      lastVisualGuidanceSourceRef.current = "generated";
+      setVisualGuidanceSource("generated");
+    } else if (!structureReference) {
+      setVisualGuidanceSource("off");
+    }
     dispatchForm({ type: "apply-recipe", values: recipeValues });
     setTouched(new Set());
     setAttempted(false);
@@ -1403,6 +1582,21 @@ function CreateViewComponent({
     if (structureUploadBusy) {
       return;
     }
+    if (
+      visualGuidanceSource === "reference" &&
+      !structureReference
+    ) {
+      setStructureUploadError(
+        c("Upload a reference image before generating."),
+      );
+      setOpenSettings((current) => new Set(current).add("structure"));
+      window.requestAnimationFrame(() => {
+        formRef.current
+          ?.querySelector<HTMLInputElement>("#structure-reference")
+          ?.focus();
+      });
+      return;
+    }
     setAttempted(true);
     setSubmitError(null);
     const nextPlan = planPromptQueue(values, queueEachLine, locale, {
@@ -1656,17 +1850,20 @@ function CreateViewComponent({
   const selectedRelayMode = visualRelayModes.find(
     (mode) => mode.id === values.visualRelayMode,
   );
-  const visualGuidanceSummary = structureReference
-    ? c("{mode} · Depth · {width} × {height}", {
-        mode: selectedStructureMode?.label ?? c("Fast"),
-        width: structureReference.width ?? c("unknown"),
-        height: structureReference.height ?? c("unknown"),
-      })
-    : values.visualRelayMode !== "off"
-      ? c("Generated reference · {mode}", {
-          mode: selectedRelayMode?.label ?? c("Fast"),
-        })
-      : c("Off · generate directly");
+  const visualGuidanceSummary =
+    visualGuidanceSource === "reference"
+      ? structureReference
+        ? c("{mode} · Depth · {width} × {height}", {
+            mode: selectedStructureMode?.label ?? c("Fast"),
+            width: structureReference.width ?? c("unknown"),
+            height: structureReference.height ?? c("unknown"),
+          })
+        : c("Reference image · choose an image")
+      : visualGuidanceSource === "generated"
+        ? c("Two-stage · {mode}", {
+            mode: selectedRelayMode?.label ?? c("Fast"),
+          })
+        : c("Off · generate directly");
   const structureStrength = Number(values.structureControlStrength);
   const structureStrengthLabel = Number.isFinite(structureStrength)
     ? structureStrength.toFixed(2)
@@ -2194,40 +2391,139 @@ function CreateViewComponent({
                 >
                   <div className="advanced-grid">
                     <Field
-                      id="visual-relay-mode"
-                      label={c("Generated reference")}
+                      id="visual-guidance-enabled"
+                      label={c("Enable visual guidance")}
                       inline
-                      error={displayedError("visualRelayMode")}
-                      hint={visualRelayFieldHint}
+                      hint={c(
+                        "Use either a generated intermediate or an uploaded image to guide composition.",
+                      )}
                       className="field--wide"
                     >
-                      <Select
-                        id="visual-relay-mode"
-                        compact
-                        value={values.visualRelayMode}
-                        invalid={Boolean(displayedError("visualRelayMode"))}
-                        describedBy={controlDescription(
-                          "visual-relay-mode",
-                          displayedError("visualRelayMode"),
-                          visualRelayFieldHint,
-                        )}
-                        onChange={(value) => {
-                          const mode = value as VisualRelayMode;
-                          setField("visualRelayMode", mode);
-                          if (mode !== "off") {
-                            setStructureReference(null);
-                            setStructureUploadError(null);
+                      <label
+                        className="field__switch"
+                        htmlFor="visual-guidance-enabled"
+                      >
+                        <input
+                          id="visual-guidance-enabled"
+                          type="checkbox"
+                          checked={visualGuidanceSource !== "off"}
+                          disabled={structureUploadBusy}
+                          onChange={(event) =>
+                            setVisualGuidanceEnabled(event.target.checked)
                           }
-                        }}
-                        options={visualRelayModes.map((mode) => ({
-                          value: mode.id,
-                          label: mode.label,
-                          hint: mode.description,
-                        }))}
-                      />
+                          aria-describedby={controlDescription(
+                            "visual-guidance-enabled",
+                            undefined,
+                            c(
+                              "Use either a generated intermediate or an uploaded image to guide composition.",
+                            ),
+                          )}
+                        />
+                        <span>
+                          {c(
+                            visualGuidanceSource === "off" ? "Off" : "On",
+                          )}
+                        </span>
+                      </label>
                     </Field>
-                    {values.visualRelayMode !== "off" && (
+                    {visualGuidanceSource !== "off" && (
                       <>
+                        <Field
+                          id="visual-guidance-source"
+                          label={c("Guidance source")}
+                          groupLabel
+                          hint={c(
+                            visualGuidanceSource === "generated"
+                              ? "Generate an intermediate image, then translate it to the target medium."
+                              : "Use an uploaded image directly for Depth guidance.",
+                          )}
+                          className="field--wide"
+                        >
+                          <div
+                            id="visual-guidance-source"
+                            className="segmented visual-guidance__source"
+                            role="group"
+                            aria-labelledby="visual-guidance-source-label"
+                          >
+                            {generatedVisualRelayModes.length > 0 && (
+                              <button
+                                type="button"
+                                className={`segmented__option ${
+                                  visualGuidanceSource === "generated"
+                                    ? "is-active"
+                                    : ""
+                                }`}
+                                aria-pressed={
+                                  visualGuidanceSource === "generated"
+                                }
+                                disabled={structureUploadBusy}
+                                onClick={() =>
+                                  selectVisualGuidanceSource("generated")
+                                }
+                              >
+                                {c("Two-stage")}
+                              </button>
+                            )}
+                            {structureControlCapability?.available === true && (
+                              <button
+                                type="button"
+                                className={`segmented__option ${
+                                  visualGuidanceSource === "reference"
+                                    ? "is-active"
+                                    : ""
+                                }`}
+                                aria-pressed={
+                                  visualGuidanceSource === "reference"
+                                }
+                                disabled={structureUploadBusy}
+                                onClick={() =>
+                                  selectVisualGuidanceSource("reference")
+                                }
+                              >
+                                {c("Reference image")}
+                              </button>
+                            )}
+                          </div>
+                        </Field>
+                        {visualGuidanceSource === "generated" && (
+                          <>
+                            <Field
+                              id="visual-relay-mode"
+                              label={c("Two-stage fidelity")}
+                              inline
+                              error={displayedError("visualRelayMode")}
+                              hint={visualRelayFieldHint}
+                              className="field--wide"
+                            >
+                              <Select
+                                id="visual-relay-mode"
+                                compact
+                                value={values.visualRelayMode}
+                                invalid={Boolean(
+                                  displayedError("visualRelayMode"),
+                                )}
+                                describedBy={controlDescription(
+                                  "visual-relay-mode",
+                                  displayedError("visualRelayMode"),
+                                  visualRelayFieldHint,
+                                )}
+                                onChange={(value) => {
+                                  const mode = value as Exclude<
+                                    VisualRelayMode,
+                                    "off"
+                                  >;
+                                  lastVisualRelayModeRef.current = mode;
+                                  setField("visualRelayMode", mode);
+                                }}
+                                options={generatedVisualRelayModes.map(
+                                  (mode) => ({
+                                    value: mode.id,
+                                    label: mode.label,
+                                    hint: mode.description,
+                                  }),
+                                )}
+                              />
+                            </Field>
                         <Field
                           id="visual-relay-source-preset"
                           label={c("Source medium")}
@@ -2352,9 +2648,12 @@ function CreateViewComponent({
                             )}
                           />
                         </Field>
+                          </>
+                        )}
                       </>
                     )}
-                    {structureControlCapability?.available === true && (
+                    {visualGuidanceSource === "reference" &&
+                      structureControlCapability?.available === true && (
                       <>
                     <Field
                       id="structure-reference"
@@ -2517,7 +2816,7 @@ function CreateViewComponent({
                     )}
                     <p className="field__hint field--wide">
                       {c(
-                        "Uploading a reference turns generated-reference transfer off. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.",
+                        "The uploaded image is used directly as the reference. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.",
                       )}
                     </p>
                       </>

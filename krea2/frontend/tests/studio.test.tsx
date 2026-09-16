@@ -251,9 +251,43 @@ describe("studio shell", () => {
         )
         ?.click();
     });
+    const guidanceSwitch = harness.container.querySelector<HTMLInputElement>(
+      "#visual-guidance-enabled",
+    )!;
+    expect(guidanceSwitch.checked).toBe(false);
+    expect(
+      harness.container.querySelector("#visual-guidance-source"),
+    ).toBeNull();
+    await harness.act(() => guidanceSwitch.click());
+    expect(
+      harness.container.querySelector("#visual-relay-mode"),
+    ).not.toBeNull();
+    expect(
+      harness.container.querySelector("input#structure-reference"),
+    ).toBeNull();
+    await harness.act(() => {
+      const sourceButtons = [...harness.container.querySelectorAll<HTMLButtonElement>(
+        ".visual-guidance__source button",
+      )];
+      expect(sourceButtons).toHaveLength(2);
+      sourceButtons[1].click();
+    });
+    expect(
+      harness.container.querySelector("#visual-relay-mode"),
+    ).toBeNull();
     const input = harness.container.querySelector<HTMLInputElement>(
       "input#structure-reference",
     )!;
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".button--generate")
+        ?.click();
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+    expect(harness.container.textContent).toContain(
+      "Upload a reference image before generating.",
+    );
+    expect(document.activeElement).toBe(input);
     const file = new File(["pixels"], "layout.png", {
       type: "image/png",
     });
@@ -293,6 +327,22 @@ describe("studio shell", () => {
     await harness.act(() => fidelityOption?.click());
     expect(fidelity.textContent).toContain("High fidelity");
 
+    await harness.act(() => guidanceSwitch.click());
+    expect(guidanceSwitch.checked).toBe(false);
+    expect(
+      harness.container.querySelector("#visual-guidance-source"),
+    ).toBeNull();
+    expect(
+      harness.container.querySelector(".structure-control__card"),
+    ).toBeNull();
+    await harness.act(() => guidanceSwitch.click());
+    expect(guidanceSwitch.checked).toBe(true);
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(`/v1/identity-references/${id}/thumbnail`);
+
     await harness.act(() => {
       harness.container
         .querySelector<HTMLButtonElement>(
@@ -303,6 +353,7 @@ describe("studio shell", () => {
     expect(
       harness.container.querySelector(".structure-control__card"),
     ).toBeNull();
+    expect(guidanceSwitch.checked).toBe(true);
     harness.unmount();
   });
 
