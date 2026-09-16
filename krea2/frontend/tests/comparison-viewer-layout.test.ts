@@ -185,8 +185,10 @@ describe("comparison viewer layout", () => {
       844,
     );
 
-    expect(wide.infoPosition).toBe("right");
+    expect(wide.infoPosition).toBe("bottom");
     expect(tall.infoPosition).toBe("bottom");
+    expect(wide.columns * wide.rows).toBe(images.length);
+    expect(tall.columns * tall.rows).toBe(images.length);
     expect(wide.uniformAspectRatio).toBe(false);
     expect(tall.uniformAspectRatio).toBe(false);
     expect(new Set(occupied(wide))).toHaveLength(occupied(wide).length);
@@ -257,6 +259,25 @@ describe("comparison viewer layout", () => {
     expect(layout.stageHeight).toBe(1080);
   });
 
+  it("uses a complete strip for three landscape results", () => {
+    const layout = calculateComparisonViewerLayout(
+      Array.from({ length: 3 }, (_, index) => ({
+        id: `landscape-${index}`,
+        width: 2048,
+        height: 1024,
+      })),
+      1920,
+      1080,
+    );
+
+    expect(layout.columns * layout.rows).toBe(3);
+    expect([
+      [1, 3],
+      [3, 1],
+    ]).toContainEqual([layout.columns, layout.rows]);
+    expect(layout.stageFillAxis).not.toBe("none");
+  });
+
   it("keeps a compact right panel directly beside a portrait image", () => {
     const layout = calculateComparisonViewerLayout(
       [{ id: "portrait", width: 1024, height: 2048 }],
@@ -305,6 +326,7 @@ describe("comparison viewer layout", () => {
       const cellHeight = layout.stageHeight / layout.rows;
 
       expect(cellWidth / cellHeight).toBeCloseTo(1);
+      expect(layout.columns * layout.rows).toBe(count);
       expect(layout.uniformAspectRatio).toBe(true);
       expect(layout.stageFillAxis).not.toBe("none");
       if (

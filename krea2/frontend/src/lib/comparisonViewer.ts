@@ -198,7 +198,8 @@ function candidateForBottomInfo(
 
 /**
  * Maximizes the contained image area first, then gives the remaining strip to
- * the information panel. Images always occupy a regular M×N grid.
+ * the information panel. Images always occupy a complete regular M×N grid,
+ * so no unused cell can interrupt the seamless image surface.
  */
 export function calculateComparisonViewerLayout(
   images: ComparisonViewerImage[],
@@ -228,7 +229,8 @@ export function calculateComparisonViewerLayout(
   let best: LayoutCandidate | null = null;
 
   for (let columns = 1; columns <= safeImages.length; columns += 1) {
-    const rows = Math.ceil(safeImages.length / columns);
+    if (safeImages.length % columns !== 0) continue;
+    const rows = safeImages.length / columns;
     const candidates = [
       candidateForRightInfo(
         safeImages,
