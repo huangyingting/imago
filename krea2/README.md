@@ -1824,7 +1824,9 @@ overflow use the same compact icon-button geometry, with Review's active state
 showing whether the panel is enabled. The result and planner headers share one
 fixed height and surface treatment, so their dividing line stays aligned. Any
 viewport space beyond a short result grid belongs to the ordinary results
-canvas rather than a hidden review container.
+canvas rather than a hidden review container. That canvas uses the page
+background directly; only an enabled, rendered review panel paints a review
+surface.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; its metadata, purpose, and checks occupy the left side,

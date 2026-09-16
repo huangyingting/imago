@@ -106,7 +106,7 @@ describe("shared theme styles", () => {
     )?.[1];
 
     expect(gridScrollRule).toContain("min-height: 0");
-    expect(resultsBodyRule).toContain("background: var(--surface)");
+    expect(resultsBodyRule).toContain("background: transparent");
     expect(resultContentRule).not.toContain("min-height");
     expect(resultContentRule).not.toContain("background");
     expect(styles).not.toMatch(/\.comparison-review-switch\s*\{/);
@@ -133,6 +133,7 @@ describe("shared theme styles", () => {
     )?.[1];
 
     expect(comparisonRule).toContain("--comparison-header-height: 49px");
+    expect(comparisonRule).toContain("background: var(--paper)");
     expect(toolbarRule).toContain("height: var(--comparison-header-height)");
     expect(sidebarHeadRule).toContain(
       "height: var(--comparison-header-height)",

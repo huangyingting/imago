@@ -5011,6 +5011,7 @@ export function CompareView({
         <div
           className="comparison__results-body"
           data-scroll-region="results"
+          data-review-open={reviewOpen || undefined}
         >
           {loading || runLoading ? (
             <div className="comparison-empty">
