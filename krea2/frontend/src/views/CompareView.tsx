@@ -3452,16 +3452,16 @@ export function CompareView({
             <button
               type="button"
               role="switch"
-              className={`button button--small comparison-review-switch ${
-                reviewOpen ? "button--primary" : "button--secondary"
+              className={`icon-button comparison-review-switch${
+                reviewOpen ? " is-active" : ""
               }`}
+              aria-label={t("Review")}
               aria-checked={reviewOpen}
               aria-controls="comparison-review-panel"
               disabled={reviewSaving}
               onClick={() => setReviewOpen((current) => !current)}
             >
-              <Pencil size={14} aria-hidden="true" />
-              {t("Review")}
+              <Pencil size={17} aria-hidden="true" />
             </button>
           </Tooltip>
         )}

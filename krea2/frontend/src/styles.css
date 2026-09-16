@@ -5691,6 +5691,8 @@ textarea:focus-visible {
 }
 
 .comparison {
+  --comparison-header-height: 49px;
+
   display: grid;
   flex: 1;
   grid-template-rows: minmax(0, 1fr);
@@ -5705,9 +5707,10 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  height: var(--comparison-header-height);
   min-width: 0;
-  min-height: 48px;
-  padding: 7px 10px 7px 14px;
+  min-height: var(--comparison-header-height);
+  padding: 5px 10px 5px 14px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -5817,13 +5820,6 @@ textarea:focus-visible {
   gap: 5px;
 }
 
-.comparison-review-switch {
-  min-height: 34px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  font-size: var(--step-1);
-}
-
 .comparison-run-dialog {
   width: min(440px, 100%);
 }
@@ -5889,8 +5885,10 @@ textarea:focus-visible {
 .comparison-sidebar__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  height: var(--comparison-header-height);
   min-width: 0;
-  background: var(--surface-2);
+  min-height: var(--comparison-header-height);
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
@@ -5898,8 +5896,9 @@ textarea:focus-visible {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
+  height: 100%;
   padding: 7px;
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .comparison-sidebar__close {
@@ -5930,14 +5929,13 @@ textarea:focus-visible {
 .comparison-sidebar__tabs button:hover,
 .comparison-sidebar__tabs button:focus-visible {
   color: var(--ink);
-  background: var(--surface);
+  background: var(--surface-2);
 }
 
 .comparison-sidebar__tabs button.is-active {
   color: var(--ink);
-  background: var(--surface);
+  background: var(--surface-2);
   border-color: var(--line);
-  box-shadow: var(--shadow-soft);
 }
 
 .comparison-sidebar__tabs span {
@@ -6150,6 +6148,14 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   font-size: var(--step-0);
+}
+
+.comparison-config-card > .field > label,
+.comparison-config-card .comparison-field-label {
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .comparison-config-card__remove {
