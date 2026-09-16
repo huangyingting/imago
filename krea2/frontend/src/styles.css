@@ -7704,6 +7704,11 @@ textarea:focus-visible {
 }
 
 .comparison-image-viewer__layout[data-view-mode="single"]
+  .comparison-image-viewer__stage {
+  justify-self: center;
+}
+
+.comparison-image-viewer__layout[data-view-mode="single"]
   .comparison-image-viewer__tile {
   cursor: default;
 }
