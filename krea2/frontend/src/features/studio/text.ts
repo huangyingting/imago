@@ -75,9 +75,21 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "请选择画幅；长边固定为 2048。",
   "Structure reference": "结构参考图",
   "Visual guidance": "视觉引导",
+  "Enable visual guidance": "启用视觉引导",
+  "Guidance source": "引导来源",
+  "Two-stage": "二阶段",
+  "Two-stage fidelity": "二阶段保真度",
   "Generated reference": "系统生成参考图",
   "Uploaded reference": "上传参考图",
   "Reference image": "参考图",
+  "Use either a generated intermediate or an uploaded image to guide composition.":
+    "使用系统生成的中间图或上传的参考图来引导构图。",
+  "Generate an intermediate image, then translate it to the target medium.":
+    "先生成中间图，再将其转换为目标媒介。",
+  "Use an uploaded image directly for Depth guidance.":
+    "直接使用上传图片进行 Depth 引导。",
+  "Upload a reference image before generating.":
+    "请先上传参考图再生成。",
   "Structure reference preview": "结构参考图预览",
   "Depth reference ready": "深度参考图已就绪",
   "Normalized upload": "已标准化上传图",
@@ -100,11 +112,15 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "要求 CFG 为 1，并关闭 Visual Relay、负向引导、人体结构审查和分块重绘。",
   "Uploading a reference turns generated-reference transfer off. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.":
     "上传参考图后会关闭系统生成参考图转换。要求 CFG 为 1，并关闭负向引导、人体结构审查和分块重绘。",
+  "The uploaded image is used directly as the reference. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.":
+    "上传图片会直接作为参考图。要求 CFG 为 1，并关闭负向引导、人体结构审查和分块重绘。",
   "Upload an image to preserve its layout": "上传图片以保留其布局",
   "Depth · {width} × {height}": "Depth · {width} × {height}",
   "{mode} · Depth · {width} × {height}":
     "{mode} · Depth · {width} × {height}",
   "Generated reference · {mode}": "系统生成参考图 · {mode}",
+  "Two-stage · {mode}": "二阶段 · {mode}",
+  "Reference image · choose an image": "参考图 · 请选择图片",
   "Off · generate directly": "关闭 · 直接生成",
   unknown: "未知",
   "Structure reference is unavailable on this worker.":
@@ -277,6 +293,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Fidelity: "高保真转换",
   "Generates an intermediate first, then translates it to the target medium. Selecting it removes an uploaded reference.":
     "先生成中间图，再转译为目标媒介；选择此项会移除当前上传的参考图。",
+  "Generates an intermediate first, then translates it to the target medium.":
+    "先生成中间图，再转译为目标媒介。",
   "Generate the requested image directly.":
     "直接生成所请求的图像。",
   "Faster. Preserves composition with a reference image and depth guidance.":

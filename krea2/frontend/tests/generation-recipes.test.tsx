@@ -340,11 +340,19 @@ describe("Studio recipes", () => {
     const { harness } = await mount();
 
     expect(
-      harness.container.querySelector("#visual-relay-mode")?.textContent,
-    ).toContain("Off");
+      harness.container.querySelector<HTMLInputElement>(
+        "#visual-guidance-enabled",
+      )?.checked,
+    ).toBe(false);
+    expect(harness.container.querySelector("#visual-relay-mode")).toBeNull();
 
     await chooseRecipe(harness);
 
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#visual-guidance-enabled",
+      )?.checked,
+    ).toBe(true);
     expect(
       harness.container.querySelector("#visual-relay-mode")?.textContent,
     ).toContain("Fidelity");
