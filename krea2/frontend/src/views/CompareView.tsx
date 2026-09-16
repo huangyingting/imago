@@ -1702,9 +1702,14 @@ function FullscreenResult({
       "--viewer-stage-height",
       `${layout.stageHeight}px`,
     );
+    node.style.setProperty(
+      "--viewer-info-size",
+      `${layout.infoSize}px`,
+    );
   }, [
     layout.columns,
     layout.rows,
+    layout.infoSize,
     layout.stageHeight,
     layout.stageWidth,
   ]);
