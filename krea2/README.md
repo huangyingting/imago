@@ -1831,9 +1831,11 @@ last row; only an enabled, rendered review panel paints a review surface.
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; its metadata, purpose, and checks occupy the left side,
 while the single/group browsing controls occupy the far-right side. A side
-control panel is used only when it produces more complete image pixels.
-Narrow bottom layouts stack metadata first and browsing controls at the very
-bottom, so nothing is pushed past the viewport. The selected image's
+control panel is used only when it produces more complete image pixels; in that
+right-side form, metadata stays centered while the entire title, single/group,
+paging, and close control block is anchored at the lower-right. Narrow bottom
+layouts stack metadata first and browsing controls at the very bottom, so
+nothing is pushed past the viewport. The selected image's
 prompt layer scrolls independently when its content exceeds the image. Images can be
 paged by swiping the picture sideways as well as by the arrows and arrow keys.
 A swipe has to travel at least 56 px and be clearly more sideways than vertical,
