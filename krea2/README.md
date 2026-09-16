@@ -2377,9 +2377,6 @@ sensitive-content confirmation, deployment drains, and error responses.
 mcp-enabled = true
 mcp-host = "127.0.0.1"
 mcp-port = 8790
-
-# Set this when image URLs returned to remote clients use a public Studio origin.
-# mcp-public-base-url = "https://studio.example.com"
 ```
 
 The MCP listener, like the REST API, rejects non-loopback bindings. Disable it
@@ -2391,21 +2388,32 @@ The tool surface is intentionally limited to generation and retrieval:
 
 | Purpose | MCP tool |
 | --- | --- |
-| Submit generation | `krea2_create_generation` |
-| Retrieve generation state/result | `krea2_get_job` |
-| Find catalog images and IDs | `krea2_list_images` |
-| Retrieve inline preview/full image content | `krea2_get_image` |
+| Submit one constrained Base-only generation | `krea2_generate` |
+| Poll compact generation state | `krea2_get_generation` |
+| Retrieve that job's preview or full image | `krea2_get_generation_image` |
 
-Generation creation returns a durable job ID rather than waiting for GPU work;
-poll `krea2_get_job`. `krea2_list_images` adds
-`public_urls` to each image using `mcp-public-base-url`, or the loopback REST
-origin when no public base is configured; large image binaries are not embedded
-in tool text. `krea2_get_image` returns actual MCP image content: `preview`
-defaults to a 1024 px WebP thumbnail and accepts `max_side` from 128 to 2048;
-`full` returns the original PNG, JPEG, or WebP. Raw preview and full-image
-responses are capped at 8 MiB and 32 MiB respectively. Status/configuration
-discovery, queue mutation, image deletion, references, recipes, labels, and
-Comparison operations are deliberately not exposed.
+`krea2_generate` requires only `prompt`. `aspect_ratio` defaults to `1:1` and
+accepts integer ratios from `1:4` through `4:1`, such as `3:2`, `4:3`, or
+`16:9`. `scale_factor` is simple base-resolution math: `1` (the default) fixes
+the long edge at 1024, while `2` fixes it at 2048; the short edge follows the
+ratio and is rounded to a multiple of 8. An optional `seed` accepts an unsigned
+64-bit integer or `random`.
+
+Every MCP job uses the service's currently configured base model, an empty
+LoRA stack, Base-only output processing, one image, and no Visual Relay,
+anatomy review, final cleanup, or tonal balance. It cannot select another
+model, LoRA, reference, or enhancement profile.
+
+Generation creation returns a compact durable job ID rather than waiting for
+GPU work. Poll `krea2_get_generation` until `image_ready` is true, then pass
+the same job ID to `krea2_get_generation_image`; callers never need an image
+catalog ID. `preview` defaults to a 1024 px WebP thumbnail and accepts
+`max_side` from 128 to 2048; `full` returns the original PNG, JPEG, or WebP.
+Raw preview and full-image responses are capped at 8 MiB and 32 MiB
+respectively. The retrieval tools reject jobs that do not match the restricted
+MCP base profile. Status/configuration discovery, queue mutation, catalog
+listing, image deletion, references, recipes, labels, and Comparison
+operations are deliberately not exposed.
 
 For private use without publishing another service, tunnel the loopback
 listener and configure the AI client with `http://127.0.0.1:8790/mcp`:
@@ -2479,8 +2487,8 @@ of repositories when it contains a literal API key:
 
 Check the listener independently with
 `curl http://127.0.0.1:8790/health`. A successful health response proves the
-transport process is live; `krea2_list_images` additionally proves MCP can
-reach the worker API.
+transport process is live; `krea2_get_generation` additionally proves MCP can
+reach the worker API when called with a returned job ID.
 
 ### Image formats and reproducibility metadata
 
