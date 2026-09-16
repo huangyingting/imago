@@ -206,6 +206,11 @@ sudo journalctl -u caddy --since today
 Add `--envfile /etc/caddy/caddy.env` to validation when used. Do not add
 `--environ`, which prints environment values.
 
+For unattended Krea2 MCP clients, follow the
+[MCP API-key reverse-proxy runbook](mcp-reverse-proxy.md). It includes the
+pinned `caddy-security` syntax, key generation, three-boundary verification,
+rotation, revocation, and the OAuth compatibility limit.
+
 ## Routine maintenance
 
 ### Full convergence
