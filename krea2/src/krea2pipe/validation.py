@@ -6,6 +6,7 @@ import ipaddress
 import math
 import os
 import tempfile
+from dataclasses import replace
 from numbers import Integral, Real
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -93,6 +94,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("visual-relay-control", cfg.visual_relay_control_name),
         ("visual-relay-depth-model", cfg.visual_relay_depth_model_name),
         ("structure-control-type", cfg.structure_control_type),
+        ("structure-control-mode", cfg.structure_control_mode),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
         ("job-output-dir", cfg.job_output_dir),
@@ -447,6 +449,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             )
     if cfg.structure_control_type != "depth":
         raise ValueError("structure-control-type must be depth")
+    if cfg.structure_control_mode not in visual_relay.MODES - {"off"}:
+        raise ValueError(
+            "structure-control-mode must be fast or fidelity"
+        )
     if not 0 < cfg.structure_control_strength <= 2:
         raise ValueError(
             "structure-control-strength must be greater than 0 and at most 2"
@@ -488,6 +494,14 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         if cfg.run_tiled_redraw:
             raise ValueError(
                 "structure control does not support tiled redraw"
+            )
+        if (
+            cfg.structure_control_mode == "fidelity"
+            and cfg.visual_relay_clean_reference_boost == 0
+        ):
+            raise ValueError(
+                "structure control fidelity requires a positive "
+                "clean-reference boost"
             )
     if cfg.run_color_match and not cfg.run_tiled_redraw:
         raise ValueError("ColorMatch requires tiled redraw")
@@ -747,8 +761,6 @@ def visual_relay_models_available(
     mode: str,
 ) -> bool:
     """Return whether this deployment can execute one visual relay mode."""
-    from dataclasses import replace
-
     try:
         validate_visual_relay_models(
             replace(cfg, visual_relay_mode=mode)
@@ -790,12 +802,24 @@ def validate_structure_control_models(cfg: WorkflowConfig) -> None:
         "text encoder",
     )
     _validate_edit_vision_weights(text_encoder)
+    if cfg.structure_control_mode == "fidelity":
+        _required_model(
+            cfg,
+            "loras",
+            cfg.edit_lora_name,
+            "structure control Identity Edit adapter",
+        )
 
 
-def structure_control_models_available(cfg: WorkflowConfig) -> bool:
+def structure_control_models_available(
+    cfg: WorkflowConfig,
+    mode: str = "fast",
+) -> bool:
     """Return whether uploaded depth control can execute on this deployment."""
     try:
-        validate_structure_control_models(cfg)
+        validate_structure_control_models(
+            replace(cfg, structure_control_mode=mode)
+        )
     except (
         FileNotFoundError,
         PermissionError,

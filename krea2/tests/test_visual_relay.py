@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
+import pytest
 import torch
 
 from krea2pipe import metadata, visual_relay, workflow
@@ -55,8 +57,10 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch):
     source = torch.full((1, 32, 32, 3), 0.25)
     depth = torch.full((1, 32, 32, 3), 0.5)
     observed = {}
+    real_run = visual_relay.run
 
     def fake_run(_pipe, **kwargs):
+        inspect.signature(real_run).bind(_pipe, **kwargs)
         observed.update(kwargs)
         return visual_relay.RelayResult(
             image=image,
@@ -77,7 +81,7 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch):
     monkeypatch.setattr(
         workflow.loaders,
         "require_model",
-        lambda *_args: "/models/control.safetensors",
+        lambda category, *_args: f"/models/{category}.safetensors",
     )
 
     cfg = WorkflowConfig(
@@ -152,6 +156,7 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     depth = torch.full((1, 32, 48, 3), 0.5)
     image = torch.full((1, 64, 64, 3), 0.75)
     observed = {}
+    real_run_from_image = visual_relay.run_from_image
 
     class FakePipeline:
         def __init__(self, *_args, **_kwargs):
@@ -161,6 +166,7 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
             pass
 
     def fake_run_from_image(_pipe, **kwargs):
+        inspect.signature(real_run_from_image).bind(_pipe, **kwargs)
         observed.update(kwargs)
         return visual_relay.StructureControlResult(
             image=image,
@@ -186,7 +192,7 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     monkeypatch.setattr(
         workflow.loaders,
         "require_model",
-        lambda *_args: "/models/control.safetensors",
+        lambda category, *_args: f"/models/{category}.safetensors",
     )
 
     cfg = WorkflowConfig(
@@ -194,6 +200,7 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
         width=64,
         height=64,
         structure_control_image="/state/reference.png",
+        structure_control_mode="fidelity",
         structure_control_strength=0.8,
         loras=[],
         run_seedvr2=False,
@@ -208,7 +215,11 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
 
     assert observed["source"] is source
     assert observed["prompt"] == cfg.prompt
+    assert observed["mode"] == "fidelity"
     assert observed["depth_strength"] == 0.8
+    assert observed["identity_lora"] == "/models/loras.safetensors"
+    assert observed["clean_reference_boost"] == 0.5
+    assert observed["clean_reference_longest_side"] == 1024
     assert output.rendered_prompt == cfg.prompt
     assert output.result.stages["control_source"] is source
     assert output.result.stages["control_depth"] is depth
@@ -221,6 +232,7 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     cfg = WorkflowConfig(
         prompt="a bronze sculpture",
         structure_control_image=str(reference),
+        structure_control_mode="fidelity",
         structure_control_strength=0.75,
     )
 
@@ -234,7 +246,67 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
 
     assert control["enabled"] is True
     assert control["type"] == "depth"
+    assert control["mode"] == "fidelity"
     assert control["strength"] == 0.75
     assert control["input"]["sha256"]
     assert control["control_model"] == cfg.visual_relay_control_name
     assert control["depth_model"] == cfg.visual_relay_depth_model_name
+    assert control["identity_edit"] is True
+    assert control["identity_adapter"] == {
+        "name": "_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+        "strength": 1.0,
+    }
+    assert control["clean_latent"] is True
+    assert control["clean_reference_boost"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_identity", "expected_boost"),
+    [
+        ("fast", None, 0.0),
+        ("fidelity", "/models/identity.safetensors", 0.5),
+    ],
+)
+def test_uploaded_structure_mode_selects_fidelity_layers(
+    monkeypatch,
+    mode,
+    expected_identity,
+    expected_boost,
+):
+    source = torch.full((1, 32, 48, 3), 0.25)
+    observed = {}
+
+    def fake_controlled_target(_pipe, **kwargs):
+        observed.update(kwargs)
+        return source, source
+
+    monkeypatch.setattr(
+        visual_relay,
+        "_run_controlled_target",
+        fake_controlled_target,
+    )
+
+    visual_relay.run_from_image(
+        object(),
+        source=source,
+        prompt="translate this image",
+        width=64,
+        height=64,
+        seed=1,
+        steps=6,
+        sampler="er_sde",
+        scheduler="simple",
+        grounding_px=1024,
+        grounding_system_prompt="preserve geometry",
+        depth_model=Path("/models/depth"),
+        control_model="/models/control.safetensors",
+        mode=mode,
+        depth_strength=1.0,
+        identity_lora="/models/identity.safetensors",
+        clean_reference_boost=0.5,
+        clean_reference_longest_side=1024,
+        progress=lambda _message: None,
+    )
+
+    assert observed["identity_lora"] == expected_identity
+    assert observed["clean_reference_boost"] == expected_boost

@@ -232,8 +232,8 @@ describe("planPromptQueue", () => {
     expect(plan.payloads).toHaveLength(2);
     expect(plan.sourceLines).toEqual([1, 3]);
     expect(plan.payloads.map((payload) => payload.control)).toEqual([
-      { image: reference.id, type: "depth", strength: 1 },
-      { image: reference.id, type: "depth", strength: 1 },
+      { image: reference.id, type: "depth", mode: "fast", strength: 1 },
+      { image: reference.id, type: "depth", mode: "fast", strength: 1 },
     ]);
   });
 });

@@ -1640,11 +1640,14 @@ remain available. Retry preserves the original
 reference ids; recipes intentionally store creative settings rather than
 personal reference images.
 
-Studio exposes the same hardened upload store as **Structure reference**. The
-current control type is `depth`: the prepared user image goes directly through
-Depth Anything V2 Large, grounded image conditioning, and the pinned Krea 2
-Depth ControlNet-LoRA before target sampling. It does not generate a Visual
-Relay source image first. The per-job request is:
+Studio groups generated-reference Visual Relay and uploaded references under
+**Visual guidance** because both feed the same controlled target sampler. They
+remain mutually exclusive source choices: Visual Relay generates an
+intermediate image first, while an upload replaces that first stage with the
+user's prepared image. The current uploaded control type is `depth`: the image
+goes directly through Depth Anything V2 Large, grounded image conditioning,
+and the pinned Krea 2 Depth ControlNet-LoRA before target sampling. The per-job
+request is:
 
 ```json
 {
@@ -1652,18 +1655,26 @@ Relay source image first. The per-job request is:
   "control": {
     "image": "32-character-reference-id",
     "type": "depth",
+    "mode": "fast",
     "strength": 1.0
   }
 }
 ```
 
+`mode` accepts `fast` or `fidelity` and defaults to `fast` when omitted for
+compatibility with schema-9 jobs. Fast uses grounded image conditioning plus
+Depth. Fidelity atomically adds the pinned Identity Edit adapter and a clean
+source latent with the configured reference boost, preserving identity and
+source detail more strongly at additional runtime and VRAM cost.
+
 Depth control uses batch size 1 and CFG 1, accepts strengths above 0 through
-2, and cannot be combined with Visual Relay, Identity Edit, negative guidance,
-seed variance, prompt adherence, anatomy review, or tiled redraw. The direct
-target is capped at 4.3 million pixels; SeedVR2 can enlarge the result
-afterward. Queue snapshots retain the opaque reference id across restarts and
-protect active references from pruning. Generation metadata records the input
-hash, control type and strength, pinned depth/control models, and
+2, and cannot be combined with generated-reference Visual Relay, a separate
+Identity Edit request, negative guidance, seed variance, prompt adherence,
+anatomy review, or tiled redraw. The direct target is capped at 4.3 million
+pixels; SeedVR2 can enlarge the result afterward. Queue snapshots retain the
+opaque reference id and fidelity mode across restarts and protect active
+references from pruning. Generation metadata records the input hash, control
+type, mode and strength, Identity/clean-latent settings, pinned models, and
 `control_source`, `control_depth`, and `base` stages.
 
 The optional scene is a composition and environment reference, not a second

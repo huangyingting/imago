@@ -75,6 +75,9 @@ function isDraft(value: unknown): value is GenerationDraft {
     if (field === "structureControlType") {
       return entry === "depth";
     }
+    if (field === "structureControlMode") {
+      return entry === "fast" || entry === "fidelity";
+    }
     if (field === "loras") {
       return (
         Array.isArray(entry) && entry.every((lora: unknown) =>

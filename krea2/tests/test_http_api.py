@@ -2297,7 +2297,30 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         assert capability["compatible_models"] == [
             config.dit_model_name
         ]
+        assert capability["default_mode"] == "fast"
+        assert [
+            (mode["id"], mode["available"], mode["compatible_models"])
+            for mode in capability["modes"]
+        ] == [
+            ("fast", True, [config.dit_model_name]),
+            ("fidelity", False, []),
+        ]
         assert [item["id"] for item in capability["types"]] == ["depth"]
+
+        identity_adapter = model_root / "loras" / config.edit_lora_name
+        identity_adapter.parent.mkdir(parents=True)
+        identity_adapter.touch()
+        refreshed = json.loads(_request(base, "/v1/defaults")[2])
+        assert refreshed["options"]["structure_control"]["modes"][1] == {
+            "id": "fidelity",
+            "label": "High fidelity",
+            "description": (
+                "Also use Identity guidance and a clean source latent "
+                "to retain the subject more closely."
+            ),
+            "available": True,
+            "compatible_models": [config.dit_model_name],
+        }
 
         code, _content_type, body = _request(
             base,
@@ -2319,6 +2342,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
                     "control": {
                         "image": reference["id"],
                         "type": "depth",
+                        "mode": "fidelity",
                         "strength": 0.9,
                     },
                 }
@@ -2330,10 +2354,12 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         assert job["request"]["control"] == {
             "image": reference["id"],
             "type": "depth",
+            "mode": "fidelity",
             "strength": 0.9,
         }
         render = jobs.get(job["id"]).render_config(config)
         assert Path(render.structure_control_image).is_file()
+        assert render.structure_control_mode == "fidelity"
         assert render.structure_control_strength == 0.9
 
         code, _content_type, body = _request(
@@ -3253,6 +3279,13 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
     assert options["structure_control"]["available"] is False
     assert options["structure_control"]["compatible_models"] == []
+    assert [
+        (mode["id"], mode["available"], mode["compatible_models"])
+        for mode in options["structure_control"]["modes"]
+    ] == [
+        ("fast", False, []),
+        ("fidelity", False, []),
+    ]
     assert [item["id"] for item in options["structure_control"]["types"]] == [
         "depth"
     ]

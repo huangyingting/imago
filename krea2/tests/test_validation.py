@@ -299,6 +299,26 @@ def test_structure_control_rejects_out_of_range_strength(strength):
         )
 
 
+def test_structure_control_rejects_unknown_mode():
+    with pytest.raises(ValueError, match="fast or fidelity"):
+        validation.validate_settings(
+            WorkflowConfig(structure_control_mode="quality")
+        )
+
+
+def test_structure_control_fidelity_requires_clean_reference_boost():
+    cfg = WorkflowConfig(
+        structure_control_image="reference.png",
+        structure_control_mode="fidelity",
+        visual_relay_clean_reference_boost=0,
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    with pytest.raises(ValueError, match="positive clean-reference boost"):
+        validation.validate_settings(cfg)
+
+
 def test_structure_control_limits_direct_target_to_four_megapixels():
     cfg = WorkflowConfig(
         structure_control_image="reference.png",

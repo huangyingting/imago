@@ -161,6 +161,7 @@ class WorkflowConfig:
     # --- uploaded structure control ---
     structure_control_image: str | None = None
     structure_control_type: str = "depth"
+    structure_control_mode: str = "fast"
     structure_control_strength: float = 1.0
 
     # --- resolution ---
@@ -401,6 +402,7 @@ class WorkflowConfig:
         self,
         image: str | os.PathLike,
         control_type: str,
+        mode: str,
         strength: float,
     ) -> WorkflowConfig:
         """Apply one uploaded structural reference to a render snapshot."""
@@ -409,6 +411,7 @@ class WorkflowConfig:
             self,
             structure_control_image=os.fspath(image),
             structure_control_type=control_type,
+            structure_control_mode=mode,
             structure_control_strength=float(strength),
         )
 
@@ -1041,6 +1044,16 @@ def _run_structure_control_workflow(
         cfg.model_root,
         cfg.visual_relay_depth_model_name,
     )
+    identity_path = (
+        loaders.require_model(
+            "loras",
+            cfg.edit_lora_name,
+            cfg.model_root,
+            "structure control Identity Edit adapter",
+        )
+        if cfg.structure_control_mode == "fidelity"
+        else None
+    )
 
     try:
         with _stage(timings, "structure_control", cfg, width, height):
@@ -1060,7 +1073,15 @@ def _run_structure_control_workflow(
                 ),
                 depth_model=depth_path,
                 control_model=control_path,
+                mode=cfg.structure_control_mode,
                 depth_strength=cfg.structure_control_strength,
+                identity_lora=identity_path,
+                clean_reference_boost=(
+                    cfg.visual_relay_clean_reference_boost
+                ),
+                clean_reference_longest_side=(
+                    cfg.visual_relay_source_longest_side
+                ),
                 progress=say,
             )
     finally:
