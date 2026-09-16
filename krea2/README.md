@@ -1796,8 +1796,13 @@ annotations use a compact caption below each image rather than covering
 evaluation pixels. Single images and result grids are centered on both axes
 within the available image region. Grid, tile, media, and image boxes have no
 gap, padding, or margin, so multi-image layouts always have at least one
-directly joined row or column. The adaptive panel centers its selected-result
-metadata, purpose, and checks within the available panel content area.
+directly joined row or column. The layout marks the axis that must touch both
+edges and CSS forces that stage dimension to its grid track's exact `100%`,
+avoiding paired subpixel gutters after centering. Single images and
+same-ratio groups fill their already source-ratio-matched cells directly;
+mixed-ratio groups retain contained images. The adaptive panel centers its
+selected-result metadata, purpose, and checks within the available panel
+content area.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; a side control panel is used only when it produces more
