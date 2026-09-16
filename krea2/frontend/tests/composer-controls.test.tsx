@@ -95,11 +95,13 @@ const OPTIONS: ComposerOptions = {
       id: "fast",
       label: "Fast",
       description: "Faster, using grounded reference + Depth.",
+      compatible_models: ["krea2-flux.safetensors"],
     },
     {
       id: "fidelity",
       label: "Fidelity",
       description: "Slower, adding Identity + 1024 clean-latent.",
+      compatible_models: ["krea2-flux.safetensors"],
     },
   ],
   visual_relay_presets: {
@@ -380,7 +382,7 @@ describe("Composer model selection", () => {
 });
 
 describe("Composer feature exposure", () => {
-  it("places Visual guidance before Model and Image after Style", async () => {
+  it("places Visual guidance inside Image pipeline before Model", async () => {
     const harness = await mount();
     const sections = [
       ...harness.container.querySelectorAll(
@@ -394,12 +396,63 @@ describe("Composer feature exposure", () => {
       )
       .map((section) => section.getAttribute("aria-labelledby"));
 
-    expect(sections.slice(0, 4)).toEqual([
+    expect(sections.slice(0, 3)).toEqual([
       "settings-upscale-heading",
-      "settings-structure-heading",
       "settings-model-heading",
       "settings-sampling-heading",
     ]);
+    expect(
+      harness.container
+        .querySelector("#visual-guidance-enabled")
+        ?.closest("#settings-upscale-content"),
+    ).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("shows Visual guidance only for a compatible base model", async () => {
+    const harness = await mount();
+
+    expect(
+      harness.container.querySelector("#visual-guidance-enabled"),
+    ).not.toBeNull();
+    await openMenu(harness, "model");
+    await chooseOption(harness, "turbo.safetensors");
+    expect(
+      harness.container.querySelector("#visual-guidance-enabled"),
+    ).toBeNull();
+    await openMenu(harness, "model");
+    await chooseOption(harness, "krea2-flux.safetensors");
+    expect(
+      harness.container.querySelector("#visual-guidance-enabled"),
+    ).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("falls back to an available relay mode from an older draft", async () => {
+    const defaults: GenerationDefaults = {
+      ...DEFAULTS,
+      params: {
+        ...DEFAULTS.params,
+        visual_relay_mode: "fidelity",
+      },
+      options: {
+        ...DEFAULTS.options,
+        visual_relay_modes: DEFAULTS.options.visual_relay_modes.map((mode) =>
+          mode.id === "fidelity"
+            ? { ...mode, compatible_models: [] }
+            : mode
+        ),
+      },
+    };
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount(defaults);
+
+    expect(
+      harness.container.querySelector("#visual-relay-mode")?.textContent,
+    ).toContain("Fast");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params?.visual_relay_mode).toBe("fast");
     harness.unmount();
   });
 
@@ -645,13 +698,13 @@ describe("Composer LoRA stack", () => {
         .slice(0, 8),
     ).toEqual([
       "settings-upscale-heading",
-      "settings-structure-heading",
       "settings-model-heading",
       "settings-sampling-heading",
       "settings-style-heading",
       "settings-image-heading",
       "settings-character-heading",
       "settings-human-heading",
+      "settings-negative-heading",
     ]);
     await openMenu(harness, "character");
     expect(menuOptions()).toContain("IULeejieun");
@@ -1517,8 +1570,18 @@ describe("Configuration sections", () => {
     const harness = await mount();
 
     expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
+    const visualGuidance =
+      harness.container.querySelector<HTMLInputElement>(
+        "#visual-guidance-enabled",
+      );
+    expect(visualGuidance).not.toBeNull();
+    await harness.act(() => visualGuidance?.click());
+    expect(visualGuidance?.checked).toBe(true);
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
+    expect(
+      harness.container.querySelector("#visual-guidance-enabled"),
+    ).toBeNull();
     expect(harness.container.querySelector("#tiled-redraw-enabled")).toBeNull();
     expect(
       harness.container.querySelector<HTMLInputElement>(
@@ -1549,6 +1612,7 @@ describe("Configuration sections", () => {
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
       width: 1248,
       height: 1248,
+      visual_relay_mode: "off",
     });
     expect(
       harness.container.querySelector(".pipeline-summary")?.textContent,
@@ -1922,7 +1986,7 @@ describe("Composer rail density", () => {
       "Check anatomy and retry",
       "Automatic tonal correction",
       "Storage format",
-      "Finishing preset",
+      "Output processing",
     ]));
     const sections = [
       ...harness.container.querySelectorAll(".settings-section"),
@@ -1937,8 +2001,7 @@ describe("Composer rail density", () => {
           section.querySelector(".settings-section__title > span")?.textContent,
       );
     expect(sections).toEqual([
-      "Framing & upscale",
-      "Visual guidance",
+      "Image pipeline",
       "Model",
       "Sampling",
       "Style",

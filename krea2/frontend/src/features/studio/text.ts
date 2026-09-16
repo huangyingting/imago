@@ -223,7 +223,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Generate: "生成",
   "Generation settings": "生成设置",
   "Generation setup": "生成设置",
-  "Finishing preset": "成品增强方案",
+  "Image pipeline": "图像流程",
+  "Output processing": "输出处理",
+  "Choose how the generated image is processed before delivery.":
+    "选择生成图像在交付前的处理方式。",
   "Two-stage style transfer": "两阶段风格转换",
   "Base render steps": "基础图生成步数",
   "Content to avoid": "要避免的内容",
@@ -237,7 +240,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Expand all": "全部展开",
   Image: "图像",
   Framing: "画幅",
-  "Framing & upscale": "画幅与放大",
   "Choose framing": "选择画幅",
   "No framing choices are available. The configured output size will be used.":
     "当前没有可选画幅，将使用服务配置的输出尺寸。",
@@ -342,7 +344,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.":
     "保留图像色彩，同时保守校正整体偏色，并将感知端点映射到深黑与真白。",
   "Finish preset": "收尾预设",
-  "Selects a complete built-in enhancement flow.": "选择一套完整的内置增强流程。",
   "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.":
     "将分块重绘后的色彩匹配回基础图；未启用分块重绘时此选项不可用。",
   "Final image: {width} × {height}": "最终图像：{width} × {height}",

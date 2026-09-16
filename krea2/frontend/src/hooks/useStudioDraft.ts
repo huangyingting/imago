@@ -71,6 +71,27 @@ function isDraft(value: unknown): value is GenerationDraft {
   ) {
     return false;
   }
+  if (
+    "visualGuidance" in value &&
+    (
+      typeof value.visualGuidance !== "object" ||
+      value.visualGuidance === null ||
+      !("source" in value.visualGuidance) ||
+      !["off", "generated", "reference"].includes(
+        String(value.visualGuidance.source),
+      ) ||
+      !("lastSource" in value.visualGuidance) ||
+      !["generated", "reference"].includes(
+        String(value.visualGuidance.lastSource),
+      ) ||
+      !("lastRelayMode" in value.visualGuidance) ||
+      !["fast", "fidelity"].includes(
+        String(value.visualGuidance.lastRelayMode),
+      )
+    )
+  ) {
+    return false;
+  }
   return Object.entries(value.values).every(([field, entry]) => {
     if (field === "structureControlType") {
       return entry === "depth";

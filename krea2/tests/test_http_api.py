@@ -2306,6 +2306,18 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             ("fidelity", False, []),
         ]
         assert [item["id"] for item in capability["types"]] == ["depth"]
+        assert [
+            (
+                mode["id"],
+                mode["available"],
+                mode.get("compatible_models"),
+            )
+            for mode in defaults["options"]["visual_relay_modes"]
+        ] == [
+            ("off", True, None),
+            ("fast", True, [config.dit_model_name]),
+            ("fidelity", False, []),
+        ]
 
         identity_adapter = model_root / "loras" / config.edit_lora_name
         identity_adapter.parent.mkdir(parents=True)
@@ -2321,6 +2333,9 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             "available": True,
             "compatible_models": [config.dit_model_name],
         }
+        assert refreshed["options"]["visual_relay_modes"][2][
+            "compatible_models"
+        ] == [config.dit_model_name]
 
         code, _content_type, body = _request(
             base,
@@ -3297,7 +3312,9 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     ]
     assert relay_modes[0]["available"] is True
     assert relay_modes[1]["available"] is False
+    assert relay_modes[1]["compatible_models"] == []
     assert relay_modes[2]["available"] is False
+    assert relay_modes[2]["compatible_models"] == []
     relay_presets = options["visual_relay_presets"]
     assert [preset["id"] for preset in relay_presets["source"]] == [
         "editorial-caricature",

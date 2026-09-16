@@ -65,6 +65,7 @@ export interface ComposerChoiceOption<T extends string = string> {
   native_label?: string;
   description: string;
   available?: boolean;
+  compatible_models?: string[];
 }
 
 export type LoraCollectionKind = "style" | "character" | "control";
