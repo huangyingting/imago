@@ -1585,6 +1585,7 @@ function FullscreenResult({
   const layoutRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<ComparisonViewerMode>("group");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [workspaceSize, setWorkspaceSize] = useState(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -1689,6 +1690,21 @@ function FullscreenResult({
     workspaceSize.width,
     workspaceSize.height,
   );
+  const selectedPlacement = layout.images.find(
+    (candidate) => candidate.id === variant.id,
+  );
+  const selectedLabel = reviewVariantLabel(
+    item,
+    variant,
+    locale,
+    review.blind,
+  );
+  const detailsLabel = detailsOpen
+    ? t("Hide {label} details", { label: selectedLabel })
+    : t("Show {label} details", { label: selectedLabel });
+  useEffect(() => {
+    setDetailsOpen(false);
+  }, [item.id, mode, variant.id]);
   useLayoutEffect(() => {
     const node = layoutRef.current;
     if (!node) return;
@@ -1786,7 +1802,7 @@ function FullscreenResult({
         role="dialog"
         aria-modal="true"
         aria-labelledby="comparison-image-title"
-        aria-describedby="comparison-image-prompt"
+        aria-describedby={detailsOpen ? "comparison-image-prompt" : undefined}
         data-view-mode={mode}
         data-layout={`${layout.columns}x${layout.rows}`}
       >
@@ -1845,6 +1861,75 @@ function FullscreenResult({
                 </button>
               );
             })}
+            {detailsOpen && (
+              <section
+                className="comparison-image-viewer__details"
+                id="comparison-image-details"
+                role="region"
+                aria-label={detailsLabel}
+                style={{
+                  gridColumn: selectedPlacement?.column,
+                  gridRow: selectedPlacement?.row,
+                }}
+              >
+                <div className="comparison-image-viewer__content">
+                  <div className="comparison-image-viewer__meta">
+                    <span>{String(caseIndex + 1).padStart(2, "0")}</span>
+                    <span>{promptLabel(item.prompt, locale)}</span>
+                    {item.trigger && !(review.blind && hasBlindOrder(item)) && (
+                      <span>{item.trigger}</span>
+                    )}
+                    <span>
+                      {review.blind && hasBlindOrder(item)
+                        ? t("Blind comparison")
+                        : variantRoleLabel(run, variant, variantIndex, t)}
+                    </span>
+                    <span>{item.sampler}/{item.scheduler}</span>
+                    <span>
+                      {variant.image.width} × {variant.image.height}
+                    </span>
+                  </div>
+                  {localizedPurpose(item, locale) && (
+                    <p className="comparison-image-viewer__purpose">
+                      <strong>{t("Purpose")}: </strong>
+                      {localizedPurpose(item, locale)}
+                    </p>
+                  )}
+                  {(item.checks ?? item.prompt.checks).length > 0 && (
+                    <div className="comparison-image-viewer__checks">
+                      <strong>{t("Checks")}</strong>
+                      {(item.checks ?? item.prompt.checks).map((check) => (
+                        <span key={check}>{check}</span>
+                      ))}
+                    </div>
+                  )}
+                  <p
+                    id="comparison-image-prompt"
+                    className="comparison-image-viewer__prompt"
+                    lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
+                  >
+                    {visibleComparisonPrompt(item, variant, review.blind)}
+                  </p>
+                </div>
+              </section>
+            )}
+            <Tooltip label={detailsLabel} placement="left">
+              <button
+                type="button"
+                className="comparison-image-viewer__details-toggle"
+                aria-label={detailsLabel}
+                aria-expanded={detailsOpen}
+                aria-pressed={detailsOpen}
+                aria-controls="comparison-image-details"
+                onClick={() => setDetailsOpen((current) => !current)}
+                style={{
+                  gridColumn: selectedPlacement?.column,
+                  gridRow: selectedPlacement?.row,
+                }}
+              >
+                <Info size={18} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
           <aside className="comparison-image-viewer__info">
             <header className="comparison-image-viewer__controls">
@@ -1912,45 +1997,6 @@ function FullscreenResult({
                 </button>
               </div>
             </header>
-            <div className="comparison-image-viewer__content">
-              <div className="comparison-image-viewer__meta">
-                <span>{String(caseIndex + 1).padStart(2, "0")}</span>
-                <span>{promptLabel(item.prompt, locale)}</span>
-                {item.trigger && !(review.blind && hasBlindOrder(item)) && (
-                  <span>{item.trigger}</span>
-                )}
-                <span>
-                  {review.blind && hasBlindOrder(item)
-                    ? t("Blind comparison")
-                    : variantRoleLabel(run, variant, variantIndex, t)}
-                </span>
-                <span>{item.sampler}/{item.scheduler}</span>
-                <span>
-                  {variant.image.width} × {variant.image.height}
-                </span>
-              </div>
-              {localizedPurpose(item, locale) && (
-                <p className="comparison-image-viewer__purpose">
-                  <strong>{t("Purpose")}: </strong>
-                  {localizedPurpose(item, locale)}
-                </p>
-              )}
-              {(item.checks ?? item.prompt.checks).length > 0 && (
-                <div className="comparison-image-viewer__checks">
-                  <strong>{t("Checks")}</strong>
-                  {(item.checks ?? item.prompt.checks).map((check) => (
-                    <span key={check}>{check}</span>
-                  ))}
-                </div>
-              )}
-              <p
-                id="comparison-image-prompt"
-                className="comparison-image-viewer__prompt"
-                lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
-              >
-                {visibleComparisonPrompt(item, variant, review.blind)}
-              </p>
-            </div>
           </aside>
         </div>
       </section>
@@ -2752,6 +2798,15 @@ export function CompareView({
       return;
     }
     setIncludeTargetConfiguration(false);
+  };
+
+  const selectConfigurationMode = (capabilityOnly: boolean) => {
+    if (capabilityOnly) {
+      setIncludeTargetConfiguration(false);
+      setAdditionalConfigurations([]);
+      return;
+    }
+    setIncludeTargetConfiguration(true);
   };
 
   const updateAdditionalConfiguration = (
@@ -3689,9 +3744,49 @@ export function CompareView({
                       max: options?.limits.max_renders ?? 64,
                     })}</span>
                   </header>
+                  <div
+                    className="segmented comparison-planner__suite comparison-configuration-mode"
+                    role="group"
+                    aria-label={t("Configuration run mode")}
+                  >
+                    <button
+                      type="button"
+                      className={`segmented__option ${
+                        suiteConfigurationCount === 1 ? "is-active" : ""
+                      }`}
+                      aria-pressed={suiteConfigurationCount === 1}
+                      onClick={() => selectConfigurationMode(true)}
+                    >
+                      {t("Capability run")}
+                      <small>{t("1 configuration")}</small>
+                    </button>
+                    <button
+                      type="button"
+                      className={`segmented__option ${
+                        suiteConfigurationCount > 1 ? "is-active" : ""
+                      }`}
+                      aria-pressed={suiteConfigurationCount > 1}
+                      onClick={() => selectConfigurationMode(false)}
+                    >
+                      {t("Compare configurations")}
+                      <small>{t("2–8 configurations")}</small>
+                    </button>
+                  </div>
+                  {suiteConfigurationCount === 1 && (
+                    <p className="comparison-capability-note">
+                      <Info size={14} aria-hidden="true" />
+                      {t(
+                        "Run one fixed configuration across the selected template to inspect its capabilities.",
+                      )}
+                    </p>
+                  )}
                   <ConfigurationEditor
                     id="comparison-baseline"
-                    title={t("Baseline configuration")}
+                    title={t(
+                      suiteConfigurationCount === 1
+                        ? "Capability configuration"
+                        : "Baseline configuration",
+                    )}
                     badge="A"
                     model={baseModel}
                     models={options?.models ?? []}
@@ -3808,32 +3903,35 @@ export function CompareView({
                       {t("Every configuration must use a unique model and LoRA stack.")}
                     </p>
                   )}
-                  <label className="comparison-strict-attribution">
-                    <input
-                      type="checkbox"
-                      checked={strictAttribution}
-                      disabled={suiteConfigurationCount < 2}
-                      onChange={(event) =>
-                        setStrictAttribution(event.target.checked)
-                      }
-                    />
-                    <span>
-                      <strong>{t("Require one meaningful change")}</strong>
-                      <small>
-                        {t(
-                          "Require every alternative to differ from configuration A in exactly one meaningful way.",
-                        )}
-                      </small>
-                    </span>
-                  </label>
-                  {strictAttribution && (
-                    <p className="comparison-attribution-warning" role="alert">
-                      <CircleAlert size={14} aria-hidden="true" />
-                      <span>
-                        <strong>{t("Strict attribution is on")}</strong>
-                        {t("Preview must find exactly one meaningful change.")}
-                      </span>
-                    </p>
+                  {suiteConfigurationCount >= 2 && (
+                    <>
+                      <label className="comparison-strict-attribution">
+                        <input
+                          type="checkbox"
+                          checked={strictAttribution}
+                          onChange={(event) =>
+                            setStrictAttribution(event.target.checked)
+                          }
+                        />
+                        <span>
+                          <strong>{t("Require one meaningful change")}</strong>
+                          <small>
+                            {t(
+                              "Require every alternative to differ from configuration A in exactly one meaningful way.",
+                            )}
+                          </small>
+                        </span>
+                      </label>
+                      {strictAttribution && (
+                        <p className="comparison-attribution-warning" role="alert">
+                          <CircleAlert size={14} aria-hidden="true" />
+                          <span>
+                            <strong>{t("Strict attribution is on")}</strong>
+                            {t("Preview must find exactly one meaningful change.")}
+                          </span>
+                        </p>
+                      )}
+                    </>
                   )}
                 </section>
               </>
