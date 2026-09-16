@@ -72,7 +72,7 @@ describe("SourceLane", () => {
   it("surfaces source queue progress that the job list cannot show", () => {
     const html = renderToString(<SourceLane status={status()} />);
 
-    expect(html).toContain('aria-label="Source queue"');
+    expect(html).toContain('aria-label="Source renders"');
     expect(html).toContain("9,548");
     expect(html).toContain("19,000");
     expect(html).toContain("33%");
@@ -92,7 +92,7 @@ describe("SourceLane", () => {
       />,
     );
 
-    expect(html).toContain('aria-label="Theme queue"');
+    expect(html).toContain('aria-label="Theme renders"');
     expect(html).toContain("Unbounded");
     expect(html).toContain("night market #12");
     expect(html).not.toContain("<progress");
@@ -146,7 +146,7 @@ describe("SourceLane", () => {
         />,
       );
 
-      expect(html).toContain('aria-label="Idle queue"');
+      expect(html).toContain('aria-label="Automatic renders"');
       expect(html).toContain("Generating idle image");
       expect(html).toContain("wild portrait");
       expect(html).toContain("12");
@@ -284,7 +284,7 @@ describe("QueuePanel", () => {
       />,
     );
 
-    expect(html).toContain('aria-label="Source queue"');
+    expect(html).toContain('aria-label="Source renders"');
   });
 
   it("opens the exact output recorded by a completed job", async () => {
@@ -393,7 +393,9 @@ describe("QueuePanel", () => {
         ?.click();
     });
     expect(clear).not.toHaveBeenCalled();
-    expect(harness.container.textContent).toContain("Drop 9,085 queued jobs?");
+    expect(harness.container.textContent).toContain(
+      "Remove 9,085 waiting jobs?",
+    );
     const question = harness.container.querySelector<HTMLElement>(
       ".queue-panel__backlog-text",
     )!;
@@ -406,7 +408,9 @@ describe("QueuePanel", () => {
     await harness.act(async () => {
       keep.click();
     });
-    expect(document.activeElement?.textContent?.trim()).toBe("Clear queue");
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      "Clear waiting jobs",
+    );
 
     await harness.act(async () => {
       harness.container

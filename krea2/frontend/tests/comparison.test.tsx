@@ -2535,7 +2535,7 @@ describe("CompareView", () => {
     );
 
     expect(reviewSwitch?.getAttribute("role")).toBe("switch");
-    expect(reviewSwitch?.getAttribute("aria-label")).toBe("Review");
+    expect(reviewSwitch?.getAttribute("aria-label")).toBe("Review results");
     expect(reviewSwitch?.getAttribute("aria-checked")).toBe("false");
     expect(reviewSwitch?.classList.contains("icon-button")).toBe(true);
     expect(reviewSwitch?.classList.contains("is-active")).toBe(false);
@@ -2563,7 +2563,7 @@ describe("CompareView", () => {
     );
     expect(decisions[0]?.textContent).toBe("A · Candidate configuration");
     expect(decisions[1]?.textContent).toBe("B · Baseline configuration");
-    expect(decisions[2]?.textContent).toBe("Same");
+    expect(decisions[2]?.textContent).toBe("Equivalent");
 
     await harness.act(async () => decisions[0]?.click());
     expect(
@@ -2687,7 +2687,7 @@ describe("CompareView", () => {
       [...reviewPanel.querySelectorAll<HTMLOptionElement>(
         ".comparison-review__preferred option",
       )].map((item) => item.textContent),
-    ).toEqual(["No preference", "A", "B", "C"]);
+    ).toEqual(["No clear winner", "A", "B", "C"]);
 
     await harness.act(async () => {
       harness.container.querySelector<HTMLButtonElement>(
@@ -2755,7 +2755,7 @@ describe("CompareView", () => {
       reviewCase.querySelector(
         '.comparison-review__defects label[data-hard-failure] small',
       )?.textContent,
-    ).toBe("严重失败");
+    ).toBe("结果不可用");
     expect(
       reviewCase.querySelector<HTMLTextAreaElement>(
         ".comparison-review__notes textarea",
@@ -2867,8 +2867,10 @@ describe("CompareView", () => {
     );
     expect(resultSummary?.textContent).toContain("1/1 reviewed");
     expect(resultSummary?.textContent).toContain("A 1 · B 0 · = 0");
-    expect(resultSummary?.textContent).toContain("2 defects / 1 hard failures");
-    expect(resultSummary?.textContent).toContain("Hold");
+    expect(resultSummary?.textContent).toContain(
+      "2 defects / 1 unusable results",
+    );
+    expect(resultSummary?.textContent).toContain("Needs more review");
     await openControls(harness, "All");
     expect(
       harness.container.querySelector(
@@ -2931,7 +2933,7 @@ describe("CompareView", () => {
       harness.container.querySelector(
         ".comparison__toolbar .comparison-review-summary",
       )?.textContent,
-    ).toContain("3 defects / 2 hard failures");
+    ).toContain("3 defects / 2 unusable results");
 
     save.mockRejectedValueOnce(
       new ApiError("Conflict", {

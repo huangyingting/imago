@@ -27,7 +27,7 @@ describe("shared-screen language selection", () => {
 
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(harness.container.querySelector(".topnav")?.textContent).toContain(
-      "创作",
+      "生成图像",
     );
     expect(
       harness.container.querySelector('[aria-label="语言"]'),
@@ -55,7 +55,7 @@ describe("shared-screen language selection", () => {
     harness = render(shell(), { locale: null, persist: true });
     expect(document.documentElement.lang).toBe("en-US");
     expect(harness.container.querySelector(".topnav")?.textContent).toContain(
-      "Studio",
+      "Create",
     );
     harness.unmount();
   });
