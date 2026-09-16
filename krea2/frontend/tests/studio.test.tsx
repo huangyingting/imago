@@ -279,6 +279,7 @@ describe("studio shell", () => {
     const input = harness.container.querySelector<HTMLInputElement>(
       "input#structure-reference",
     )!;
+    expect(input.multiple).toBe(false);
     await harness.act(async () => {
       harness.container
         .querySelector<HTMLButtonElement>(".button--generate")
@@ -321,6 +322,9 @@ describe("studio shell", () => {
         ".structure-control__card img",
       )?.src,
     ).toContain(`/v1/identity-references/${id}/thumbnail`);
+    expect(
+      harness.container.querySelector("input#structure-reference"),
+    ).toBeNull();
     expect(harness.container.textContent).toContain("1200 × 800");
     const fidelity = harness.container.querySelector<HTMLButtonElement>(
       "#structure-control-mode",
@@ -359,6 +363,9 @@ describe("studio shell", () => {
     expect(
       harness.container.querySelector(".structure-control__card"),
     ).toBeNull();
+    expect(
+      harness.container.querySelector("input#structure-reference"),
+    ).not.toBeNull();
     expect(guidanceSwitch.checked).toBe(true);
     harness.unmount();
   });

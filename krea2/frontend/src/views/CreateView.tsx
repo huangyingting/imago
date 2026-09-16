@@ -2713,7 +2713,7 @@ function CreateViewComponent({
                       label={c("Uploaded reference")}
                       error={structureError}
                       hint={c(
-                        "Depth keeps the reference layout and pose while your prompt controls the new image.",
+                        "Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.",
                       )}
                       className="field--wide"
                     >
@@ -2746,22 +2746,24 @@ function CreateViewComponent({
                           </button>
                         </div>
                       )}
-                      <input
-                        id="structure-reference"
-                        className="structure-control__file"
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        disabled={structureUploadBusy}
-                        aria-invalid={Boolean(structureError)}
-                        aria-describedby={controlDescription(
-                          "structure-reference",
-                          structureError,
-                          c(
-                            "Depth keeps the reference layout and pose while your prompt controls the new image.",
-                          ),
-                        )}
-                        onChange={uploadStructureReference}
-                      />
+                      {!structureReference && (
+                        <input
+                          id="structure-reference"
+                          className="structure-control__file"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={structureUploadBusy}
+                          aria-invalid={Boolean(structureError)}
+                          aria-describedby={controlDescription(
+                            "structure-reference",
+                            structureError,
+                            c(
+                              "Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.",
+                            ),
+                          )}
+                          onChange={uploadStructureReference}
+                        />
+                      )}
                       {structureUploadBusy && (
                         <span
                           className="structure-control__uploading"
