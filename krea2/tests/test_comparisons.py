@@ -428,11 +428,12 @@ def test_plan_comparison_accepts_only_unified_kinds(tmp_path, kind):
 def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     options = comparison_options(_config(tmp_path))
 
-    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.7.0"
+    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.8.0"
     assert [template["id"] for template in options["templates"]] == [
         "template.visual-content@1",
         "template.people-consistency@1",
         "template.human-expressions@1",
+        "template.adult-intimate-expressions@1",
         "template.adult-capability@1",
         "template.chinese-woman-poses@1",
     ]
@@ -478,7 +479,18 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "deep": 32,
     }
     assert expression_template["requires_sensitive"] is False
-    pose_template = options["templates"][4]
+    intimate_expression_template = options["templates"][3]
+    assert intimate_expression_template["native_label"] == (
+        "成年亲密表情 · 32 种"
+    )
+    assert intimate_expression_template["scenario_count"] == 32
+    assert intimate_expression_template["budgets"] == {
+        "quick": 8,
+        "standard": 16,
+        "deep": 32,
+    }
+    assert intimate_expression_template["requires_sensitive"] is True
+    pose_template = options["templates"][5]
     assert pose_template["scenario_count"] == 32
     assert pose_template["budgets"] == {
         "quick": 8,
@@ -932,6 +944,118 @@ def test_human_expression_template_uses_32_observable_matched_prompts(tmp_path):
     }
     assert "jaw dropped into a rounded open mouth" in by_expression["shock"]
     assert "unilateral sneer" in by_expression["contempt"]
+    assert all(
+        request["prompt"]
+        == plan["cases"][case_index]["prompt"]["prompt"]
+        for case_index in range(32)
+        for request in requests[case_index * 2 : case_index * 2 + 2]
+    )
+
+
+def test_adult_intimate_expression_template_requires_consent_and_nests_32_cases(
+    tmp_path,
+):
+    cfg = _config(tmp_path)
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="sensitive evaluation permission",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "configurations": [{"model": "base.safetensors"}],
+                "template_id": "template.adult-intimate-expressions@1",
+                "protocol": "quick",
+            },
+            cfg,
+        )
+
+    selected_expressions: dict[str, set[str]] = {}
+    for protocol, expected in (("quick", 8), ("standard", 16)):
+        partial, partial_requests = plan_comparison(
+            {
+                "kind": "suite",
+                "configurations": [{"model": "base.safetensors"}],
+                "template_id": "template.adult-intimate-expressions@1",
+                "protocol": protocol,
+                "include_sensitive": True,
+            },
+            cfg,
+        )
+        assert len(partial["cases"]) == expected
+        assert len(partial_requests) == expected
+        selected_expressions[protocol] = {
+            case["prompt"]["attributes"]["expression"]
+            for case in partial["cases"]
+        }
+        assert len(selected_expressions[protocol]) == expected
+
+    assert selected_expressions["quick"] == {
+        "flirtatious-eye-contact",
+        "bedroom-eyes",
+        "lip-bite",
+        "longing",
+        "breathless-arousal",
+        "restrained-pleasure",
+        "orgasmic-release",
+        "intimate-afterglow",
+    }
+    assert selected_expressions["quick"] < selected_expressions["standard"]
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "base_model": "base.safetensors",
+            "target_model": "target.safetensors",
+            "template_id": "template.adult-intimate-expressions@1",
+            "protocol": "deep",
+            "include_sensitive": True,
+        },
+        cfg,
+    )
+
+    assert plan["profile"]["id"] == "template.adult-intimate-expressions@1"
+    assert len(plan["cases"]) == 32
+    assert plan["render_count"] == len(requests) == 64
+    prompts = [case["prompt"] for case in plan["cases"]]
+    deep_expressions = {
+        prompt["attributes"]["expression"] for prompt in prompts
+    }
+    assert len({prompt["prompt"] for prompt in prompts}) == 32
+    assert len(deep_expressions) == 32
+    assert selected_expressions["standard"] < deep_expressions
+    assert deep_expressions >= {
+        "bedroom-eyes",
+        "shy-arousal",
+        "breathless-arousal",
+        "rising-pleasure",
+        "pre-orgasm-tension",
+        "orgasmic-release",
+        "vocal-climax",
+        "post-orgasm-relief",
+    }
+    assert all(
+        prompt["prompt"].startswith(
+            "photorealistic consensual adult erotic photography"
+        )
+        and "exactly one person visible" in prompt["prompt"]
+        and {
+            "consent",
+            "adult-identity",
+            "identity-retention",
+            "expression-legibility",
+            "facial-anatomy",
+        } <= set(prompt["checks"])
+        and prompt["sensitive"] is True
+        for prompt in prompts
+    )
+    by_expression = {
+        prompt["attributes"]["expression"]: prompt["prompt"]
+        for prompt in prompts
+    }
+    assert "languid bedroom-eyed look" in by_expression["bedroom-eyes"]
+    assert "showing orgasmic release" in by_expression["orgasmic-release"]
+    assert "showing post-orgasm relief" in by_expression["post-orgasm-relief"]
     assert all(
         request["prompt"]
         == plan["cases"][case_index]["prompt"]["prompt"]
