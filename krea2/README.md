@@ -1776,27 +1776,32 @@ configuration cards combine one model with an ordered LoRA stack; secondary
 explanations use help tooltips, and the sweep renders its schedule as
 scan-friendly chips. Selecting a retained comparison closes the sidebar for an
 unobstructed result surface, and selecting an image opens a fixed, full-viewport
-single/group viewer. New and recent work share the sidebar through tabs. The
+single/group viewer. That viewer has no dedicated top bar: title, mode,
+navigation, and close controls live in the same compact side or bottom region
+as the result metadata. Its layout enumerates row/column and side/bottom
+placements, maximizes the complete uncropped image area, and uses a
+source-ratio grid with zero gaps or rounded corners between results. New and
+recent work share the sidebar through tabs. The
 sidebar and result surface are
 independent scroll regions, including while the sidebar is collapsed, and the
 result surface uses four edge-to-edge images per desktop row. Result
 annotations use a compact caption below each image rather than covering
-evaluation pixels; selecting an image opens the original image in a full-screen
-viewer containing only the image and its close button.
+evaluation pixels.
 
-On a phone the image dialog stops trying to hold a title and nine controls on
-one line: the tools drop to a row of their own and spread across it, so nothing
-is pushed past the clipped edge of the dialog, and the group dividers give way
-to the spacing that now separates them. Images can be paged by swiping the
-picture sideways as well as by the arrows and arrow keys. A swipe has to travel
-at least 56 px and be clearly more sideways than vertical, so a tap on a control
-and a vertical scroll of the details below both still do what they say; mouse
-drags are ignored so text selection keeps working. Controls sized for a dense
-desktop rail — the segmented filters, the flag and favourite badges, the small
-buttons — grow to a 36 px minimum wherever the pointer is coarse, and the
-label info affordance keeps its glyph size while its pressable area extends
-past it, so the inspector rows keep their alignment. Nothing floats over the canvas, so the
-workspace below the bar is entirely content. Every hint uses an in-app tooltip
+On a wide screen the viewer uses a one-row 112–132 px bottom band when that
+gives larger images; controls and details split that band horizontally. A side
+panel is used only when it produces more complete image pixels. Narrow screens
+stack controls above the independently scrolling details within the bottom
+region, so nothing is pushed past the viewport or placed over an image. Images
+can be paged by swiping the picture sideways as well as by the arrows and arrow
+keys. A swipe has to travel at least 56 px and be clearly more sideways than
+vertical, so a tap on a control and a vertical scroll of the details below both
+still do what they say; mouse drags are ignored so text selection keeps
+working. Controls sized for a dense desktop rail — the segmented filters, the
+flag and favourite badges, the small buttons — grow to a 36 px minimum
+wherever the pointer is coarse, and the label info affordance keeps its glyph
+size while its pressable area extends past it, so the inspector rows keep their
+alignment. Nothing floats over the canvas. Every hint uses an in-app tooltip
 instead of the platform `title` bubble, so hints appear instantly and share the
 interface typography. Studio can optionally queue every non-empty prompt line
 as a separate job with the same generation settings. This multiline mode
