@@ -295,14 +295,14 @@ describe("parseApiJson", () => {
         kind: "suite",
         base_model: "base.safetensors",
         target_model: "target.safetensors",
-        template_id: "template.general-capability@1",
+        template_id: "template.visual-content@1",
         protocol: "quick",
       });
       await api.createComparison({
         kind: "suite",
         base_model: "base.safetensors",
         target_model: "target.safetensors",
-        template_id: "template.general-capability@1",
+        template_id: "template.visual-content@1",
         protocol: "quick",
       });
       await api.renameComparison("run/1", "Reference");
@@ -319,7 +319,7 @@ describe("parseApiJson", () => {
         kind: "suite",
         base_model: "base.safetensors",
         target_model: "target.safetensors",
-        template_id: "template.general-capability@1",
+        template_id: "template.visual-content@1",
         protocol: "quick",
       });
       expect(request.mock.calls[3]?.[0]).toBe("/v1/comparisons/run%2F1");
