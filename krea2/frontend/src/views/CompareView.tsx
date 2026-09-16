@@ -633,6 +633,9 @@ function templateDescription(
     "template.people-consistency@1": t(
       "Faces, age, hair, full bodies, and multi-person consistency.",
     ),
+    "template.human-expressions@1": t(
+      "The same face across 32 observable expressions, from subtle social cues to intense emotion.",
+    ),
     "template.chinese-woman-poses@1": t(
       "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
     ),
