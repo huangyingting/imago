@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -1303,6 +1304,11 @@ function ReviewPanel({
   const maxReviewNote =
     reviewOptions?.max_note ?? DEFAULT_MAX_REVIEW_NOTE;
   const pairwiseReview = run.cases.every((item) => Boolean(item.review_pair));
+  const reviewProgress = reviewSummaryValues(
+    undefined,
+    review,
+    run.cases.length,
+  );
   const updateCase = (
     caseId: string,
     update: (current: ComparisonCaseReview) => ComparisonCaseReview,
@@ -1337,234 +1343,252 @@ function ReviewPanel({
   };
 
   return (
-    <section className="comparison-review" aria-labelledby="comparison-review-title">
-      <header>
+    <details
+      className="comparison-review"
+      aria-labelledby="comparison-review-title"
+    >
+      <summary>
         <div>
           <h2 id="comparison-review-title">{t("Review")}</h2>
-          <small>{t("Record decisions, defects, and notes, then save explicitly.")}</small>
+          <small>
+            {t("{reviewed}/{total} reviewed", {
+              reviewed: reviewProgress.reviewed,
+              total: reviewProgress.total,
+            })}
+          </small>
         </div>
-        <label className="comparison-review__blind">
-          <input
-            type="checkbox"
-            checked={review.blind}
-            disabled={saving}
-            onChange={(event) => onChange({ ...review, blind: event.target.checked })}
-          />
-          <EyeOff size={14} aria-hidden="true" />
-          <span>{t(pairwiseReview ? "Blind A/B" : "Blind review")}</span>
-        </label>
-      </header>
-      <div className="comparison-review__cases">
-        {run.cases.map((item, caseIndex) => {
-          const caseReview = review.cases[item.id] ?? emptyCaseReview();
-          const preferredVariant = item.variants.find(
-            (variant) => variant.id === caseReview.preferred_variant_id,
-          );
-          return (
-            <details className="comparison-review__case" key={item.id}>
-              <summary>
-                <span>
-                  <b>{String(caseIndex + 1).padStart(2, "0")}</b>
+        <ChevronDown size={17} aria-hidden="true" />
+      </summary>
+      <div className="comparison-review__body">
+        <div className="comparison-review__toolbar">
+          <small>
+            {t("Record decisions, defects, and notes, then save explicitly.")}
+          </small>
+          <label className="comparison-review__blind">
+            <input
+              type="checkbox"
+              checked={review.blind}
+              disabled={saving}
+              onChange={(event) =>
+                onChange({ ...review, blind: event.target.checked })
+              }
+            />
+            <EyeOff size={14} aria-hidden="true" />
+            <span>{t(pairwiseReview ? "Blind A/B" : "Blind review")}</span>
+          </label>
+        </div>
+        <div className="comparison-review__cases">
+          {run.cases.map((item, caseIndex) => {
+            const caseReview = review.cases[item.id] ?? emptyCaseReview();
+            const preferredVariant = item.variants.find(
+              (variant) => variant.id === caseReview.preferred_variant_id,
+            );
+            return (
+              <details className="comparison-review__case" key={item.id}>
+                <summary>
                   <span>
-                    <strong>{promptLabel(item.prompt, locale)}</strong>
-                    <small>{localizedPurpose(item, locale)}</small>
+                    <b>{String(caseIndex + 1).padStart(2, "0")}</b>
+                    <span>
+                      <strong>{promptLabel(item.prompt, locale)}</strong>
+                      <small>{localizedPurpose(item, locale)}</small>
+                    </span>
                   </span>
-                </span>
-                <i>
-                  {item.review_pair
-                    ? caseReview.decision
-                      ? decisionLabel(item, caseReview.decision)
-                      : t("Not reviewed")
-                    : preferredVariant
-                      ? reviewVariantLabel(
-                          item,
-                          preferredVariant,
-                          locale,
-                          review.blind,
-                        )
-                      : t("Not reviewed")}
-                </i>
-              </summary>
-              <div className="comparison-review__case-body">
-                {item.review_pair ? (
-                  <div
-                    className="segmented comparison-review__decision"
-                    role="group"
-                    aria-label={t("Decision for {label}", {
-                      label: promptLabel(item.prompt, locale),
-                    })}
-                  >
-                    {decisions.map((decision) => (
-                      <button
-                        type="button"
-                        className={`segmented__option ${
-                          caseReview.decision === decision ? "is-active" : ""
-                        }`}
-                        aria-pressed={caseReview.decision === decision}
+                  <i>
+                    {item.review_pair
+                      ? caseReview.decision
+                        ? decisionLabel(item, caseReview.decision)
+                        : t("Not reviewed")
+                      : preferredVariant
+                        ? reviewVariantLabel(
+                            item,
+                            preferredVariant,
+                            locale,
+                            review.blind,
+                          )
+                        : t("Not reviewed")}
+                  </i>
+                </summary>
+                <div className="comparison-review__case-body">
+                  {item.review_pair ? (
+                    <div
+                      className="segmented comparison-review__decision"
+                      role="group"
+                      aria-label={t("Decision for {label}", {
+                        label: promptLabel(item.prompt, locale),
+                      })}
+                    >
+                      {decisions.map((decision) => (
+                        <button
+                          type="button"
+                          className={`segmented__option ${
+                            caseReview.decision === decision ? "is-active" : ""
+                          }`}
+                          aria-pressed={caseReview.decision === decision}
+                          disabled={saving}
+                          onClick={() =>
+                            updateCase(item.id, (current) => ({
+                              ...current,
+                              decision: current.decision === decision ? null : decision,
+                            }))
+                          }
+                          key={decision}
+                        >
+                          {decisionLabel(item, decision)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <label className="comparison-review__preferred">
+                      <span>{t("Preferred result")}</span>
+                      <select
+                        value={caseReview.preferred_variant_id ?? ""}
                         disabled={saving}
-                        onClick={() =>
+                        onChange={(event) =>
                           updateCase(item.id, (current) => ({
                             ...current,
-                            decision: current.decision === decision ? null : decision,
+                            preferred_variant_id: event.target.value || null,
                           }))
                         }
-                        key={decision}
                       >
-                        {decisionLabel(item, decision)}
-                      </button>
+                        <option value="">{t("No preference")}</option>
+                        {orderedVariants(item, review.blind).map((variant) => (
+                          <option value={variant.id} key={variant.id}>
+                            {reviewVariantLabel(item, variant, locale, review.blind)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <div className="comparison-review__variants">
+                    {orderedVariants(item, review.blind).map((variant) => (
+                      <fieldset key={variant.id}>
+                        <legend>
+                          {reviewVariantLabel(item, variant, locale, review.blind)}
+                        </legend>
+                        <div className="comparison-review__defects">
+                          {defectTags.map((defect) => {
+                            const selected =
+                              caseReview.defects[variant.id]?.includes(defect) ?? false;
+                            const hardFailure = hardFailureTags.has(defect);
+                            return (
+                              <label
+                                data-hard-failure={hardFailure || undefined}
+                                key={defect}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  disabled={saving}
+                                  onChange={() =>
+                                    updateCase(item.id, (current) => {
+                                      const existing = current.defects[variant.id] ?? [];
+                                      return {
+                                        ...current,
+                                        defects: {
+                                          ...current.defects,
+                                          [variant.id]: selected
+                                            ? existing.filter((itemDefect) => itemDefect !== defect)
+                                            : [...existing, defect],
+                                        },
+                                      };
+                                    })
+                                  }
+                                />
+                                <span>
+                                  {defectTagLabel(defect, t)}
+                                  {hardFailure && (
+                                    <small>{t("Hard failure")}</small>
+                                  )}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
                     ))}
                   </div>
-                ) : (
-                  <label className="comparison-review__preferred">
-                    <span>{t("Preferred result")}</span>
-                    <select
-                      value={caseReview.preferred_variant_id ?? ""}
+                  <label className="comparison-review__notes">
+                    <span>{t("Case notes")}</span>
+                    <textarea
+                      rows={2}
+                      maxLength={maxCaseNote}
+                      value={caseReview.notes}
                       disabled={saving}
                       onChange={(event) =>
                         updateCase(item.id, (current) => ({
                           ...current,
-                          preferred_variant_id: event.target.value || null,
+                          notes: event.target.value,
                         }))
                       }
-                    >
-                      <option value="">{t("No preference")}</option>
-                      {orderedVariants(item, review.blind).map((variant) => (
-                        <option value={variant.id} key={variant.id}>
-                          {reviewVariantLabel(item, variant, locale, review.blind)}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </label>
-                )}
-                <div className="comparison-review__variants">
-                  {orderedVariants(item, review.blind).map((variant) => (
-                    <fieldset key={variant.id}>
-                      <legend>
-                        {reviewVariantLabel(item, variant, locale, review.blind)}
-                      </legend>
-                      <div className="comparison-review__defects">
-                        {defectTags.map((defect) => {
-                          const selected =
-                            caseReview.defects[variant.id]?.includes(defect) ?? false;
-                          const hardFailure = hardFailureTags.has(defect);
-                          return (
-                            <label
-                              data-hard-failure={hardFailure || undefined}
-                              key={defect}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={selected}
-                                disabled={saving}
-                                onChange={() =>
-                                  updateCase(item.id, (current) => {
-                                    const existing = current.defects[variant.id] ?? [];
-                                    return {
-                                      ...current,
-                                      defects: {
-                                        ...current.defects,
-                                        [variant.id]: selected
-                                          ? existing.filter((itemDefect) => itemDefect !== defect)
-                                          : [...existing, defect],
-                                      },
-                                    };
-                                  })
-                                }
-                              />
-                              <span>
-                                {defectTagLabel(defect, t)}
-                                {hardFailure && (
-                                  <small>{t("Hard failure")}</small>
-                                )}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
-                  ))}
                 </div>
-                <label className="comparison-review__notes">
-                  <span>{t("Case notes")}</span>
-                  <textarea
-                    rows={2}
-                    maxLength={maxCaseNote}
-                    value={caseReview.notes}
+              </details>
+            );
+          })}
+        </div>
+        <div className="comparison-review__overall">
+          {pairwiseReview && (
+            <div
+              className="segmented"
+              role="group"
+              aria-label={t("Overall decision")}
+            >
+              {overallOptions.map(
+                (decision) => (
+                  <button
+                    type="button"
+                    className={`segmented__option ${
+                      review.overall === decision ? "is-active" : ""
+                    }`}
+                    aria-pressed={review.overall === decision}
                     disabled={saving}
-                    onChange={(event) =>
-                      updateCase(item.id, (current) => ({
-                        ...current,
-                        notes: event.target.value,
-                      }))
+                    onClick={() =>
+                      onChange({
+                        ...review,
+                        overall: review.overall === decision ? null : decision,
+                      })
                     }
-                  />
-                </label>
-              </div>
-            </details>
-          );
-        })}
-      </div>
-      <div className="comparison-review__overall">
-        {pairwiseReview && (
-          <div
-            className="segmented"
-            role="group"
-            aria-label={t("Overall decision")}
-          >
-            {overallOptions.map(
-              (decision) => (
-                <button
-                  type="button"
-                  className={`segmented__option ${
-                    review.overall === decision ? "is-active" : ""
-                  }`}
-                  aria-pressed={review.overall === decision}
-                  disabled={saving}
-                  onClick={() =>
-                    onChange({
-                      ...review,
-                      overall: review.overall === decision ? null : decision,
-                    })
-                  }
-                  key={decision}
-                >
-                  {decision === "candidate"
-                    ? t("Candidate")
-                    : decision === "hold"
-                      ? t("Hold")
-                      : t("Reject")}
-                </button>
-              ),
-            )}
-          </div>
-        )}
-        <label>
-          <span>{t("Overall notes")}</span>
-          <textarea
-            rows={3}
-            maxLength={maxReviewNote}
-            value={review.notes}
-            disabled={saving}
-            onChange={(event) => onChange({ ...review, notes: event.target.value })}
-          />
-        </label>
-        {error && <p className="field__error" role="alert">{error}</p>}
-        <button
-          type="button"
-          className="button button--primary"
-          disabled={!dirty || saving}
-          aria-busy={saving}
-          onClick={onSave}
-        >
-          {saving ? (
-            <LoaderCircle className="spin" size={15} aria-hidden="true" />
-          ) : (
-            <Save size={15} aria-hidden="true" />
+                    key={decision}
+                  >
+                    {decision === "candidate"
+                      ? t("Candidate")
+                      : decision === "hold"
+                        ? t("Hold")
+                        : t("Reject")}
+                  </button>
+                ),
+              )}
+            </div>
           )}
-          {t("Save review")}
-        </button>
+          <label>
+            <span>{t("Overall notes")}</span>
+            <textarea
+              rows={3}
+              maxLength={maxReviewNote}
+              value={review.notes}
+              disabled={saving}
+              onChange={(event) => onChange({ ...review, notes: event.target.value })}
+            />
+          </label>
+          {error && <p className="field__error" role="alert">{error}</p>}
+          <button
+            type="button"
+            className="button button--primary"
+            disabled={!dirty || saving}
+            aria-busy={saving}
+            onClick={onSave}
+          >
+            {saving ? (
+              <LoaderCircle className="spin" size={15} aria-hidden="true" />
+            ) : (
+              <Save size={15} aria-hidden="true" />
+            )}
+            {t("Save review")}
+          </button>
+        </div>
       </div>
-    </section>
+    </details>
   );
 }
 
@@ -5055,6 +5079,7 @@ export function CompareView({
                 onOpen={openResult}
               />
               <ReviewPanel
+                key={displayedRun.id}
                 run={displayedRun}
                 review={review ?? emptyReview(displayedRun.id)}
                 reviewOptions={options?.review}
