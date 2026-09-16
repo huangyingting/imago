@@ -196,10 +196,12 @@ export interface JobSubmitParams {
 }
 
 export type StructureControlType = "depth";
+export type StructureControlMode = "fast" | "fidelity";
 
 export interface ImageControlReference {
   image: string;
   type: StructureControlType;
+  mode?: StructureControlMode;
   strength: number;
 }
 
@@ -318,8 +320,14 @@ export interface ComposerOptions {
   structure_control?: {
     available: boolean;
     compatible_models: string[];
+    modes?: Array<
+      ComposerChoiceOption<StructureControlMode> & {
+        compatible_models: string[];
+      }
+    >;
     types: Array<ComposerChoiceOption<StructureControlType>>;
     default_type: StructureControlType;
+    default_mode?: StructureControlMode;
     default_strength: number;
     min_strength: number;
     max_strength: number;

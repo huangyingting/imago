@@ -337,6 +337,7 @@ describe("validateGenerationForm", () => {
       {
         ...COMPLETE_FORM,
         prompt: "A paper city in this composition",
+        structureControlMode: "fidelity",
         structureControlStrength: "0.85",
       },
       "en-US",
@@ -350,6 +351,7 @@ describe("validateGenerationForm", () => {
     expect(result.payload?.control).toEqual({
       image: reference.id,
       type: "depth",
+      mode: "fidelity",
       strength: 0.85,
     });
   });
@@ -1078,7 +1080,12 @@ describe("generationRemixFromJob", () => {
       state: "failed",
       request: {
         prompt: "A ceramic garden",
-        control: { image: id, type: "depth", strength: 0.7 },
+        control: {
+          image: id,
+          type: "depth",
+          mode: "fidelity",
+          strength: 0.7,
+        },
       },
       attempts: 1,
       created_at: "2026-01-01T00:00:00Z",
@@ -1093,6 +1100,7 @@ describe("generationRemixFromJob", () => {
 
     expect(remix?.values).toMatchObject({
       structureControlType: "depth",
+      structureControlMode: "fidelity",
       structureControlStrength: "0.7",
     });
     expect(remix?.structureControl?.reference).toEqual({

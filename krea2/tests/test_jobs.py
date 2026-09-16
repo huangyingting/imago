@@ -542,6 +542,7 @@ def test_submitted_job_snapshots_durable_structure_control(
                 "control": {
                     "image": reference.reference_id,
                     "type": "depth",
+                    "mode": "fidelity",
                     "strength": 0.85,
                 },
             },
@@ -551,6 +552,7 @@ def test_submitted_job_snapshots_durable_structure_control(
         assert submitted.as_json()["request"]["control"] == {
             "image": reference.reference_id,
             "type": "depth",
+            "mode": "fidelity",
             "strength": 0.85,
         }
         assert queue.active_identity_reference_ids() == {
@@ -571,6 +573,7 @@ def test_submitted_job_snapshots_durable_structure_control(
     assert render.structure_control_enabled is True
     assert render.structure_control_image == str(reference.path)
     assert render.structure_control_type == "depth"
+    assert render.structure_control_mode == "fidelity"
     assert render.structure_control_strength == 0.85
 
 
@@ -579,8 +582,12 @@ def test_submitted_job_snapshots_durable_structure_control(
     [
         ([], "JSON object"),
         ({"image": "a" * 32}, "control.type must be a string"),
-        ({"image": "a" * 32, "mode": "depth"}, "unknown control field"),
+        ({"image": "a" * 32, "method": "depth"}, "unknown control field"),
         ({"image": "a" * 32, "type": "canny"}, "must be depth"),
+        (
+            {"image": "a" * 32, "type": "depth", "mode": "quality"},
+            "fast or fidelity",
+        ),
         (
             {"image": "a" * 32, "type": "depth", "strength": True},
             "finite number",
@@ -594,6 +601,15 @@ def test_submitted_job_snapshots_durable_structure_control(
 def test_structure_control_rejects_invalid_json(payload, message):
     with pytest.raises(InvalidJobRequest, match=message):
         JobImageControl.from_json(payload)
+
+
+def test_structure_control_defaults_legacy_requests_to_fast():
+    control = JobImageControl.from_json(
+        {"image": "a" * 32, "type": "depth", "strength": 1}
+    )
+
+    assert control is not None
+    assert control.mode == "fast"
 
 
 def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
@@ -2602,7 +2618,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 9
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 10
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

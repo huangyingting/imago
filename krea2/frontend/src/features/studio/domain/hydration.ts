@@ -85,6 +85,8 @@ export function formFromDefaults(
       ? {
           structureControlType:
             defaults.options.structure_control.default_type,
+          structureControlMode:
+            defaults.options.structure_control.default_mode ?? "fast",
           structureControlStrength: String(
             defaults.options.structure_control.default_strength,
           ),

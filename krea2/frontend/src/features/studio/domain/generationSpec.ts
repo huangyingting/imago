@@ -206,6 +206,7 @@ export function generationFormFromSpec(
     visualRelayTargetPreset: spec.mode.visualRelay.target.selectorId,
     visualRelayTargetPrefix: spec.mode.visualRelay.target.prefix,
     structureControlType: "depth",
+    structureControlMode: "fast",
     structureControlStrength: "1",
     steps: spec.render.sampling.steps,
     cfg: spec.render.sampling.cfg,

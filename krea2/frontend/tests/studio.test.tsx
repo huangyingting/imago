@@ -179,9 +179,12 @@ async function mount() {
 }
 
 describe("studio shell", () => {
-  it("hides unavailable structure control and uploads/removes a depth reference", async () => {
+  it("unifies visual guidance and uploads/removes a depth reference", async () => {
     let harness = await mount();
-    expect(harness.container.querySelector("#settings-structure")).toBeNull();
+    expect(harness.container.querySelector("#settings-structure")).not.toBeNull();
+    expect(
+      harness.container.querySelector("input#structure-reference"),
+    ).toBeNull();
     harness.unmount();
 
     vi.mocked(api.defaults).mockResolvedValue({
@@ -191,12 +194,29 @@ describe("studio shell", () => {
         structure_control: {
           available: true,
           compatible_models: ["base.safetensors"],
+          modes: [
+            {
+              id: "fast",
+              label: "Fast",
+              description: "Preserve spatial structure.",
+              available: true,
+              compatible_models: ["base.safetensors"],
+            },
+            {
+              id: "fidelity",
+              label: "High fidelity",
+              description: "Also preserve identity and source details.",
+              available: true,
+              compatible_models: ["base.safetensors"],
+            },
+          ],
           types: [{
             id: "depth",
             label: "Depth",
             description: "Preserve spatial structure.",
           }],
           default_type: "depth",
+          default_mode: "fast",
           default_strength: 1,
           min_strength: 0.01,
           max_strength: 2,
@@ -262,6 +282,16 @@ describe("studio shell", () => {
       )?.src,
     ).toContain(`/v1/identity-references/${id}/thumbnail`);
     expect(harness.container.textContent).toContain("1200 × 800");
+    const fidelity = harness.container.querySelector<HTMLButtonElement>(
+      "#structure-control-mode",
+    )!;
+    expect(fidelity.textContent).toContain("Fast");
+    await harness.act(() => fidelity.click());
+    const fidelityOption = [...document.body.querySelectorAll<HTMLElement>(
+      '[role="option"]',
+    )].find((option) => option.textContent?.includes("High fidelity"));
+    await harness.act(() => fidelityOption?.click());
+    expect(fidelity.textContent).toContain("High fidelity");
 
     await harness.act(() => {
       harness.container
@@ -292,6 +322,7 @@ describe("studio shell", () => {
         control: {
           image: structureId,
           type: "depth",
+          mode: "fidelity",
           strength: 0.75,
         },
       },
@@ -310,12 +341,29 @@ describe("studio shell", () => {
         structure_control: {
           available: true,
           compatible_models: ["base.safetensors"],
+          modes: [
+            {
+              id: "fast",
+              label: "Fast",
+              description: "Preserve spatial structure.",
+              available: true,
+              compatible_models: ["base.safetensors"],
+            },
+            {
+              id: "fidelity",
+              label: "High fidelity",
+              description: "Also preserve identity and source details.",
+              available: true,
+              compatible_models: ["base.safetensors"],
+            },
+          ],
           types: [{
             id: "depth",
             label: "Depth",
             description: "Preserve spatial structure.",
           }],
           default_type: "depth",
+          default_mode: "fast",
           default_strength: 1,
           min_strength: 0.01,
           max_strength: 2,
@@ -350,6 +398,11 @@ describe("studio shell", () => {
         "#structure-control-strength",
       )?.value,
     ).toBe("0.75");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(
+        "#structure-control-mode",
+      )?.textContent,
+    ).toContain("High fidelity");
     expect(overlay().querySelector('[role="dialog"]')).toBeNull();
     harness.unmount();
   });

@@ -498,6 +498,7 @@ def _run_controlled_target(
     depth_strength: float,
     identity_lora: str | None,
     clean_reference_boost: float,
+    clean_reference_longest_side: int,
     progress: Callable[[str], None],
 ) -> tuple[Tensor, Tensor]:
     """Generate one target from a normalized source image and depth control."""
@@ -539,10 +540,15 @@ def _run_controlled_target(
 
     prepared_edit = None
     if clean_reference_boost > 0:
-        source_latents = pipe.prepare_edit_sources(
-            [source],
+        reference_width, reference_height = source_dimensions(
             int(source.shape[2]),
             int(source.shape[1]),
+            clean_reference_longest_side,
+        )
+        source_latents = pipe.prepare_edit_sources(
+            [source],
+            reference_width,
+            reference_height,
         )
         prepared_edit = edit.prepare_edit(
             model,
@@ -657,6 +663,7 @@ def run(
         clean_reference_boost=(
             clean_reference_boost if mode == "fidelity" else 0.0
         ),
+        clean_reference_longest_side=source_longest_side,
         progress=lambda message: progress(f"[relay] {message}"),
     )
     return RelayResult(
@@ -686,12 +693,18 @@ def run_from_image(
     grounding_system_prompt: str,
     depth_model: Path,
     control_model: str,
+    mode: str,
     depth_strength: float,
+    identity_lora: str | None,
+    clean_reference_boost: float,
+    clean_reference_longest_side: int,
     progress: Callable[[str], None],
 ) -> StructureControlResult:
-    """Generate directly from one uploaded image using depth guidance."""
+    """Generate directly from one uploaded image at the requested fidelity."""
     if source.ndim != 4 or source.shape[0] != 1 or source.shape[-1] != 3:
         raise ValueError("structure reference must be one BHWC RGB image")
+    if mode not in MODES - {"off"}:
+        raise ValueError(f"unsupported structure control mode {mode!r}")
     image, depth = _run_controlled_target(
         pipe,
         source=source,
@@ -707,8 +720,11 @@ def run_from_image(
         depth_model=depth_model,
         control_model=control_model,
         depth_strength=depth_strength,
-        identity_lora=None,
-        clean_reference_boost=0.0,
+        identity_lora=identity_lora if mode == "fidelity" else None,
+        clean_reference_boost=(
+            clean_reference_boost if mode == "fidelity" else 0.0
+        ),
+        clean_reference_longest_side=clean_reference_longest_side,
         progress=lambda message: progress(f"[structure control] {message}"),
     )
     return StructureControlResult(

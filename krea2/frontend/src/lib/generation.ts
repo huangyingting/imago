@@ -6,6 +6,7 @@ import type {
   JobSubmitParams,
   RecipeSettings,
   IdentityReference,
+  StructureControlMode,
   StructureControlType,
   LoraSelection,
   OutputFormat,
@@ -108,6 +109,7 @@ export interface GenerationFormValues {
   visualRelayTargetPreset: string;
   visualRelayTargetPrefix: string;
   structureControlType: StructureControlType;
+  structureControlMode: StructureControlMode;
   structureControlStrength: string;
   outputSubdir: string;
   outputFormat: OutputFormat;
@@ -281,6 +283,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   visualRelayTargetPreset: "cinematic-photo",
   visualRelayTargetPrefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
   structureControlType: "depth",
+  structureControlMode: "fast",
   structureControlStrength: "1",
   outputSubdir: "",
   outputFormat: "jpg",
@@ -950,11 +953,15 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const control = job.request.control;
   if (
     control?.type === "depth" &&
+    (control.mode === undefined ||
+      control.mode === "fast" ||
+      control.mode === "fidelity") &&
     Number.isFinite(control.strength) &&
     control.strength >= MIN_STRUCTURE_CONTROL_STRENGTH &&
     control.strength <= MAX_STRUCTURE_CONTROL_STRENGTH
   ) {
     values.structureControlType = control.type;
+    values.structureControlMode = control.mode ?? "fast";
     values.structureControlStrength = String(control.strength);
   }
   return {
@@ -1365,6 +1372,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "请重新上传结构参考图。",
   "Structure control type must be depth.":
     "结构控制类型必须为 depth。",
+  "Structure control mode must be Fast or High fidelity.":
+    "结构控制模式必须为快速或高保真。",
   "Structure control requires CFG 1.":
     "结构控制要求 CFG 为 1。",
   "Structure control does not support negative guidance.":
@@ -1794,6 +1803,13 @@ export function validateGenerationForm(
       errors.structureControl =
         "Structure control type must be depth.";
     }
+    if (
+      values.structureControlMode !== "fast" &&
+      values.structureControlMode !== "fidelity"
+    ) {
+      errors.structureControl =
+        "Structure control mode must be Fast or High fidelity.";
+    }
     const structureStrength = parseFiniteNumber(
       values.structureControlStrength.trim(),
       "structureControlStrength",
@@ -1813,6 +1829,7 @@ export function validateGenerationForm(
         control = {
           image: structureReference.id,
           type: values.structureControlType,
+          mode: values.structureControlMode,
           strength: structureStrength,
         };
       }
