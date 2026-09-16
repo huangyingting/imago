@@ -1521,7 +1521,10 @@ function ReviewPanel({
             );
           })}
         </div>
-        <div className="comparison-review__overall">
+        <div
+          className="comparison-review__overall"
+          data-pairwise={pairwiseReview || undefined}
+        >
           {pairwiseReview && (
             <div
               className="segmented"
@@ -1568,7 +1571,7 @@ function ReviewPanel({
           {error && <p className="field__error" role="alert">{error}</p>}
           <button
             type="button"
-            className="button button--primary"
+            className="button button--primary button--small comparison-review__save"
             disabled={!dirty || saving}
             aria-busy={saving}
             onClick={onSave}
