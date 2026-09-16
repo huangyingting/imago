@@ -1789,7 +1789,10 @@ interaction without changing the image layout. The viewer enumerates
 row/column and right-edge/bottom-edge placements for every viewport shape,
 maximizes the complete uncropped image
 area, and uses a source-ratio grid with zero gaps or rounded corners between
-results. The reserved image track and panel placement are independent: the
+results. Only complete regular grids are eligible, so a three-image group uses
+a `3×1` or `1×3` strip instead of a `2×2` grid with a black unused cell. The
+strip fills one available axis and remains centered on the other. The reserved
+image track and panel placement are independent: the
 panel itself is physically anchored to `top/right/bottom: 0` for a side layout
 or `left/right/bottom: 0` for a footer layout, so centering and subpixel sizing
 of either a single image or a same-case group cannot pull controls away from
@@ -1815,7 +1818,9 @@ the blind-review control, case rows, and overall decision form make one
 continuous, gap-free surface. Each case remains independently collapsible, and
 unsaved drafts survive toggling the panel or changing retained runs. JSON and
 Markdown exports live in the adjacent overflow menu instead of occupying
-permanent toolbar buttons.
+permanent toolbar buttons. When Review is off, the area below a short result
+grid keeps the normal result-surface color rather than exposing the darker
+media mat.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; its metadata, purpose, and checks occupy the left side,

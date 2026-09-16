@@ -86,6 +86,12 @@ describe("shared theme styles", () => {
     const gridScrollRule = styles.match(
       /\.comparison-grid-scroll\s*\{([^}]+)\}/,
     )?.[1];
+    const resultsBodyRule = styles.match(
+      /\.comparison__results-body\s*\{([^}]+)\}/,
+    )?.[1];
+    const resultContentRule = styles.match(
+      /\.comparison-result-content\s*\{([^}]+)\}/,
+    )?.[1];
     const reviewSwitchRule = styles.match(
       /\.comparison-review-switch\s*\{([^}]+)\}/,
     )?.[1];
@@ -103,6 +109,9 @@ describe("shared theme styles", () => {
     )?.[1];
 
     expect(gridScrollRule).toContain("min-height: 0");
+    expect(resultsBodyRule).toContain("background: var(--surface)");
+    expect(resultContentRule).toContain("min-height: 100%");
+    expect(resultContentRule).toContain("background: var(--surface)");
     expect(reviewSwitchRule).toContain("min-height: 34px");
     expect(reviewSwitchRule).toContain("border-radius: 999px");
     expect(reviewRule).toContain("margin: 0");
