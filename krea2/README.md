@@ -1786,7 +1786,8 @@ region together with the selected result's metadata, purpose, and check items.
 An `i` control on the selected image opens only its prompt in a scrollable
 translucent layer over that image, matching the compact Comparison grid
 interaction without changing the image layout. The viewer enumerates
-row/column and side/bottom placements, maximizes the complete uncropped image
+row/column and right-edge/bottom-edge placements for every viewport shape,
+maximizes the complete uncropped image
 area, and uses a source-ratio grid with zero gaps or rounded corners between
 results. New and recent work share the sidebar through tabs. The
 sidebar and result surface are
@@ -1803,6 +1804,11 @@ same-ratio groups fill their already source-ratio-matched cells directly;
 mixed-ratio groups retain contained images. The adaptive panel centers its
 selected-result metadata, purpose, and checks within the available panel
 content area.
+
+The review region is flush with the result grid and collapsed by default. Its
+summary keeps progress visible without consuming image space; after expansion,
+the blind-review control, case rows, and overall decision form form one
+continuous, gap-free surface. Each case remains independently collapsible.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; a side control panel is used only when it produces more

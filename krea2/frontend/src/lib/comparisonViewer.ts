@@ -225,16 +225,12 @@ export function calculateComparisonViewerLayout(
         Math.max(168, safeHeight * 0.24),
         safeHeight * 0.42,
       );
-  const workspaceRatio = safeWidth / safeHeight;
-  const bottomOnly = workspaceRatio < 1;
   let best: LayoutCandidate | null = null;
 
   for (let columns = 1; columns <= safeImages.length; columns += 1) {
     const rows = Math.ceil(safeImages.length / columns);
     const candidates = [
-      bottomOnly
-        ? null
-        : candidateForRightInfo(
+      candidateForRightInfo(
         safeImages,
         safeWidth,
         safeHeight,

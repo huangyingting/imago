@@ -2514,10 +2514,18 @@ describe("CompareView", () => {
     vi.spyOn(api, "comparison").mockResolvedValue({ run: mappedRun });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const harness = await mount();
+    const reviewPanel = harness.container.querySelector<HTMLDetailsElement>(
+      ".comparison-review",
+    )!;
     const reviewCase = harness.container.querySelector(
       ".comparison-review__case",
     )!;
 
+    expect(reviewPanel.open).toBe(false);
+    await harness.act(async () => {
+      reviewPanel.querySelector<HTMLElement>(":scope > summary")?.click();
+    });
+    expect(reviewPanel.open).toBe(true);
     await harness.act(async () => {
       reviewCase.querySelector<HTMLElement>("summary")?.click();
     });

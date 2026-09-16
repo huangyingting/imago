@@ -76,6 +76,32 @@ describe("shared theme styles", () => {
     );
   });
 
+  it("joins the collapsed review directly to the result grid", () => {
+    const gridScrollRule = styles.match(
+      /\.comparison-grid-scroll\s*\{([^}]+)\}/,
+    )?.[1];
+    const reviewRule = styles.match(
+      /\.comparison-review\s*\{([^}]+)\}/,
+    )?.[1];
+    const reviewBodyRule = styles.match(
+      /\.comparison-review__body\s*\{([^}]+)\}/,
+    )?.[1];
+    const reviewCasesRule = styles.match(
+      /\.comparison-review__cases\s*\{([^}]+)\}/,
+    )?.[1];
+    const reviewCaseRule = styles.match(
+      /\.comparison-review__case\s*\{([^}]+)\}/,
+    )?.[1];
+
+    expect(gridScrollRule).toContain("min-height: 0");
+    expect(reviewRule).toContain("margin: 0");
+    expect(reviewRule).toContain("padding: 0");
+    expect(reviewRule).toContain("border-radius: 0");
+    expect(reviewBodyRule).toContain("gap: 0");
+    expect(reviewCasesRule).toContain("gap: 0");
+    expect(reviewCaseRule).toContain("border-radius: 0");
+  });
+
   it("keeps notifications in the lower-left away from right-side panels", () => {
     expect(styles).toMatch(
       /\.notification-stack\s*\{[^}]*position:\s*fixed;[^}]*left:[^;]+;[^}]*bottom:[^;]+;[^}]*width:\s*min\(370px,\s*calc\(100vw - 24px\)\)/s,

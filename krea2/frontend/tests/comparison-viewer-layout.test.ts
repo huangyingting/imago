@@ -114,6 +114,9 @@ describe("comparison viewer layout", () => {
     const mediaRule = styles.match(
       /\.comparison-image-viewer__media\s*\{([^}]+)\}/,
     )?.[1];
+    const infoRule = styles.match(
+      /\.comparison-image-viewer__info\s*\{([^}]+)\}/,
+    )?.[1];
 
     expect(layoutRule).toContain("gap: 0");
     expect(layoutRule).toContain("margin: 0");
@@ -128,6 +131,14 @@ describe("comparison viewer layout", () => {
     expect(tileRule).toContain("border-radius: 0");
     expect(mediaRule).toContain("margin: 0");
     expect(mediaRule).toContain("padding: 0");
+    expect(infoRule).toContain("grid-column: 2");
+    expect(infoRule).toContain("grid-row: 1");
+    expect(infoRule).toContain("justify-self: stretch");
+    expect(infoRule).toContain("align-self: stretch");
+    expect(infoRule).toContain("margin: 0");
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__info\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*2/s,
+    );
     expect(styles).not.toMatch(
       /\.comparison-image-viewer__stage\s*\{[^}]*(?:justify-self|align-self):\s*end/s,
     );
@@ -193,6 +204,22 @@ describe("comparison viewer layout", () => {
     expect(new Set(occupied(portrait))).toHaveLength(1);
   });
 
+  it("evaluates both panel edges even on a portrait viewport", () => {
+    const portraitImage = calculateComparisonViewerLayout(
+      [{ id: "portrait", width: 1024, height: 4096 }],
+      800,
+      1000,
+    );
+    const landscapeImage = calculateComparisonViewerLayout(
+      [{ id: "landscape", width: 4096, height: 1024 }],
+      800,
+      1000,
+    );
+
+    expect(portraitImage.infoPosition).toBe("right");
+    expect(landscapeImage.infoPosition).toBe("bottom");
+  });
+
   it("uses a regular 2x2 image grid when it yields the largest square images", () => {
     const layout = calculateComparisonViewerLayout(
       Array.from({ length: 4 }, (_, index) => ({
@@ -239,7 +266,7 @@ describe("comparison viewer layout", () => {
     expect(calculateComparisonViewerLayout(images, 1024, 704).infoPosition)
       .toBe("bottom");
     expect(calculateComparisonViewerLayout(images, 768, 960).infoPosition)
-      .toBe("bottom");
+      .toBe("right");
     expect(calculateComparisonViewerLayout(images, 390, 760).infoPosition)
       .toBe("bottom");
     expect(calculateComparisonViewerLayout(images, 844, 326).infoPosition)
