@@ -133,7 +133,7 @@ describe("shared theme styles", () => {
     )?.[1];
 
     expect(comparisonRule).toContain("--comparison-header-height: 49px");
-    expect(comparisonRule).toContain("background: var(--paper)");
+    expect(comparisonRule).toContain("background: var(--paper-sunk)");
     expect(toolbarRule).toContain("height: var(--comparison-header-height)");
     expect(sidebarHeadRule).toContain(
       "height: var(--comparison-header-height)",
