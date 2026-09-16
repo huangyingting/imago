@@ -230,8 +230,8 @@ save = true
 # --- HTTP service ---
 # The API provides health, runtime status, durable job submission/status, image
 # listing/download, thumbnails, embedded generation data, and deletion.
-# The companion MCP endpoint exposes safe generation, job, image, and Comparison
-# tools through the same validated API and durable queues.
+# The companion MCP endpoint exposes only generation submission and job/image
+# retrieval through the same validated API and durable queues.
 # Submitted jobs run FIFO before the next source/theme item, without interrupting an
 # active render, and may override the documented generation parameters.
 # Both listeners deliberately accept only numeric loopback IP addresses; put MCP

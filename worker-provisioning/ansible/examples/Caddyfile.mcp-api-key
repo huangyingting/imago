@@ -33,7 +33,7 @@
 	}
 }
 
-{$MCP_HOST:mcp.example.com} {
+{$MCP_HOST:krea2.example.com} {
 	route /mcp* {
 		# Never let the caller select a different configured identity realm.
 		request_header X-Auth-Realm "mcp.local"

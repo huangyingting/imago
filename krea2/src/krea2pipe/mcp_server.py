@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import json
 import logging
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from http import HTTPStatus
 from importlib.metadata import PackageNotFoundError, version
 from typing import Annotated, Any, Literal, Never
@@ -18,7 +20,7 @@ from urllib.request import Request, urlopen
 import uvicorn
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
@@ -28,9 +30,12 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_REQUEST_TIMEOUT = 15.0
 MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_PREVIEW_BYTES = 8 * 1024 * 1024
+MAX_FULL_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_MCP_REQUEST_BYTES = 1024 * 1024
 MCP_STARTUP_TIMEOUT = 15.0
 MCP_SHUTDOWN_TIMEOUT = 15.0
+IMAGE_MEDIA_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 
 
 class Krea2ApiError(RuntimeError):
@@ -52,6 +57,12 @@ class Krea2ApiError(RuntimeError):
 
 class Krea2ApiUnavailable(RuntimeError):
     """The local Krea2 API could not be reached or decoded."""
+
+
+@dataclass(frozen=True, slots=True)
+class Krea2ImageContent:
+    data: bytes
+    mime_type: str
 
 
 def loopback_http_url(host: str, port: int) -> str:
@@ -144,14 +155,11 @@ class Krea2ApiClient:
             raise ValueError("Krea2 API timeout must be positive")
         self.timeout = timeout
 
-    def request_json(
+    def _url(
         self,
-        method: str,
         path: str,
-        *,
         query: dict[str, str | int | bool | None] | None = None,
-        payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> str:
         if (
             not path.startswith("/")
             or path.startswith("//")
@@ -175,6 +183,17 @@ class Krea2ApiClient:
         url = f"{self.base_url}{path}"
         if encoded_query:
             url = f"{url}?{encoded_query}"
+        return url
+
+    def request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: dict[str, str | int | bool | None] | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        url = self._url(path, query)
         data = None
         headers = {"Accept": "application/json"}
         if payload is not None:
@@ -219,6 +238,68 @@ class Krea2ApiClient:
             )
         return value
 
+    def image_content(
+        self,
+        image_id: str,
+        *,
+        variant: Literal["preview", "full"],
+        max_side: int,
+    ) -> Krea2ImageContent:
+        if variant == "preview":
+            path = f"/v1/images/{self._segment(image_id)}/thumbnail"
+            query = {"max_side": max_side}
+            byte_limit = MAX_PREVIEW_BYTES
+        else:
+            path = f"/v1/images/{self._segment(image_id)}"
+            query = None
+            byte_limit = MAX_FULL_IMAGE_BYTES
+        request = Request(
+            self._url(path, query),
+            headers={"Accept": ", ".join(sorted(IMAGE_MEDIA_TYPES))},
+            method="GET",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                content_type = response.headers.get_content_type()
+                content_length = response.headers.get("Content-Length")
+                if content_length is not None:
+                    try:
+                        declared_length = int(content_length)
+                    except ValueError as exc:
+                        raise Krea2ApiUnavailable(
+                            "Krea2 API returned an invalid image content length"
+                        ) from exc
+                    if declared_length < 0 or declared_length > byte_limit:
+                        raise Krea2ApiUnavailable(
+                            f"Krea2 {variant} image exceeds the "
+                            f"{byte_limit // (1024 * 1024)} MiB MCP limit"
+                        )
+                raw = response.read(byte_limit + 1)
+        except HTTPError as exc:
+            error = exc.read(MAX_JSON_RESPONSE_BYTES + 1)
+            if len(error) > MAX_JSON_RESPONSE_BYTES:
+                raise Krea2ApiUnavailable(
+                    "Krea2 API error response exceeded 16 MiB"
+                ) from exc
+            self._raise_api_error(exc.code, error)
+        except Krea2ApiUnavailable:
+            raise
+        except (URLError, TimeoutError, OSError) as exc:
+            raise Krea2ApiUnavailable(
+                f"Krea2 API is unavailable at {self.base_url}: {exc}"
+            ) from exc
+        if content_type not in IMAGE_MEDIA_TYPES:
+            raise Krea2ApiUnavailable(
+                f"Krea2 API returned unexpected image content type "
+                f"{content_type!r}"
+            )
+        if len(raw) > byte_limit:
+            raise Krea2ApiUnavailable(
+                f"Krea2 {variant} image exceeds the "
+                f"{byte_limit // (1024 * 1024)} MiB MCP limit"
+            )
+        return Krea2ImageContent(raw, content_type)
+
     @staticmethod
     def _raise_api_error(status: int, raw: bytes) -> Never:
         code = "http_error"
@@ -243,36 +324,12 @@ class Krea2ApiClient:
     def _segment(value: str) -> str:
         return quote(value, safe="")
 
-    def status(self) -> dict[str, Any]:
-        return self.request_json("GET", "/v1/status")
-
-    def defaults(self) -> dict[str, Any]:
-        return self.request_json("GET", "/v1/defaults")
-
     def create_generation(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self.request_json("POST", "/v1/jobs", payload=payload)
-
-    def list_jobs(
-        self,
-        *,
-        limit: int,
-        cursor: str | None,
-    ) -> dict[str, Any]:
-        return self.request_json(
-            "GET",
-            "/v1/jobs",
-            query={"limit": limit, "cursor": cursor},
-        )
 
     def get_job(self, job_id: str) -> dict[str, Any]:
         return self.request_json(
             "GET",
-            f"/v1/jobs/{self._segment(job_id)}",
-        )
-
-    def cancel_job(self, job_id: str) -> dict[str, Any]:
-        return self.request_json(
-            "DELETE",
             f"/v1/jobs/{self._segment(job_id)}",
         )
 
@@ -312,49 +369,12 @@ class Krea2ApiClient:
         result["asset_base_url"] = self.public_base_url
         return result
 
-    def image_generation_data(self, image_id: str) -> dict[str, Any]:
-        return self.request_json(
-            "GET",
-            f"/v1/images/{self._segment(image_id)}/generation-data",
-        )
-
-    def list_identity_references(self) -> dict[str, Any]:
-        return self.request_json("GET", "/v1/identity-references")
-
     def asset_url(self, path: str) -> str:
         if not path.startswith("/") or path.startswith("//"):
             raise Krea2ApiUnavailable(
                 "Krea2 API returned an unsafe asset URL"
             )
         return f"{self.public_base_url}{path}"
-
-    def list_comparisons(self, *, limit: int) -> dict[str, Any]:
-        return self.request_json(
-            "GET",
-            "/v1/comparisons",
-            query={"limit": limit},
-        )
-
-    def get_comparison(self, run_id: str) -> dict[str, Any]:
-        return self.request_json(
-            "GET",
-            f"/v1/comparisons/{self._segment(run_id)}",
-        )
-
-    def preview_comparison(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return self.request_json(
-            "POST",
-            "/v1/comparisons/preview",
-            payload=payload,
-        )
-
-    def create_comparison(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return self.request_json(
-            "POST",
-            "/v1/comparisons",
-            payload=payload,
-        )
-
 
 class _StrictModel(BaseModel):
     model_config = ConfigDict(
@@ -465,59 +485,6 @@ class GenerationEnhancement(_StrictModel):
     blend: BlendSettings | None = None
 
 
-class ComparisonLora(_StrictModel):
-    id: str = Field(description="Comparison LoRA target ID from the catalog.")
-    strength: float
-
-
-class ComparisonConfiguration(_StrictModel):
-    model: str
-    loras: list[ComparisonLora] | None = Field(default=None, max_length=16)
-
-
-class ComparisonRequest(_StrictModel):
-    """REST-backed suite or sweep request; the API enforces conditional rules."""
-
-    kind: Literal["suite", "sweep"]
-    name: str | None = None
-    protocol: Literal["quick", "standard", "deep"] | None = None
-    template_id: str | None = None
-    configurations: list[ComparisonConfiguration] | None = Field(
-        default=None,
-        min_length=1,
-        max_length=8,
-    )
-    base_model: str | None = None
-    base_loras: list[ComparisonLora] | None = Field(
-        default=None,
-        max_length=16,
-    )
-    target_model: str | None = None
-    target_loras: list[ComparisonLora] | None = Field(
-        default=None,
-        max_length=16,
-    )
-    strict_attribution: bool | None = None
-    sweep_lora: str | None = None
-    sweep_mode: Literal["strength", "trigger-isolation"] | None = None
-    strength_start: float | None = None
-    strength_end: float | None = None
-    strength_step: float | None = None
-    trigger_strength: float | None = None
-    trigger_word: str | None = None
-    prompt: str | None = None
-    scenario_ids: list[str] | None = None
-    seed_batches: int | None = Field(default=None, ge=1, le=4)
-    include_sensitive: bool = False
-    sampling_profile: Literal["canonical", "robustness"] | None = None
-    sampler: str | None = None
-    scheduler: str | None = None
-    width: int | None = Field(default=None, ge=64, le=4096)
-    height: int | None = Field(default=None, ge=64, le=4096)
-    steps: int | None = Field(default=None, ge=1, le=100)
-    preview_fingerprint: str | None = None
-
-
 def _call_api(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     try:
         return operation()
@@ -525,6 +492,42 @@ def _call_api(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         raise ToolError(exc.tool_message()) from exc
     except Krea2ApiUnavailable as exc:
         raise ToolError(str(exc)) from exc
+
+
+def _image_tool_result(
+    client: Krea2ApiClient,
+    image_id: str,
+    *,
+    variant: Literal["preview", "full"],
+    max_side: int,
+) -> CallToolResult:
+    try:
+        image = client.image_content(
+            image_id,
+            variant=variant,
+            max_side=max_side,
+        )
+    except Krea2ApiError as exc:
+        raise ToolError(exc.tool_message()) from exc
+    except Krea2ApiUnavailable as exc:
+        raise ToolError(str(exc)) from exc
+    return CallToolResult(
+        content=[
+            ImageContent(
+                data=base64.b64encode(image.data).decode("ascii"),
+                mimeType=image.mime_type,
+            )
+        ],
+        structuredContent={
+            "image": {
+                "id": image_id,
+                "variant": variant,
+                "mime_type": image.mime_type,
+                "bytes": len(image.data),
+                **({"max_side": max_side} if variant == "preview" else {}),
+            }
+        },
+    )
 
 
 def _package_version() -> str:
@@ -542,11 +545,9 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
         title="Krea2 image service",
         version=_package_version(),
         instructions=(
-            "Use generation options before selecting model or LoRA IDs. "
-            "Generation and comparison creation enqueue durable work and return "
-            "IDs; poll the matching get tool for completion. Sensitive comparison "
-            "templates require include_sensitive=true. Asset URLs come from the "
-            "configured public base URL."
+            "Create a generation, poll its job ID, list catalog images, and "
+            "retrieve a preview or full image as inline MCP image content. "
+            "Omitted generation settings use the active Krea2 defaults."
         ),
         log_level="WARNING",
     )
@@ -562,26 +563,6 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
         idempotentHint=False,
         openWorldHint=False,
     )
-
-    @server.tool(
-        name="krea2_get_status",
-        title="Get Krea2 service status",
-        annotations=read_only,
-    )
-    def get_status() -> dict[str, Any]:
-        """Get worker readiness, current stage, queues, uptime, and last error."""
-
-        return _call_api(client.status)
-
-    @server.tool(
-        name="krea2_get_generation_options",
-        title="Get Krea2 generation options",
-        annotations=read_only,
-    )
-    def get_generation_options() -> dict[str, Any]:
-        """Get active defaults, recipes, models, LoRAs, sizes, and enhancement capabilities."""
-
-        return _call_api(client.defaults)
 
     @server.tool(
         name="krea2_create_generation",
@@ -618,19 +599,6 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
         return _call_api(lambda: client.create_generation(payload))
 
     @server.tool(
-        name="krea2_list_jobs",
-        title="List Krea2 generation jobs",
-        annotations=read_only,
-    )
-    def list_jobs(
-        limit: Annotated[int, Field(ge=1, le=200)] = 50,
-        cursor: str | None = None,
-    ) -> dict[str, Any]:
-        """List recent durable image jobs, counts, and the next pagination cursor."""
-
-        return _call_api(lambda: client.list_jobs(limit=limit, cursor=cursor))
-
-    @server.tool(
         name="krea2_get_job",
         title="Get a Krea2 generation job",
         annotations=read_only,
@@ -639,21 +607,6 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
         """Get one job's state, effective settings, output paths, or error."""
 
         return _call_api(lambda: client.get_job(job_id))
-
-    @server.tool(
-        name="krea2_cancel_job",
-        title="Cancel a queued Krea2 generation job",
-        annotations=ToolAnnotations(
-            readOnlyHint=False,
-            destructiveHint=True,
-            idempotentHint=False,
-            openWorldHint=False,
-        ),
-    )
-    def cancel_job(job_id: str) -> dict[str, Any]:
-        """Cancel a job that is still queued; running or terminal jobs are rejected."""
-
-        return _call_api(lambda: client.cancel_job(job_id))
 
     @server.tool(
         name="krea2_list_images",
@@ -680,68 +633,23 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
         )
 
     @server.tool(
-        name="krea2_get_image_generation_data",
-        title="Get Krea2 image generation data",
+        name="krea2_get_image",
+        title="Retrieve a Krea2 image",
         annotations=read_only,
     )
-    def get_image_generation_data(image_id: str) -> dict[str, Any]:
-        """Get the embedded reproducibility manifest for one catalog image."""
+    def get_image(
+        image_id: str,
+        variant: Literal["preview", "full"] = "preview",
+        max_side: Annotated[int, Field(ge=128, le=2048)] = 1024,
+    ) -> CallToolResult:
+        """Return preview or full-resolution bytes as inline MCP image content."""
 
-        return _call_api(lambda: client.image_generation_data(image_id))
-
-    @server.tool(
-        name="krea2_list_references",
-        title="List Krea2 managed image references",
-        annotations=read_only,
-    )
-    def list_references() -> dict[str, Any]:
-        """List recent reference IDs prepared in Studio for identity or depth control."""
-
-        return _call_api(client.list_identity_references)
-
-    @server.tool(
-        name="krea2_list_comparisons",
-        title="List Krea2 comparison options and runs",
-        annotations=read_only,
-    )
-    def list_comparisons(
-        limit: Annotated[int, Field(ge=1, le=100)] = 20,
-    ) -> dict[str, Any]:
-        """Get the versioned template/target catalog and recent comparison runs."""
-
-        return _call_api(lambda: client.list_comparisons(limit=limit))
-
-    @server.tool(
-        name="krea2_preview_comparison",
-        title="Preview a Krea2 comparison",
-        annotations=read_only,
-    )
-    def preview_comparison(request: ComparisonRequest) -> dict[str, Any]:
-        """Resolve an exact comparison plan and budget without creating jobs."""
-
-        payload = request.model_dump(exclude_none=True)
-        return _call_api(lambda: client.preview_comparison(payload))
-
-    @server.tool(
-        name="krea2_create_comparison",
-        title="Create a Krea2 comparison",
-        annotations=enqueue,
-    )
-    def create_comparison(request: ComparisonRequest) -> dict[str, Any]:
-        """Atomically queue a previously inspectable suite or LoRA sweep."""
-
-        payload = request.model_dump(exclude_none=True)
-        return _call_api(lambda: client.create_comparison(payload))
-
-    @server.tool(
-        name="krea2_get_comparison",
-        title="Get a Krea2 comparison run",
-        annotations=read_only,
-    )
-    def get_comparison(run_id: str) -> dict[str, Any]:
-        """Get a comparison's reconciled progress, cases, jobs, and image records."""
-
-        return _call_api(lambda: client.get_comparison(run_id))
+        return _image_tool_result(
+            client,
+            image_id,
+            variant=variant,
+            max_side=max_side,
+        )
 
     @server.custom_route("/health", methods=["GET"])
     async def health(_request: StarletteRequest) -> Response:
