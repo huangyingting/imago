@@ -12,7 +12,7 @@ from . import sampling as sampling_options
 from .jobs import MAX_JOB_STEPS
 
 
-EVALUATION_CATALOG_VERSION = "2.8.0"
+EVALUATION_CATALOG_VERSION = "2.8.1"
 EVALUATION_SIDECAR = ".krea2-evaluation.json"
 EVALUATION_SIDECAR_SCHEMA = 1
 EVALUATION_PROTOCOLS = ("quick", "standard", "deep")
@@ -1325,14 +1325,19 @@ _ADULT_INTIMATE_EXPRESSION_BENCHMARK_CASES = (
         ("head-tipped-back", "taut-cheeks", "wide-sustained-moan"),
     ),
     ExpressionBenchmarkCase(
-        "ecstatic-climax",
-        "Ecstatic climax",
-        "极乐高潮",
-        "during consensual adult intimacy, showing ecstatic climax with half-closed eyelids and an upward gaze, highly arched inner eyebrows, lifted cheeks, and an open trembling smile",
-        "在自愿成年亲密情境中表现极乐高潮：眼睑半闭且目光向上、眉心高高拱起、双颊抬起、张开的笑容带有颤动感",
+        "ahegao-climax",
+        "Ahegao climax",
+        "啊嘿颜高潮",
+        "during consensual adult intimacy, showing a stylized ahegao climax expression with both eyes crossed upward toward the bridge of the nose, the tongue extended over the lower lip, the mouth open, and cheeks visibly flushed while facial anatomy remains coherent",
+        "在自愿成年亲密情境中表现风格化的啊嘿颜高潮：双眼向上内聚看向鼻梁、舌头伸出覆盖下唇、嘴巴张开、双颊明显泛红，同时保持面部结构连贯",
         "climax",
         "peak",
-        ("upward-half-closed-gaze", "high-arched-inner-brows", "open-ecstatic-smile"),
+        (
+            "crossed-upward-eyes",
+            "tongue-lower-lip-contact",
+            "open-mouth",
+            "cheek-flush",
+        ),
     ),
     ExpressionBenchmarkCase(
         "aftershock-pleasure",
