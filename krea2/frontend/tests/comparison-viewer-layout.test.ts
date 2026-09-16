@@ -66,9 +66,13 @@ describe("comparison viewer layout", () => {
     const controlsRule = styles.match(
       /\.comparison-image-viewer__controls\s*\{([^}]+)\}/,
     )?.[1];
-    const contentRule = styles.match(
-      /\.comparison-image-viewer__content\s*\{([^}]+)\}/,
-    )?.[1];
+    const contentRule = [
+      ...styles.matchAll(
+        /\.comparison-image-viewer__content\s*\{([^}]+)\}/g,
+      ),
+    ].map((match) => match[1]).find(
+      (rule) => rule?.includes("overflow-y: auto"),
+    );
     const infoRule = styles.match(
       /\.comparison-image-viewer__info\s*\{([^}]+)\}/,
     )?.[1];
@@ -94,6 +98,15 @@ describe("comparison viewer layout", () => {
     );
     expect(styles).not.toMatch(
       /@container comparison-viewer-info[^}]+\{[^}]*\.comparison-image-viewer__mode-switch[^}]*display:\s*none/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*2/s,
+    );
+    expect(styles).toMatch(
+      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1/s,
+    );
+    expect(styles).toMatch(
+      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*1/s,
     );
   });
 
