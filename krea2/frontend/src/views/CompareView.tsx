@@ -1585,7 +1585,7 @@ function FullscreenResult({
   const layoutRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<ComparisonViewerMode>("group");
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
   const [workspaceSize, setWorkspaceSize] = useState(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -1699,11 +1699,11 @@ function FullscreenResult({
     locale,
     review.blind,
   );
-  const detailsLabel = detailsOpen
-    ? t("Hide {label} details", { label: selectedLabel })
-    : t("Show {label} details", { label: selectedLabel });
+  const promptToggleLabel = promptOpen
+    ? t("Hide {label} prompt", { label: selectedLabel })
+    : t("Show {label} prompt", { label: selectedLabel });
   useEffect(() => {
-    setDetailsOpen(false);
+    setPromptOpen(false);
   }, [item.id, mode, variant.id]);
   useLayoutEffect(() => {
     const node = layoutRef.current;
@@ -1802,7 +1802,7 @@ function FullscreenResult({
         role="dialog"
         aria-modal="true"
         aria-labelledby="comparison-image-title"
-        aria-describedby={detailsOpen ? "comparison-image-prompt" : undefined}
+        aria-describedby={promptOpen ? "comparison-image-prompt" : undefined}
         data-view-mode={mode}
         data-layout={`${layout.columns}x${layout.rows}`}
       >
@@ -1861,67 +1861,35 @@ function FullscreenResult({
                 </button>
               );
             })}
-            {detailsOpen && (
+            {promptOpen && (
               <section
-                className="comparison-image-viewer__details"
-                id="comparison-image-details"
+                className="comparison-image-viewer__prompt-overlay"
+                id="comparison-image-prompt-overlay"
                 role="region"
-                aria-label={detailsLabel}
+                aria-label={t("Prompt for {label}", { label: selectedLabel })}
                 style={{
                   gridColumn: selectedPlacement?.column,
                   gridRow: selectedPlacement?.row,
                 }}
               >
-                <div className="comparison-image-viewer__content">
-                  <div className="comparison-image-viewer__meta">
-                    <span>{String(caseIndex + 1).padStart(2, "0")}</span>
-                    <span>{promptLabel(item.prompt, locale)}</span>
-                    {item.trigger && !(review.blind && hasBlindOrder(item)) && (
-                      <span>{item.trigger}</span>
-                    )}
-                    <span>
-                      {review.blind && hasBlindOrder(item)
-                        ? t("Blind comparison")
-                        : variantRoleLabel(run, variant, variantIndex, t)}
-                    </span>
-                    <span>{item.sampler}/{item.scheduler}</span>
-                    <span>
-                      {variant.image.width} × {variant.image.height}
-                    </span>
-                  </div>
-                  {localizedPurpose(item, locale) && (
-                    <p className="comparison-image-viewer__purpose">
-                      <strong>{t("Purpose")}: </strong>
-                      {localizedPurpose(item, locale)}
-                    </p>
-                  )}
-                  {(item.checks ?? item.prompt.checks).length > 0 && (
-                    <div className="comparison-image-viewer__checks">
-                      <strong>{t("Checks")}</strong>
-                      {(item.checks ?? item.prompt.checks).map((check) => (
-                        <span key={check}>{check}</span>
-                      ))}
-                    </div>
-                  )}
-                  <p
-                    id="comparison-image-prompt"
-                    className="comparison-image-viewer__prompt"
-                    lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
-                  >
-                    {visibleComparisonPrompt(item, variant, review.blind)}
-                  </p>
-                </div>
+                <p
+                  id="comparison-image-prompt"
+                  className="comparison-image-viewer__prompt"
+                  lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
+                >
+                  {visibleComparisonPrompt(item, variant, review.blind)}
+                </p>
               </section>
             )}
-            <Tooltip label={detailsLabel} placement="left">
+            <Tooltip label={promptToggleLabel} placement="left">
               <button
                 type="button"
-                className="comparison-image-viewer__details-toggle"
-                aria-label={detailsLabel}
-                aria-expanded={detailsOpen}
-                aria-pressed={detailsOpen}
-                aria-controls="comparison-image-details"
-                onClick={() => setDetailsOpen((current) => !current)}
+                className="comparison-image-viewer__prompt-toggle"
+                aria-label={promptToggleLabel}
+                aria-expanded={promptOpen}
+                aria-pressed={promptOpen}
+                aria-controls="comparison-image-prompt-overlay"
+                onClick={() => setPromptOpen((current) => !current)}
                 style={{
                   gridColumn: selectedPlacement?.column,
                   gridRow: selectedPlacement?.row,
@@ -1997,6 +1965,38 @@ function FullscreenResult({
                 </button>
               </div>
             </header>
+            <div className="comparison-image-viewer__content">
+              <div className="comparison-image-viewer__meta">
+                <span>{String(caseIndex + 1).padStart(2, "0")}</span>
+                <span>{promptLabel(item.prompt, locale)}</span>
+                {item.trigger && !(review.blind && hasBlindOrder(item)) && (
+                  <span>{item.trigger}</span>
+                )}
+                <span>
+                  {review.blind && hasBlindOrder(item)
+                    ? t("Blind comparison")
+                    : variantRoleLabel(run, variant, variantIndex, t)}
+                </span>
+                <span>{item.sampler}/{item.scheduler}</span>
+                <span>
+                  {variant.image.width} × {variant.image.height}
+                </span>
+              </div>
+              {localizedPurpose(item, locale) && (
+                <p className="comparison-image-viewer__purpose">
+                  <strong>{t("Purpose")}: </strong>
+                  {localizedPurpose(item, locale)}
+                </p>
+              )}
+              {(item.checks ?? item.prompt.checks).length > 0 && (
+                <div className="comparison-image-viewer__checks">
+                  <strong>{t("Checks")}</strong>
+                  {(item.checks ?? item.prompt.checks).map((check) => (
+                    <span key={check}>{check}</span>
+                  ))}
+                </div>
+              )}
+            </div>
           </aside>
         </div>
       </section>
