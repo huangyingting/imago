@@ -46,27 +46,24 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("centers every comparison viewer information component", () => {
+  it("separates persistent viewer controls from scrollable details", () => {
     expect(styles).toMatch(
-      /\.comparison-image-viewer__content\s*\{[^}]*justify-items:\s*center/s,
+      /\.comparison-image-viewer__toolbar\s*\{[^}]*display:\s*grid/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__content header\s*\{[^}]*justify-items:\s*center/s,
+      /\.comparison-image-viewer__content\s*\{[^}]*overflow-y:\s*auto/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__mode-switch\s*\{[^}]*justify-self:\s*center/s,
+      /\.comparison-image-viewer__meta\s*\{[^}]*justify-content:\s*flex-start/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__meta\s*\{[^}]*justify-content:\s*center/s,
+      /\.comparison-image-viewer__prompt\s*\{[^}]*text-align:\s*left/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__prompt\s*\{[^}]*text-align:\s*center/s,
-    );
-    expect(styles).toMatch(
-      /\.comparison-image-viewer__content footer\s*\{[^}]*justify-content:\s*center/s,
+      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?grid-template-areas:[\s\S]*?"meta prompt"/,
     );
     expect(styles).not.toMatch(
-      /@container comparison-viewer-info \(max-height: 190px\) and \(min-width: 720px\)/,
+      /@container comparison-viewer-info[^}]+\{[^}]*\.comparison-image-viewer__(?:meta|purpose|checks|prompt)[^}]*display:\s*none/s,
     );
   });
 

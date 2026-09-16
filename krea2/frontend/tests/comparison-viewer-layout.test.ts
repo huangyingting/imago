@@ -50,32 +50,31 @@ describe("comparison viewer layout", () => {
     );
   });
 
-  it("keeps compact result details readable without scrolling", () => {
+  it("keeps primary controls fixed while long result details scroll", () => {
     const styles = readFileSync(
       resolve("frontend/src/styles.css"),
       "utf8",
     );
-    const triggerRule = styles.match(
-      /\.comparison-grid__info-toggle\s*\{([^}]+)\}/,
+    const toolbarRule = styles.match(
+      /\.comparison-image-viewer__toolbar\s*\{([^}]+)\}/,
     )?.[1];
-    const detailsRule = styles.match(
-      /\.comparison-grid__details\s*\{([^}]+)\}/,
+    const contentRule = styles.match(
+      /\.comparison-image-viewer__content\s*\{([^}]+)\}/,
     )?.[1];
-    const promptRule = styles.match(
-      /\.comparison-grid__details p\s*\{([^}]+)\}/,
+    const infoRule = styles.match(
+      /\.comparison-image-viewer__info\s*\{([^}]+)\}/,
     )?.[1];
 
-    expect(triggerRule).not.toContain("position: absolute");
-    expect(detailsRule).toContain("inset: 0");
-    expect(detailsRule).toContain("overflow: hidden");
-    expect(detailsRule).toContain("place-content: center");
-    expect(detailsRule).toContain("justify-items: center");
-    expect(detailsRule).toContain("text-align: center");
-    expect(detailsRule).toContain("border: 0");
-    expect(detailsRule).toContain("border-radius: 0");
-    expect(detailsRule).toContain("transparent");
-    expect(promptRule).toContain("text-overflow: ellipsis");
-    expect(promptRule).toContain("-webkit-line-clamp: 7");
+    expect(toolbarRule).toContain("display: grid");
+    expect(toolbarRule).toContain("grid-template-columns:");
+    expect(toolbarRule).toContain("minmax(0, 1fr) auto auto");
+    expect(contentRule).toContain("overflow-y: auto");
+    expect(contentRule).toContain("overscroll-behavior: contain");
+    expect(contentRule).toContain("scrollbar-gutter: stable");
+    expect(infoRule).toContain("overflow: hidden");
+    expect(styles).not.toMatch(
+      /@container comparison-viewer-info[^}]+\{[^}]*\.comparison-image-viewer__mode-switch[^}]*display:\s*none/s,
+    );
   });
 
   it("maximizes a mixed image grid before assigning the remaining strip", () => {
@@ -107,7 +106,7 @@ describe("comparison viewer layout", () => {
     expect(tall.stageHeight).toBeLessThanOrEqual(844);
   });
 
-  it("puts single-image details in the unused side or bottom strip", () => {
+  it("keeps desktop details in a stable side panel for every image ratio", () => {
     const landscape = calculateComparisonViewerLayout(
       [{ id: "landscape", width: 2048, height: 1024 }],
       1920,
@@ -119,9 +118,9 @@ describe("comparison viewer layout", () => {
       1080,
     );
 
-    expect(landscape.infoPosition).toBe("bottom");
-    expect(landscape.stageWidth).toBe(1920);
-    expect(landscape.stageHeight).toBeLessThan(1080);
+    expect(landscape.infoPosition).toBe("right");
+    expect(landscape.stageWidth).toBeLessThan(1920);
+    expect(landscape.stageHeight).toBe(1080);
     expect(portrait.infoPosition).toBe("right");
     expect(portrait.stageWidth).toBeLessThan(1920);
     expect(portrait.stageHeight).toBe(1080);
@@ -156,5 +155,41 @@ describe("comparison viewer layout", () => {
 
     expect(layout.infoPosition).toBe("right");
     expect(1200 - layout.stageWidth - 1).toBeCloseTo(340);
+  });
+
+  it("uses predictable panel positions across common screen ratios", () => {
+    const images = [
+      { id: "a", width: 1024, height: 1024 },
+      { id: "b", width: 1024, height: 1024 },
+    ];
+
+    expect(calculateComparisonViewerLayout(images, 1920, 1016).infoPosition)
+      .toBe("right");
+    expect(calculateComparisonViewerLayout(images, 2560, 1016).infoPosition)
+      .toBe("right");
+    expect(calculateComparisonViewerLayout(images, 1024, 704).infoPosition)
+      .toBe("right");
+    expect(calculateComparisonViewerLayout(images, 768, 960).infoPosition)
+      .toBe("bottom");
+    expect(calculateComparisonViewerLayout(images, 390, 760).infoPosition)
+      .toBe("bottom");
+    expect(calculateComparisonViewerLayout(images, 844, 326).infoPosition)
+      .toBe("right");
+  });
+
+  it("keeps both stage and details viable in a very short viewport", () => {
+    const layout = calculateComparisonViewerLayout(
+      [
+        { id: "a", width: 1024, height: 1024 },
+        { id: "b", width: 1024, height: 1024 },
+      ],
+      320,
+      160,
+    );
+
+    expect(layout.stageWidth).toBeGreaterThan(0);
+    expect(layout.stageHeight).toBeGreaterThan(0);
+    expect(layout.stageWidth).toBeLessThanOrEqual(320);
+    expect(layout.stageHeight).toBeLessThan(160);
   });
 });
