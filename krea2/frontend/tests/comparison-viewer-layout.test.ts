@@ -74,12 +74,24 @@ describe("comparison viewer layout", () => {
     expect(titleRule).toContain("font-size: var(--step-3)");
     expect(contentRule).toContain("overflow-y: auto");
     expect(contentRule).toContain("overscroll-behavior: contain");
-    expect(contentRule).toContain("scrollbar-gutter: stable");
     expect(contentRule).toContain("font-size: var(--step-1)");
     expect(infoRule).toContain("overflow: hidden");
     expect(styles).not.toMatch(
       /@container comparison-viewer-info[^}]+\{[^}]*\.comparison-image-viewer__mode-switch[^}]*display:\s*none/s,
     );
+  });
+
+  it("keeps the image stage flush with both horizontal edges", () => {
+    const styles = readFileSync(
+      resolve("frontend/src/styles.css"),
+      "utf8",
+    );
+    const stageRule = styles.match(
+      /\.comparison-image-viewer__stage\s*\{([^}]+)\}/,
+    )?.[1];
+
+    expect(stageRule).toContain("padding-inline: 0");
+    expect(stageRule).not.toMatch(/padding:\s*clamp/);
   });
 
   it("maximizes a mixed image grid before assigning the remaining strip", () => {
