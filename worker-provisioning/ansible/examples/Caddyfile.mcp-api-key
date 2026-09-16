@@ -1,0 +1,54 @@
+{
+	security {
+		local identity store mcpdb {
+			realm mcp.local
+			path /var/lib/caddy/mcp-users.json
+
+			user mcp-client {
+				name "Krea2 MCP Client"
+				email mcp-client@example.com
+				password "{$MCP_CLIENT_PASSWORD}" overwrite
+				roles mcp/client
+
+				# The ID is the first 24 characters of the 64-character key.
+				api key mcpclientkey000000000001 "{$MCP_API_KEY_BCRYPT}"
+			}
+		}
+
+		authentication portal mcpportal {
+			crypto default token lifetime 36000
+			crypto key sign-verify {$JWT_SHARED_KEY}
+			enable identity store mcpdb
+		}
+
+		authorization policy mcp_policy {
+			crypto key verify {$JWT_SHARED_KEY}
+			allow roles mcp/client
+
+			with api key auth portal mcpportal realm mcp.local
+			with api key header name X-Api-Key
+			with auth realm header name X-Auth-Realm
+			disable auth redirect
+		}
+	}
+}
+
+{$MCP_HOST:mcp.example.com} {
+	route /mcp* {
+		# Never let the caller select a different configured identity realm.
+		request_header X-Auth-Realm "mcp.local"
+		authorize with mcp_policy
+
+		# Credentials terminate at Caddy and never reach krea2pipe.
+		request_header -X-Api-Key
+		request_header -X-Auth-Realm
+		request_header -Authorization
+
+		reverse_proxy 127.0.0.1:8790 {
+			# Preserve the MCP SDK's loopback Host allowlist.
+			header_up Host 127.0.0.1:8790
+		}
+	}
+
+	respond 404
+}

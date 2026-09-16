@@ -28,6 +28,7 @@ from . import (
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .mcp_server import validate_public_base_url
 from .negative_prompt import validate_negative_prompt
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
@@ -102,6 +103,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("extension", cfg.extension),
         ("time-format", cfg.time_format),
         ("api-host", cfg.api_host),
+        ("mcp-host", cfg.mcp_host),
         ("device", cfg.device),
         ("SeedVR2 checkpoint", cfg.seedvr2.dit_model),
         ("SeedVR2 VAE", cfg.seedvr2.vae_model),
@@ -227,6 +229,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("quality", cfg.quality),
         ("seed", cfg.seed),
         ("api-port", cfg.api_port),
+        ("mcp-port", cfg.mcp_port),
         ("edit-grounding-px", cfg.edit_grounding_px),
         ("visual-relay-source-longest-side", cfg.visual_relay_source_longest_side),
         ("visual-relay-grounding-px", cfg.visual_relay_grounding_px),
@@ -269,6 +272,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("save", cfg.save),
         ("save-intermediates", cfg.save_intermediates),
         ("service-mode", cfg.service_mode),
+        ("mcp-enabled", cfg.mcp_enabled),
         ("anatomy-review", cfg.anatomy_review),
     ):
         if not isinstance(value, bool):
@@ -333,6 +337,25 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError("api-host must be a loopback IP address")
     if not 1 <= cfg.api_port <= 65535:
         raise ValueError("api-port must be between 1 and 65535")
+    try:
+        mcp_address = ipaddress.ip_address(cfg.mcp_host)
+    except ValueError as exc:
+        raise ValueError("mcp-host must be a loopback IP address") from exc
+    if not mcp_address.is_loopback:
+        raise ValueError("mcp-host must be a loopback IP address")
+    if not 1 <= cfg.mcp_port <= 65535:
+        raise ValueError("mcp-port must be between 1 and 65535")
+    if (
+        cfg.service_mode
+        and cfg.mcp_enabled
+        and mcp_address == api_address
+        and cfg.mcp_port == cfg.api_port
+    ):
+        raise ValueError("mcp-port must differ from api-port on the same host")
+    if cfg.mcp_public_base_url is not None:
+        if not isinstance(cfg.mcp_public_base_url, str):
+            raise ValueError("mcp-public-base-url must be a string")
+        validate_public_base_url(cfg.mcp_public_base_url)
     if cfg.service_mode:
         output_root = Path(
             os.path.abspath(os.path.expanduser(cfg.output_dir))

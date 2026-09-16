@@ -246,6 +246,8 @@ Before production deployment:
 - [ ] Public 8080 and port 22 remain closed at subnet and NIC scopes.
 - [ ] Caddyfile has reviewed TLS/auth/proxy policy before service start.
 - [ ] `caddy.env` and other secret files have restrictive ownership/mode.
+- [ ] MCP API keys terminate at Caddy, are stripped before loopback proxying,
+      and have tested revocation/rotation procedures.
 - [ ] New custom nodes and models have source/license/supply-chain review.
 - [ ] Detached disk retention and deletion policy is defined.
 - [ ] Backups or rebuild assumptions reflect RAID 0 loss characteristics.

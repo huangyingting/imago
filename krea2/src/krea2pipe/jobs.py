@@ -1401,6 +1401,13 @@ class JobIdentityReferences:
 
 def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
     snapshot = asdict(cfg)
+    for field_name in (
+        "mcp_enabled",
+        "mcp_host",
+        "mcp_port",
+        "mcp_public_base_url",
+    ):
+        snapshot.pop(field_name)
     snapshot["dtype"] = str(cfg.dtype).removeprefix("torch.")
     return snapshot
 

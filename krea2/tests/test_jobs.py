@@ -865,6 +865,26 @@ def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
     assert migrated.prompt == "queued before upgrade"
 
 
+def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
+    base = WorkflowConfig(
+        job_output_dir=str(tmp_path / "jobs"),
+        mcp_enabled=True,
+        mcp_port=8791,
+        mcp_public_base_url="https://studio.example.com",
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit("service-neutral snapshot", base)
+
+    assert submitted.config_snapshot is not None
+    assert not {
+        "mcp_enabled",
+        "mcp_host",
+        "mcp_port",
+        "mcp_public_base_url",
+    } & submitted.config_snapshot.keys()
+    assert submitted.render_config(base).mcp_port == 8790
+
+
 def test_submitted_job_normalizes_legacy_skipped_enhancements(tmp_path):
     state = tmp_path / "state"
     base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
