@@ -27,7 +27,7 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 
 from krea2pipe import favorites as favorites_module
-from krea2pipe import http_api, metadata
+from krea2pipe import http_api, metadata, visual_relay
 from krea2pipe.cli import build_config_parser
 from krea2pipe.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -2236,6 +2236,126 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
         assert render.run_tiled_redraw is False
 
 
+def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    catalog = ImageCatalog(tmp_path / "output", state)
+    model_root = tmp_path / "models"
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        model_root=str(model_root),
+        width=1_024,
+        height=1_024,
+    )
+    dit = model_root / "diffusion_models" / config.dit_model_name
+    dit.parent.mkdir(parents=True)
+    save_file(
+        {"model.blocks.0.attn.wq.weight": torch.zeros(1, 1)},
+        dit,
+    )
+    control_model = (
+        model_root / "controlnet" / config.visual_relay_control_name
+    )
+    control_model.parent.mkdir(parents=True)
+    control_model.touch()
+    depth_model = (
+        model_root
+        / "depth_anything"
+        / config.visual_relay_depth_model_name
+    )
+    depth_model.mkdir(parents=True)
+    for name in visual_relay.DEPTH_MODEL_FILES:
+        (depth_model / name).touch()
+    text_encoder = (
+        model_root / "text_encoders" / config.text_encoder_model_name
+    )
+    text_encoder.parent.mkdir(parents=True)
+    save_file(
+        {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
+        text_encoder,
+    )
+    upload = BytesIO()
+    Image.new("RGB", (1_200, 800), "teal").save(upload, format="PNG")
+
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            jobs,
+            config,
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        defaults = json.loads(_request(base, "/v1/defaults")[2])
+        capability = defaults["options"]["structure_control"]
+        assert capability["available"] is True
+        assert capability["compatible_models"] == [
+            config.dit_model_name
+        ]
+        assert [item["id"] for item in capability["types"]] == ["depth"]
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/identity-references",
+            method="POST",
+            data=upload.getvalue(),
+            headers={"Content-Type": "image/png"},
+        )
+        assert code == HTTPStatus.CREATED
+        reference = json.loads(body)["reference"]
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "turn this composition into a paper diorama",
+                    "control": {
+                        "image": reference["id"],
+                        "type": "depth",
+                        "strength": 0.9,
+                    },
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        job = json.loads(body)["job"]
+        assert job["request"]["control"] == {
+            "image": reference["id"],
+            "type": "depth",
+            "strength": 0.9,
+        }
+        render = jobs.get(job["id"]).render_config(config)
+        assert Path(render.structure_control_image).is_file()
+        assert render.structure_control_strength == 0.9
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "missing input",
+                    "control": {
+                        "image": "f" * 32,
+                        "type": "depth",
+                        "strength": 1,
+                    },
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["code"] == "invalid_job"
+
+
 def test_http_api_publishes_the_generation_defaults(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
@@ -3131,6 +3251,11 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     }
     assert options["identity_edit"]["available"] is True
     assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
+    assert options["structure_control"]["available"] is False
+    assert options["structure_control"]["compatible_models"] == []
+    assert [item["id"] for item in options["structure_control"]["types"]] == [
+        "depth"
+    ]
     relay_modes = options["visual_relay_modes"]
     assert [mode["id"] for mode in relay_modes] == [
         "off",

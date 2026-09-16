@@ -92,6 +92,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("visual-relay-mode", cfg.visual_relay_mode),
         ("visual-relay-control", cfg.visual_relay_control_name),
         ("visual-relay-depth-model", cfg.visual_relay_depth_model_name),
+        ("structure-control-type", cfg.structure_control_type),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
         ("job-output-dir", cfg.job_output_dir),
@@ -137,6 +138,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("edit-subject-image", cfg.edit_subject_image),
         ("edit-scene-image", cfg.edit_scene_image),
         ("edit-subject-boost-mask", cfg.edit_subject_boost_mask),
+        ("structure-control-image", cfg.structure_control_image),
     ):
         if value is not None:
             _string(value, option)
@@ -242,6 +244,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("edit-subject-boost", cfg.edit_subject_boost),
         ("edit-scene-boost", cfg.edit_scene_boost),
         ("visual-relay-depth-strength", cfg.visual_relay_depth_strength),
+        ("structure-control-strength", cfg.structure_control_strength),
         (
             "visual-relay-clean-reference-boost",
             cfg.visual_relay_clean_reference_boost,
@@ -442,6 +445,50 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "visual relay fidelity requires a positive clean-reference boost"
             )
+    if cfg.structure_control_type != "depth":
+        raise ValueError("structure-control-type must be depth")
+    if not 0 < cfg.structure_control_strength <= 2:
+        raise ValueError(
+            "structure-control-strength must be greater than 0 and at most 2"
+        )
+    if cfg.structure_control_enabled:
+        if cfg.edit_enabled:
+            raise ValueError(
+                "structure control cannot be combined with uploaded Identity "
+                "Edit references"
+            )
+        if cfg.visual_relay_mode != "off":
+            raise ValueError(
+                "structure control cannot be combined with visual relay"
+            )
+        if cfg.batch_size != 1:
+            raise ValueError("structure control requires batch-size=1")
+        if cfg.cfg != 1.0:
+            raise ValueError("structure control requires cfg=1")
+        if cfg.negative_guidance_strength:
+            raise ValueError(
+                "structure control does not support negative-conditioning "
+                "guidance"
+            )
+        if cfg.seed_variance_strength:
+            raise ValueError(
+                "structure control does not support seed variance"
+            )
+        if (
+            cfg.prompt_adherence_strength
+            or cfg.prompt_adherence_text_scale != 1.0
+        ):
+            raise ValueError(
+                "structure control requires prompt adherence to be disabled"
+            )
+        if cfg.anatomy_review:
+            raise ValueError(
+                "structure control does not support anatomy review"
+            )
+        if cfg.run_tiled_redraw:
+            raise ValueError(
+                "structure control does not support tiled redraw"
+            )
     if cfg.run_color_match and not cfg.run_tiled_redraw:
         raise ValueError("ColorMatch requires tiled redraw")
     if cfg.run_blend and not cfg.run_seedvr2:
@@ -462,11 +509,11 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("width and height must be multiples of 8")
     else:
         cfg.resolve_size()
-    if cfg.visual_relay_mode != "off":
+    if cfg.visual_relay_mode != "off" or cfg.structure_control_enabled:
         relay_width, relay_height = cfg.resolve_size()
         if relay_width * relay_height > 4_300_000:
             raise ValueError(
-                "visual relay target must not exceed 4,300,000 pixels; "
+                "depth-controlled target must not exceed 4,300,000 pixels; "
                 "use SeedVR2 for larger output"
             )
     if cfg.run_tiled_redraw:
@@ -610,6 +657,24 @@ def _validate_edit_vision_weights(text_encoder: Path) -> None:
         )
 
 
+def _validate_depth_control_dit_weights(dit: Path) -> None:
+    with safe_open(dit, framework="pt", device="cpu") as checkpoint:
+        quantized = any(
+            key.endswith(".comfy_quant")
+            or (
+                key.endswith(".weight")
+                and checkpoint.get_slice(key).get_dtype().startswith(
+                    ("F8", "I8")
+                )
+            )
+            for key in checkpoint.keys()
+        )
+    if quantized:
+        raise ValueError(
+            "depth control requires compute-dtype Krea 2 linear weights"
+        )
+
+
 def validate_identity_edit_models(cfg: WorkflowConfig) -> None:
     """Validate the deployment resources required before queuing an edit."""
     _required_model(
@@ -644,6 +709,13 @@ def identity_edit_models_available(cfg: WorkflowConfig) -> bool:
 
 def validate_visual_relay_models(cfg: WorkflowConfig) -> None:
     """Validate the deployment resources required by the selected relay mode."""
+    dit = _required_model(
+        cfg,
+        "diffusion_models",
+        cfg.dit_model_name,
+        "Krea 2 checkpoint",
+    )
+    _validate_depth_control_dit_weights(dit)
     _required_model(
         cfg,
         "controlnet",
@@ -681,6 +753,49 @@ def visual_relay_models_available(
         validate_visual_relay_models(
             replace(cfg, visual_relay_mode=mode)
         )
+    except (
+        FileNotFoundError,
+        PermissionError,
+        OSError,
+        SafetensorError,
+        ValueError,
+    ):
+        return False
+    return True
+
+
+def validate_structure_control_models(cfg: WorkflowConfig) -> None:
+    """Validate resources shared by uploaded depth-control jobs."""
+    dit = _required_model(
+        cfg,
+        "diffusion_models",
+        cfg.dit_model_name,
+        "Krea 2 checkpoint",
+    )
+    _validate_depth_control_dit_weights(dit)
+    _required_model(
+        cfg,
+        "controlnet",
+        cfg.visual_relay_control_name,
+        "structure depth ControlNet-LoRA",
+    )
+    visual_relay.validate_depth_model(
+        cfg.model_root,
+        cfg.visual_relay_depth_model_name,
+    )
+    text_encoder = _required_model(
+        cfg,
+        "text_encoders",
+        cfg.text_encoder_model_name,
+        "text encoder",
+    )
+    _validate_edit_vision_weights(text_encoder)
+
+
+def structure_control_models_available(cfg: WorkflowConfig) -> bool:
+    """Return whether uploaded depth control can execute on this deployment."""
+    try:
+        validate_structure_control_models(cfg)
     except (
         FileNotFoundError,
         PermissionError,
@@ -739,6 +854,12 @@ def validate_models(cfg: WorkflowConfig) -> None:
         _validate_edit_vision_weights(text_encoder)
     if cfg.visual_relay_mode != "off":
         validate_visual_relay_models(cfg)
+    if cfg.structure_control_enabled:
+        _required_input_file(
+            cfg.structure_control_image,
+            "structure control image",
+        )
+        validate_structure_control_models(cfg)
     validate_enhancement_models(cfg)
 
 

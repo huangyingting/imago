@@ -20,8 +20,10 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 8
-READABLE_SCHEMA_VERSIONS = frozenset({2, 3, 4, 5, 6, 7, SCHEMA_VERSION})
+SCHEMA_VERSION = 9
+READABLE_SCHEMA_VERSIONS = frozenset(
+    {2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION}
+)
 PNG_KEY = "krea2pipe"
 
 
@@ -273,6 +275,26 @@ def build_generation_manifest(
                     cfg.visual_relay_clean_reference_boost
                     if cfg.visual_relay_mode == "fidelity"
                     else 0.0
+                ),
+            },
+            "structure_control": {
+                "enabled": cfg.structure_control_enabled,
+                "type": cfg.structure_control_type,
+                "strength": cfg.structure_control_strength,
+                "input": (
+                    input_id(cfg.structure_control_image)
+                    if cfg.structure_control_enabled
+                    else None
+                ),
+                "control_model": _model_id(
+                    cfg.visual_relay_control_name
+                ),
+                "depth_model": _model_id(
+                    cfg.visual_relay_depth_model_name
+                ),
+                "grounding_px": cfg.visual_relay_grounding_px,
+                "grounding_system_prompt": (
+                    cfg.visual_relay_grounding_system_prompt
                 ),
             },
         },

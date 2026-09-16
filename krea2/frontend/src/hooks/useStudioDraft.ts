@@ -60,7 +60,21 @@ function isDraft(value: unknown): value is GenerationDraft {
   ) {
     return false;
   }
+  if (
+    "structureControl" in value &&
+    (
+      typeof value.structureControl !== "object" ||
+      value.structureControl === null ||
+      !("reference" in value.structureControl) ||
+      !isIdentityReference(value.structureControl.reference)
+    )
+  ) {
+    return false;
+  }
   return Object.entries(value.values).every(([field, entry]) => {
+    if (field === "structureControlType") {
+      return entry === "depth";
+    }
     if (field === "loras") {
       return (
         Array.isArray(entry) && entry.every((lora: unknown) =>

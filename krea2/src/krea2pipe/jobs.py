@@ -37,6 +37,7 @@ from .validation import (
     validate_enhancement_models,
     validate_identity_edit_models,
     validate_settings,
+    validate_structure_control_models,
     validate_visual_relay_models,
 )
 from .workflow import (
@@ -63,7 +64,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 8
+JOB_REQUEST_SCHEMA_VERSION = 9
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -1246,6 +1247,87 @@ class JobParameters:
 
 
 @dataclass(frozen=True)
+class JobImageControl:
+    """Opaque uploaded image reference used for structural guidance."""
+
+    image: str
+    type: str = "depth"
+    strength: float = 1.0
+
+    @classmethod
+    def from_json(cls, value: object) -> JobImageControl | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise InvalidJobRequest("control must be a JSON object")
+        unknown = set(value) - {"image", "type", "strength"}
+        if unknown:
+            raise InvalidJobRequest(
+                f"unknown control field: {sorted(unknown)[0]}"
+            )
+        image = _text(value.get("image"), "control.image")
+        control_type = _text(
+            value.get("type"),
+            "control.type",
+        )
+        if control_type != "depth":
+            raise InvalidJobRequest("control.type must be depth")
+        raw_strength = value.get("strength", 1.0)
+        if (
+            isinstance(raw_strength, bool)
+            or not isinstance(raw_strength, (int, float))
+            or not math.isfinite(raw_strength)
+        ):
+            raise InvalidJobRequest(
+                "control.strength must be a finite number"
+            )
+        strength = float(raw_strength)
+        if not 0 < strength <= 2:
+            raise InvalidJobRequest(
+                "control.strength must be greater than 0 and at most 2"
+            )
+        return cls(
+            image=image,
+            type=control_type,
+            strength=strength,
+        )
+
+    def as_json(self) -> dict[str, str | float]:
+        return {
+            "image": self.image,
+            "type": self.type,
+            "strength": self.strength,
+        }
+
+    def apply(
+        self,
+        cfg: WorkflowConfig,
+        resolve: Callable[[str], os.PathLike],
+    ) -> WorkflowConfig:
+        try:
+            image = resolve(self.image)
+        except (InvalidIdentityReference, OSError, ValueError) as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        control_cfg = cfg.with_structure_control(
+            image,
+            self.type,
+            self.strength,
+        )
+        try:
+            validate_settings(control_cfg)
+            validate_structure_control_models(control_cfg)
+        except (
+            FileNotFoundError,
+            PermissionError,
+            OSError,
+            SafetensorError,
+            ValueError,
+        ) as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        return control_cfg
+
+
+@dataclass(frozen=True)
 class JobIdentityReferences:
     """Opaque IDs for the durable inputs of one Identity Edit job."""
 
@@ -1402,6 +1484,7 @@ class SubmittedJob:
     parameters: JobParameters
     enhancement: JobEnhancement | None
     identity: JobIdentityReferences | None
+    control: JobImageControl | None
     output_subdir: str
     output_format: str | None
     config_snapshot: dict[str, Any] | None
@@ -1432,6 +1515,8 @@ class SubmittedJob:
             request["enhancement"] = self.enhancement.as_json()
         if self.identity is not None:
             request["identity"] = self.identity.as_json()
+        if self.control is not None:
+            request["control"] = self.control.as_json()
         if self.output_subdir or self.output_format:
             request["output"] = {"subdir": self.output_subdir}
             if self.output_format:
@@ -1535,6 +1620,7 @@ class _PreparedSubmission:
     parameters: JobParameters
     enhancement: JobEnhancement | None
     identity: JobIdentityReferences | None
+    control: JobImageControl | None
     output_subdir: str
     output_format: str | None
     config_snapshot: dict[str, Any] | None
@@ -1727,8 +1813,8 @@ class SubmittedJobQueue:
 
         return self._available.is_set()
 
-    def active_identity_reference_ids(self) -> set[str]:
-        """Return reference IDs that queued or running jobs still require."""
+    def active_reference_ids(self) -> set[str]:
+        """Return uploaded reference IDs queued or running jobs still require."""
 
         with self._lock:
             rows = self._db.execute(
@@ -1742,13 +1828,22 @@ class SubmittedJobQueue:
         for row in rows:
             request = json.loads(row["request_json"])
             identity = request.get("identity")
-            if not isinstance(identity, dict):
-                continue
-            for role in ("subject", "scene"):
-                reference_id = identity.get(role)
+            if isinstance(identity, dict):
+                for role in ("subject", "scene"):
+                    reference_id = identity.get(role)
+                    if isinstance(reference_id, str):
+                        reference_ids.add(reference_id)
+            control = request.get("control")
+            if isinstance(control, dict):
+                reference_id = control.get("image")
                 if isinstance(reference_id, str):
                     reference_ids.add(reference_id)
         return reference_ids
+
+    def active_identity_reference_ids(self) -> set[str]:
+        """Backward-compatible alias for the shared managed-reference store."""
+
+        return self.active_reference_ids()
 
     def submit(
         self,
@@ -1809,6 +1904,7 @@ class SubmittedJobQueue:
             "params",
             "enhancement",
             "identity",
+            "control",
             "output",
         }
         if allow_comparison_trigger_omissions:
@@ -1836,6 +1932,7 @@ class SubmittedJobQueue:
         normalized = self._normalize_prompt(payload.get("prompt"))
         parameters = JobParameters.from_json(payload.get("params"))
         identity = JobIdentityReferences.from_json(payload.get("identity"))
+        control = JobImageControl.from_json(payload.get("control"))
         raw_output = payload.get("output")
         if default_output is not None:
             inherited_subdir, inherited_format = default_output
@@ -1888,6 +1985,15 @@ class SubmittedJobQueue:
                     render_config,
                     identity_resolver,
                 )
+            if control is not None:
+                if identity_resolver is None:
+                    raise InvalidJobRequest(
+                        "structure control is unavailable in this service"
+                    )
+                render_config = control.apply(
+                    render_config,
+                    identity_resolver,
+                )
             try:
                 render_config.resolve_effective_prompt()
             except ValueError as exc:
@@ -1897,6 +2003,7 @@ class SubmittedJobQueue:
             parameters.as_json()
             or payload.get("enhancement") is not None
             or identity is not None
+            or control is not None
             or output_subdir
             or output_format is not None
         ):
@@ -1916,6 +2023,9 @@ class SubmittedJobQueue:
                 "identity": (
                     identity.as_json() if identity is not None else None
                 ),
+                "control": (
+                    control.as_json() if control is not None else None
+                ),
                 "output": {
                     "subdir": output_subdir,
                     "format": output_format,
@@ -1930,6 +2040,7 @@ class SubmittedJobQueue:
             parameters=parameters,
             enhancement=enhancement,
             identity=identity,
+            control=control,
             output_subdir=output_subdir,
             output_format=output_format,
             config_snapshot=config_snapshot,
@@ -1991,6 +2102,7 @@ class SubmittedJobQueue:
                         parameters=item.parameters,
                         enhancement=item.enhancement,
                         identity=item.identity,
+                        control=item.control,
                         output_subdir=item.output_subdir,
                         output_format=item.output_format,
                         config_snapshot=item.config_snapshot,
@@ -2446,6 +2558,7 @@ class SubmittedJobQueue:
             5,
             6,
             7,
+            8,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
@@ -2489,6 +2602,7 @@ class SubmittedJobQueue:
         else:
             enhancement = None
         identity = JobIdentityReferences.from_json(request.get("identity"))
+        control = JobImageControl.from_json(request.get("control"))
         output_subdir, output_format = normalize_job_output(
             request.get("output"),
             allow_reserved_output=True,
@@ -2505,6 +2619,7 @@ class SubmittedJobQueue:
             parameters=parameters,
             enhancement=enhancement,
             identity=identity,
+            control=control,
             output_subdir=output_subdir,
             output_format=output_format,
             config_snapshot=config_snapshot,

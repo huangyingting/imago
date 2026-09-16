@@ -73,6 +73,28 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "{width} × {height} · 从再创作设置中保留。",
   "Pick a framing; the long side is always 2048.":
     "请选择画幅；长边固定为 2048。",
+  "Structure reference": "结构参考图",
+  "Reference image": "参考图",
+  "Structure reference preview": "结构参考图预览",
+  "Depth reference ready": "深度参考图已就绪",
+  "Normalized upload": "已标准化上传图",
+  "Remove structure reference": "移除结构参考图",
+  "Uploading reference…": "正在上传参考图…",
+  "Structure strength": "结构强度",
+  "Depth keeps the reference layout and pose while your prompt controls the new image.":
+    "Depth 会保留参考图的布局和姿势，新图内容由提示词控制。",
+  "Higher values follow depth more strictly; lower values give the prompt more freedom.":
+    "数值越高越严格遵循深度结构；数值越低，提示词发挥空间越大。",
+  "Requires CFG 1. Visual Relay, negative guidance, anatomy review, and tiled redraw must be off.":
+    "要求 CFG 为 1，并关闭 Visual Relay、负向引导、人体结构审查和分块重绘。",
+  "Upload an image to preserve its layout": "上传图片以保留其布局",
+  "Depth · {width} × {height}": "Depth · {width} × {height}",
+  unknown: "未知",
+  "Structure reference is unavailable on this worker.":
+    "此工作节点暂不支持结构参考图。",
+  "Choose a PNG, JPEG, or WebP image.":
+    "请选择 PNG、JPEG 或 WebP 图片。",
+  "Image must be at most {size}.": "图片大小不能超过 {size}。",
   Custom: "自定义",
   "{count} base model is available on this machine.":
     "本机可用 {count} 个基础模型。",

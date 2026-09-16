@@ -41,6 +41,32 @@ describe("Studio draft storage", () => {
     restored.unmount();
   });
 
+  it("restores an uploaded structure reference", () => {
+    const id = "e".repeat(32);
+    const draft = {
+      recipeId: "default",
+      values: {
+        structureControlType: "depth",
+        structureControlStrength: "0.9",
+      },
+      structureControl: {
+        reference: {
+          id,
+          url: `/v1/identity-references/${id}`,
+          thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+          width: 1200,
+          height: 800,
+        },
+      },
+    };
+    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify(draft));
+
+    const harness = renderHook(() => useStudioDraft(vi.fn()));
+
+    expect(harness.current.draft).toEqual(draft);
+    harness.unmount();
+  });
+
   it.each([
     "not json",
     JSON.stringify({ recipeId: "", values: { loras: [{ name: "x", strength: "bad" }] } }),

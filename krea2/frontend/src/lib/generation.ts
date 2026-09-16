@@ -6,6 +6,7 @@ import type {
   JobSubmitParams,
   RecipeSettings,
   IdentityReference,
+  StructureControlType,
   LoraSelection,
   OutputFormat,
   VisualRelayMode,
@@ -18,6 +19,8 @@ export const MAX_PROMPT_LENGTH = 32_768;
 export const MAX_DIMENSION = 4_096;
 export const MAX_PIXELS = 16_777_216;
 export const MAX_VISUAL_RELAY_PIXELS = 4_300_000;
+export const MIN_STRUCTURE_CONTROL_STRENGTH = 0.01;
+export const MAX_STRUCTURE_CONTROL_STRENGTH = 2;
 export const MAX_STEPS = 100;
 export const MAX_UINT64 = 18_446_744_073_709_551_615n;
 export const MAX_VISUAL_RELAY_PREFIX_LENGTH = 4_096;
@@ -104,6 +107,8 @@ export interface GenerationFormValues {
   visualRelaySourcePrefix: string;
   visualRelayTargetPreset: string;
   visualRelayTargetPrefix: string;
+  structureControlType: StructureControlType;
+  structureControlStrength: string;
   outputSubdir: string;
   outputFormat: OutputFormat;
   loras: LoraSelection[];
@@ -204,7 +209,8 @@ export function expectedOutputSize(
 export type GenerationField =
   | keyof GenerationFormValues
   | "dimensions"
-  | "identity";
+  | "identity"
+  | "structureControl";
 export interface GenerationDraft {
   values: Partial<GenerationFormValues>;
   recipeId: string;
@@ -212,6 +218,9 @@ export interface GenerationDraft {
   identity?: {
     subject: IdentityReference | null;
     scene: IdentityReference | null;
+  };
+  structureControl?: {
+    reference: IdentityReference | null;
   };
 }
 
@@ -224,6 +233,8 @@ export interface GenerationValidation {
 
 export interface GenerationValidationContext {
   identityEnabled?: boolean;
+  structureControlAvailable?: boolean;
+  structureControlReference?: IdentityReference | null;
 }
 
 export interface GenerationSettingsValidation {
@@ -237,6 +248,9 @@ export interface GenerationRemix {
   identity?: {
     subject: IdentityReference;
     scene: IdentityReference | null;
+  };
+  structureControl?: {
+    reference: IdentityReference;
   };
 }
 
@@ -266,6 +280,8 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   visualRelaySourcePrefix: DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
   visualRelayTargetPreset: "cinematic-photo",
   visualRelayTargetPrefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
+  structureControlType: "depth",
+  structureControlStrength: "1",
   outputSubdir: "",
   outputFormat: "jpg",
   loras: [],
@@ -746,6 +762,9 @@ export function jobResubmission(job: Job): JobSubmission | null {
   if (job.request.identity) {
     submission.identity = { ...job.request.identity };
   }
+  if (job.request.control) {
+    submission.control = { ...job.request.control };
+  }
   const requested = job.request.params;
   if (requested) {
     const { seed, ...rest } = requested;
@@ -928,6 +947,16 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.outputFormat = outputFormat as OutputFormat;
   }
   const identity = job.request.identity;
+  const control = job.request.control;
+  if (
+    control?.type === "depth" &&
+    Number.isFinite(control.strength) &&
+    control.strength >= MIN_STRUCTURE_CONTROL_STRENGTH &&
+    control.strength <= MAX_STRUCTURE_CONTROL_STRENGTH
+  ) {
+    values.structureControlType = control.type;
+    values.structureControlStrength = String(control.strength);
+  }
   return {
     source: `job ${job.id.slice(0, 8)}`,
     values: normalizeImportedVisualRelayCompatibility(values),
@@ -943,6 +972,16 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
                 url: `/v1/identity-references/${identity.scene}`,
               }
             : null,
+        }
+      : undefined,
+    structureControl: control
+      ? {
+          reference: {
+            id: control.image,
+            url: `/v1/identity-references/${control.image}`,
+            thumbnail_url:
+              `/v1/identity-references/${control.image}/thumbnail`,
+          },
         }
       : undefined,
   };
@@ -1320,6 +1359,26 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "Visual Relay 不能与已上传的身份编辑参考图同时使用。",
   "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.":
     "Visual Relay 目标不能超过 4,300,000 像素；如需更大输出，请使用 SeedVR2。",
+  "Structure control is unavailable on this worker.":
+    "此工作节点暂不支持结构参考图。",
+  "Upload the structure reference again.":
+    "请重新上传结构参考图。",
+  "Structure control type must be depth.":
+    "结构控制类型必须为 depth。",
+  "Structure control requires CFG 1.":
+    "结构控制要求 CFG 为 1。",
+  "Structure control does not support negative guidance.":
+    "结构控制不支持负向引导。",
+  "Structure control does not support anatomy review.":
+    "结构控制不支持人体结构审查。",
+  "Structure control does not support tiled redraw.":
+    "结构控制不支持分块重绘。",
+  "Structure control cannot be combined with Visual Relay.":
+    "结构控制不能与 Visual Relay 同时使用。",
+  "Structure control cannot be combined with Identity Edit.":
+    "结构控制不能与身份编辑同时使用。",
+  "Structure-controlled target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.":
+    "结构控制目标不能超过 4,300,000 像素；如需更大输出，请使用 SeedVR2。",
   "Enter a prompt to generate an image.": "请输入用于生成图像的提示词。",
   [`Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`]:
     `提示词最多可包含 ${MAX_PROMPT_LENGTH.toLocaleString()} 个字符。`,
@@ -1410,6 +1469,7 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   "Visual Relay mode": "Visual Relay 模式",
   "Visual Relay source instructions": "视觉中继源媒介指令",
   "Visual Relay target instructions": "视觉中继目标媒介指令",
+  "Structure strength": "结构强度",
 };
 
 function localizeGenerationError(message: string, locale: Locale): string {
@@ -1466,6 +1526,7 @@ export function validateGenerationForm(
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
   const params: NonNullable<JobSubmission["params"]> = {};
+  let control: JobSubmission["control"];
 
   if (!prompt) {
     errors.prompt = "Enter a prompt to generate an image.";
@@ -1720,6 +1781,76 @@ export function validateGenerationForm(
     }
   }
 
+  const structureReference = context.structureControlReference;
+  if (structureReference) {
+    if (!context.structureControlAvailable) {
+      errors.structureControl =
+        "Structure control is unavailable on this worker.";
+    }
+    if (!/^[0-9a-f]{32}$/.test(structureReference.id)) {
+      errors.structureControl = "Upload the structure reference again.";
+    }
+    if (values.structureControlType !== "depth") {
+      errors.structureControl =
+        "Structure control type must be depth.";
+    }
+    const structureStrength = parseFiniteNumber(
+      values.structureControlStrength.trim(),
+      "structureControlStrength",
+      "Structure strength",
+      errors,
+    );
+    if (structureStrength !== null) {
+      if (
+        structureStrength < MIN_STRUCTURE_CONTROL_STRENGTH ||
+        structureStrength > MAX_STRUCTURE_CONTROL_STRENGTH
+      ) {
+        errors.structureControlStrength =
+          `Structure strength must be between ` +
+          `${MIN_STRUCTURE_CONTROL_STRENGTH} and ` +
+          `${MAX_STRUCTURE_CONTROL_STRENGTH}.`;
+      } else if (values.structureControlType === "depth") {
+        control = {
+          image: structureReference.id,
+          type: values.structureControlType,
+          strength: structureStrength,
+        };
+      }
+    }
+    if (values.visualRelayMode !== "off") {
+      errors.structureControl =
+        "Structure control cannot be combined with Visual Relay.";
+    }
+    if (context.identityEnabled) {
+      errors.structureControl =
+        "Structure control cannot be combined with Identity Edit.";
+    }
+    if (cfg !== null && cfg !== 1) {
+      errors.cfg = "Structure control requires CFG 1.";
+    }
+    if (guidanceStrength !== null && guidanceStrength > 0) {
+      errors.negativeGuidanceStrength =
+        "Structure control does not support negative guidance.";
+    }
+    if (values.anatomyReview) {
+      errors.anatomyReview =
+        "Structure control does not support anatomy review.";
+    }
+    if (values.tiledRedrawEnabled) {
+      errors.tiledRedrawEnabled =
+        "Structure control does not support tiled redraw.";
+    }
+    if (
+      params.width !== undefined &&
+      params.height !== undefined &&
+      params.width * params.height > MAX_VISUAL_RELAY_PIXELS
+    ) {
+      errors.dimensions =
+        "Structure-controlled target must not exceed 4,300,000 pixels; " +
+        "use SeedVR2 for larger output.";
+    }
+  }
+
   const loras = validateLoras(values.loras, errors);
   if (loras !== null) {
     params.loras = loras;
@@ -1740,6 +1871,7 @@ export function validateGenerationForm(
     payload: {
       prompt,
       params,
+      ...(control ? { control } : {}),
       enhancement: enhancement!,
       output: {
         subdir: subdir ?? "",

@@ -81,6 +81,15 @@ export function formFromDefaults(
       defaults.options.visual_relay_presets?.target,
     ),
     visualRelayTargetPrefix: targetPrefix,
+    ...(defaults.options.structure_control
+      ? {
+          structureControlType:
+            defaults.options.structure_control.default_type,
+          structureControlStrength: String(
+            defaults.options.structure_control.default_strength,
+          ),
+        }
+      : {}),
     outputSubdir: defaults.output.subdir,
     outputFormat: defaults.output.format,
     loras: structuredClone(params.loras),

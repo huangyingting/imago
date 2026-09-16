@@ -2635,6 +2635,108 @@ textarea:focus-visible {
   padding-top: 0;
 }
 
+.structure-control__card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 8px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--control-surface);
+}
+
+.structure-control__card img {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-xs);
+  object-fit: cover;
+  background: var(--media-canvas);
+}
+
+.structure-control__details {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.structure-control__details strong {
+  overflow: hidden;
+  font-size: var(--step-2);
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.structure-control__details span,
+.structure-control__uploading {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+}
+
+.structure-control__card .icon-button {
+  width: 30px;
+  height: 30px;
+}
+
+.structure-control__file {
+  width: 100%;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--step-1);
+}
+
+.structure-control__file::file-selector-button {
+  margin-right: 9px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  background: var(--control-surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.structure-control__file:hover:not(:disabled)::file-selector-button {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.structure-control__file:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+.structure-control__uploading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.structure-control__strength {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 9px;
+}
+
+.structure-control__strength input {
+  width: 100%;
+}
+
+.structure-control__strength output {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--step-1);
+  text-align: right;
+}
+
 .composer__error-summary {
   display: flex;
   align-items: flex-start;

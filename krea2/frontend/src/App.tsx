@@ -192,6 +192,9 @@ export default function App() {
       setStudioRemix({
         source: remix.source,
         values: remix.values,
+        ...(remix.structureControl
+          ? { structureControl: remix.structureControl }
+          : {}),
         token: studioRemixSequence.current,
       });
       setView("studio");
