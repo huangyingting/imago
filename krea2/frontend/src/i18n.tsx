@@ -575,7 +575,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Change model, LoRA order, or strength in configuration B.":
     "请修改配置 B 的模型、LoRA 顺序或强度。",
   "Build the fixed configuration": "设置固定配置",
-  "Swept LoRA": "扫描的 LoRA",
+  "Swept LoRA": "待测 LoRA",
   "This LoRA is rendered once while off, then at every strength in the schedule.":
     "该 LoRA 会先在关闭状态生成一次，再按计划中的每个强度依次生成。",
   "Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}":
@@ -604,13 +604,13 @@ const ZH_CN: Record<MessageKey, string> = {
   "Move {label} down": "下移 {label}",
   "No LoRA": "不使用 LoRA",
   "Reference · LoRA off": "参考图 · 关闭 LoRA",
-  "Swept LoRA strength": "扫描 LoRA 强度",
+  "Swept LoRA strength": "待测 LoRA 强度",
   "This comparison template is no longer available.":
     "此对比模板已不可用。",
   "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths.":
     "不同强度之间的提示词、种子、模型、固定 LoRA、尺寸、步数和采样保持一致。",
   "Only swept LoRA strength changes within each matched batch.":
-    "每个匹配批次中只改变被扫描 LoRA 的强度。",
+    "每个匹配批次中只改变待测 LoRA 的强度。",
   "New comparison": "新建",
   "Evaluation depth": "深度",
   "Quick": "快速",
