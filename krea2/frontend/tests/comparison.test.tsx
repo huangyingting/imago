@@ -2535,9 +2535,14 @@ describe("CompareView", () => {
     );
 
     expect(reviewSwitch?.getAttribute("role")).toBe("switch");
+    expect(reviewSwitch?.getAttribute("aria-label")).toBe("Review");
     expect(reviewSwitch?.getAttribute("aria-checked")).toBe("false");
+    expect(reviewSwitch?.classList.contains("icon-button")).toBe(true);
+    expect(reviewSwitch?.classList.contains("is-active")).toBe(false);
+    expect(reviewSwitch?.textContent).toBe("");
     expect(harness.container.querySelector(".comparison-review")).toBeNull();
     const reviewPanel = await openReview(harness);
+    expect(reviewSwitch?.classList.contains("is-active")).toBe(true);
     const reviewCase = reviewPanel.querySelector(
       ".comparison-review__case",
     )!;

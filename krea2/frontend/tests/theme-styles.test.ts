@@ -92,9 +92,6 @@ describe("shared theme styles", () => {
     const resultContentRule = styles.match(
       /\.comparison-result-content\s*\{([^}]+)\}/,
     )?.[1];
-    const reviewSwitchRule = styles.match(
-      /\.comparison-review-switch\s*\{([^}]+)\}/,
-    )?.[1];
     const reviewRule = styles.match(
       /\.comparison-review\s*\{([^}]+)\}/,
     )?.[1];
@@ -112,14 +109,40 @@ describe("shared theme styles", () => {
     expect(resultsBodyRule).toContain("background: var(--surface)");
     expect(resultContentRule).not.toContain("min-height");
     expect(resultContentRule).not.toContain("background");
-    expect(reviewSwitchRule).toContain("min-height: 34px");
-    expect(reviewSwitchRule).toContain("border-radius: 999px");
+    expect(styles).not.toMatch(/\.comparison-review-switch\s*\{/);
     expect(reviewRule).toContain("margin: 0");
     expect(reviewRule).toContain("padding: 0");
     expect(reviewRule).toContain("border-radius: 0");
     expect(reviewBodyRule).toContain("gap: 0");
     expect(reviewCasesRule).toContain("gap: 0");
     expect(reviewCaseRule).toContain("border-radius: 0");
+  });
+
+  it("uses one compact header and field typography system in comparison", () => {
+    const comparisonRule = styles.match(
+      /\.comparison\s*\{([^}]+)\}/,
+    )?.[1];
+    const toolbarRule = styles.match(
+      /\.comparison__toolbar\s*\{([^}]+)\}/,
+    )?.[1];
+    const sidebarHeadRule = styles.match(
+      /\.comparison-sidebar__head\s*\{([^}]+)\}/,
+    )?.[1];
+    const sidebarTabsRule = styles.match(
+      /\.comparison-sidebar__tabs\s*\{([^}]+)\}/,
+    )?.[1];
+
+    expect(comparisonRule).toContain("--comparison-header-height: 49px");
+    expect(toolbarRule).toContain("height: var(--comparison-header-height)");
+    expect(sidebarHeadRule).toContain(
+      "height: var(--comparison-header-height)",
+    );
+    expect(toolbarRule).toContain("background: var(--surface)");
+    expect(sidebarHeadRule).toContain("background: var(--surface)");
+    expect(sidebarTabsRule).toContain("background: var(--surface)");
+    expect(styles).toMatch(
+      /\.comparison-config-card > \.field > label,[\s\S]*?\.comparison-config-card \.comparison-field-label\s*\{[^}]*font-size:\s*var\(--step-0\)/,
+    );
   });
 
   it("keeps notifications in the lower-left away from right-side panels", () => {
