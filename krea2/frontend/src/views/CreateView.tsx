@@ -98,7 +98,9 @@ import {
   type GenerationDraft,
   type GenerationField,
   type GenerationFormValues,
+  type ActiveVisualGuidanceSource,
   type PendingGenerationRemix,
+  type VisualGuidanceSource,
   validateGenerationSettings,
 } from "../lib/generation";
 import type {
@@ -116,9 +118,6 @@ import type {
   ServiceStatus,
   SizePresetOption,
 } from "../types/api";
-
-type VisualGuidanceSource = "off" | "generated" | "reference";
-type ActiveVisualGuidanceSource = Exclude<VisualGuidanceSource, "off">;
 
 function isActiveVisualRelayMode(
   mode: ComposerChoiceOption<VisualRelayMode>,
@@ -184,6 +183,7 @@ function composeVisualRelayModes(
       native_label: provided.get(mode)?.native_label,
       description: visualRelayDescription(locale, mode),
       available: provided.get(mode)?.available,
+      compatible_models: provided.get(mode)?.compatible_models,
     }));
 }
 
@@ -338,24 +338,33 @@ function CreateViewComponent({
     initialRemix?.structureControl?.reference ??
     initialDraft?.structureControl?.reference ??
     null;
+  const initialVisualGuidanceSource: VisualGuidanceSource =
+    initialRemix?.structureControl?.reference
+      ? "reference"
+      : initialDraft?.visualGuidance?.source ??
+        (initialStructureReference
+          ? "reference"
+          : initialOverrides.visualRelayMode &&
+              initialOverrides.visualRelayMode !== "off"
+            ? "generated"
+            : "off");
   const [structureReference, setStructureReference] =
     useState<IdentityReference | null>(initialStructureReference);
   const [visualGuidanceSource, setVisualGuidanceSource] =
-    useState<VisualGuidanceSource>(() => {
-      if (initialStructureReference) return "reference";
-      return initialOverrides.visualRelayMode &&
-          initialOverrides.visualRelayMode !== "off"
-        ? "generated"
-        : "off";
-    });
+    useState<VisualGuidanceSource>(initialVisualGuidanceSource);
   const lastVisualGuidanceSourceRef = useRef<ActiveVisualGuidanceSource>(
-    initialStructureReference ? "reference" : "generated",
+    initialDraft?.visualGuidance?.lastSource ??
+      (initialStructureReference
+        ? "reference"
+        : initialVisualGuidanceSource === "reference"
+          ? "reference"
+          : "generated"),
   );
   const lastVisualRelayModeRef = useRef<Exclude<VisualRelayMode, "off">>(
-    initialOverrides.visualRelayMode === "fidelity" ? "fidelity" : "fast",
-  );
-  const parkedStructureReferenceRef = useRef<IdentityReference | null>(
-    initialStructureReference,
+    initialDraft?.visualGuidance?.lastRelayMode ??
+      (initialOverrides.visualRelayMode === "fidelity"
+        ? "fidelity"
+        : "fast"),
   );
   const [structureUploadBusy, setStructureUploadBusy] = useState(false);
   const [structureUploadError, setStructureUploadError] =
@@ -373,6 +382,8 @@ function CreateViewComponent({
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
   latestValuesRef.current = values;
+  const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
+  latestVisualGuidanceSourceRef.current = visualGuidanceSource;
   const structureControlCapability = options?.structure_control;
   const structureControlModes = useMemo(() => {
     if (!structureControlCapability?.available) return [];
@@ -399,18 +410,21 @@ function CreateViewComponent({
   const structureControlAvailable = structureControlModes.some(
     (mode) => mode.id === values.structureControlMode,
   );
+  const structureControlSourceAvailable = structureControlModes.length > 0;
+  const activeStructureReference =
+    visualGuidanceSource === "reference" ? structureReference : null;
   const promptQueue = useMemo(
     () =>
       planPromptQueue(values, queueEachLine, locale, {
         identityEnabled: false,
         structureControlAvailable,
-        structureControlReference: structureReference,
+        structureControlReference: activeStructureReference,
       }),
     [
       locale,
       structureControlAvailable,
+      activeStructureReference,
       queueEachLine,
-      structureReference,
       values,
     ],
   );
@@ -448,8 +462,17 @@ function CreateViewComponent({
   const generatedVisualRelayModes = useMemo<
     ComposerChoiceOption<Exclude<VisualRelayMode, "off">>[]
   >(
-    () => visualRelayModes.filter(isActiveVisualRelayMode),
-    [visualRelayModes],
+    () =>
+      options
+        ? visualRelayModes
+            .filter(isActiveVisualRelayMode)
+            .filter(
+              (mode) =>
+                !mode.compatible_models ||
+                mode.compatible_models.includes(values.model),
+            )
+        : [],
+    [options, values.model, visualRelayModes],
   );
   const visualRelayFieldHint = useMemo(
     () => visualRelayHint(locale),
@@ -502,11 +525,17 @@ function CreateViewComponent({
       structureControl: {
         reference: structureReference,
       },
+      visualGuidance: {
+        source: visualGuidanceSource,
+        lastSource: lastVisualGuidanceSourceRef.current,
+        lastRelayMode: lastVisualRelayModeRef.current,
+      },
     });
   }, [
     overrides,
     selectedRecipeId,
     structureReference,
+    visualGuidanceSource,
     onDraftChange,
   ]);
 
@@ -573,17 +602,6 @@ function CreateViewComponent({
   }, []);
 
   useEffect(() => {
-    if (
-      options &&
-      options.structure_control?.available !== true &&
-      structureReference
-    ) {
-      setStructureReference(null);
-      setStructureUploadError(null);
-    }
-  }, [options, structureReference]);
-
-  useEffect(() => {
     const controller = new AbortController();
     api
       .recipes(controller.signal)
@@ -631,42 +649,36 @@ function CreateViewComponent({
   );
 
   useEffect(() => {
-    if (values.visualRelayMode === "off") {
-      if (structureReference && visualGuidanceSource !== "reference") {
-        setVisualGuidanceSource("reference");
-        lastVisualGuidanceSourceRef.current = "reference";
-      }
-      return;
-    }
+    if (values.visualRelayMode === "off") return;
     lastVisualRelayModeRef.current = values.visualRelayMode;
     lastVisualGuidanceSourceRef.current = "generated";
     if (visualGuidanceSource !== "generated") {
       setVisualGuidanceSource("generated");
     }
-    if (structureReference) {
-      parkedStructureReferenceRef.current = null;
-      setStructureReference(null);
-      setStructureUploadError(null);
-    }
-  }, [
-    structureReference,
-    values.visualRelayMode,
-    visualGuidanceSource,
-  ]);
+  }, [values.visualRelayMode, visualGuidanceSource]);
 
   useEffect(() => {
     if (!options || visualGuidanceSource === "off") return;
     const generatedAvailable = generatedVisualRelayModes.length > 0;
-    const referenceAvailable =
-      structureControlCapability?.available === true;
-    if (visualGuidanceSource === "generated" && !generatedAvailable) {
-      if (referenceAvailable) {
-        lastVisualGuidanceSourceRef.current = "reference";
-        setVisualGuidanceSource("reference");
-        setField("visualRelayMode", "off");
-      } else {
-        setVisualGuidanceSource("off");
-        setField("visualRelayMode", "off");
+    const referenceAvailable = structureControlSourceAvailable;
+    if (visualGuidanceSource === "generated") {
+      if (!generatedAvailable) {
+        if (referenceAvailable) {
+          lastVisualGuidanceSourceRef.current = "reference";
+          setVisualGuidanceSource("reference");
+          setField("visualRelayMode", "off");
+        } else {
+          setVisualGuidanceSource("off");
+          setField("visualRelayMode", "off");
+        }
+      } else if (
+        !generatedVisualRelayModes.some(
+          (mode) => mode.id === values.visualRelayMode,
+        )
+      ) {
+        const mode = generatedVisualRelayModes[0].id;
+        lastVisualRelayModeRef.current = mode;
+        setField("visualRelayMode", mode);
       }
     } else if (
       visualGuidanceSource === "reference" &&
@@ -681,14 +693,13 @@ function CreateViewComponent({
       } else {
         setVisualGuidanceSource("off");
       }
-      parkedStructureReferenceRef.current = null;
-      setStructureReference(null);
     }
   }, [
     generatedVisualRelayModes,
     options,
     setField,
-    structureControlCapability?.available,
+    structureControlSourceAvailable,
+    values.visualRelayMode,
     visualGuidanceSource,
   ]);
 
@@ -708,6 +719,25 @@ function CreateViewComponent({
     structureControlModes,
     structureReference,
     values.structureControlMode,
+  ]);
+
+  useEffect(() => {
+    if (!values.tiledRedrawEnabled || visualGuidanceSource === "off") {
+      return;
+    }
+    lastVisualGuidanceSourceRef.current = visualGuidanceSource;
+    if (values.visualRelayMode !== "off") {
+      lastVisualRelayModeRef.current = values.visualRelayMode;
+    }
+    setVisualGuidanceSource("off");
+    setField("visualRelayMode", "off");
+    setStructureUploadError(null);
+    setSubmitError(null);
+  }, [
+    setField,
+    values.tiledRedrawEnabled,
+    values.visualRelayMode,
+    visualGuidanceSource,
   ]);
 
   const uploadStructureReference = async (
@@ -739,9 +769,39 @@ function CreateViewComponent({
     setStructureUploadError(null);
     try {
       const response = await api.uploadStructureReference(file);
-      parkedStructureReferenceRef.current = response.reference;
       setStructureReference(response.reference);
-      setVisualGuidanceSource("reference");
+      const currentValues = latestValuesRef.current;
+      const currentGuidanceSource =
+        latestVisualGuidanceSourceRef.current;
+      const referenceStillAvailable = (
+        capability.modes ?? [{
+          id: "fast" as const,
+          label: "Fast",
+          description: "",
+          available: true,
+          compatible_models: capability.compatible_models,
+        }]
+      ).some(
+        (mode) =>
+          mode.available !== false &&
+          mode.compatible_models.includes(currentValues.model),
+      );
+      if (
+        currentValues.tiledRedrawEnabled ||
+        !referenceStillAvailable
+      ) {
+        if (currentGuidanceSource === "reference") {
+          setVisualGuidanceSource("off");
+          setField("visualRelayMode", "off");
+        }
+        return;
+      }
+      if (
+        currentGuidanceSource !== "reference" ||
+        currentValues.visualRelayMode !== "off"
+      ) {
+        return;
+      }
       lastVisualGuidanceSourceRef.current = "reference";
       setField(
         "structureControlType",
@@ -766,7 +826,6 @@ function CreateViewComponent({
   };
 
   const removeStructureReference = () => {
-    parkedStructureReferenceRef.current = null;
     setStructureReference(null);
     setStructureUploadError(null);
     setSubmitError(null);
@@ -793,7 +852,6 @@ function CreateViewComponent({
       const mode = preferredVisualRelayMode();
       if (!mode) return;
       lastVisualRelayModeRef.current = mode;
-      parkedStructureReferenceRef.current = null;
       setStructureReference(null);
       setField("visualRelayMode", mode);
       return;
@@ -813,20 +871,15 @@ function CreateViewComponent({
       if (values.visualRelayMode !== "off") {
         lastVisualRelayModeRef.current = values.visualRelayMode;
       }
-      if (structureReference) {
-        parkedStructureReferenceRef.current = structureReference;
-      }
       setVisualGuidanceSource("off");
       setField("visualRelayMode", "off");
-      setStructureReference(null);
       setStructureUploadError(null);
       setSubmitError(null);
       return;
     }
 
     const generatedAvailable = generatedVisualRelayModes.length > 0;
-    const referenceAvailable =
-      structureControlCapability?.available === true;
+    const referenceAvailable = structureControlSourceAvailable;
     const preferredSource = lastVisualGuidanceSourceRef.current;
     const source =
       preferredSource === "generated" && generatedAvailable
@@ -846,7 +899,6 @@ function CreateViewComponent({
       }
     } else {
       setField("visualRelayMode", "off");
-      setStructureReference(parkedStructureReferenceRef.current);
     }
     setStructureUploadError(null);
     setSubmitError(null);
@@ -1256,6 +1308,7 @@ function CreateViewComponent({
       lastVisualRelayModeRef.current = recipeValues.visualRelayMode;
       lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");
+      setStructureReference(null);
     } else if (!structureReference) {
       setVisualGuidanceSource("off");
     }
@@ -1589,7 +1642,7 @@ function CreateViewComponent({
       setStructureUploadError(
         c("Upload a reference image before generating."),
       );
-      setOpenSettings((current) => new Set(current).add("structure"));
+      setOpenSettings((current) => new Set(current).add("upscale"));
       window.requestAnimationFrame(() => {
         formRef.current
           ?.querySelector<HTMLInputElement>("#structure-reference")
@@ -1602,7 +1655,7 @@ function CreateViewComponent({
     const nextPlan = planPromptQueue(values, queueEachLine, locale, {
       identityEnabled: false,
       structureControlAvailable,
-      structureControlReference: structureReference,
+      structureControlReference: activeStructureReference,
     });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);
@@ -1827,23 +1880,12 @@ function CreateViewComponent({
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return controlItems.length > 0;
     if (group === "image") return imageControlItems.length > 0;
-    if (group === "structure") {
-      return (
-        options?.structure_control?.available === true ||
-        visualRelayModes.some((mode) => mode.id !== "off")
-      );
-    }
     return true;
   });
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
     openSettings.has(group),
   );
   const finalSize = expectedOutputSize(values);
-  const upscaleSummary = `${
-    selectedSize?.ratio ?? c("Custom")
-  } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
-    finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""
-  }`;
   const selectedStructureMode = structureControlModes.find(
     (mode) => mode.id === values.structureControlMode,
   );
@@ -1864,6 +1906,18 @@ function CreateViewComponent({
             mode: selectedRelayMode?.label ?? c("Fast"),
           })
         : c("Off · generate directly");
+  const visualGuidanceSupported =
+    structureControlSourceAvailable ||
+    generatedVisualRelayModes.length > 0;
+  const visualGuidanceEligible =
+    visualGuidanceSupported && !values.tiledRedrawEnabled;
+  const imagePipelineSummary = `${
+    selectedSize?.ratio ?? c("Custom")
+  } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
+    visualGuidanceEligible && visualGuidanceSource !== "off"
+      ? ` · ${visualGuidanceSummary}`
+      : ""
+  }${finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""}`;
   const structureStrength = Number(values.structureControlStrength);
   const structureStrengthLabel = Number.isFinite(structureStrength)
     ? structureStrength.toFixed(2)
@@ -1888,7 +1942,7 @@ function CreateViewComponent({
               defaultRecipeId,
               recipeDirty,
               hasUnsavedRecipeChanges,
-              busy: recipeBusy,
+              busy: recipeBusy || structureUploadBusy,
               ready: recipeDataReady,
               menuOpen: recipeMenuOpen,
             }}
@@ -2244,8 +2298,8 @@ function CreateViewComponent({
             <div id="advanced-controls">
               <SettingsSection
                 id="settings-upscale"
-                title={c("Framing & upscale")}
-                summary={upscaleSummary}
+                title={c("Image pipeline")}
+                summary={imagePipelineSummary}
                 open={openSettings.has("upscale")}
                 onToggle={() => toggleSettings("upscale")}
               >
@@ -2281,11 +2335,11 @@ function CreateViewComponent({
                   </Field>
                   <Field
                     id="pipeline-preset"
-                    label={c("Finishing preset")}
+                    label={c("Output processing")}
                     inline
                     error={displayedError("tiledRedrawEnabled")}
                     hint={c(
-                      "Selects a complete built-in enhancement flow.",
+                      "Choose how the generated image is processed before delivery.",
                     )}
                     className="field--wide"
                   >
@@ -2377,19 +2431,18 @@ function CreateViewComponent({
                       </strong>
                     </div>
                   )}
-                </div>
-              </SettingsSection>
-
-              {(structureControlCapability?.available === true ||
-                visualRelayModes.some((mode) => mode.id !== "off")) && (
-                <SettingsSection
-                  id="settings-structure"
-                  title={c("Visual guidance")}
-                  summary={visualGuidanceSummary}
-                  open={openSettings.has("structure")}
-                  onToggle={() => toggleSettings("structure")}
-                >
-                  <div className="advanced-grid">
+                  {visualGuidanceEligible && (
+                    <section
+                      className="pipeline-subsection field--wide"
+                      aria-labelledby="visual-guidance-heading"
+                    >
+                      <header className="pipeline-subsection__heading">
+                        <h3 id="visual-guidance-heading">
+                          {c("Visual guidance")}
+                        </h3>
+                        <span>{visualGuidanceSummary}</span>
+                      </header>
+                      <div className="advanced-grid">
                     <Field
                       id="visual-guidance-enabled"
                       label={c("Enable visual guidance")}
@@ -2464,7 +2517,7 @@ function CreateViewComponent({
                                 {c("Two-stage")}
                               </button>
                             )}
-                            {structureControlCapability?.available === true && (
+                            {structureControlSourceAvailable && (
                               <button
                                 type="button"
                                 className={`segmented__option ${
@@ -2653,7 +2706,7 @@ function CreateViewComponent({
                       </>
                     )}
                     {visualGuidanceSource === "reference" &&
-                      structureControlCapability?.available === true && (
+                      structureControlSourceAvailable && (
                       <>
                     <Field
                       id="structure-reference"
@@ -2779,10 +2832,10 @@ function CreateViewComponent({
                             id="structure-control-strength"
                             type="range"
                             min={
-                              structureControlCapability.min_strength
+                              structureControlCapability?.min_strength
                             }
                             max={
-                              structureControlCapability.max_strength
+                              structureControlCapability?.max_strength
                             }
                             step="0.05"
                             value={values.structureControlStrength}
@@ -2821,9 +2874,11 @@ function CreateViewComponent({
                     </p>
                       </>
                     )}
-                  </div>
-                </SettingsSection>
-              )}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              </SettingsSection>
 
               <SettingsSection
                 id="settings-model"

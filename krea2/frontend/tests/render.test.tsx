@@ -111,7 +111,7 @@ describe("App", () => {
       "Style",
       "Sampling",
       "Finishing &amp; safety checks",
-      "Framing &amp; upscale",
+      "Image pipeline",
     ]) {
       expect(html).toContain(`>${heading}<`);
     }

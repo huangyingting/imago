@@ -243,7 +243,7 @@ async function mount(
     await Promise.resolve();
     await Promise.resolve();
   });
-  await openSection(harness, "settings-structure");
+  await openSection(harness, "settings-upscale");
   return { harness, onNotify };
 }
 

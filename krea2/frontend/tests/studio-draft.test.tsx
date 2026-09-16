@@ -59,6 +59,11 @@ describe("Studio draft storage", () => {
           height: 800,
         },
       },
+      visualGuidance: {
+        source: "off" as const,
+        lastSource: "reference" as const,
+        lastRelayMode: "fidelity" as const,
+      },
     };
     window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify(draft));
 
@@ -72,6 +77,15 @@ describe("Studio draft storage", () => {
     "not json",
     JSON.stringify({ recipeId: "", values: { loras: [{ name: "x", strength: "bad" }] } }),
     JSON.stringify({ recipeId: "", values: { negativePrompt: null } }),
+    JSON.stringify({
+      recipeId: "",
+      values: {},
+      visualGuidance: {
+        source: "hidden",
+        lastSource: "reference",
+        lastRelayMode: "fast",
+      },
+    }),
   ])("reports an unreadable saved draft rather than crashing: %s", (stored) => {
     window.sessionStorage.setItem(STUDIO_DRAFT_KEY, stored);
     const notify = vi.fn();

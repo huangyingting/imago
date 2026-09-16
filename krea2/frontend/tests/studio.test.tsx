@@ -32,6 +32,38 @@ const COUNTS: JobCounts = {
   failed: 0,
 };
 
+const STRUCTURE_CONTROL = {
+  available: true,
+  compatible_models: ["base.safetensors"],
+  modes: [
+    {
+      id: "fast" as const,
+      label: "Fast",
+      description: "Preserve spatial structure.",
+      available: true,
+      compatible_models: ["base.safetensors"],
+    },
+    {
+      id: "fidelity" as const,
+      label: "High fidelity",
+      description: "Also preserve identity and source details.",
+      available: true,
+      compatible_models: ["base.safetensors"],
+    },
+  ],
+  types: [{
+    id: "depth" as const,
+    label: "Depth",
+    description: "Preserve spatial structure.",
+  }],
+  default_type: "depth" as const,
+  default_mode: "fast" as const,
+  default_strength: 1,
+  min_strength: 0.01,
+  max_strength: 2,
+  max_upload_bytes: 20 * 1024 * 1024,
+};
+
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
   original_recipe_id: "default",
@@ -96,6 +128,7 @@ const DEFAULTS: GenerationDefaults = {
       }],
       max_upload_bytes: 20 * 1024 * 1024,
     },
+    structure_control: STRUCTURE_CONTROL,
   },
 };
 
@@ -181,7 +214,12 @@ async function mount() {
 describe("studio shell", () => {
   it("unifies visual guidance and uploads/removes a depth reference", async () => {
     let harness = await mount();
-    expect(harness.container.querySelector("#settings-structure")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-structure")).toBeNull();
+    expect(
+      harness.container
+        .querySelector("#visual-guidance-enabled")
+        ?.closest("#settings-upscale-content"),
+    ).not.toBeNull();
     expect(
       harness.container.querySelector("input#structure-reference"),
     ).toBeNull();
@@ -191,37 +229,7 @@ describe("studio shell", () => {
       ...DEFAULTS,
       options: {
         ...DEFAULTS.options,
-        structure_control: {
-          available: true,
-          compatible_models: ["base.safetensors"],
-          modes: [
-            {
-              id: "fast",
-              label: "Fast",
-              description: "Preserve spatial structure.",
-              available: true,
-              compatible_models: ["base.safetensors"],
-            },
-            {
-              id: "fidelity",
-              label: "High fidelity",
-              description: "Also preserve identity and source details.",
-              available: true,
-              compatible_models: ["base.safetensors"],
-            },
-          ],
-          types: [{
-            id: "depth",
-            label: "Depth",
-            description: "Preserve spatial structure.",
-          }],
-          default_type: "depth",
-          default_mode: "fast",
-          default_strength: 1,
-          min_strength: 0.01,
-          max_strength: 2,
-          max_upload_bytes: 20 * 1024 * 1024,
-        },
+        structure_control: STRUCTURE_CONTROL,
       },
     });
     const id = "a".repeat(32);
@@ -244,13 +252,6 @@ describe("studio shell", () => {
       },
     };
     harness = await mount();
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          "#settings-structure .settings-section__toggle",
-        )
-        ?.click();
-    });
     const guidanceSwitch = harness.container.querySelector<HTMLInputElement>(
       "#visual-guidance-enabled",
     )!;
@@ -306,6 +307,11 @@ describe("studio shell", () => {
         ".button--generate",
       )?.disabled,
     ).toBe(true);
+    expect(
+      harness.container.querySelector<HTMLButtonElement>(
+        "#generation-recipe",
+      )?.disabled,
+    ).toBe(true);
     await harness.act(async () => {
       finishUpload?.(uploaded);
       await Promise.resolve();
@@ -354,6 +360,53 @@ describe("studio shell", () => {
       harness.container.querySelector(".structure-control__card"),
     ).toBeNull();
     expect(guidanceSwitch.checked).toBe(true);
+    harness.unmount();
+  });
+
+  it("restores an automatically parked reference from the Studio draft", async () => {
+    const id = "c".repeat(32);
+    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
+      recipeId: "default",
+      values: {
+        visualRelayMode: "off",
+        structureControlType: "depth",
+        structureControlMode: "fidelity",
+        structureControlStrength: "0.9",
+      },
+      structureControl: {
+        reference: {
+          id,
+          url: `/v1/identity-references/${id}`,
+          thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+          width: 1200,
+          height: 800,
+        },
+      },
+      visualGuidance: {
+        source: "off",
+        lastSource: "reference",
+        lastRelayMode: "fidelity",
+      },
+    }));
+
+    const harness = await mount();
+    const guidanceSwitch = harness.container.querySelector<HTMLInputElement>(
+      "#visual-guidance-enabled",
+    )!;
+    expect(guidanceSwitch.checked).toBe(false);
+    expect(
+      harness.container.querySelector(".structure-control__card"),
+    ).toBeNull();
+    await harness.act(() => guidanceSwitch.click());
+    expect(guidanceSwitch.checked).toBe(true);
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(`/v1/identity-references/${id}/thumbnail`);
+    expect(
+      harness.container.querySelector("#structure-control-mode")?.textContent,
+    ).toContain("High fidelity");
     harness.unmount();
   });
 

@@ -231,6 +231,17 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         for mode in ("fast", "fidelity")
     }
     structure_control_models = structure_control_models_by_mode["fast"]
+    visual_relay_models_by_mode = {
+        mode: [
+            model
+            for model in diffusion_models
+            if visual_relay_models_available(
+                replace(cfg, dit_model_name=model),
+                mode,
+            )
+        ]
+        for mode in ("fast", "fidelity")
+    }
     return {
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
@@ -303,7 +314,8 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 "description": (
                     "Translate a flat source through grounded reference and Depth."
                 ),
-                "available": visual_relay_models_available(cfg, "fast"),
+                "available": bool(visual_relay_models_by_mode["fast"]),
+                "compatible_models": visual_relay_models_by_mode["fast"],
             },
             {
                 "id": "fidelity",
@@ -312,7 +324,12 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                     "Add Identity and a 1024 clean-latent reference for stronger "
                     "expression and pose fidelity."
                 ),
-                "available": visual_relay_models_available(cfg, "fidelity"),
+                "available": bool(
+                    visual_relay_models_by_mode["fidelity"]
+                ),
+                "compatible_models": (
+                    visual_relay_models_by_mode["fidelity"]
+                ),
             },
         ],
         "visual_relay_presets": {
