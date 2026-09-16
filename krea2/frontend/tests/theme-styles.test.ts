@@ -72,7 +72,13 @@ describe("shared theme styles", () => {
       /\.comparison-image-viewer__prompt\s*\{[^}]*text-align:\s*left/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*2/s,
+      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-row:\s*2/s,
+    );
+    expect(styles).toMatch(
+      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*2/s,
+    );
+    expect(styles).toMatch(
+      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*1/s,
     );
   });
 
