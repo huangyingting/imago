@@ -13,6 +13,7 @@ import {
   Info,
   LayoutTemplate,
   LoaderCircle,
+  Minus,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -2800,13 +2801,14 @@ export function CompareView({
     setIncludeTargetConfiguration(false);
   };
 
-  const selectConfigurationMode = (capabilityOnly: boolean) => {
-    if (capabilityOnly) {
-      setIncludeTargetConfiguration(false);
-      setAdditionalConfigurations([]);
+  const removeLastSuiteConfiguration = () => {
+    if (additionalConfigurations.length > 0) {
+      setAdditionalConfigurations((current) => current.slice(0, -1));
       return;
     }
-    setIncludeTargetConfiguration(true);
+    if (includeTargetConfiguration) {
+      setIncludeTargetConfiguration(false);
+    }
   };
 
   const updateAdditionalConfiguration = (
@@ -3744,42 +3746,52 @@ export function CompareView({
                       max: options?.limits.max_renders ?? 64,
                     })}</span>
                   </header>
-                  <div
-                    className="segmented comparison-planner__suite comparison-configuration-mode"
-                    role="group"
-                    aria-label={t("Configuration run mode")}
-                  >
-                    <button
-                      type="button"
-                      className={`segmented__option ${
-                        suiteConfigurationCount === 1 ? "is-active" : ""
-                      }`}
-                      aria-pressed={suiteConfigurationCount === 1}
-                      onClick={() => selectConfigurationMode(true)}
+                  <div className="comparison-configuration-count">
+                    <span>
+                      <strong>{t("Configuration count")}</strong>
+                      <small>
+                        {t(
+                          suiteConfigurationCount === 1
+                            ? "Capability evaluation"
+                            : "Configuration comparison",
+                        )}
+                      </small>
+                    </span>
+                    <div
+                      className="comparison-configuration-count__stepper"
+                      role="group"
+                      aria-label={t("Configuration count")}
                     >
-                      {t("Capability run")}
-                      <small>{t("1 configuration")}</small>
-                    </button>
-                    <button
-                      type="button"
-                      className={`segmented__option ${
-                        suiteConfigurationCount > 1 ? "is-active" : ""
-                      }`}
-                      aria-pressed={suiteConfigurationCount > 1}
-                      onClick={() => selectConfigurationMode(false)}
-                    >
-                      {t("Compare configurations")}
-                      <small>{t("2–8 configurations")}</small>
-                    </button>
+                      <Tooltip
+                        label={t("Remove last configuration")}
+                        placement="top"
+                      >
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={t("Remove last configuration")}
+                          disabled={suiteConfigurationCount <= 1}
+                          onClick={removeLastSuiteConfiguration}
+                        >
+                          <Minus size={15} aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                      <output aria-live="polite">
+                        {suiteConfigurationCount}
+                      </output>
+                      <Tooltip label={t("Add configuration")} placement="top">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={t("Add configuration")}
+                          disabled={suiteConfigurationCount >= maxConfigurations}
+                          onClick={addSuiteConfiguration}
+                        >
+                          <Plus size={15} aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                    </div>
                   </div>
-                  {suiteConfigurationCount === 1 && (
-                    <p className="comparison-capability-note">
-                      <Info size={14} aria-hidden="true" />
-                      {t(
-                        "Run one fixed configuration across the selected template to inspect its capabilities.",
-                      )}
-                    </p>
-                  )}
                   <ConfigurationEditor
                     id="comparison-baseline"
                     title={t(
@@ -3887,16 +3899,6 @@ export function CompareView({
                       </div>
                     );
                   })}
-                  {suiteConfigurationCount < maxConfigurations && (
-                    <button
-                      type="button"
-                      className="button button--secondary button--small comparison-config-add"
-                      onClick={addSuiteConfiguration}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                      {t("Add configuration")}
-                    </button>
-                  )}
                   {!configurationsDiffer && (
                     <p className="comparison-inline-notice">
                       <CircleAlert size={14} aria-hidden="true" />
