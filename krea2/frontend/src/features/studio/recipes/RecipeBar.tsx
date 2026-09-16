@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type {
   FocusEventHandler,
+  KeyboardEventHandler,
   RefObject,
 } from "react";
 
@@ -44,6 +45,7 @@ export interface RecipeBarFocus {
   menuButtonRef: RefObject<HTMLButtonElement | null>;
   saveButtonRef: RefObject<HTMLButtonElement | null>;
   onMenuBlur: FocusEventHandler<HTMLDivElement>;
+  onMenuButtonKeyDown: KeyboardEventHandler<HTMLButtonElement>;
 }
 
 interface RecipeBarProps {
@@ -113,9 +115,11 @@ export function RecipeBar({
                 className="icon-button"
                 ref={focus.menuButtonRef}
                 onClick={actions.toggleMenu}
+                onKeyDown={focus.onMenuButtonKeyDown}
                 disabled={busy || !ready}
                 aria-label={text("More recipe actions")}
                 aria-expanded={menuOpen}
+                aria-haspopup="menu"
                 aria-controls="recipe-actions-menu"
               >
                 <Ellipsis size={17} aria-hidden="true" />
@@ -124,11 +128,12 @@ export function RecipeBar({
                 <div
                   className="recipe-actions-menu__popover"
                   id="recipe-actions-menu"
-                  role="group"
+                  role="menu"
                   aria-label={text("More recipe actions")}
                 >
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => actions.openCopyEditor("more")}
                   >
                     <BookmarkPlus size={15} aria-hidden="true" />
@@ -139,7 +144,11 @@ export function RecipeBar({
                     )}
                   </button>
                   {!recipeDirty && selectedRecipe.id !== defaultRecipeId && (
-                    <button type="button" onClick={actions.confirmDefault}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={actions.confirmDefault}
+                    >
                       <Check size={15} aria-hidden="true" />
                       {text("Set as default")}
                     </button>
@@ -149,6 +158,7 @@ export function RecipeBar({
                     selectedRecipe.id !== defaultRecipeId && (
                       <button
                         type="button"
+                        role="menuitem"
                         className="is-danger"
                         onClick={actions.confirmDelete}
                       >

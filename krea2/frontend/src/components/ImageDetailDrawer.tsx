@@ -47,6 +47,7 @@ import {
   placeholderSource,
   previewSource,
 } from "../lib/images";
+import { isEditableTarget } from "../lib/keyboard";
 import type {
   GenerationData,
   ImageRecord,
@@ -80,13 +81,6 @@ function stringValue(value: unknown): string | null {
     return value;
   }
   return null;
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  return target instanceof Element
-    && target.closest(
-      'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
-    ) !== null;
 }
 
 function displayValue(value: unknown, locale: string, t: Translate): string {

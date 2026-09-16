@@ -12,6 +12,7 @@ function MenuProbe() {
     open,
     containerRef,
     triggerRef,
+    onOpen: () => setOpen(true),
     onClose: () => setOpen(false),
     initialFocusSelector: '[role="menuitem"]',
     keyboardNavigation: true,
@@ -24,6 +25,7 @@ function MenuProbe() {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
+          onKeyDown={popover.onTriggerKeyDown}
         >
           Open
         </button>
@@ -41,6 +43,23 @@ function MenuProbe() {
 }
 
 describe("dismissible popover", () => {
+  it("opens at the requested edge from the menu button", async () => {
+    const harness = render(<MenuProbe />);
+    const trigger = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-expanded="false"]',
+    )!;
+    await harness.act(async () => {
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
+      );
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement?.textContent).toBe("Third");
+    harness.unmount();
+  });
+
   it("cycles menu focus and restores the trigger on Escape", async () => {
     const harness = render(<MenuProbe />);
     const trigger = harness.container.querySelector<HTMLButtonElement>(

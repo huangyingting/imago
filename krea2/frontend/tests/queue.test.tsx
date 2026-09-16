@@ -273,6 +273,40 @@ describe("QueuePanel", () => {
     expect(html).toContain("boom");
   });
 
+  it("moves and applies the job filter with arrow keys", async () => {
+    vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 0, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+    const all = harness.container.querySelector<HTMLButtonElement>(
+      '[role="radio"][aria-checked="true"]',
+    )!;
+    await harness.act(() => {
+      all.focus();
+      all.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+
+    const active = harness.container.querySelector<HTMLButtonElement>(
+      '[role="radio"][aria-checked="true"]',
+    );
+    expect(active?.textContent).toContain("Active");
+    expect(document.activeElement).toBe(active);
+    expect(all.tabIndex).toBe(-1);
+    harness.unmount();
+  });
+
   it("shows the source lane alongside submitted jobs", () => {
     const html = renderToString(
       <QueuePanel
@@ -406,7 +440,9 @@ describe("QueuePanel", () => {
     expect(keep.getAttribute("aria-describedby")).toBe(question.id);
 
     await harness.act(async () => {
-      keep.click();
+      keep.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
     });
     expect(document.activeElement?.textContent?.trim()).toBe(
       "Clear waiting jobs",

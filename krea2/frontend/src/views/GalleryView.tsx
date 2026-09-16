@@ -39,6 +39,7 @@ import {
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../lib/images";
+import { isEditableTarget } from "../lib/keyboard";
 import type { ImageOrigin, ImageRecord } from "../types/api";
 
 export interface GalleryFocus {
@@ -604,7 +605,8 @@ function GalleryViewComponent({
     setSelectedIds(next);
   }, []);
 
-  const exitSelection = useCallback(() => {
+  const exitSelection = useCallback((restoreFocus = false) => {
+    if (restoreFocus) focusAfterSelectionExitRef.current = true;
     anchorRef.current = null;
     setConfirmBulkDelete(false);
     setSelectionMode(false);
@@ -645,6 +647,34 @@ function GalleryViewComponent({
       selectionModeButtonRef.current?.focus({ preventScroll: true });
     }
   }, [selectionMode]);
+
+  useEffect(() => {
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.key !== "Escape"
+        || event.defaultPrevented
+        || isEditableTarget(event.target)
+        || document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        return;
+      }
+      if (confirmBulkDelete && bulkBusy === null) {
+        event.preventDefault();
+        cancelBulkDelete();
+      } else if (selectionMode) {
+        event.preventDefault();
+        exitSelection(true);
+      }
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [
+    bulkBusy,
+    cancelBulkDelete,
+    confirmBulkDelete,
+    exitSelection,
+    selectionMode,
+  ]);
 
   useEffect(() => {
     const loaded = new Set(images.map((image) => image.id));
@@ -1278,6 +1308,7 @@ function GalleryViewComponent({
           className="gallery-selection"
           role="group"
           aria-label={t("Selection")}
+          aria-keyshortcuts="Escape"
         >
           <span className="gallery-selection__count">
             {t("{count} selected", {

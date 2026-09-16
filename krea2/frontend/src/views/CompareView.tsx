@@ -56,6 +56,7 @@ import {
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../lib/images";
+import { isEditableTarget } from "../lib/keyboard";
 import {
   calculateComparisonViewerLayout,
 } from "../lib/comparisonViewer";
@@ -1686,6 +1687,12 @@ function FullscreenResult({
   const nextSelection = mode === "group"
     ? resultFromGroup(groupIndex + 1)
     : allResults[singleIndex + 1] ?? null;
+  const firstSelection = mode === "group"
+    ? resultFromGroup(0)
+    : allResults[0] ?? null;
+  const lastSelection = mode === "group"
+    ? resultFromGroup(imageGroups.length - 1)
+    : allResults.at(-1) ?? null;
   const onPrevious = previousSelection
     ? () => onSelect(previousSelection)
     : null;
@@ -1775,17 +1782,55 @@ function FullscreenResult({
   }, []);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "ArrowLeft" && onPrevious) {
+      if (
+        event.defaultPrevented
+        || event.isComposing
+        || event.altKey
+        || event.ctrlKey
+        || event.metaKey
+        || isEditableTarget(event.target)
+      ) {
+        return;
+      }
+      if (
+        (event.key === "ArrowLeft" || event.key === "PageUp")
+        && onPrevious
+      ) {
         event.preventDefault();
         onPrevious();
-      } else if (event.key === "ArrowRight" && onNext) {
+      } else if (
+        (event.key === "ArrowRight" || event.key === "PageDown")
+        && onNext
+      ) {
         event.preventDefault();
         onNext();
+      } else if (
+        event.key === "Home"
+        && navigationPosition > 1
+        && firstSelection
+      ) {
+        event.preventDefault();
+        onSelect(firstSelection);
+      } else if (
+        event.key === "End"
+        && navigationPosition < navigationTotal
+        && lastSelection
+      ) {
+        event.preventDefault();
+        onSelect(lastSelection);
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onNext, onPrevious]);
+  }, [
+    firstSelection,
+    lastSelection,
+    navigationPosition,
+    navigationTotal,
+    onNext,
+    onPrevious,
+    onSelect,
+  ]);
 
   if (!variant.image) return null;
   const stepButton = (
@@ -1825,6 +1870,7 @@ function FullscreenResult({
         aria-modal="true"
         aria-labelledby="comparison-image-title"
         aria-describedby={promptOpen ? "comparison-image-prompt" : undefined}
+        aria-keyshortcuts="ArrowLeft ArrowRight PageUp PageDown Home End Escape"
         data-view-mode={mode}
         data-layout={`${layout.columns}x${layout.rows}`}
       >
@@ -2079,11 +2125,13 @@ export function CompareView({
     open: runMenuOpen,
     containerRef: runMenuRef,
     triggerRef: runMenuButtonRef,
+    onOpen: () => setRunMenuOpen(true),
     onClose: () => setRunMenuOpen(false),
     initialFocusSelector: '[role="menuitem"]:not(:disabled)',
     keyboardNavigation: true,
   });
   const runNameRef = useRef<HTMLInputElement>(null);
+  const deleteRunKeepRef = useRef<HTMLButtonElement>(null);
 
   const [kind, setKind] = useState<ComparisonPlannerMode>("suite");
   const [baseModel, setBaseModel] = useState("");
@@ -2141,6 +2189,21 @@ export function CompareView({
     restoreSidebarFocusRef.current = restoreFocus;
     setSidebarOpen(false);
   }, []);
+  const handleSidebarKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (
+        event.key !== "Escape"
+        || event.defaultPrevented
+        || isEditableTarget(event.target)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      closeSidebar(true);
+    },
+    [closeSidebar],
+  );
   const handleSidebarTabKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLButtonElement>) => {
       let next: "new" | "recent" | null = null;
@@ -3484,6 +3547,7 @@ export function CompareView({
                 aria-haspopup="menu"
                 aria-controls="comparison-run-menu"
                 onClick={() => setRunMenuOpen((current) => !current)}
+                onKeyDown={runMenu.onTriggerKeyDown}
               >
                 <Ellipsis size={17} aria-hidden="true" />
               </button>
@@ -3599,6 +3663,7 @@ export function CompareView({
           id="comparison-sidebar"
           data-scroll-region="sidebar"
           aria-label={t("Comparison controls")}
+          onKeyDown={handleSidebarKeyDown}
         >
           <header className="comparison-sidebar__head">
             <div
@@ -3640,7 +3705,7 @@ export function CompareView({
               aria-label={t("Close comparison sidebar")}
               aria-expanded="true"
               aria-controls="comparison-sidebar"
-              onClick={() => closeSidebar()}
+              onClick={() => closeSidebar(true)}
             >
               <PanelRightClose size={17} aria-hidden="true" />
             </button>
@@ -4969,6 +5034,7 @@ export function CompareView({
           closeLabel={t("Keep")}
           closeDisabled={runBusy}
           className="comparison-run-dialog"
+          initialFocusRef={deleteRunKeepRef}
         >
           <div className="comparison-run-dialog__body">
             <p>
@@ -4985,6 +5051,7 @@ export function CompareView({
                 className="button button--secondary"
                 disabled={runBusy}
                 onClick={() => setRunAction(null)}
+                ref={deleteRunKeepRef}
               >
                 {t("Keep")}
               </button>
