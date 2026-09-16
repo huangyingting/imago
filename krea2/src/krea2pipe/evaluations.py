@@ -12,7 +12,7 @@ from . import sampling as sampling_options
 from .jobs import MAX_JOB_STEPS
 
 
-EVALUATION_CATALOG_VERSION = "2.5.0"
+EVALUATION_CATALOG_VERSION = "2.6.0"
 EVALUATION_SIDECAR = ".krea2-evaluation.json"
 EVALUATION_SIDECAR_SCHEMA = 1
 EVALUATION_PROTOCOLS = ("quick", "standard", "deep")

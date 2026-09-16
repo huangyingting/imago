@@ -6135,11 +6135,33 @@ textarea:focus-visible {
   background: var(--ink);
   border-radius: 50%;
   font-family: var(--font-mono);
-  font-size: 0.56rem;
+  font-size: var(--step-0);
 }
 
 .comparison-config-card > header > strong {
+  flex: 1;
+  min-width: 0;
   font-size: var(--step-0);
+}
+
+.comparison-config-card__remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.comparison-additional-config {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.comparison-config-add {
+  width: 100%;
+  min-height: 32px;
+  border-style: dashed;
 }
 
 .comparison-config-stack {
@@ -6149,7 +6171,7 @@ textarea:focus-visible {
 .comparison-config-stack > .field__label-row > small {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.54rem;
+  font-size: var(--step-0);
 }
 
 .comparison-config-divider {
@@ -6160,14 +6182,11 @@ textarea:focus-visible {
   min-width: 0;
   padding-inline: 3px;
   color: var(--muted);
-  font-size: 0.56rem;
+  font-size: var(--step-0);
   text-transform: uppercase;
 }
 
 .comparison-config-divider .button {
-  min-height: 27px;
-  padding: 4px 7px;
-  font-size: 0.58rem;
   text-transform: none;
 }
 
@@ -7011,6 +7030,7 @@ textarea:focus-visible {
 .comparison-grid-scroll {
   width: 100%;
   min-height: 100%;
+  overflow-x: auto;
   background: var(--paper-sunk);
 }
 
@@ -7542,7 +7562,7 @@ textarea:focus-visible {
 .comparison-image-viewer__toolbar h2 {
   min-width: 0;
   overflow: hidden;
-  font-size: clamp(0.82rem, 1.15vw, 1rem);
+  font-size: var(--step-3);
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7559,44 +7579,17 @@ textarea:focus-visible {
 }
 
 .comparison-image-viewer__mode-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  min-width: 200px;
-  min-height: 40px;
-  padding: 3px;
-  overflow: hidden;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .comparison-image-viewer__mode-switch button {
   min-width: 0;
-  padding: 6px 13px;
   overflow: hidden;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 999px;
-  font: inherit;
-  font-size: var(--step-1);
-  font-weight: 700;
   text-align: center;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
-}
-
-.comparison-image-viewer__mode-switch button[aria-pressed="true"] {
-  color: var(--accent-contrast);
-  background: var(--accent);
-  box-shadow: var(--glow);
-}
-
-.comparison-image-viewer__mode-switch button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
 }
 
 .comparison-image-viewer__toolbar-actions,
@@ -7612,28 +7605,7 @@ textarea:focus-visible {
 }
 
 .comparison-image-viewer__toolbar-step {
-  display: grid;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  place-items: center;
   padding: 0;
-  color: var(--ink);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  cursor: pointer;
-  transition: background-color 0.16s var(--ease), transform 0.16s var(--ease);
-}
-
-.comparison-image-viewer__toolbar-step:hover:not(:disabled) {
-  background: var(--surface-3);
-  transform: scale(1.04);
-}
-
-.comparison-image-viewer__toolbar-step:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
 }
 
 .comparison-image-viewer__layout {
@@ -7761,11 +7733,7 @@ textarea:focus-visible {
   width: 100%;
   height: 100%;
   max-height: 100%;
-  font-size: clamp(
-    0.7rem,
-    calc(0.58rem + min(0.7cqi, 0.7cqb)),
-    1.05rem
-  );
+  font-size: var(--step-1);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -7781,7 +7749,7 @@ textarea:focus-visible {
   flex-wrap: wrap;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.76em;
+  font-size: var(--step-0);
   line-height: 1.4;
 }
 
@@ -7799,7 +7767,7 @@ textarea:focus-visible {
 .comparison-image-viewer__prompt {
   margin: 0;
   color: var(--ink-soft);
-  font-size: 1em;
+  font-size: var(--step-1);
   line-height: 1.5;
   text-align: left;
   white-space: pre-wrap;
@@ -7809,7 +7777,7 @@ textarea:focus-visible {
 .comparison-image-viewer__purpose {
   margin: 0;
   color: var(--ink-soft);
-  font-size: var(--step-0);
+  font-size: var(--step-1);
   line-height: 1.4;
 }
 
@@ -7820,7 +7788,7 @@ textarea:focus-visible {
   gap: 4px;
   flex-wrap: wrap;
   color: var(--muted);
-  font-size: 0.56rem;
+  font-size: var(--step-0);
 }
 
 .comparison-image-viewer__checks span {
@@ -7902,18 +7870,8 @@ textarea:focus-visible {
     gap: 6px;
   }
 
-  .comparison-image-viewer__mode-switch {
-    min-width: 160px;
-  }
-
   .comparison-image-viewer__mode-switch button {
     padding-inline: 8px;
-    font-size: 0.68rem;
-  }
-
-  .comparison-image-viewer__toolbar-step {
-    width: 36px;
-    height: 36px;
   }
 }
 

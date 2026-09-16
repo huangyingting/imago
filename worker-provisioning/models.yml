@@ -171,6 +171,16 @@ comfyui_lora_assets:
     sha256: f70af86243ea89911ce3687d5a2ce072f3dab376efcf5d1b52b35b83e0800884
     authentication: civitai
 
+  - name: KreaPinup V1 Krea 2 style LoRA
+    source: civitai
+    model_version_id: 3274012
+    file_id: 3157953
+    url: https://civitai.com/api/download/models/3274012?fileId=3157953
+    destination: loras/styles/kreapinup__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: c2501e1dfae292d6ffc22520520e9038c5282283f8716648194ac5632ba992ff
+    authentication: civitai
+
   - name: Nana Ming Zhu Krea 2 character LoRA
     source: civitai
     model_version_id: 3207721

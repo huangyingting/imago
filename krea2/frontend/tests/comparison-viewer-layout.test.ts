@@ -64,13 +64,18 @@ describe("comparison viewer layout", () => {
     const infoRule = styles.match(
       /\.comparison-image-viewer__info\s*\{([^}]+)\}/,
     )?.[1];
+    const titleRule = styles.match(
+      /\.comparison-image-viewer__toolbar h2\s*\{([^}]+)\}/,
+    )?.[1];
 
     expect(toolbarRule).toContain("display: grid");
     expect(toolbarRule).toContain("grid-template-columns:");
     expect(toolbarRule).toContain("minmax(0, 1fr) auto auto");
+    expect(titleRule).toContain("font-size: var(--step-3)");
     expect(contentRule).toContain("overflow-y: auto");
     expect(contentRule).toContain("overscroll-behavior: contain");
     expect(contentRule).toContain("scrollbar-gutter: stable");
+    expect(contentRule).toContain("font-size: var(--step-1)");
     expect(infoRule).toContain("overflow: hidden");
     expect(styles).not.toMatch(
       /@container comparison-viewer-info[^}]+\{[^}]*\.comparison-image-viewer__mode-switch[^}]*display:\s*none/s,
@@ -191,5 +196,23 @@ describe("comparison viewer layout", () => {
     expect(layout.stageHeight).toBeGreaterThan(0);
     expect(layout.stageWidth).toBeLessThanOrEqual(320);
     expect(layout.stageHeight).toBeLessThan(160);
+  });
+
+  it("fits the eight-configuration maximum on landscape and portrait screens", () => {
+    const images = Array.from({ length: 8 }, (_, index) => ({
+      id: `configuration-${index}`,
+      width: index % 3 === 0 ? 2048 : 1024,
+      height: index % 3 === 1 ? 2048 : 1024,
+    }));
+
+    for (const [width, height] of [[1920, 1080], [1080, 1920]]) {
+      const layout = calculateComparisonViewerLayout(images, width, height);
+      const cells = occupied(layout);
+
+      expect(layout.images).toHaveLength(8);
+      expect(new Set(cells)).toHaveLength(cells.length);
+      expect(layout.stageWidth).toBeLessThanOrEqual(width);
+      expect(layout.stageHeight).toBeLessThanOrEqual(height);
+    }
   });
 });

@@ -262,8 +262,8 @@ existing jobs, recipes, and browser drafts continue to load after the move.
 | Candid beta | `0..9`, default `3` | None published | Behaves partly like Anti-babe and produces a relatively weak candid effect. |
 Each style entry in `styles/.krea2-metadata.json` includes its exact Civitai
 release URL, upstream filename, and verified SHA-256. The complete public
-inventory is 76 characters, 34 controls, and 9 styles: 119 public adapters.
-All 119 public adapters plus the private Identity Edit adapter have complete
+inventory is 76 characters, 34 controls, and 12 styles: 122 public adapters.
+All 122 public adapters plus the private Identity Edit adapter have complete
 targets with matching tensor shapes against
 `moodyKrea2Mix_v50BF16.safetensors`.
 

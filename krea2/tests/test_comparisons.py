@@ -428,7 +428,7 @@ def test_plan_comparison_accepts_only_unified_kinds(tmp_path, kind):
 def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     options = comparison_options(_config(tmp_path))
 
-    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.5.0"
+    assert options["catalog_version"] == EVALUATION_CATALOG_VERSION == "2.6.0"
     assert [template["id"] for template in options["templates"]] == [
         "template.visual-content@1",
         "template.people-consistency@1",
@@ -483,6 +483,7 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     assert still_life["people"] == "none"
     assert options["limits"] == {
         "max_lora_stack": 4,
+        "max_configurations": 8,
         "max_renders": 64,
         "max_pixels": 128 * 1024 * 1024,
         "max_sweep_strengths": 12,
@@ -679,6 +680,125 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
             ) == case["prompt"]["prompt"]
 
 
+def test_suite_supports_one_to_n_configurations(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(cfg, item_id="detail")
+    request = {
+        "kind": "suite",
+        "configurations": [
+            {"model": "base.safetensors", "loras": []},
+            {"model": "target.safetensors", "loras": []},
+            {
+                "model": "base.safetensors",
+                "loras": [{"id": target, "strength": 0.8}],
+            },
+        ],
+        "template_id": "template.visual-content@1",
+        "protocol": "quick",
+        "strict_attribution": True,
+    }
+
+    plan, requests = plan_comparison(request, cfg)
+
+    assert [item["id"] for item in plan["configurations"]] == [
+        "configuration-a",
+        "configuration-b",
+        "configuration-c",
+    ]
+    assert [item["model"] for item in plan["configurations"]] == [
+        "base.safetensors",
+        "target.safetensors",
+        "base.safetensors",
+    ]
+    assert plan["base_model"] == "base.safetensors"
+    assert plan["target_model"] == "target.safetensors"
+    assert plan["render_count"] == len(requests) == 12
+    assert len(plan["differences"]) == 2
+    assert [item["count"] for item in plan["differences"]] == [1, 1]
+    assert all(len(case["variants"]) == 3 for case in plan["cases"])
+    assert all("review_pair" not in case for case in plan["cases"])
+    assert all(len(case["review_order"]) == 3 for case in plan["cases"])
+    for offset in range(0, len(requests), 3):
+        group = requests[offset : offset + 3]
+        assert len({item["params"]["seed"] for item in group}) == 1
+        assert len({item["prompt"] for item in group}) == 1
+
+    single, single_requests = plan_comparison(
+        {
+            "kind": "suite",
+            "configurations": [{"model": "base.safetensors"}],
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+        },
+        cfg,
+    )
+    assert single["target_model"] is None
+    assert single["target_loras"] == []
+    assert single["difference"] == {
+        "status": "none",
+        "count": 0,
+        "variables": [],
+    }
+    assert single["differences"] == []
+    assert single["render_count"] == len(single_requests) == 4
+    assert all(len(case["variants"]) == 1 for case in single["cases"])
+    assert all("review_pair" not in case for case in single["cases"])
+
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="duplicate configurations",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "configurations": [
+                    {"model": "base.safetensors"},
+                    {"model": "base.safetensors"},
+                ],
+            },
+            cfg,
+        )
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="cannot be combined with legacy field",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "base_model": "base.safetensors",
+                "configurations": [{"model": "base.safetensors"}],
+            },
+            cfg,
+        )
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="between 1 and 8",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "configurations": [
+                    {"model": "base.safetensors"}
+                    for _ in range(9)
+                ],
+            },
+            cfg,
+        )
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="64",
+    ):
+        plan_comparison(
+            {
+                **request,
+                "template_id": "template.chinese-woman-poses@1",
+                "protocol": "deep",
+                "include_sensitive": True,
+            },
+            cfg,
+        )
+
+
 def test_pose_template_supports_loras_and_uses_the_full_render_budget(tmp_path):
     cfg = _config(tmp_path)
     target = _control_lora(cfg, item_id="pose-style")
@@ -810,6 +930,39 @@ def test_strength_sweep_uses_matched_seeds_per_batch(tmp_path):
                 request["prompt"],
                 buckets,
             ) == case["prompt"]["prompt"]
+
+
+def test_strength_sweep_accepts_a_zero_default_control(tmp_path):
+    cfg = _config(tmp_path)
+    target = _control_lora(
+        cfg,
+        item_id="zero-default",
+        default_strength=0,
+        min_strength=-3,
+        max_strength=3,
+        recommended_min_strength=-2,
+        recommended_max_strength=2,
+    )
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "sweep",
+            "sweep_lora": target,
+            "scenario_ids": ["tonal-material-room-zh"],
+            "strength_start": -2,
+            "strength_end": 2,
+            "strength_step": 2,
+        },
+        cfg,
+    )
+
+    assert plan["sweep"]["strengths"] == [0.0, -2.0, 2.0]
+    assert [variant["id"] for variant in plan["cases"][0]["variants"]] == [
+        "strength-0",
+        "strength--2",
+        "strength-2",
+    ]
+    assert len(requests) == 3
 
 
 def test_trigger_isolation_builds_exact_three_variant_batches(tmp_path):
@@ -1638,6 +1791,15 @@ def test_comparison_store_reads_schema_one_and_normalizes_sweep_mode(tmp_path):
         "name": "Legacy suite",
         "kind": "suite",
         "created_at": "2026-01-01T00:00:01Z",
+        "base_model": "base.safetensors",
+        "base_loras": [],
+        "target_model": "target.safetensors",
+        "target_loras": [],
+        "difference": {
+            "status": "single",
+            "count": 1,
+            "variables": [{"kind": "model", "label": "Checkpoint"}],
+        },
         "cases": [],
     }
     with sqlite3.connect(store.path) as connection:
@@ -1663,6 +1825,17 @@ def test_comparison_store_reads_schema_one_and_normalizes_sweep_mode(tmp_path):
     assert loaded["sweep"]["mode"] == "strength"
     assert loaded["warnings"] == []
     assert loaded_suite["strict_attribution"] is False
+    assert [item["id"] for item in loaded_suite["configurations"]] == [
+        "baseline",
+        "candidate",
+    ]
+    assert loaded_suite["differences"] == [
+        {
+            "configuration_id": "candidate",
+            "configuration_label": "target.safetensors",
+            **legacy_suite["difference"],
+        }
+    ]
 
 
 def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):

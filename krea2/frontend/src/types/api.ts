@@ -721,6 +721,7 @@ export interface ComparisonCase {
     b_variant_id: string;
     reference_variant_id?: string;
   };
+  review_order?: string[];
   prompt: ComparisonPrompt;
   purpose?: string;
   purpose_zh?: string;
@@ -767,6 +768,7 @@ export interface ComparisonRunSummary {
   base_loras: ComparisonRunLoraTarget[];
   target_model: string | null;
   target_loras: ComparisonRunLoraTarget[];
+  configurations?: ComparisonConfiguration[];
   template_id?: string;
   strict_attribution?: boolean;
   seed_batches?: number;
@@ -792,6 +794,7 @@ export interface ComparisonRunSummary {
   render_count?: number;
   pixel_count?: number;
   difference?: ComparisonDifference;
+  differences?: ComparisonConfigurationDifference[];
   warnings?: ComparisonWarning[];
   review_summary?: ComparisonReviewSummary;
   created_at: string;
@@ -831,6 +834,7 @@ export interface ComparisonOptions {
   templates: ComparisonTemplate[];
   limits: {
     max_lora_stack: number;
+    max_configurations?: number;
     max_renders: number;
     max_pixels: number;
     max_sweep_strengths: number;
@@ -886,12 +890,7 @@ export interface ComparisonPreviewResponse {
 
 interface ComparisonSubmissionBase {
   name?: string;
-  base_model: string;
   scenario_ids?: string[];
-  base_loras?: Array<{
-    id: string;
-    strength: number;
-  }>;
   include_sensitive?: boolean;
   sampling_profile?: ComparisonSamplingProfile;
   sampler?: Sampler;
@@ -905,12 +904,33 @@ interface ComparisonSubmissionBase {
 export type ComparisonSweepMode = "strength" | "trigger-isolation";
 
 export interface ComparisonDifference {
-  status: "single" | "multiple";
+  status: "none" | "single" | "multiple";
   count: number;
   variables: Array<{
     kind: string;
     label: string;
   }>;
+}
+
+export interface ComparisonConfiguration {
+  id: string;
+  label: string;
+  model: string;
+  loras: ComparisonRunLoraTarget[];
+}
+
+export interface ComparisonConfigurationSubmission {
+  model: string;
+  loras?: Array<{
+    id: string;
+    strength: number;
+  }>;
+}
+
+export interface ComparisonConfigurationDifference
+  extends ComparisonDifference {
+  configuration_id: string;
+  configuration_label: string;
 }
 
 export interface ComparisonWarning {
@@ -982,17 +1002,39 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
       protocol: ComparisonSuite;
       seed_batches?: 1 | 2 | 3 | 4;
       strict_attribution?: boolean;
-      target_model: string;
-      target_loras?: Array<{
+      template_id: string;
+    } & (
+      | {
+          configurations: ComparisonConfigurationSubmission[];
+          base_model?: never;
+          base_loras?: never;
+          target_model?: never;
+          target_loras?: never;
+        }
+      | {
+          configurations?: never;
+          base_model: string;
+          base_loras?: Array<{
+            id: string;
+            strength: number;
+          }>;
+          target_model?: string;
+          target_loras?: Array<{
+            id: string;
+            strength: number;
+          }>;
+        }
+    )
+  | {
+      kind: "sweep";
+      base_model: string;
+      base_loras?: Array<{
         id: string;
         strength: number;
       }>;
-      template_id: string;
-    }
-  | {
-      kind: "sweep";
       target_model?: never;
       target_loras?: never;
+      configurations?: never;
       sweep_lora: string;
       prompt?: string;
       seed_batches: number;
