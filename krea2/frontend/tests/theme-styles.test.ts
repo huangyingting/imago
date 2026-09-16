@@ -174,9 +174,18 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("keeps a visible keyboard focus ring on Studio textareas", () => {
+  it("uses one inset focus ring on bordered controls", () => {
     expect(styles).toMatch(
-      /\.composer \.field textarea:focus-visible,[\s\S]*?\.composer \.image-description__result textarea:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)[^}]*outline-offset:\s*2px/s,
+      /button:focus-visible,\s*input:focus-visible,\s*select:focus-visible,\s*textarea:focus-visible\s*\{[^}]*outline-offset:\s*-2px/s,
+    );
+    expect(styles).toMatch(
+      /\.field input:focus,[\s\S]*?\.prompt-input textarea:focus\s*\{[^}]*outline:\s*2px solid var\(--accent\)[^}]*outline-offset:\s*-2px[^}]*box-shadow:\s*none/s,
+    );
+    expect(styles).toMatch(
+      /\.select__trigger:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)[^}]*outline-offset:\s*-2px[^}]*box-shadow:\s*none/s,
+    );
+    expect(styles).toMatch(
+      /\.composer \.field textarea:focus-visible,[\s\S]*?\.composer \.image-description__result textarea:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)[^}]*outline-offset:\s*-2px/s,
     );
   });
 
