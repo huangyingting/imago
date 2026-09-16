@@ -1,7 +1,6 @@
 import {
   ArrowDown,
   ArrowUp,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -1343,11 +1342,12 @@ function ReviewPanel({
   };
 
   return (
-    <details
+    <section
       className="comparison-review"
+      id="comparison-review-panel"
       aria-labelledby="comparison-review-title"
     >
-      <summary>
+      <header>
         <div>
           <h2 id="comparison-review-title">{t("Review")}</h2>
           <small>
@@ -1357,26 +1357,20 @@ function ReviewPanel({
             })}
           </small>
         </div>
-        <ChevronDown size={17} aria-hidden="true" />
-      </summary>
+        <label className="comparison-review__blind">
+          <input
+            type="checkbox"
+            checked={review.blind}
+            disabled={saving}
+            onChange={(event) =>
+              onChange({ ...review, blind: event.target.checked })
+            }
+          />
+          <EyeOff size={14} aria-hidden="true" />
+          <span>{t(pairwiseReview ? "Blind A/B" : "Blind review")}</span>
+        </label>
+      </header>
       <div className="comparison-review__body">
-        <div className="comparison-review__toolbar">
-          <small>
-            {t("Record decisions, defects, and notes, then save explicitly.")}
-          </small>
-          <label className="comparison-review__blind">
-            <input
-              type="checkbox"
-              checked={review.blind}
-              disabled={saving}
-              onChange={(event) =>
-                onChange({ ...review, blind: event.target.checked })
-              }
-            />
-            <EyeOff size={14} aria-hidden="true" />
-            <span>{t(pairwiseReview ? "Blind A/B" : "Blind review")}</span>
-          </label>
-        </div>
         <div className="comparison-review__cases">
           {run.cases.map((item, caseIndex) => {
             const caseReview = review.cases[item.id] ?? emptyCaseReview();
@@ -1588,7 +1582,7 @@ function ReviewPanel({
           </button>
         </div>
       </div>
-    </details>
+    </section>
   );
 }
 
@@ -2067,6 +2061,7 @@ export function CompareView({
   const [runBusy, setRunBusy] = useState(false);
   const [exporting, setExporting] = useState<ComparisonExportFormat | null>(null);
   const [review, setReview] = useState<ComparisonReview | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewDirty, setReviewDirty] = useState(false);
   const [reviewSaving, setReviewSaving] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -3453,35 +3448,22 @@ export function CompareView({
       </div>
       <div className="comparison__toolbar-actions">
         {displayedRun && (
-          <>
-            {(["json", "markdown"] as ComparisonExportFormat[]).map((format) => (
-              <Tooltip
-                label={format === "json" ? t("Download JSON") : t("Download Markdown")}
-                placement="bottom"
-                key={format}
-              >
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={
-                    format === "json" ? t("Download JSON") : t("Download Markdown")
-                  }
-                  disabled={exporting !== null}
-                  aria-busy={exporting === format}
-                  onClick={() => void downloadExport(format)}
-                >
-                  {exporting === format ? (
-                    <LoaderCircle className="spin" size={16} aria-hidden="true" />
-                  ) : (
-                    <Download size={16} aria-hidden="true" />
-                  )}
-                  <span className="comparison-export-format">
-                    {format === "json" ? "JSON" : "MD"}
-                  </span>
-                </button>
-              </Tooltip>
-            ))}
-          </>
+          <Tooltip label={t("Review")} placement="bottom">
+            <button
+              type="button"
+              role="switch"
+              className={`button button--small comparison-review-switch ${
+                reviewOpen ? "button--primary" : "button--secondary"
+              }`}
+              aria-checked={reviewOpen}
+              aria-controls="comparison-review-panel"
+              disabled={reviewSaving}
+              onClick={() => setReviewOpen((current) => !current)}
+            >
+              <Pencil size={14} aria-hidden="true" />
+              {t("Review")}
+            </button>
+          </Tooltip>
         )}
         {displayedRun && (
           <div
@@ -3509,6 +3491,34 @@ export function CompareView({
                 id="comparison-run-menu"
                 role="menu"
               >
+                {(["json", "markdown"] as ComparisonExportFormat[]).map(
+                  (format) => (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={exporting !== null}
+                      aria-busy={exporting === format}
+                      onClick={() => {
+                        setRunMenuOpen(false);
+                        void downloadExport(format);
+                      }}
+                      key={format}
+                    >
+                      {exporting === format ? (
+                        <LoaderCircle
+                          className="spin"
+                          size={15}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Download size={15} aria-hidden="true" />
+                      )}
+                      {format === "json"
+                        ? t("Download JSON")
+                        : t("Download Markdown")}
+                    </button>
+                  ),
+                )}
                 <button type="button" role="menuitem" onClick={openRenameRun}>
                   <Pencil size={15} aria-hidden="true" />
                   {t("Rename comparison")}
@@ -5078,17 +5088,19 @@ export function CompareView({
                 review={review ?? emptyReview(displayedRun.id)}
                 onOpen={openResult}
               />
-              <ReviewPanel
-                key={displayedRun.id}
-                run={displayedRun}
-                review={review ?? emptyReview(displayedRun.id)}
-                reviewOptions={options?.review}
-                dirty={reviewDirty}
-                saving={reviewSaving}
-                error={reviewError}
-                onChange={changeReview}
-                onSave={() => void saveReview()}
-              />
+              {reviewOpen && (
+                <ReviewPanel
+                  key={displayedRun.id}
+                  run={displayedRun}
+                  review={review ?? emptyReview(displayedRun.id)}
+                  reviewOptions={options?.review}
+                  dirty={reviewDirty}
+                  saving={reviewSaving}
+                  error={reviewError}
+                  onChange={changeReview}
+                  onSave={() => void saveReview()}
+                />
+              )}
             </div>
           )}
         </div>
