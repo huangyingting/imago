@@ -29,13 +29,17 @@ from safetensors.torch import save_file
 from krea2pipe import favorites as favorites_module
 from krea2pipe import http_api, metadata
 from krea2pipe.cli import build_config_parser
-from krea2pipe.comparisons import MAX_COMPARISON_RUNS
+from krea2pipe.comparisons import (
+    COMPARISON_STORE_VERSION,
+    MAX_COMPARISON_RUNS,
+)
 from krea2pipe.config import config_options, render_config_template
 from krea2pipe.http_api import (
     HttpApiServer,
     ImageCatalog,
     ImageNotFoundError,
     InvalidImageRequest,
+    MAX_COMPARISON_REVIEW_REQUEST_BYTES,
     MAX_JOB_REQUEST_BYTES,
     RuntimeStatus,
     UI_ROOT,
@@ -1618,6 +1622,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "template_id": "template.visual-content@1",
             "protocol": "quick",
             "sampling_profile": "robustness",
+            "strict_attribution": True,
         }
         code, content_type, body = _request(
             base,
@@ -1635,6 +1640,8 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         assert preview["profile"]["id"] == request["template_id"]
         assert preview["template_id"] == request["template_id"]
         assert preview["protocol"] == "quick"
+        assert preview["strict_attribution"] is True
+        assert preview["difference"]["count"] == 1
         assert preview["render_count"] == 8
         assert preview["coverage"]["pair_count"] > 0
 
@@ -1657,6 +1664,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         )
         run = json.loads(body)["run"]
         assert run["fingerprint"] == preview["fingerprint"]
+        assert run["strict_attribution"] is True
         assert run["progress"] == {
             "state": "queued",
             "completed": 0,
@@ -1772,7 +1780,125 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         }
         assert listing["options"]["limits"]["max_renders"] == 64
         assert listing["runs"][0]["id"] == run["id"]
+        assert listing["runs"][0]["strict_attribution"] is True
         assert listing["runs"][0]["progress"]["succeeded"] == 1
+        empty_summary = listing["runs"][0]["review_summary"]
+        assert empty_summary["revision"] == 0
+        assert empty_summary["completed_cases"] == 0
+        assert empty_summary["remaining_cases"] == 4
+        assert empty_summary["decision_counts"] == {
+            "a": 0,
+            "b": 0,
+            "same": 0,
+        }
+        assert empty_summary["defect_count"] == 0
+        assert empty_summary["hard_failure_count"] == 0
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}/review",
+            method="PUT",
+            data=json.dumps(
+                {
+                    "expected_revision": 0,
+                    "cases": {
+                        first_case["id"]: {
+                            "decision": "a",
+                            "preferred_variant_id": "candidate",
+                        }
+                    },
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert json.loads(body)["error"]["code"] == (
+            "invalid_comparison_review"
+        )
+        assert "preferred_variant_id must be null" in json.loads(body)[
+            "error"
+        ]["message"]
+
+        review_request = {
+            "expected_revision": 0,
+            "blind": True,
+            "cases": {
+                first_case["id"]: {
+                    "decision": "a",
+                    "defects": {"baseline": ["anatomy"]},
+                    "notes": "Check the first result.",
+                }
+            },
+            "overall": "hold",
+            "notes": "Collect another seed.",
+        }
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}/review",
+            method="PUT",
+            data=json.dumps(review_request).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        review = json.loads(body)["review"]
+        review_summary = json.loads(body)["review_summary"]
+        assert review["revision"] == 1
+        assert review["overall"] == "hold"
+        assert review_summary["completed_cases"] == 1
+        assert review_summary["remaining_cases"] == 3
+        assert review_summary["decision_counts"]["a"] == 1
+        assert review_summary["defect_counts"] == {"anatomy": 1}
+        assert review_summary["hard_failure_count"] == 1
+        assert review_summary["overall"] == "hold"
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}",
+        )
+        assert code == HTTPStatus.OK
+        detail = json.loads(body)["run"]
+        assert detail["review"] == review
+        assert detail["review_summary"] == review_summary
+
+        code, content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}/export?format=json",
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "application/json")
+        exported = json.loads(body)
+        assert exported["review"]["revision"] == 1
+        assert exported["review_summary"] == review_summary
+        assert exported["run"]["id"] == run["id"]
+        with urlopen(
+            base + f"/v1/comparisons/{run['id']}/export?format=json",
+            timeout=5,
+        ) as response:
+            assert response.headers["Content-Disposition"] == (
+                f'attachment; filename="comparison-{run["id"]}.json"'
+            )
+
+        code, content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}/export?format=markdown",
+        )
+        assert (code, content_type) == (HTTPStatus.OK, "text/markdown")
+        assert b"## Review summary" in body
+        assert b"Completed cases: 1/4" in body
+        assert b"Hard failures: 1 across 1 case" in body
+        assert b"## Stored review" in body
+        assert b"Collect another seed." in body
+
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{run['id']}/review",
+            method="PUT",
+            data=json.dumps(review_request).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.CONFLICT
+        assert json.loads(body)["error"]["code"] == (
+            "comparison_review_conflict"
+        )
 
         result.unlink()
         code, _content_type, body = _request(
@@ -1802,6 +1928,72 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         code, _content_type, body = _request(base, "/v1/comparisons")
         assert code == HTTPStatus.OK
         assert json.loads(body)["runs"] == []
+
+        large_request = {
+            "kind": "suite",
+            "target_model": "target.safetensors",
+            "template_id": "template.chinese-woman-poses@1",
+            "protocol": "deep",
+            "include_sensitive": True,
+        }
+        code, _content_type, body = _request(
+            base,
+            "/v1/comparisons/preview",
+            method="POST",
+            data=json.dumps(large_request).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        large_preview = json.loads(body)["preview"]
+        assert len(large_preview["cases"]) == 32
+        code, _content_type, body = _request(
+            base,
+            "/v1/comparisons",
+            method="POST",
+            data=json.dumps(
+                {
+                    **large_request,
+                    "preview_fingerprint": large_preview["fingerprint"],
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        large_run = json.loads(body)["run"]
+        large_review = {
+            "expected_revision": 0,
+            "cases": {
+                case["id"]: {
+                    "decision": "same",
+                    "notes": "𠮷" * 2_000,
+                }
+                for case in large_run["cases"]
+            },
+            "notes": "𠮷" * 4_000,
+        }
+        large_review_body = json.dumps(
+            large_review,
+            ensure_ascii=False,
+        ).encode()
+        assert len(large_review_body) > MAX_JOB_REQUEST_BYTES
+        assert len(large_review_body) <= MAX_COMPARISON_REVIEW_REQUEST_BYTES
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{large_run['id']}/review",
+            method="PUT",
+            data=large_review_body,
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["review_summary"]["completed_cases"] == 32
+        assert jobs.cancel_queued() == 64
+        code, _content_type, body = _request(
+            base,
+            f"/v1/comparisons/{large_run['id']}",
+            method="DELETE",
+        )
+        assert code == HTTPStatus.NO_CONTENT
+        assert body == b""
 
     with sqlite3.connect(jobs.path) as connection:
         persisted = connection.execute(
@@ -1835,7 +2027,7 @@ def test_http_api_retention_removes_terminal_comparison_outputs(tmp_path):
         for index in range(MAX_COMPARISON_RUNS + 1):
             server.comparisons.create(
                 {
-                    "schema": 1,
+                    "schema": COMPARISON_STORE_VERSION,
                     "id": f"{index:032x}",
                     "name": f"Comparison {index}",
                     "created_at": f"2026-01-01T00:00:{index:03d}Z",
@@ -1900,7 +2092,7 @@ def test_http_api_retention_rechecks_active_candidate_before_deletion(
         )[0]
         server.comparisons.create(
             {
-                "schema": 1,
+                "schema": COMPARISON_STORE_VERSION,
                 "id": run_id,
                 "name": "Active comparison",
                 "created_at": "2026-01-01T00:00:00Z",

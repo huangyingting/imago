@@ -249,6 +249,22 @@ Comparison cases hold prompt, browser-safe seed, dimensions, steps, sampler, and
 scheduler constant across variants. Model selection or an ordered cumulative
 LoRA prefix is the only changing variable; enhancement is fixed to base-only
 and output to WebP. Curated bilingual prompt suites are category-specific.
+The planner records strict configuration-difference metadata. Suites default to
+legacy-compatible warning behavior when multiple variables change; callers may
+set `strict_attribution: true` to require exactly one pixel-affecting
+configuration difference at preview and submission time. Difference counting
+is causal: every added or removed LoRA and every shared-LoRA strength change is
+one variable, any relative-order change among shared adapters is one
+`lora-order` variable, and a checkpoint change is one variable. Order metadata
+contains only the shared adapters, so membership and ordering remain distinct.
+Profiles publish their valid scenarios and deterministic Quick recommendations;
+required LoRA prompt concepts are compiled into both built-in and custom sweep
+prompts. Trigger isolation remains a sweep and separates adapter presence from
+trigger presence with off, on-without-trigger, and on-with-trigger variants.
+Suite seed batches preserve the original first-batch case IDs and seeds.
+The visual-content profile includes a `people=none` clockwork and red-plum
+still life so object count and mechanical preservation can regress independently
+of faces, hands, anatomy, or other human-content behavior.
 Completed plans remain immutable: management may rename the display title,
 hydrate a new planner from the stored settings, or delete one terminal plan
 with its exact output tree. Active plans are never pruned; retention removes
@@ -261,6 +277,19 @@ applicable prompt contract. Plans share one SQLite transaction with their submit
 duplicating job lifecycle, and completed paths resolve through the normal image
 catalog. Missing or deleted outputs are reported as missing rather than as
 successful results.
+
+Comparison plan schema 2 is written for new runs while schema 1 remains
+readable. Mutable human review is isolated from immutable plans in a revisioned
+`comparison_reviews` table. Review updates validate retained case and variant
+IDs and use optimistic revisions. Paired cases accept only A/B/same decisions;
+unpaired sweep cases accept only a preferred variant, so the two review modes
+cannot produce ambiguous records. Deletion removes both records. JSON and
+Markdown exports combine the reconciled run snapshot with blind A/B/same case
+decisions, defect tags, notes, and overall candidate/hold/reject disposition.
+Review summaries add reviewed/completed/remaining case counts, A/B/same counts,
+per-tag defect totals, and severe hard-failure totals. Severe tags are anatomy,
+artifacts, content loss, identity, prompt adherence, and trigger leakage. Both
+the stored review and its derived summary are included in exports.
 
 There is no authentication or TLS, so the server accepts only numeric loopback
 addresses. Remote access must cross an independently authenticated local proxy

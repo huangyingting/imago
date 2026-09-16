@@ -52,10 +52,17 @@ export function clampSteps(value: number): number {
 }
 
 export const SAMPLERS: readonly Sampler[] = [
+  "dpm_2_ancestral",
+  "dpmpp_2s_ancestral",
+  "dpmpp_sde_gpu",
   "er_sde",
   "euler",
   "euler_ancestral",
+  "exp_heun_2_x0",
+  "heun",
   "heunpp2",
+  "res_multistep",
+  "sa_solver_pece",
 ];
 
 export const SCHEDULERS: readonly Scheduler[] = [

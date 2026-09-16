@@ -307,6 +307,8 @@ Base latent noise is generated deterministically from the configured seed on
 CPU. A separate seeded per-device sampler supplies stochastic sampler noise.
 When that sampler itself runs on CPU, its seed is offset by one so it does not
 reuse the initial-noise stream.
+`dpmpp_sde_gpu` instead uses a seeded Brownian tree on the latent device so
+its two substeps receive consistent increments from the same stochastic path.
 
 Source queue seeds add a stable durable-prompt offset. Theme seeds add the
 prompt index. Arithmetic is modulo `2^64` for base/tiled redraw and modulo `2^32` for
@@ -330,6 +332,26 @@ x_(i+1) = x_i + d_i * dt
 ```
 
 This sampler adds no stochastic noise.
+
+## Additional native solvers
+
+The service also implements the Krea 2 Turbo finalist samplers used by Studio
+and Compare:
+
+| Sampler | Method |
+| --- | --- |
+| `heun` | Two-evaluation Heun update with an Euler final interval |
+| `exp_heun_2_x0` | Deterministic second-order exponential Heun in data-prediction and half-log-SNR space |
+| `dpm_2_ancestral` | Second-order DPM update with rectified-flow ancestral re-noising |
+| `dpmpp_2s_ancestral` | Two-stage DPM-Solver++ with rectified-flow ancestral re-noising |
+| `dpmpp_sde_gpu` | Two-stage stochastic DPM-Solver++ with seeded device-local Brownian increments |
+| `res_multistep` | Deterministic second-order residual multistep update |
+| `sa_solver_pece` | Stochastic Adams predictor-evaluate-correct-evaluate update |
+
+Log-SNR solvers move an exact first sigma of one just below the endpoint before
+calling `logit`, and all solvers short-circuit the final zero-sigma interval to
+the denoised estimate. Stochastic samplers use the job seed, so repeated runs
+with the same complete configuration remain reproducible.
 
 ## Heun++ 2 sampler
 

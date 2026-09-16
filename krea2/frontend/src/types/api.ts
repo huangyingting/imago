@@ -30,7 +30,18 @@ export interface HealthResponse {
   ready: boolean;
 }
 
-export type Sampler = "er_sde" | "euler" | "euler_ancestral" | "heunpp2";
+export type Sampler =
+  | "dpm_2_ancestral"
+  | "dpmpp_2s_ancestral"
+  | "dpmpp_sde_gpu"
+  | "er_sde"
+  | "euler"
+  | "euler_ancestral"
+  | "exp_heun_2_x0"
+  | "heun"
+  | "heunpp2"
+  | "res_multistep"
+  | "sa_solver_pece";
 export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple";
 export type OutputFormat = "png" | "jpg" | "webp";
 export type VisualRelayMode = "off" | "fast" | "fidelity";
@@ -580,7 +591,7 @@ export interface ComparisonPrompt {
   native_label: string;
   prompt: string;
   language: "en" | "zh";
-  people: "one" | "two" | "group";
+  people: "none" | "one" | "two" | "group";
   shot: "close" | "medium" | "wide";
   framing: "detail" | "headshot" | "half-body" | "full-body";
   era: "ancient" | "early-modern" | "contemporary";
@@ -597,6 +608,7 @@ export interface ComparisonPrompt {
   purpose: string;
   purpose_zh: string;
   checks: string[];
+  evaluation_concepts?: string[];
 }
 
 export interface ComparisonEvaluationProfile {
@@ -611,6 +623,8 @@ export interface ComparisonEvaluationProfile {
   target_metrics: string[];
   invariants: string[];
   artifact_checks: string[];
+  scenario_ids?: string[];
+  recommended_scenario_ids?: string[];
   canonical_sampling: {
     sampler: Sampler;
     scheduler: Scheduler;
@@ -695,10 +709,18 @@ export interface ComparisonVariant {
   state: ComparisonRunState;
   job: Job | null;
   image: ImageRecord | null;
+  effective_prompt?: string;
 }
 
 export interface ComparisonCase {
   id: string;
+  scenario_id?: string;
+  seed_batch?: number;
+  review_pair?: {
+    a_variant_id: string;
+    b_variant_id: string;
+    reference_variant_id?: string;
+  };
   prompt: ComparisonPrompt;
   purpose?: string;
   purpose_zh?: string;
@@ -746,12 +768,17 @@ export interface ComparisonRunSummary {
   target_model: string | null;
   target_loras: ComparisonRunLoraTarget[];
   template_id?: string;
+  strict_attribution?: boolean;
+  seed_batches?: number;
   sweep?: {
     lora_id: string;
-    strengths: number[];
-    strength_start: number;
-    strength_end: number;
-    strength_step: number;
+    mode?: ComparisonSweepMode;
+    strengths?: number[];
+    strength_start?: number;
+    strength_end?: number;
+    strength_step?: number;
+    trigger_strength?: number;
+    trigger_word?: string | null;
     seed_batches: number;
     prompt_source: "scenario" | "custom";
     scenario_id: string | null;
@@ -764,6 +791,9 @@ export interface ComparisonRunSummary {
   steps: number;
   render_count?: number;
   pixel_count?: number;
+  difference?: ComparisonDifference;
+  warnings?: ComparisonWarning[];
+  review_summary?: ComparisonReviewSummary;
   created_at: string;
   case_count: number;
   job_count: number;
@@ -772,8 +802,9 @@ export interface ComparisonRunSummary {
 
 export interface ComparisonRun
   extends Omit<ComparisonRunSummary, "case_count" | "job_count"> {
-  schema: 1;
+  schema: 1 | 2;
   cases: ComparisonCase[];
+  review?: ComparisonReview;
 }
 
 export interface ComparisonPlanVariant
@@ -785,7 +816,7 @@ export interface ComparisonPlanCase
 }
 
 export interface ComparisonPlan
-  extends Omit<ComparisonRun, "progress" | "cases"> {
+  extends Omit<ComparisonRun, "progress" | "cases" | "review"> {
   fingerprint: string;
   cases: ComparisonPlanCase[];
 }
@@ -804,6 +835,7 @@ export interface ComparisonOptions {
     max_pixels: number;
     max_sweep_strengths: number;
     max_sweep_batches: number;
+    max_suite_seed_batches?: number;
   };
   protocols: Array<{
     id: ComparisonSuite;
@@ -818,6 +850,25 @@ export interface ComparisonOptions {
     native_label?: string;
     description: string;
   }>;
+  sampling_presets?: Array<{
+    id: string;
+    label: string;
+    native_label: string;
+    description: string;
+    native_description: string;
+    sampler: Sampler;
+    scheduler: Scheduler;
+    size: 1024 | 2048;
+  }>;
+  review?: {
+    schema: 1;
+    decisions: Array<Exclude<ComparisonReviewDecision, null>>;
+    overall: Array<Exclude<ComparisonOverallDecision, null>>;
+    defect_tags: string[];
+    hard_failure_defect_tags: string[];
+    max_case_note: number;
+    max_note: number;
+  };
 }
 
 export interface ComparisonsResponse {
@@ -851,10 +902,86 @@ interface ComparisonSubmissionBase {
   preview_fingerprint?: string;
 }
 
+export type ComparisonSweepMode = "strength" | "trigger-isolation";
+
+export interface ComparisonDifference {
+  status: "single" | "multiple";
+  count: number;
+  variables: Array<{
+    kind: string;
+    label: string;
+  }>;
+}
+
+export interface ComparisonWarning {
+  code: string;
+  message: string;
+}
+
+export interface ComparisonReviewSummary {
+  reviewed_cases: number;
+  unreviewed_cases: number;
+  completed_cases: number;
+  remaining_cases: number;
+  total_cases: number;
+  decision_counts: {
+    a: number;
+    b: number;
+    same: number;
+  };
+  defect_count: number;
+  defect_case_count: number;
+  defect_counts: Record<string, number>;
+  hard_failure_count: number;
+  hard_failure_case_count: number;
+  hard_failure_defect_tags: string[];
+  overall: ComparisonOverallDecision;
+  updated_at?: string;
+  revision: number;
+}
+
+export type ComparisonReviewDecision = "a" | "b" | "same" | null;
+export type ComparisonOverallDecision = "candidate" | "hold" | "reject" | null;
+
+export interface ComparisonCaseReview {
+  decision: ComparisonReviewDecision;
+  preferred_variant_id: string | null;
+  defects: Record<string, string[]>;
+  notes: string;
+}
+
+export interface ComparisonReview {
+  schema: 1;
+  run_id: string;
+  revision: number;
+  updated_at: string;
+  blind: boolean;
+  cases: Record<string, ComparisonCaseReview>;
+  overall: ComparisonOverallDecision;
+  notes: string;
+}
+
+export interface ComparisonReviewUpdate {
+  expected_revision: number;
+  blind: boolean;
+  cases: Record<string, ComparisonCaseReview>;
+  overall: ComparisonOverallDecision;
+  notes: string;
+}
+
+export interface ComparisonReviewResponse {
+  review: ComparisonReview;
+  review_summary: ComparisonReviewSummary;
+}
+
+export type ComparisonExportFormat = "json" | "markdown";
+
 export type ComparisonSubmission = ComparisonSubmissionBase & (
   | {
       kind: "suite";
       protocol: ComparisonSuite;
+      seed_batches?: 1 | 2 | 3 | 4;
+      strict_attribution?: boolean;
       target_model: string;
       target_loras?: Array<{
         id: string;
@@ -868,9 +995,18 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
       target_loras?: never;
       sweep_lora: string;
       prompt?: string;
-      strength_start: number;
-      strength_end: number;
-      strength_step: number;
       seed_batches: number;
-    }
+    } & (
+      | {
+          sweep_mode?: "strength";
+          strength_start: number;
+          strength_end: number;
+          strength_step: number;
+        }
+      | {
+          sweep_mode: "trigger-isolation";
+          trigger_strength: number;
+          trigger_word?: string;
+        }
+    )
 );

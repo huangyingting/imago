@@ -4,6 +4,9 @@ import type {
   ClearedJobsResponse,
   ComparisonRunResponse,
   ComparisonPreviewResponse,
+  ComparisonExportFormat,
+  ComparisonReviewResponse,
+  ComparisonReviewUpdate,
   ComparisonSubmission,
   ComparisonsResponse,
   FavoriteResponse,
@@ -320,6 +323,51 @@ export const api = {
       body: serializeExactJson(payload),
       signal,
     });
+  },
+
+  saveComparisonReview(
+    id: string,
+    review: ComparisonReviewUpdate,
+    signal?: AbortSignal,
+  ): Promise<ComparisonReviewResponse> {
+    return requestJson(
+      `/v1/comparisons/${encodeURIComponent(id)}/review`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(review),
+        signal,
+      },
+    );
+  },
+
+  async exportComparison(
+    id: string,
+    format: ComparisonExportFormat,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const search = new URLSearchParams({ format });
+    const response = await fetch(
+      `/v1/comparisons/${encodeURIComponent(id)}/export?${search.toString()}`,
+      {
+        headers: { Accept: format === "json" ? "application/json" : "text/markdown" },
+        credentials: "same-origin",
+        signal,
+      },
+    );
+    if (!response.ok) {
+      const text = await response.text();
+      let payload: unknown;
+      if (text) {
+        try {
+          payload = parseApiJson(text);
+        } catch {
+          /* A non-JSON failure still reports through its status. */
+        }
+      }
+      throw parseApiError(response.status, response.statusText, payload);
+    }
+    return response.blob();
   },
 
   defaults(signal?: AbortSignal): Promise<GenerationDefaults> {

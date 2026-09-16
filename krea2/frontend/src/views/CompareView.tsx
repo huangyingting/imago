@@ -5,7 +5,9 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
+  Download,
   Ellipsis,
+  EyeOff,
   GitCompareArrows,
   Image as ImageIcon,
   Info,
@@ -18,6 +20,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -44,8 +47,9 @@ import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
 import { useI18n } from "../i18n";
-import { api, errorMessage } from "../lib/api";
+import { ApiError, api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
+import { SAMPLERS } from "../lib/generation";
 import {
   GRID_THUMBNAIL_SIDES,
   thumbnailSrcSet,
@@ -62,6 +66,10 @@ import type {
   ComparisonOptions,
   ComparisonPlan,
   ComparisonPrompt,
+  ComparisonReview,
+  ComparisonCaseReview,
+  ComparisonExportFormat,
+  ComparisonReviewSummary,
   ComparisonRun,
   ComparisonRunLoraTarget,
   ComparisonRunState,
@@ -69,6 +77,7 @@ import type {
   ComparisonSamplingProfile,
   ComparisonSubmission,
   ComparisonSuite,
+  ComparisonSweepMode,
   ComparisonVariant,
   Sampler,
   Scheduler,
@@ -156,6 +165,18 @@ function promptLabel(prompt: ComparisonPrompt, locale: string): string {
   return locale === "zh-CN" ? prompt.native_label : prompt.label;
 }
 
+function promptPeopleLabel(
+  people: ComparisonPrompt["people"],
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  return {
+    none: t("no people"),
+    one: t("one person"),
+    two: t("two people"),
+    group: t("group"),
+  }[people];
+}
+
 function formatRunDate(value: string, locale: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
@@ -194,6 +215,43 @@ function coverageAxisLabel(axis: string, locale: string): string {
   }[axis] ?? axis;
 }
 
+function differenceVariableLabel(
+  variable: { kind: string; label: string },
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  return {
+    model: t("Checkpoint"),
+    "lora-stack": t("LoRA stack"),
+    "lora-added": t("LoRA added"),
+    "lora-removed": t("LoRA removed"),
+    "lora-order": t("LoRA order"),
+    "lora-strength": t("LoRA strength"),
+    "trigger-isolation": t("LoRA trigger"),
+  }[variable.kind] ?? variable.label;
+}
+
+function comparisonWarningMessage(
+  warning: { code: string; message: string },
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  return warning.code === "multiple_pixel_variables"
+    ? t("Baseline and candidate change more than one pixel-affecting setting.")
+    : warning.message;
+}
+
+function visibleComparisonWarnings(
+  difference: ComparisonRun["difference"],
+  warnings: ComparisonRun["warnings"],
+) {
+  return (warnings ?? []).filter(
+    (warning) =>
+      !(
+        difference?.status === "multiple"
+        && warning.code === "multiple_pixel_variables"
+      ),
+  );
+}
+
 function variantDisplayLabel(
   variant: ComparisonVariant,
   locale: string,
@@ -201,6 +259,236 @@ function variantDisplayLabel(
   return locale === "zh-CN" && variant.label === "LoRA off"
     ? "不使用 LoRA"
     : variant.label;
+}
+
+function reviewVariantRole(
+  item: ComparisonCase,
+  variant: ComparisonVariant,
+): "a" | "b" | "reference" | null {
+  if (!item.review_pair) return null;
+  if (variant.id === item.review_pair.a_variant_id) return "a";
+  if (variant.id === item.review_pair.b_variant_id) return "b";
+  if (variant.id === item.review_pair.reference_variant_id) return "reference";
+  return null;
+}
+
+function reviewVariantLabel(
+  item: ComparisonCase,
+  variant: ComparisonVariant,
+  locale: string,
+  blind: boolean,
+): string {
+  if (blind && item.review_pair) {
+    const role = reviewVariantRole(item, variant);
+    if (role === "a") return "A";
+    if (role === "b") return "B";
+    if (role === "reference") {
+      return locale === "zh-CN" ? "参考" : "Reference";
+    }
+  }
+  return variantDisplayLabel(variant, locale);
+}
+
+function orderedVariants(
+  item: ComparisonCase,
+  blind: boolean,
+): ComparisonVariant[] {
+  if (!blind || !item.review_pair) return item.variants;
+  const order = [
+    item.review_pair.a_variant_id,
+    item.review_pair.b_variant_id,
+    item.review_pair.reference_variant_id,
+  ].filter((id): id is string => Boolean(id));
+  return [...item.variants].sort((left, right) => {
+    const leftIndex = order.indexOf(left.id);
+    const rightIndex = order.indexOf(right.id);
+    return (leftIndex < 0 ? order.length : leftIndex)
+      - (rightIndex < 0 ? order.length : rightIndex);
+  });
+}
+
+function emptyCaseReview(): ComparisonCaseReview {
+  return {
+    decision: null,
+    preferred_variant_id: null,
+    defects: {},
+    notes: "",
+  };
+}
+
+function emptyReview(runId: string): ComparisonReview {
+  return {
+    schema: 1,
+    run_id: runId,
+    revision: 0,
+    updated_at: "",
+    blind: false,
+    cases: {},
+    overall: null,
+    notes: "",
+  };
+}
+
+function reviewSummaryValues(
+  summary: ComparisonReviewSummary | undefined,
+  review: ComparisonReview | null,
+  totalCases: number,
+) {
+  const cases = Object.values(review?.cases ?? {});
+  const decisions = {
+    a: summary?.decision_counts?.a
+      ?? cases.filter((item) => item.decision === "a").length,
+    b: summary?.decision_counts?.b
+      ?? cases.filter((item) => item.decision === "b").length,
+    same: summary?.decision_counts?.same
+      ?? cases.filter((item) => item.decision === "same").length,
+  };
+  const allDefects = cases.flatMap((item) => Object.values(item.defects).flat());
+  return {
+    reviewed: summary?.reviewed_cases ?? cases.filter(
+      (item) =>
+        item.decision !== null
+        || item.preferred_variant_id !== null
+        || Object.values(item.defects).some((defects) => defects.length > 0)
+        || Boolean(item.notes),
+    ).length,
+    total: summary?.total_cases ?? totalCases,
+    ...decisions,
+    defects: summary?.defect_count ?? allDefects.length,
+    hardFailures: summary?.hard_failure_count
+      ?? allDefects.filter((defect) =>
+        REVIEW_HARD_FAILURE_DEFECTS.includes(defect)
+      ).length,
+    overall: summary?.overall ?? review?.overall ?? null,
+  };
+}
+
+function summarizeReview(
+  review: ComparisonReview,
+  totalCases: number,
+): ComparisonReviewSummary {
+  const values = reviewSummaryValues(undefined, review, totalCases);
+  const cases = Object.values(review.cases);
+  const defectCounts = cases.reduce<Record<string, number>>(
+    (counts, item) => {
+      Object.values(item.defects).flat().forEach((defect) => {
+        counts[defect] = (counts[defect] ?? 0) + 1;
+      });
+      return counts;
+    },
+    {},
+  );
+  const hardFailureTags = Object.keys(defectCounts).filter((defect) =>
+    REVIEW_HARD_FAILURE_DEFECTS.includes(defect)
+  );
+  const completedCases = cases.filter(
+    (item) => item.decision !== null || item.preferred_variant_id !== null,
+  ).length;
+  return {
+    reviewed_cases: values.reviewed,
+    unreviewed_cases: Math.max(0, totalCases - values.reviewed),
+    completed_cases: completedCases,
+    remaining_cases: Math.max(0, totalCases - completedCases),
+    total_cases: values.total,
+    decision_counts: {
+      a: values.a,
+      b: values.b,
+      same: values.same,
+    },
+    defect_count: values.defects,
+    defect_case_count: cases.filter((item) =>
+      Object.values(item.defects).some((defects) => defects.length > 0)
+    ).length,
+    defect_counts: defectCounts,
+    hard_failure_count: values.hardFailures,
+    hard_failure_case_count: cases.filter((item) =>
+      Object.values(item.defects).some((defects) =>
+        defects.some((defect) => hardFailureTags.includes(defect))
+      )
+    ).length,
+    hard_failure_defect_tags: hardFailureTags,
+    overall: values.overall,
+    updated_at: review.updated_at,
+    revision: review.revision,
+  };
+}
+
+function ReviewSummaryLine({
+  summary,
+  review = null,
+  totalCases,
+  compact = false,
+}: {
+  summary?: ComparisonReviewSummary;
+  review?: ComparisonReview | null;
+  totalCases: number;
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+  if (!summary && !review) return null;
+  const values = reviewSummaryValues(summary, review, totalCases);
+  const overall = values.overall === "candidate"
+    ? t("Candidate")
+    : values.overall === "hold"
+      ? t("Hold")
+      : values.overall === "reject"
+        ? t("Reject")
+        : t("No disposition");
+  return (
+    <span
+      className="comparison-review-summary"
+      data-compact={compact || undefined}
+      aria-label={t("Review summary")}
+    >
+      <b>{t("{reviewed}/{total} reviewed", {
+        reviewed: values.reviewed,
+        total: values.total,
+      })}</b>
+      <em>A {values.a} · B {values.b} · = {values.same}</em>
+      <em>
+        {t("{defects} defects / {hard} hard failures", {
+          defects: values.defects,
+          hard: values.hardFailures,
+        })}
+      </em>
+      <em>{overall}</em>
+    </span>
+  );
+}
+
+function localizedPurpose(
+  item: Pick<ComparisonCase, "purpose" | "purpose_zh" | "prompt">,
+  locale: string,
+): string {
+  return locale === "zh-CN"
+    ? item.purpose_zh || item.prompt.purpose_zh
+    : item.purpose || item.prompt.purpose;
+}
+
+function requiredConcepts(
+  target: ComparisonLoraTarget | null,
+  scenario: ComparisonPrompt | null,
+  locale: string,
+): string[] {
+  const contractConcepts =
+    target?.evaluation.prompt_contract?.required_concepts?.flatMap((concept) => {
+      const value = locale === "zh-CN" ? concept.zh ?? concept.en : concept.en ?? concept.zh;
+      return value ? [value] : [];
+    }) ?? [];
+  return [...new Set([
+    ...contractConcepts,
+    ...(scenario?.evaluation_concepts ?? []),
+  ])];
+}
+
+function visibleComparisonPrompt(
+  item: ComparisonCase,
+  variant: ComparisonVariant,
+  blind: boolean,
+): string {
+  return blind && item.review_pair
+    ? item.prompt.prompt
+    : (variant.effective_prompt ?? item.prompt.prompt);
 }
 
 function readStoredComparisonId(): string | null {
@@ -587,9 +875,11 @@ function variantRoleLabel(
 }
 
 function runSummary(run: ComparisonRun): ComparisonRunSummary {
-  const { cases, schema: _schema, ...summary } = run;
+  const { cases, schema: _schema, review: _review, ...summary } = run;
   return {
     ...summary,
+    review_summary: summary.review_summary
+      ?? (_review ? summarizeReview(_review, cases.length) : undefined),
     case_count: cases.length,
     job_count: cases.reduce(
       (count, item) => count + item.variants.length,
@@ -600,9 +890,11 @@ function runSummary(run: ComparisonRun): ComparisonRunSummary {
 
 const ResultGrid = memo(function ResultGrid({
   run,
+  review,
   onOpen,
 }: {
   run: ComparisonRun;
+  review: ComparisonReview;
   onOpen: (
     variant: ComparisonVariant,
     item: ComparisonCase,
@@ -618,7 +910,11 @@ const ResultGrid = memo(function ResultGrid({
     <div className="comparison-grid-scroll">
       <div className="comparison-grid" data-columns="4">
         {run.cases.flatMap((item, caseIndex) =>
-          item.variants.map((variant, variantIndex) => (
+          orderedVariants(item, review.blind).map((variant) => {
+            const variantIndex = item.variants.findIndex(
+              (candidate) => candidate.id === variant.id,
+            );
+            return (
             <figure
               className="comparison-grid__cell"
               data-state={variant.state}
@@ -634,7 +930,12 @@ const ResultGrid = memo(function ResultGrid({
                         onOpen(variant, item, caseIndex, variantIndex)
                       }
                       aria-label={t("Open {label} result", {
-                        label: variantDisplayLabel(variant, locale),
+                        label: reviewVariantLabel(
+                          item,
+                          variant,
+                          locale,
+                          review.blind,
+                        ),
                       })}
                     >
                       <img
@@ -644,7 +945,12 @@ const ResultGrid = memo(function ResultGrid({
                         )}
                         srcSet={thumbnailSrcSet(variant.image)}
                         sizes="(max-width: 420px) 100vw, (max-width: 720px) 50vw, 25vw"
-                        alt={variantDisplayLabel(variant, locale)}
+                        alt={reviewVariantLabel(
+                          item,
+                          variant,
+                          locale,
+                          review.blind,
+                        )}
                         loading="lazy"
                         decoding="async"
                         draggable={false}
@@ -656,7 +962,12 @@ const ResultGrid = memo(function ResultGrid({
                         id={`comparison-details-${caseIndex}-${variantIndex}`}
                         role="region"
                         aria-label={t("Show {label} details", {
-                          label: variantDisplayLabel(variant, locale),
+                          label: reviewVariantLabel(
+                            item,
+                            variant,
+                            locale,
+                            review.blind,
+                          ),
                         })}
                       >
                         <strong>
@@ -665,19 +976,35 @@ const ResultGrid = memo(function ResultGrid({
                           {promptLabel(item.prompt, locale)}
                         </strong>
                         <div>
-                          {item.trigger && <span>{item.trigger}</span>}
+                          {item.trigger && !(review.blind && item.review_pair) && (
+                            <span>{item.trigger}</span>
+                          )}
                           <span>
-                            {variantRoleLabel(
-                              run,
-                              variant,
-                              variantIndex,
-                              t,
-                            )}
+                            {review.blind && item.review_pair
+                              ? t("Blind comparison")
+                              : variantRoleLabel(
+                                  run,
+                                  variant,
+                                  variantIndex,
+                                  t,
+                                )}
                           </span>
                           <span>{item.sampler}/{item.scheduler}</span>
                         </div>
+                        {localizedPurpose(item, locale) && (
+                          <p className="comparison-grid__purpose">
+                            {localizedPurpose(item, locale)}
+                          </p>
+                        )}
+                        {(item.checks ?? item.prompt.checks).length > 0 && (
+                          <div className="comparison-grid__checks">
+                            {(item.checks ?? item.prompt.checks).map((check) => (
+                              <span key={check}>{check}</span>
+                            ))}
+                          </div>
+                        )}
                         <p lang={item.prompt.language === "zh" ? "zh-CN" : "en"}>
-                          {item.prompt.prompt}
+                          {visibleComparisonPrompt(item, variant, review.blind)}
                         </p>
                       </div>
                     )}
@@ -707,11 +1034,21 @@ const ResultGrid = memo(function ResultGrid({
               <figcaption className="comparison-grid__caption">
                 <div className="comparison-grid__variant">
                   <Tooltip
-                    label={variantDisplayLabel(variant, locale)}
+                    label={reviewVariantLabel(
+                      item,
+                      variant,
+                      locale,
+                      review.blind,
+                    )}
                     placement="top"
                   >
                     <strong tabIndex={0}>
-                      {variantDisplayLabel(variant, locale)}
+                      {reviewVariantLabel(
+                        item,
+                        variant,
+                        locale,
+                        review.blind,
+                      )}
                     </strong>
                   </Tooltip>
                   {variant.image ? (
@@ -719,10 +1056,20 @@ const ResultGrid = memo(function ResultGrid({
                       label={
                         openDetails === `${item.id}:${variant.id}`
                           ? t("Hide {label} details", {
-                              label: variantDisplayLabel(variant, locale),
+                              label: reviewVariantLabel(
+                                item,
+                                variant,
+                                locale,
+                                review.blind,
+                              ),
                             })
                           : t("Show {label} details", {
-                              label: variantDisplayLabel(variant, locale),
+                              label: reviewVariantLabel(
+                                item,
+                                variant,
+                                locale,
+                                review.blind,
+                              ),
                             })
                       }
                       placement="top"
@@ -733,10 +1080,20 @@ const ResultGrid = memo(function ResultGrid({
                         aria-label={
                           openDetails === `${item.id}:${variant.id}`
                             ? t("Hide {label} details", {
-                                label: variantDisplayLabel(variant, locale),
+                                label: reviewVariantLabel(
+                                  item,
+                                  variant,
+                                  locale,
+                                  review.blind,
+                                ),
                               })
                             : t("Show {label} details", {
-                                label: variantDisplayLabel(variant, locale),
+                                label: reviewVariantLabel(
+                                  item,
+                                  variant,
+                                  locale,
+                                  review.blind,
+                                ),
                               })
                         }
                         aria-expanded={
@@ -765,21 +1122,363 @@ const ResultGrid = memo(function ResultGrid({
                 </div>
               </figcaption>
             </figure>
-          )),
+            );
+          }),
         )}
       </div>
     </div>
   );
 });
 
+const REVIEW_DEFECTS = [
+  "anatomy",
+  "identity",
+  "prompt-adherence",
+  "artifacts",
+  "style",
+] as const;
+const REVIEW_HARD_FAILURE_DEFECTS: readonly string[] = [
+  "anatomy",
+  "artifacts",
+  "content-loss",
+  "identity",
+  "prompt-adherence",
+  "trigger-leakage",
+];
+const REVIEW_DECISIONS = ["a", "b", "same"] as const;
+const REVIEW_OVERALL = ["candidate", "hold", "reject"] as const;
+const DEFAULT_MAX_CASE_NOTE = 2_000;
+const DEFAULT_MAX_REVIEW_NOTE = 4_000;
+
+function defectTagLabel(
+  defect: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  return {
+    anatomy: t("anatomy"),
+    artifacts: t("artifacts"),
+    composition: t("composition"),
+    "content-loss": t("content-loss"),
+    identity: t("identity"),
+    lighting: t("lighting"),
+    "prompt-adherence": t("prompt-adherence"),
+    style: t("style"),
+    texture: t("texture"),
+    "trigger-leakage": t("trigger-leakage"),
+    wardrobe: t("wardrobe"),
+    other: t("other"),
+  }[defect] ?? defect.replaceAll("-", " ");
+}
+
+function ReviewPanel({
+  run,
+  review,
+  reviewOptions,
+  dirty,
+  saving,
+  error,
+  onChange,
+  onSave,
+}: {
+  run: ComparisonRun;
+  review: ComparisonReview;
+  reviewOptions?: ComparisonOptions["review"];
+  dirty: boolean;
+  saving: boolean;
+  error: string | null;
+  onChange: (review: ComparisonReview) => void;
+  onSave: () => void;
+}) {
+  const { locale, t } = useI18n();
+  const defectTags = reviewOptions?.defect_tags.length
+    ? reviewOptions.defect_tags
+    : REVIEW_DEFECTS;
+  const hardFailureTags = new Set(
+    reviewOptions?.hard_failure_defect_tags ?? [],
+  );
+  const decisions = reviewOptions?.decisions.length
+    ? reviewOptions.decisions
+    : REVIEW_DECISIONS;
+  const overallOptions = reviewOptions?.overall.length
+    ? reviewOptions.overall
+    : REVIEW_OVERALL;
+  const maxCaseNote =
+    reviewOptions?.max_case_note ?? DEFAULT_MAX_CASE_NOTE;
+  const maxReviewNote =
+    reviewOptions?.max_note ?? DEFAULT_MAX_REVIEW_NOTE;
+  const updateCase = (
+    caseId: string,
+    update: (current: ComparisonCaseReview) => ComparisonCaseReview,
+  ) => {
+    onChange({
+      ...review,
+      cases: {
+        ...review.cases,
+        [caseId]: update(review.cases[caseId] ?? emptyCaseReview()),
+      },
+    });
+  };
+  const decisionLabel = (
+    item: ComparisonCase,
+    decision: "a" | "b" | "same",
+  ) => {
+    if (decision === "same") return t("Same");
+    const letter = decision.toUpperCase();
+    if (review.blind || !item.review_pair) return letter;
+    const variantId = decision === "a"
+      ? item.review_pair.a_variant_id
+      : item.review_pair.b_variant_id;
+    const variant = item.variants.find((candidate) => candidate.id === variantId);
+    if (!variant) return letter;
+    const variantIndex = item.variants.findIndex(
+      (candidate) => candidate.id === variant.id,
+    );
+    const mappedLabel = run.kind === "suite"
+      ? variantRoleLabel(run, variant, variantIndex, t)
+      : variantDisplayLabel(variant, locale);
+    return `${letter} · ${mappedLabel}`;
+  };
+
+  return (
+    <section className="comparison-review" aria-labelledby="comparison-review-title">
+      <header>
+        <div>
+          <h2 id="comparison-review-title">{t("Review")}</h2>
+          <small>{t("Record decisions, defects, and notes, then save explicitly.")}</small>
+        </div>
+        <label className="comparison-review__blind">
+          <input
+            type="checkbox"
+            checked={review.blind}
+            disabled={saving}
+            onChange={(event) => onChange({ ...review, blind: event.target.checked })}
+          />
+          <EyeOff size={14} aria-hidden="true" />
+          <span>{t("Blind A/B")}</span>
+        </label>
+      </header>
+      <div className="comparison-review__cases">
+        {run.cases.map((item, caseIndex) => {
+          const caseReview = review.cases[item.id] ?? emptyCaseReview();
+          const preferredVariant = item.variants.find(
+            (variant) => variant.id === caseReview.preferred_variant_id,
+          );
+          return (
+            <details className="comparison-review__case" key={item.id}>
+              <summary>
+                <span>
+                  <b>{String(caseIndex + 1).padStart(2, "0")}</b>
+                  <span>
+                    <strong>{promptLabel(item.prompt, locale)}</strong>
+                    <small>{localizedPurpose(item, locale)}</small>
+                  </span>
+                </span>
+                <i>
+                  {item.review_pair
+                    ? caseReview.decision
+                      ? decisionLabel(item, caseReview.decision)
+                      : t("Not reviewed")
+                    : preferredVariant
+                      ? reviewVariantLabel(
+                          item,
+                          preferredVariant,
+                          locale,
+                          review.blind,
+                        )
+                      : t("Not reviewed")}
+                </i>
+              </summary>
+              <div className="comparison-review__case-body">
+                {item.review_pair ? (
+                  <div
+                    className="segmented comparison-review__decision"
+                    role="group"
+                    aria-label={t("Decision for {label}", {
+                      label: promptLabel(item.prompt, locale),
+                    })}
+                  >
+                    {decisions.map((decision) => (
+                      <button
+                        type="button"
+                        className={`segmented__option ${
+                          caseReview.decision === decision ? "is-active" : ""
+                        }`}
+                        aria-pressed={caseReview.decision === decision}
+                        disabled={saving}
+                        onClick={() =>
+                          updateCase(item.id, (current) => ({
+                            ...current,
+                            decision: current.decision === decision ? null : decision,
+                          }))
+                        }
+                        key={decision}
+                      >
+                        {decisionLabel(item, decision)}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <label className="comparison-review__preferred">
+                    <span>{t("Preferred result")}</span>
+                    <select
+                      value={caseReview.preferred_variant_id ?? ""}
+                      disabled={saving}
+                      onChange={(event) =>
+                        updateCase(item.id, (current) => ({
+                          ...current,
+                          preferred_variant_id: event.target.value || null,
+                        }))
+                      }
+                    >
+                      <option value="">{t("No preference")}</option>
+                      {orderedVariants(item, review.blind).map((variant) => (
+                        <option value={variant.id} key={variant.id}>
+                          {reviewVariantLabel(item, variant, locale, review.blind)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <div className="comparison-review__variants">
+                  {orderedVariants(item, review.blind).map((variant) => (
+                    <fieldset key={variant.id}>
+                      <legend>
+                        {reviewVariantLabel(item, variant, locale, review.blind)}
+                      </legend>
+                      <div className="comparison-review__defects">
+                        {defectTags.map((defect) => {
+                          const selected =
+                            caseReview.defects[variant.id]?.includes(defect) ?? false;
+                          const hardFailure = hardFailureTags.has(defect);
+                          return (
+                            <label
+                              data-hard-failure={hardFailure || undefined}
+                              key={defect}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selected}
+                                disabled={saving}
+                                onChange={() =>
+                                  updateCase(item.id, (current) => {
+                                    const existing = current.defects[variant.id] ?? [];
+                                    return {
+                                      ...current,
+                                      defects: {
+                                        ...current.defects,
+                                        [variant.id]: selected
+                                          ? existing.filter((itemDefect) => itemDefect !== defect)
+                                          : [...existing, defect],
+                                      },
+                                    };
+                                  })
+                                }
+                              />
+                              <span>
+                                {defectTagLabel(defect, t)}
+                                {hardFailure && (
+                                  <small>{t("Hard failure")}</small>
+                                )}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  ))}
+                </div>
+                <label className="comparison-review__notes">
+                  <span>{t("Case notes")}</span>
+                  <textarea
+                    rows={2}
+                    maxLength={maxCaseNote}
+                    value={caseReview.notes}
+                    disabled={saving}
+                    onChange={(event) =>
+                      updateCase(item.id, (current) => ({
+                        ...current,
+                        notes: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+            </details>
+          );
+        })}
+      </div>
+      <div className="comparison-review__overall">
+        <div
+          className="segmented"
+          role="group"
+          aria-label={t("Overall decision")}
+        >
+          {overallOptions.map(
+            (decision) => (
+              <button
+                type="button"
+                className={`segmented__option ${
+                  review.overall === decision ? "is-active" : ""
+                }`}
+                aria-pressed={review.overall === decision}
+                disabled={saving}
+                onClick={() =>
+                  onChange({
+                    ...review,
+                    overall: review.overall === decision ? null : decision,
+                  })
+                }
+                key={decision}
+              >
+                {decision === "candidate"
+                  ? t("Candidate")
+                  : decision === "hold"
+                    ? t("Hold")
+                    : t("Reject")}
+              </button>
+            ),
+          )}
+        </div>
+        <label>
+          <span>{t("Overall notes")}</span>
+          <textarea
+            rows={3}
+            maxLength={maxReviewNote}
+            value={review.notes}
+            disabled={saving}
+            onChange={(event) => onChange({ ...review, notes: event.target.value })}
+          />
+        </label>
+        {error && <p className="field__error" role="alert">{error}</p>}
+        <button
+          type="button"
+          className="button button--primary"
+          disabled={!dirty || saving}
+          aria-busy={saving}
+          onClick={onSave}
+        >
+          {saving ? (
+            <LoaderCircle className="spin" size={15} aria-hidden="true" />
+          ) : (
+            <Save size={15} aria-hidden="true" />
+          )}
+          {t("Save review")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function FullscreenResult({
   selection,
   run,
+  review,
   onSelect,
   onClose,
 }: {
   selection: SelectedComparisonResult;
   run: ComparisonRun;
+  review: ComparisonReview;
   onSelect: (selection: SelectedComparisonResult) => void;
   onClose: () => void;
 }) {
@@ -798,8 +1497,12 @@ function FullscreenResult({
   const { variant, item, caseIndex, variantIndex } = selection;
   const imageGroups = useMemo(
     () => run.cases.flatMap((groupItem, groupCaseIndex) => {
-      const results = groupItem.variants.flatMap(
-        (candidate, candidateIndex) =>
+      const results = orderedVariants(groupItem, review.blind).flatMap(
+        (candidate) => {
+          const candidateIndex = groupItem.variants.findIndex(
+            (variantItem) => variantItem.id === candidate.id,
+          );
+          return (
           candidate.image
             ? [{
                 variant: candidate,
@@ -807,13 +1510,15 @@ function FullscreenResult({
                 caseIndex: groupCaseIndex,
                 variantIndex: candidateIndex,
               }]
-            : [],
+            : []
+          );
+        },
       );
       return results.length > 0
         ? [{ item: groupItem, caseIndex: groupCaseIndex, results }]
         : [];
     }),
-    [run],
+    [review.blind, run],
   );
   const allResults = useMemo(
     () => imageGroups.flatMap((group) => group.results),
@@ -832,6 +1537,21 @@ function FullscreenResult({
   const resultFromGroup = (targetIndex: number) => {
     const target = imageGroups[targetIndex];
     if (!target) return null;
+    if (review.blind) {
+      const role = reviewVariantRole(item, variant);
+      if (role && target.item.review_pair) {
+        const targetVariantId = role === "a"
+          ? target.item.review_pair.a_variant_id
+          : role === "b"
+            ? target.item.review_pair.b_variant_id
+            : target.item.review_pair.reference_variant_id;
+        return target.results.find(
+          (result) => result.variant.id === targetVariantId,
+        )
+          ?? target.results[0]
+          ?? null;
+      }
+    }
     return target.results.find(
       (result) => result.variant.id === variant.id,
     )
@@ -990,7 +1710,12 @@ function FullscreenResult({
                   }`}
                   aria-pressed={selected}
                   aria-label={t("Show {label} details", {
-                    label: variantDisplayLabel(result.variant, locale),
+                    label: reviewVariantLabel(
+                      result.item,
+                      result.variant,
+                      locale,
+                      review.blind,
+                    ),
                   })}
                   onClick={() => {
                     if (mode === "group") onSelect(result);
@@ -1004,7 +1729,12 @@ function FullscreenResult({
                   <span className="comparison-image-viewer__media">
                     <img
                       src={result.variant.image!.urls.image}
-                      alt={variantDisplayLabel(result.variant, locale)}
+                      alt={reviewVariantLabel(
+                        result.item,
+                        result.variant,
+                        locale,
+                        review.blind,
+                      )}
                       width={result.variant.image!.width}
                       height={result.variant.image!.height}
                       decoding="async"
@@ -1037,25 +1767,45 @@ function FullscreenResult({
                   {navigationPosition} / {navigationTotal}
                 </span>
                 <h2 id="comparison-image-title">
-                  {variantDisplayLabel(variant, locale)}
+                  {reviewVariantLabel(item, variant, locale, review.blind)}
                 </h2>
               </header>
               <div className="comparison-image-viewer__meta">
                 <span>{String(caseIndex + 1).padStart(2, "0")}</span>
                 <span>{promptLabel(item.prompt, locale)}</span>
-                {item.trigger && <span>{item.trigger}</span>}
-                <span>{variantRoleLabel(run, variant, variantIndex, t)}</span>
+                {item.trigger && !(review.blind && item.review_pair) && (
+                  <span>{item.trigger}</span>
+                )}
+                <span>
+                  {review.blind && item.review_pair
+                    ? t("Blind comparison")
+                    : variantRoleLabel(run, variant, variantIndex, t)}
+                </span>
                 <span>{item.sampler}/{item.scheduler}</span>
                 <span>
                   {variant.image.width} × {variant.image.height}
                 </span>
               </div>
+              {localizedPurpose(item, locale) && (
+                <p className="comparison-image-viewer__purpose">
+                  <strong>{t("Purpose")}: </strong>
+                  {localizedPurpose(item, locale)}
+                </p>
+              )}
+              {(item.checks ?? item.prompt.checks).length > 0 && (
+                <div className="comparison-image-viewer__checks">
+                  <strong>{t("Checks")}</strong>
+                  {(item.checks ?? item.prompt.checks).map((check) => (
+                    <span key={check}>{check}</span>
+                  ))}
+                </div>
+              )}
               <p
                 id="comparison-image-prompt"
                 className="comparison-image-viewer__prompt"
                 lang={item.prompt.language === "zh" ? "zh-CN" : "en"}
               >
-                {item.prompt.prompt}
+                {visibleComparisonPrompt(item, variant, review.blind)}
               </p>
               <footer>
                 <div className="comparison-image-viewer__paging">
@@ -1123,6 +1873,14 @@ export function CompareView({
   const [runName, setRunName] = useState("");
   const [runActionError, setRunActionError] = useState<string | null>(null);
   const [runBusy, setRunBusy] = useState(false);
+  const [exporting, setExporting] = useState<ComparisonExportFormat | null>(null);
+  const [review, setReview] = useState<ComparisonReview | null>(null);
+  const [reviewDirty, setReviewDirty] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const reviewRef = useRef<ComparisonReview | null>(null);
+  const reviewDirtyRef = useRef(false);
+  const reviewDraftsRef = useRef(new Map<string, ComparisonReview>());
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
   const restoreSidebarFocusRef = useRef(false);
   const runMenuRef = useRef<HTMLDivElement>(null);
@@ -1151,10 +1909,16 @@ export function CompareView({
   const [sweepScenarioId, setSweepScenarioId] =
     useState("studio-headshot-en");
   const [sweepPrompt, setSweepPrompt] = useState("");
+  const [sweepMode, setSweepMode] =
+    useState<ComparisonSweepMode>("strength");
   const [sweepStart, setSweepStart] = useState(0);
   const [sweepEnd, setSweepEnd] = useState(1);
   const [sweepStep, setSweepStep] = useState(0.2);
+  const [triggerStrength, setTriggerStrength] = useState(1);
+  const [triggerWord, setTriggerWord] = useState("");
   const [sweepBatches, setSweepBatches] = useState(1);
+  const [suiteSeedBatches, setSuiteSeedBatches] = useState<1 | 2 | 3 | 4>(1);
+  const [strictAttribution, setStrictAttribution] = useState(false);
   const [protocol, setProtocol] = useState<ComparisonSuite>("quick");
   const [samplingProfile, setSamplingProfile] =
     useState<ComparisonSamplingProfile>("canonical");
@@ -1164,6 +1928,10 @@ export function CompareView({
   const [size, setSize] = useState<1024 | 2048>(1024);
   const [steps, setSteps] = useState(8);
   const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
+  const maxSuiteSeedBatches = Math.min(
+    4,
+    Math.max(1, options?.limits.max_suite_seed_batches ?? 4),
+  );
 
   const closeSidebar = useCallback((restoreFocus = false) => {
     restoreSidebarFocusRef.current = restoreFocus;
@@ -1193,10 +1961,24 @@ export function CompareView({
   );
 
   const selectRun = useCallback((id: string | null) => {
-    if (selectedRunIdRef.current !== id) {
+    const currentId = selectedRunIdRef.current;
+    if (currentId !== id) {
+      if (
+        currentId
+        && reviewDirtyRef.current
+        && reviewRef.current?.run_id === currentId
+      ) {
+        reviewDraftsRef.current.set(currentId, reviewRef.current);
+      }
+      const draft = id ? reviewDraftsRef.current.get(id) ?? null : null;
       setLoadError(null);
       setRunMenuOpen(false);
       setRunAction(null);
+      reviewRef.current = draft;
+      reviewDirtyRef.current = draft !== null;
+      setReview(draft);
+      setReviewDirty(draft !== null);
+      setReviewError(null);
     }
     selectedRunIdRef.current = id;
     setSelectedRunId(id);
@@ -1296,6 +2078,12 @@ export function CompareView({
   }, [baseModel, options]);
 
   useEffect(() => {
+    setSuiteSeedBatches((current) =>
+      Math.min(maxSuiteSeedBatches, Math.max(1, current)) as 1 | 2 | 3 | 4
+    );
+  }, [maxSuiteSeedBatches]);
+
+  useEffect(() => {
     if (!selectedRunId) {
       setRun(null);
       return;
@@ -1313,10 +2101,44 @@ export function CompareView({
           controller.signal,
         );
         if (stopped) return;
-        setRun(response.run);
+        const detailedRun = response.run;
+        setRun((current) => {
+          const heldReview = (
+            reviewRef.current?.run_id === detailedRun.id
+            && reviewRef.current.revision
+              > (detailedRun.review?.revision ?? -1)
+          )
+            ? reviewRef.current
+            : null;
+          const heldSummary = (
+            current?.id === detailedRun.id
+            && (current.review_summary?.revision ?? -1)
+              > (detailedRun.review_summary?.revision ?? -1)
+          )
+            ? current.review_summary
+            : null;
+          return heldReview || heldSummary
+            ? {
+                ...detailedRun,
+                review: heldReview ?? detailedRun.review,
+                review_summary: heldSummary ?? detailedRun.review_summary,
+              }
+            : detailedRun;
+        });
         setLoadError(null);
         setRuns((current) => {
-          const summary = runSummary(response.run);
+          let summary = runSummary(detailedRun);
+          const retained = current.find((item) => item.id === summary.id);
+          if (
+            retained?.review_summary
+            && retained.review_summary.revision
+              > (summary.review_summary?.revision ?? -1)
+          ) {
+            summary = {
+              ...summary,
+              review_summary: retained.review_summary,
+            };
+          }
           return current.some((item) => item.id === summary.id)
             ? current.map((item) =>
                 item.id === summary.id ? summary : item
@@ -1324,8 +2146,8 @@ export function CompareView({
             : [summary, ...current];
         });
         if (
-          response.run.progress.state === "queued"
-          || response.run.progress.state === "running"
+          detailedRun.progress.state === "queued"
+          || detailedRun.progress.state === "running"
         ) {
           timer = window.setTimeout(() => {
             controller = new AbortController();
@@ -1349,6 +2171,15 @@ export function CompareView({
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [detailRefreshVersion, locale, selectedRunId]);
+
+  useEffect(() => {
+    if (!run || reviewDirty) return;
+    const next = run.review ?? emptyReview(run.id);
+    reviewRef.current = next;
+    reviewDirtyRef.current = false;
+    setReview(next);
+    setReviewError(null);
+  }, [reviewDirty, run, run?.review?.revision]);
 
   const selectedBaseTargets = useMemo(
     () =>
@@ -1383,6 +2214,34 @@ export function CompareView({
       options?.scenarios.find((item) => item.id === sweepScenarioId) ?? null,
     [options, sweepScenarioId],
   );
+  const sweepPromptOptions = useMemo(() => {
+    const recommended = new Set(
+      sweepTarget?.evaluation.profile?.recommended_scenario_ids ?? [],
+    );
+    const compatible = new Set(
+      sweepTarget?.evaluation.profile?.scenario_ids ?? [],
+    );
+    return [...(options?.scenarios ?? [])].sort((left, right) => {
+      const rank = (scenario: ComparisonPrompt) =>
+        recommended.has(scenario.id) ? 0 : compatible.has(scenario.id) ? 1 : 2;
+      return rank(left) - rank(right);
+    }).map((scenario) => ({
+      scenario,
+      recommendation: recommended.has(scenario.id)
+        ? "recommended"
+        : compatible.has(scenario.id)
+          ? "compatible"
+          : "other",
+    }));
+  }, [options?.scenarios, sweepTarget]);
+  const sweepRequiredConcepts = useMemo(
+    () => requiredConcepts(
+      sweepTarget,
+      sweepPromptMode === "builtin" ? sweepScenario : null,
+      locale,
+    ),
+    [locale, sweepPromptMode, sweepScenario, sweepTarget],
+  );
 
   useEffect(() => {
     const valid = (current: ComparisonLoraDraft[]) =>
@@ -1413,7 +2272,32 @@ export function CompareView({
     setSweepStart(start);
     setSweepEnd(end);
     setSweepStep(Number((baseStep * stride).toFixed(6)));
+    setTriggerStrength(sweepTarget.default_strength);
+    setTriggerWord(sweepTarget.trigger_words[0] ?? "");
   }, [options?.limits.max_sweep_strengths, sweepTarget]);
+
+  useEffect(() => {
+    if (
+      sweepMode === "trigger-isolation"
+      && !(sweepTarget?.trigger_words.length)
+    ) {
+      setSweepMode("strength");
+    }
+  }, [sweepMode, sweepTarget]);
+
+  const lastPromptTargetRef = useRef("");
+  useEffect(() => {
+    if (!sweepTarget || lastPromptTargetRef.current === sweepTarget.id) return;
+    lastPromptTargetRef.current = sweepTarget.id;
+    if (sweepPromptMode !== "builtin") return;
+    const profile = sweepTarget.evaluation.profile;
+    const recommended = profile?.recommended_scenario_ids ?? [];
+    const compatible = profile?.scenario_ids ?? [];
+    const nextId = [...recommended, ...compatible].find((id) =>
+      options?.scenarios.some((scenario) => scenario.id === id)
+    );
+    if (nextId) setSweepScenarioId(nextId);
+  }, [options?.scenarios, sweepPromptMode, sweepTarget?.id]);
 
   const configurationSensitive = [
     ...selectedBaseTargets,
@@ -1463,6 +2347,8 @@ export function CompareView({
         ...common,
         kind,
         protocol,
+        seed_batches: suiteSeedBatches,
+        ...(strictAttribution ? { strict_attribution: true } : {}),
         target_model: targetModel,
         target_loras: targetLoras,
         template_id: templateId,
@@ -1477,18 +2363,35 @@ export function CompareView({
     ) {
       return null;
     }
-    return {
+    if (
+      sweepMode === "trigger-isolation"
+      && !sweepTarget.trigger_words.includes(triggerWord)
+    ) {
+      return null;
+    }
+    const sweepCommon = {
       ...common,
       kind,
       sweep_lora: sweepTarget.id,
       ...(sweepPromptMode === "builtin"
         ? { scenario_ids: [sweepScenario!.id] }
         : { prompt: sweepPrompt.trim() }),
-      strength_start: sweepStart,
-      strength_end: sweepEnd,
-      strength_step: sweepStep,
       seed_batches: sweepBatches,
     };
+    return sweepMode === "trigger-isolation"
+      ? {
+          ...sweepCommon,
+          sweep_mode: "trigger-isolation",
+          trigger_strength: triggerStrength,
+          trigger_word: triggerWord,
+        }
+      : {
+          ...sweepCommon,
+          sweep_mode: "strength",
+          strength_start: sweepStart,
+          strength_end: sweepEnd,
+          strength_step: sweepStep,
+        };
   }, [
     baseLoras,
     baseModel,
@@ -1505,14 +2408,19 @@ export function CompareView({
     sensitiveRequired,
     size,
     steps,
+    strictAttribution,
+    suiteSeedBatches,
     sweepBatches,
     sweepEnd,
     sweepPrompt,
     sweepPromptMode,
     sweepScenario,
+    sweepMode,
     sweepStart,
     sweepStep,
     sweepTarget,
+    triggerStrength,
+    triggerWord,
     targetLoras,
     targetModel,
     templateId,
@@ -1668,13 +2576,26 @@ export function CompareView({
         return;
       }
       setKind("sweep");
+      setStrictAttribution(false);
       setBaseLoras(resolvedBaseLoras);
       lastSweepTargetRef.current = target.id;
+      lastPromptTargetRef.current = target.id;
       setSweepLoraId(target.id);
       setSweepBatches(sweep.seed_batches);
-      setSweepStart(sweep.strength_start);
-      setSweepEnd(sweep.strength_end);
-      setSweepStep(sweep.strength_step);
+      const restoredTrigger = sweep.trigger_word
+        && target.trigger_words.includes(sweep.trigger_word)
+        ? sweep.trigger_word
+        : (target.trigger_words[0] ?? "");
+      setSweepMode(
+        sweep.mode === "trigger-isolation" && restoredTrigger
+          ? "trigger-isolation"
+          : "strength",
+      );
+      setSweepStart(sweep.strength_start ?? target.recommended_min_strength);
+      setSweepEnd(sweep.strength_end ?? target.recommended_max_strength);
+      setSweepStep(sweep.strength_step ?? target.strength_step);
+      setTriggerStrength(sweep.trigger_strength ?? target.default_strength);
+      setTriggerWord(restoredTrigger);
       if (sweep.prompt_source === "scenario" && sweep.scenario_id) {
         setSweepPromptMode("builtin");
         setSweepScenarioId(sweep.scenario_id);
@@ -1706,6 +2627,13 @@ export function CompareView({
       }
       setKind("suite");
       setTemplateId(run.template_id);
+      setStrictAttribution(Boolean(run.strict_attribution));
+      setSuiteSeedBatches(
+        Math.min(
+          maxSuiteSeedBatches,
+          Math.max(1, run.seed_batches ?? 1),
+        ) as 1 | 2 | 3 | 4,
+      );
       setBaseLoras(resolvedBaseLoras);
       setTargetModel(run.target_model);
       setTargetLoras(resolvedTargetLoras);
@@ -1768,6 +2696,11 @@ export function CompareView({
     try {
       await api.deleteComparison(run.id);
       const remaining = runs.filter((item) => item.id !== run.id);
+      reviewDraftsRef.current.delete(run.id);
+      reviewRef.current = null;
+      reviewDirtyRef.current = false;
+      setReview(null);
+      setReviewDirty(false);
       setRuns(remaining);
       setRun(null);
       selectRun(remaining[0]?.id ?? null);
@@ -1842,6 +2775,99 @@ export function CompareView({
     }
   };
 
+  const changeReview = (next: ComparisonReview) => {
+    reviewRef.current = next;
+    reviewDirtyRef.current = true;
+    setReview(next);
+    setReviewDirty(true);
+    setReviewError(null);
+  };
+
+  const saveReview = async () => {
+    if (!displayedRun || !review || reviewSaving) return;
+    const savedRunId = displayedRun.id;
+    setReviewSaving(true);
+    setReviewError(null);
+    try {
+      const response = await api.saveComparisonReview(savedRunId, {
+        expected_revision: review.revision,
+        blind: review.blind,
+        cases: review.cases,
+        overall: review.overall,
+        notes: review.notes,
+      });
+      reviewDraftsRef.current.delete(savedRunId);
+      if (selectedRunIdRef.current === savedRunId) {
+        reviewRef.current = response.review;
+        reviewDirtyRef.current = false;
+        setReview(response.review);
+        setReviewDirty(false);
+      }
+      setRun((current) =>
+        current?.id === savedRunId
+          ? {
+              ...current,
+              review: response.review,
+              review_summary: response.review_summary,
+            }
+          : current
+      );
+      setRuns((current) =>
+        current.map((item) =>
+          item.id === savedRunId
+            ? {
+                ...item,
+                review_summary: response.review_summary,
+              }
+            : item
+        )
+      );
+      onNotify({ tone: "success", title: t("Review saved") });
+    } catch (error) {
+      if (selectedRunIdRef.current === savedRunId) {
+        if (error instanceof ApiError && error.status === 409) {
+          setReviewError(t("This review changed elsewhere. Reload the run before saving again."));
+        } else {
+          setReviewError(errorMessage(error, locale));
+        }
+      } else {
+        onNotify({
+          tone: "error",
+          title: t("Could not save review"),
+          description: errorMessage(error, locale),
+        });
+      }
+    } finally {
+      setReviewSaving(false);
+    }
+  };
+
+  const downloadExport = async (format: ComparisonExportFormat) => {
+    if (!displayedRun || exporting) return;
+    setExporting(format);
+    try {
+      const blob = await api.exportComparison(displayedRun.id, format);
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = `${displayedRun.name.replace(/[^\p{L}\p{N}._-]+/gu, "-") || "comparison"}.${
+        format === "json" ? "json" : "md"
+      }`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+    } catch (error) {
+      onNotify({
+        tone: "error",
+        title: t("Could not download comparison"),
+        description: errorMessage(error, locale),
+      });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const supportedProtocols = kind === "suite"
     ? (
       selectedTemplate?.protocols
@@ -1905,11 +2931,25 @@ export function CompareView({
     && sweepBatches >= 1
     && sweepBatches <= (options?.limits.max_sweep_batches ?? 0),
   );
+  const triggerIsolationValid = Boolean(
+    sweepTarget
+    && Number.isFinite(triggerStrength)
+    && triggerStrength >= sweepTarget.min_strength
+    && triggerStrength <= sweepTarget.max_strength
+    && sweepTarget.trigger_words.length > 0
+    && sweepTarget.trigger_words.includes(triggerWord)
+    && Number.isInteger(sweepBatches)
+    && sweepBatches >= 1
+    && sweepBatches <= (options?.limits.max_sweep_batches ?? 0),
+  );
   const estimatedRenderCount = kind === "suite"
     ? (
       selectedTemplate?.budgets[protocol] ?? 0
-    ) * 2
-    : sweepStrengths.length * sweepBatches;
+    ) * 2 * suiteSeedBatches
+    : (sweepMode === "trigger-isolation" ? 3 : sweepStrengths.length)
+      * sweepBatches;
+  const withinRenderBudget =
+    estimatedRenderCount <= (options?.limits.max_renders ?? 0);
   const canSubmit = Boolean(
     draft
     && preview?.fingerprint
@@ -1927,10 +2967,16 @@ export function CompareView({
       kind === "suite"
         ? (
           configurationsDiffer
+          && suiteSeedBatches <= maxSuiteSeedBatches
           && stackStrengthsValid(targetLoras, selectedTargets)
         )
-        : sweepStrengthsValid
+        : (
+          sweepMode === "trigger-isolation"
+            ? triggerIsolationValid
+            : sweepStrengthsValid
+        )
     )
+    && withinRenderBudget
     && (
       !overrideSampling
       || (Number.isInteger(steps) && steps >= 1 && steps <= 100)
@@ -1987,11 +3033,48 @@ export function CompareView({
                 {" · "}
                 {stateLabel(displayedRun.progress.state, t)}
               </span>
+              <ReviewSummaryLine
+                summary={displayedRun.review_summary}
+                review={review}
+                totalCases={displayedRun.cases.length}
+                compact
+              />
             </div>
           )}
         </div>
       </div>
       <div className="comparison__toolbar-actions">
+        {displayedRun && (
+          <>
+            {(["json", "markdown"] as ComparisonExportFormat[]).map((format) => (
+              <Tooltip
+                label={format === "json" ? t("Download JSON") : t("Download Markdown")}
+                placement="bottom"
+                key={format}
+              >
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={
+                    format === "json" ? t("Download JSON") : t("Download Markdown")
+                  }
+                  disabled={exporting !== null}
+                  aria-busy={exporting === format}
+                  onClick={() => void downloadExport(format)}
+                >
+                  {exporting === format ? (
+                    <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                  ) : (
+                    <Download size={16} aria-hidden="true" />
+                  )}
+                  <span className="comparison-export-format">
+                    {format === "json" ? "JSON" : "MD"}
+                  </span>
+                </button>
+              </Tooltip>
+            ))}
+          </>
+        )}
         {displayedRun && (
           <div
             className="comparison-run-menu"
@@ -2242,6 +3325,28 @@ export function CompareView({
                         ),
                       )}
                     </div>
+                    <label className="comparison-seed-batches" htmlFor="comparison-suite-seed-batches">
+                      <span>
+                        <strong>{t("Seed batches")}</strong>
+                        <small>{t("Repeat every planned pair with another matched seed.")}</small>
+                      </span>
+                      <input
+                        id="comparison-suite-seed-batches"
+                        type="number"
+                        min={1}
+                        max={maxSuiteSeedBatches}
+                        step={1}
+                        value={suiteSeedBatches}
+                        onChange={(event) =>
+                          setSuiteSeedBatches(
+                            Math.min(
+                              maxSuiteSeedBatches,
+                              Math.max(1, Number(event.target.value)),
+                            ) as 1 | 2 | 3 | 4,
+                          )
+                        }
+                      />
+                    </label>
                   </div>
                 </section>
                 <section className="comparison-workflow-section">
@@ -2297,6 +3402,32 @@ export function CompareView({
                     <p className="comparison-inline-notice">
                       <CircleAlert size={14} aria-hidden="true" />
                       {t("Change model, LoRA order, or strength in configuration B.")}
+                    </p>
+                  )}
+                  <label className="comparison-strict-attribution">
+                    <input
+                      type="checkbox"
+                      checked={strictAttribution}
+                      onChange={(event) =>
+                        setStrictAttribution(event.target.checked)
+                      }
+                    />
+                    <span>
+                      <strong>{t("Require one meaningful change")}</strong>
+                      <small>
+                        {t(
+                          "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.",
+                        )}
+                      </small>
+                    </span>
+                  </label>
+                  {strictAttribution && (
+                    <p className="comparison-attribution-warning" role="alert">
+                      <CircleAlert size={14} aria-hidden="true" />
+                      <span>
+                        <strong>{t("Strict attribution is on")}</strong>
+                        {t("Preview must find exactly one meaningful change.")}
+                      </span>
                     </p>
                   )}
                 </section>
@@ -2373,6 +3504,43 @@ export function CompareView({
                       </p>
                     )}
                   </div>
+                  <div
+                    className="segmented"
+                    role="group"
+                    aria-label={t("Sweep mode")}
+                  >
+                    {(["strength", "trigger-isolation"] as ComparisonSweepMode[]).map(
+                      (value) => (
+                        <button
+                          type="button"
+                          className={`segmented__option ${
+                            sweepMode === value ? "is-active" : ""
+                          }`}
+                          aria-pressed={sweepMode === value}
+                          disabled={
+                            value === "trigger-isolation"
+                            && !(sweepTarget?.trigger_words.length)
+                          }
+                          onClick={() => setSweepMode(value)}
+                          key={value}
+                        >
+                          {value === "strength"
+                            ? t("Strength range")
+                            : t("Trigger isolation")}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  {sweepMode === "trigger-isolation" && (
+                    <p className="field__hint">
+                      {t("Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.")}
+                    </p>
+                  )}
+                  {sweepTarget && sweepTarget.trigger_words.length === 0 && (
+                    <p className="field__hint">
+                      {t("Trigger isolation needs a published trigger word.")}
+                    </p>
+                  )}
                 </section>
                 <section className="comparison-workflow-section">
                   <header>
@@ -2391,7 +3559,19 @@ export function CompareView({
                         type="button"
                         className={`segmented__option ${sweepPromptMode === value ? "is-active" : ""}`}
                         aria-pressed={sweepPromptMode === value}
-                        onClick={() => setSweepPromptMode(value)}
+                        onClick={() => {
+                          setSweepPromptMode(value);
+                          if (value === "builtin") {
+                            const recommended = sweepPromptOptions.find(
+                              (item) => item.recommendation === "recommended",
+                            ) ?? sweepPromptOptions.find(
+                              (item) => item.recommendation === "compatible",
+                            );
+                            if (recommended) {
+                              setSweepScenarioId(recommended.scenario.id);
+                            }
+                          }
+                        }}
                         key={value}
                       >
                         {value === "builtin"
@@ -2407,12 +3587,20 @@ export function CompareView({
                         value={sweepScenarioId}
                         onChange={setSweepScenarioId}
                         compact
-                        options={(options?.scenarios ?? []).map((scenario) => ({
-                          value: scenario.id,
-                          label: promptLabel(scenario, locale),
-                          hint: scenario.sensitive
-                            ? t("Adult")
-                            : scenario.language.toUpperCase(),
+                        options={sweepPromptOptions.map((item) => ({
+                          value: item.scenario.id,
+                          label: promptLabel(item.scenario, locale),
+                          hint: `${
+                            item.recommendation === "recommended"
+                              ? t("Recommended")
+                              : item.recommendation === "compatible"
+                                ? t("Compatible")
+                                : t("Other")
+                          } · ${promptPeopleLabel(item.scenario.people, t)} · ${
+                            item.scenario.sensitive
+                              ? t("Adult")
+                              : item.scenario.language.toUpperCase()
+                          }`,
                         }))}
                       />
                       {sweepScenario && (
@@ -2421,6 +3609,12 @@ export function CompareView({
                             ? sweepScenario.purpose_zh
                             : sweepScenario.purpose}
                         </p>
+                      )}
+                      {sweepRequiredConcepts.length > 0 && (
+                        <div className="comparison-required-concepts">
+                          <strong>{t("Required prompt concepts")}</strong>
+                          <span>{sweepRequiredConcepts.join(" · ")}</span>
+                        </div>
                       )}
                     </div>
                   ) : (
@@ -2436,6 +3630,12 @@ export function CompareView({
                         onChange={(event) => setSweepPrompt(event.target.value)}
                         placeholder={t("Describe the single scene to repeat at every strength.")}
                       />
+                      {sweepRequiredConcepts.length > 0 && (
+                        <div className="comparison-required-concepts">
+                          <strong>{t("Added to the effective prompt")}</strong>
+                          <span>{sweepRequiredConcepts.join(" · ")}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -2443,58 +3643,120 @@ export function CompareView({
                   <header>
                     <span>
                       <b>3</b>
-                      <strong>{t("Set the strength schedule")}</strong>
+                      <strong>
+                        {sweepMode === "strength"
+                          ? t("Set the strength schedule")
+                          : t("Set trigger isolation")}
+                      </strong>
                     </span>
                     <span>{t("{count} / {max} renders", {
                       count: estimatedRenderCount,
                       max: options?.limits.max_renders ?? 64,
                     })}</span>
                   </header>
-                  <div className="comparison-sweep-grid">
-                    {[
-                      ["start", t("Start"), sweepStart, setSweepStart],
-                      ["end", t("End"), sweepEnd, setSweepEnd],
-                      ["step", t("Step"), sweepStep, setSweepStep],
-                      ["batches", t("Seed batches"), sweepBatches, setSweepBatches],
-                    ].map(([id, label, value, setter]) => (
-                      <label key={id as string}>
-                        <span>{label as string}</span>
+                  {sweepMode === "strength" ? (
+                    <>
+                      <div className="comparison-sweep-grid">
+                        {[
+                          ["start", t("Start"), sweepStart, setSweepStart],
+                          ["end", t("End"), sweepEnd, setSweepEnd],
+                          ["step", t("Step"), sweepStep, setSweepStep],
+                          ["batches", t("Seed batches"), sweepBatches, setSweepBatches],
+                        ].map(([id, label, value, setter]) => (
+                          <label key={id as string}>
+                            <span>{label as string}</span>
+                            <input
+                              type="number"
+                              min={id === "batches" ? 1 : undefined}
+                              max={
+                                id === "batches"
+                                  ? options?.limits.max_sweep_batches
+                                  : undefined
+                              }
+                              step={id === "batches" ? 1 : "any"}
+                              value={value as number}
+                              onChange={(event) =>
+                                (setter as (value: number) => void)(
+                                  Number(event.target.value),
+                                )
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <div
+                        className="comparison-sweep-schedule"
+                        aria-label={t("Strength schedule")}
+                      >
+                        {sweepStrengths.map((strength) => (
+                          <span key={strength}>
+                            {strength === 0
+                              ? t("Off · 0")
+                              : formatStrength(strength, locale)}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="comparison-trigger-grid">
+                      <label>
+                        <span>{t("Trigger strength")}</span>
                         <input
                           type="number"
-                          min={id === "batches" ? 1 : undefined}
-                          max={
-                            id === "batches"
-                              ? options?.limits.max_sweep_batches
-                              : undefined
-                          }
-                          step={id === "batches" ? 1 : "any"}
-                          value={value as number}
+                          min={sweepTarget?.min_strength}
+                          max={sweepTarget?.max_strength}
+                          step={sweepTarget?.strength_step ?? "any"}
+                          value={triggerStrength}
                           onChange={(event) =>
-                            (setter as (value: number) => void)(
-                              Number(event.target.value),
-                            )
+                            setTriggerStrength(Number(event.target.value))
                           }
                         />
                       </label>
-                    ))}
-                  </div>
-                  <div
-                    className="comparison-sweep-schedule"
-                    aria-label={t("Strength schedule")}
-                  >
-                    {sweepStrengths.map((strength) => (
-                      <span key={strength}>
-                        {strength === 0
-                          ? t("Off · 0")
-                          : formatStrength(strength, locale)}
-                      </span>
-                    ))}
-                  </div>
+                      <label>
+                        <span>{t("Trigger word")}</span>
+                        <Select
+                          id="comparison-trigger-word"
+                          value={triggerWord}
+                          onChange={setTriggerWord}
+                          compact
+                          disabled={!sweepTarget?.trigger_words.length}
+                          options={(sweepTarget?.trigger_words ?? []).map((word) => ({
+                            value: word,
+                            label: word,
+                          }))}
+                        />
+                      </label>
+                      <label>
+                        <span>{t("Seed batches")}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={options?.limits.max_sweep_batches}
+                          step={1}
+                          value={sweepBatches}
+                          onChange={(event) => setSweepBatches(Number(event.target.value))}
+                        />
+                      </label>
+                    </div>
+                  )}
                   <p className="field__hint">
-                    {t("Each seed batch repeats the full schedule with one matched seed.")}
+                    {t(
+                      sweepMode === "strength"
+                        ? "Each seed batch repeats the full schedule with one matched seed."
+                        : "Each seed batch repeats all three trigger-isolation variants with one matched seed.",
+                    )}
                   </p>
                 </section>
               </>
+            )}
+
+            {!withinRenderBudget && (
+              <p className="comparison-inline-notice" role="alert">
+                <CircleAlert size={14} aria-hidden="true" />
+                {t("This plan exceeds the {max}-render budget.", {
+                  max: options?.limits.max_renders ?? 0,
+                })}
+              </p>
             )}
 
             {sensitiveRequired && (
@@ -2560,6 +3822,29 @@ export function CompareView({
                           .join(" · ")
                       }
                     </small>
+                    {preview.difference?.status === "multiple" && (
+                      <p className="comparison-attribution-warning" role="alert">
+                        <CircleAlert size={14} aria-hidden="true" />
+                        <span>
+                          <strong>{t("Multiple variables changed")}</strong>
+                          {t("Results cannot be attributed to one change alone.")}{" "}
+                          {preview.difference.variables
+                            .map((variable) =>
+                              differenceVariableLabel(variable, t)
+                            )
+                            .join(" · ")}
+                        </span>
+                      </p>
+                    )}
+                    {visibleComparisonWarnings(
+                      preview.difference,
+                      preview.warnings,
+                    ).map((warning) => (
+                      <p className="comparison-plan-warning" key={warning.code}>
+                        <CircleAlert size={13} aria-hidden="true" />
+                        <span>{comparisonWarningMessage(warning, t)}</span>
+                      </p>
+                    ))}
                     <details className="comparison-profile__details">
                       <summary>{t("Plan details")}</summary>
                       <dl>
@@ -2619,6 +3904,65 @@ export function CompareView({
                             </span>
                           ),
                         )}
+                      </div>
+                      <div className="comparison-plan-cases">
+                        <strong>{t("Planned cases")}</strong>
+                        {preview.cases.map((item, index) => (
+                          <details key={item.id}>
+                            <summary>
+                              <span>
+                                {String(index + 1).padStart(2, "0")} ·{" "}
+                                {promptLabel(item.prompt, locale)}
+                              </span>
+                              <small>
+                                {t("seed {seed}", { seed: String(item.seed) })}
+                                {item.seed_batch ? ` · ${t("Batch {count}", {
+                                  count: item.seed_batch,
+                                })}` : ""}
+                              </small>
+                            </summary>
+                            <div>
+                              <p>{localizedPurpose(item, locale)}</p>
+                              {(item.checks ?? item.prompt.checks).length > 0 && (
+                                <p>
+                                  <b>{t("Checks")}:</b>{" "}
+                                  {(item.checks ?? item.prompt.checks).join(" · ")}
+                                </p>
+                              )}
+                              <p>
+                                <b>{t("Sampling")}:</b>{" "}
+                                {item.sampler}/{item.scheduler} · {preview.steps}{" "}
+                                {t("steps")}
+                              </p>
+                              <p>
+                                <b>{t("Variants")}:</b>{" "}
+                                {item.variants.map((variant) => variant.label).join(" · ")}
+                              </p>
+                              {item.prompt.evaluation_concepts?.length ? (
+                                <p>
+                                  <b>{t("Required prompt concepts")}:</b>{" "}
+                                  {item.prompt.evaluation_concepts.join(" · ")}
+                                </p>
+                              ) : null}
+                              {item.variants.some((variant) => variant.effective_prompt) && (
+                                <div className="comparison-plan-effective-prompts">
+                                  <b>{t("Effective prompt additions")}</b>
+                                  {item.variants.flatMap((variant) =>
+                                    variant.effective_prompt
+                                    && variant.effective_prompt !== item.prompt.prompt
+                                      ? [(
+                                          <span key={variant.id}>
+                                            <strong>{variant.label}:</strong>{" "}
+                                            {variant.effective_prompt}
+                                          </span>
+                                        )]
+                                      : []
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </details>
+                        ))}
                       </div>
                     </details>
                   </>
@@ -2684,6 +4028,63 @@ export function CompareView({
                 )}
                 {samplingProfile === "canonical" && overrideSampling && (
                   <>
+                    <div className="field">
+                      <div className="field__label-row">
+                        <label htmlFor="comparison-sampling-preset">
+                          {t("Tested combination")}
+                        </label>
+                        <HelpTip
+                          label={t(
+                            "Choose a benchmarked Krea 2 combination, or set each value yourself.",
+                          )}
+                        />
+                      </div>
+                      <Select
+                        id="comparison-sampling-preset"
+                        value={
+                          (options?.sampling_presets ?? []).find(
+                            (preset) =>
+                              preset.sampler === sampler
+                              && preset.scheduler === scheduler
+                              && preset.size === size,
+                          )?.id ?? "custom"
+                        }
+                        compact
+                        onChange={(value) => {
+                          const preset = (options?.sampling_presets ?? []).find(
+                            (candidate) => candidate.id === value,
+                          );
+                          if (!preset) return;
+                          setSampler(preset.sampler);
+                          setScheduler(preset.scheduler);
+                          setSize(preset.size);
+                        }}
+                        options={[
+                          { value: "custom", label: t("Set manually") },
+                          ...(options?.sampling_presets ?? []).map((preset) => ({
+                            value: preset.id,
+                            label: locale === "zh-CN"
+                              ? preset.native_label
+                              : preset.label,
+                          })),
+                        ]}
+                      />
+                      {(() => {
+                        const preset = (options?.sampling_presets ?? []).find(
+                          (candidate) =>
+                            candidate.sampler === sampler
+                            && candidate.scheduler === scheduler
+                            && candidate.size === size,
+                        );
+                        return preset ? (
+                          <small className="field__hint">
+                            {locale === "zh-CN"
+                              ? preset.native_description
+                              : preset.description}
+                          </small>
+                        ) : null;
+                      })()}
+                    </div>
                     <div className="comparison-advanced__pair">
                       <div className="field">
                         <div className="field__label-row">
@@ -2697,7 +4098,7 @@ export function CompareView({
                           value={sampler}
                           compact
                           onChange={(value) => setSampler(value as Sampler)}
-                          options={(["euler", "er_sde", "euler_ancestral", "heunpp2"] as Sampler[])
+                          options={SAMPLERS
                             .map((value) => ({ value, label: value }))}
                         />
                       </div>
@@ -2874,6 +4275,13 @@ export function CompareView({
                         ·{" "}
                         {item.progress.completed}/{item.progress.total}
                       </small>
+                      {item.review_summary && (
+                        <ReviewSummaryLine
+                          summary={item.review_summary}
+                          totalCases={item.case_count}
+                          compact
+                        />
+                      )}
                     </span>
                     <i data-state={item.progress.state}>
                       {stateLabel(item.progress.state, t)}
@@ -3047,7 +4455,51 @@ export function CompareView({
               </button>
             </div>
           ) : (
-            <ResultGrid run={displayedRun} onOpen={openResult} />
+            <div className="comparison-result-content">
+              {(displayedRun.difference?.status === "multiple"
+                || (displayedRun.warnings?.length ?? 0) > 0) && (
+                <div className="comparison-run-warnings">
+                  {displayedRun.difference?.status === "multiple" && (
+                    <p role="alert">
+                      <CircleAlert size={14} aria-hidden="true" />
+                      <span>
+                        <strong>{t("Multiple variables changed")}</strong>{" "}
+                        {t("Results cannot be attributed to one change alone.")}{" "}
+                        {displayedRun.difference.variables
+                          .map((variable) =>
+                            differenceVariableLabel(variable, t)
+                          )
+                          .join(" · ")}
+                      </span>
+                    </p>
+                  )}
+                  {visibleComparisonWarnings(
+                    displayedRun.difference,
+                    displayedRun.warnings,
+                  ).map((warning) => (
+                    <p key={warning.code}>
+                      <CircleAlert size={14} aria-hidden="true" />
+                      <span>{comparisonWarningMessage(warning, t)}</span>
+                    </p>
+                  ))}
+                </div>
+              )}
+              <ResultGrid
+                run={displayedRun}
+                review={review ?? emptyReview(displayedRun.id)}
+                onOpen={openResult}
+              />
+              <ReviewPanel
+                run={displayedRun}
+                review={review ?? emptyReview(displayedRun.id)}
+                reviewOptions={options?.review}
+                dirty={reviewDirty}
+                saving={reviewSaving}
+                error={reviewError}
+                onChange={changeReview}
+                onSave={() => void saveReview()}
+              />
+            </div>
           )}
         </div>
       </section>
@@ -3057,6 +4509,7 @@ export function CompareView({
         <FullscreenResult
           selection={currentSelectedResult}
           run={displayedRun}
+          review={review ?? emptyReview(displayedRun.id)}
           onSelect={setSelectedResult}
           onClose={() => setSelectedResult(null)}
         />
