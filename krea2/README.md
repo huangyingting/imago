@@ -1648,8 +1648,13 @@ Composing and watching share one
 page: a compact 52 px sticky top bar carries navigation together with service
 state, the current stage, and concise background-lane counts. It avoids a
 full-width divider or duplicate progress hairline; its Queue button opens a
-right-side drawer with the source or
-theme lane above a dense, filterable list of submitted jobs; the drawer only
+right-side drawer with the source or theme lane above a dense, filterable list
+of submitted jobs. Studio, Gallery, Compare, and every other main route share
+one `workspace-canvas` background token, while cards, inspectors, media, and
+the top bar retain their intentional elevation surfaces. Those surfaces use
+one semantic palette across views: `chrome-surface` for navigation,
+`panel-surface` for drawers and inspectors, `control-surface` for inputs and
+buttons, and `media-canvas` behind images. The drawer only
 opens when it is asked for, so submitting a prompt confirms with a
 notification instead of sliding a panel over the composer. When a render
 finishes, its notification is itself the button: clicking anywhere on the
