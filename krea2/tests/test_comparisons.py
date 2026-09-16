@@ -401,11 +401,23 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
     options = comparison_options(_config(tmp_path))
 
     assert [template["id"] for template in options["templates"]] == [
-        "template.general-capability@1",
-        "template.chinese-woman-poses@1",
+        "template.visual-content@1",
+        "template.people-consistency@1",
         "template.adult-capability@1",
+        "template.chinese-woman-poses@1",
     ]
-    pose_template = options["templates"][1]
+    visual_template = options["templates"][0]
+    assert visual_template["native_label"] == "画面效果与内容保持"
+    assert visual_template["scenario_count"] == 16
+    assert visual_template["budgets"] == {
+        "quick": 4,
+        "standard": 10,
+        "deep": 16,
+    }
+    people_template = options["templates"][1]
+    assert people_template["native_label"] == "人物与角色稳定性"
+    assert people_template["scenario_count"] == 12
+    pose_template = options["templates"][3]
     assert pose_template["scenario_count"] == 32
     assert pose_template["budgets"] == {
         "quick": 8,
@@ -420,6 +432,64 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "max_sweep_strengths": 12,
         "max_sweep_batches": 4,
     }
+
+
+def test_visual_and_people_templates_prioritize_probe_regressions():
+    visual = PROFILES["template.visual-content@1"]
+    visual_quick, _coverage = select_scenarios(
+        visual,
+        "quick",
+        include_sensitive=False,
+    )
+    assert [scenario.scenario_id for scenario in visual_quick] == [
+        "studio-headshot-en",
+        "strict-hosiery-fashion-en",
+        "clockwork-workshop-en",
+        "surreal-glass-whale-city-en",
+    ]
+    visual_deep, _coverage = select_scenarios(
+        visual,
+        "deep",
+        include_sensitive=False,
+    )
+    assert len(visual_deep) == 16
+    assert {
+        "distinctive-mature-face-en",
+        "strict-hosiery-fashion-en",
+        "clockwork-workshop-en",
+        "surreal-glass-whale-city-en",
+    } <= {scenario.scenario_id for scenario in visual_deep}
+
+    people = PROFILES["template.people-consistency@1"]
+    people_quick, _coverage = select_scenarios(
+        people,
+        "quick",
+        include_sensitive=False,
+    )
+    assert [scenario.scenario_id for scenario in people_quick] == [
+        "studio-headshot-en",
+        "hair-profile-zh",
+        "neutral-full-body-en",
+        "contemporary-two-person-zh",
+    ]
+    assert all(not scenario.sensitive for scenario in people_quick)
+
+
+def test_replaced_general_template_cannot_silently_change_stored_runs(tmp_path):
+    with pytest.raises(
+        InvalidComparisonRequest,
+        match="unknown comparison template",
+    ):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "base_model": "base.safetensors",
+                "target_model": "target.safetensors",
+                "template_id": "template.general-capability@1",
+                "protocol": "quick",
+            },
+            _config(tmp_path),
+        )
 
 
 def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
@@ -444,7 +514,7 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
             "base_loras": [{"id": base_lora, "strength": 0.7}],
             "target_model": "target.safetensors",
             "target_loras": [{"id": target_lora, "strength": 1.2}],
-            "template_id": "template.general-capability@1",
+            "template_id": "template.visual-content@1",
             "protocol": "quick",
         },
         cfg,
@@ -452,7 +522,7 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
 
     assert plan["kind"] == "suite"
     assert plan["category"] == "suite"
-    assert plan["template_id"] == "template.general-capability@1"
+    assert plan["template_id"] == "template.visual-content@1"
     assert [item["id"] for item in plan["base_loras"]] == [base_lora]
     assert [item["id"] for item in plan["target_loras"]] == [target_lora]
     assert len(plan["cases"]) == 4
@@ -709,7 +779,7 @@ def test_profile_sensitive_lora_requires_explicit_permission(tmp_path):
                 "kind": "suite",
                 "target_model": "base.safetensors",
                 "target_loras": [{"id": target, "strength": 1}],
-                "template_id": "template.general-capability@1",
+                "template_id": "template.visual-content@1",
             },
             cfg,
         )
@@ -726,7 +796,7 @@ def test_robustness_sampling_rejects_pair_overrides(tmp_path):
             {
                 "kind": "suite",
                 "target_model": "target.safetensors",
-                "template_id": "template.general-capability@1",
+                "template_id": "template.visual-content@1",
                 "sampling_profile": "robustness",
                 "sampler": "heunpp2",
                 "scheduler": "sgm_uniform",
@@ -812,7 +882,7 @@ def test_preview_fingerprint_must_match_submission(tmp_path):
     request = {
         "kind": "suite",
         "target_model": "target.safetensors",
-        "template_id": "template.general-capability@1",
+        "template_id": "template.visual-content@1",
         "protocol": "quick",
     }
     preview = preview_comparison(request, cfg)
@@ -934,7 +1004,7 @@ def test_comparison_store_persists_attached_job_ids(tmp_path):
         {
             "kind": "suite",
             "target_model": "target.safetensors",
-            "template_id": "template.general-capability@1",
+            "template_id": "template.visual-content@1",
         },
         cfg,
     )

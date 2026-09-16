@@ -150,9 +150,9 @@ const options: ComparisonOptions = {
   templates: [
     {
       ...target.evaluation.profile!,
-      id: "template.general-capability@1",
-      label: "General capability",
-      native_label: "通用能力",
+      id: "template.visual-content@1",
+      label: "Visual effect and content retention",
+      native_label: "画面效果与内容保持",
       category: "suite",
       effect_mode: "configuration-comparison",
       scenario_count: 1,
@@ -193,7 +193,7 @@ const run: ComparisonRun = {
   base_loras: [],
   target_model: "base.safetensors",
   target_loras: [{ ...target, strengths: [0.8, 1.2] }],
-  template_id: "template.general-capability@1",
+  template_id: "template.visual-content@1",
   include_sensitive: false,
   sampling_profile: "canonical",
   width: 1024,
@@ -258,8 +258,8 @@ const preview = {
 const poseTemplateProfile: ComparisonEvaluationProfile = {
   ...target.evaluation.profile!,
   id: "template.chinese-woman-poses@1",
-  label: "Chinese woman · 32 poses",
-  native_label: "中国女性 · 32 种姿势",
+  label: "Adult Chinese woman · 32 intimate poses",
+  native_label: "成年中国女性 · 32 种成人姿势",
   category: "template",
   effect_mode: "configuration-comparison",
   protocols: ["quick", "standard", "deep"],
@@ -273,7 +273,7 @@ const poseTemplateProfile: ComparisonEvaluationProfile = {
 };
 const poseTemplatePreview = {
   ...preview,
-  name: "Chinese woman · 32 poses",
+  name: "Adult Chinese woman · 32 intimate poses",
   kind: "suite",
   category: "suite",
   suite: "deep",
@@ -481,7 +481,7 @@ describe("CompareView", () => {
         base_loras: [],
         target_model: "target.safetensors",
         target_loras: [],
-        template_id: "template.general-capability@1",
+        template_id: "template.visual-content@1",
         protocol: "quick",
         sampling_profile: "canonical",
         width: 1024,
@@ -576,7 +576,7 @@ describe("CompareView", () => {
       base_loras: [],
       target_model: "target.safetensors",
       target_loras: [],
-      template_id: "template.general-capability@1",
+      template_id: "template.visual-content@1",
       protocol: "quick",
       sampling_profile: "canonical",
       width: 1024,
@@ -605,7 +605,7 @@ describe("CompareView", () => {
       base_loras: [],
       target_model: "target.safetensors",
       target_loras: [],
-      template_id: "template.general-capability@1",
+      template_id: "template.visual-content@1",
     };
     const create = vi.spyOn(api, "createComparison").mockResolvedValue({
       run: modelRun,
@@ -623,7 +623,7 @@ describe("CompareView", () => {
       base_loras: [],
       target_model: "target.safetensors",
       target_loras: [],
-      template_id: "template.general-capability@1",
+      template_id: "template.visual-content@1",
       protocol: "quick",
       sampling_profile: "canonical",
       width: 1024,
@@ -642,7 +642,7 @@ describe("CompareView", () => {
       base_loras: [],
       target_model: "target.safetensors",
       target_loras: [],
-      template_id: "template.general-capability@1",
+      template_id: "template.visual-content@1",
       protocol: "quick",
       sampling_profile: "canonical",
       width: 1024,
@@ -718,7 +718,7 @@ describe("CompareView", () => {
     });
 
     expect(harness.container.textContent).toContain(
-      "consistent adult Chinese woman",
+      "adult Chinese woman across 32 intimate poses",
     );
     expect(harness.container.querySelector("#comparison-candidate-model"))
       .not.toBeNull();
@@ -804,11 +804,49 @@ describe("CompareView", () => {
     });
     await harness.act(async () => {
       [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((item) => item.textContent?.includes("32 种姿势"))
+        .find((item) => item.textContent?.includes("32 种成人姿势"))
         ?.click();
     });
     expect(harness.container.textContent).toContain(
-      "同一名成年中国女性完成全部 32 种姿势",
+      "同一名成年中国女性测试 32 种成人姿势",
+    );
+    harness.unmount();
+  });
+
+  it("explains the people and character template in plain Chinese", async () => {
+    const peopleTemplate: ComparisonTemplate = {
+      ...target.evaluation.profile!,
+      id: "template.people-consistency@1",
+      label: "People and character consistency",
+      native_label: "人物与角色稳定性",
+      category: "suite",
+      effect_mode: "configuration-comparison",
+      protocols: ["quick", "standard", "deep"],
+      scenario_count: 12,
+      budgets: { quick: 4, standard: 8, deep: 12 },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options: {
+        ...options,
+        templates: [...options.templates, peopleTemplate],
+      },
+      runs: [],
+    });
+    const harness = await mount("zh-CN");
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        "#comparison-template",
+      )?.click();
+    });
+    await harness.act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.includes("人物与角色稳定性"))
+        ?.click();
+    });
+
+    expect(harness.container.textContent).toContain(
+      "检查面部、年龄、发型、全身、双人和多人场景中的人物是否稳定",
     );
     harness.unmount();
   });
@@ -862,7 +900,7 @@ describe("CompareView", () => {
         { id: target.id, strength: 1 },
         { id: detailTarget.id, strength: 0.8 },
       ],
-      template_id: "template.general-capability@1",
+      template_id: "template.visual-content@1",
       protocol: "quick",
       sampling_profile: "canonical",
       width: 1024,
@@ -1106,9 +1144,12 @@ describe("CompareView", () => {
     const harness = await mount("zh-CN");
     await openControls(harness, "新建");
 
-    expect(document.body.textContent).toContain("新建");
+    expect(document.body.textContent).toContain("新建对比");
     expect(document.body.textContent).toContain("李知恩");
-    expect(document.body.textContent).toContain("开始对比");
+    expect(document.body.textContent).toContain("新建一个对比");
+    expect(document.body.textContent).toContain("两套配置批量对比");
+    expect(document.body.textContent).toContain("配置 A（对照）");
+    expect(document.body.textContent).toContain("开始生成");
     harness.unmount();
   });
 

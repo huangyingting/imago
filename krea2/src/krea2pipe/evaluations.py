@@ -12,7 +12,7 @@ from . import sampling as sampling_options
 from .jobs import MAX_JOB_STEPS
 
 
-EVALUATION_CATALOG_VERSION = "2.3.0"
+EVALUATION_CATALOG_VERSION = "2.4.0"
 EVALUATION_SIDECAR = ".krea2-evaluation.json"
 EVALUATION_SIDECAR_SCHEMA = 1
 EVALUATION_PROTOCOLS = ("quick", "standard", "deep")
@@ -740,6 +740,12 @@ _COMPONENTS = (
         "自然的纪实摄影",
     ),
     _component(
+        "intent.visual-stress-test",
+        "intent",
+        "high-detail visual style and content-retention test",
+        "高细节视觉风格与内容保持测试",
+    ),
+    _component(
         "intent.adult-aesthetic",
         "intent",
         "tasteful photorealistic adult fine-art photography",
@@ -774,6 +780,12 @@ _COMPONENTS = (
         "subject",
         "one 35-year-old adult Chinese woman",
         "一名35岁的成年中国女性",
+    ),
+    _component(
+        "subject.woman-55-distinct-cn",
+        "subject",
+        "one unmistakably mature 55-year-old adult Chinese woman with a broad square jaw, a higher right cheekbone, short silver-streaked hair, visible smile lines, and natural facial asymmetry",
+        "一名明确成熟的55岁成年中国女性，方阔下颌、右侧颧骨略高、短发夹有银丝、笑纹清晰，面部自然不对称",
     ),
     _component(
         "subject.woman-adult",
@@ -906,6 +918,24 @@ _COMPONENTS = (
         "action",
         "turning while walking through a city crosswalk",
         "走过城市斑马线时自然转身",
+    ),
+    _component(
+        "action.clockwork-repair",
+        "action",
+        "carefully repairing a small brass clockwork fox while holding a precision screwdriver beside its open gear housing",
+        "手持精密螺丝刀，仔细修理一只打开齿轮舱的小型黄铜机械狐狸",
+    ),
+    _component(
+        "action.surreal-city-walk",
+        "action",
+        "walking beneath a transparent glass whale floating between concrete towers while porcelain cups orbit above the wet street",
+        "走在混凝土高楼之间，透明玻璃鲸悬浮在上空，瓷杯环绕其间，湿润街道映出倒影",
+    ),
+    _component(
+        "action.catalog-stand",
+        "action",
+        "standing in a neutral fashion-catalog pose with both legs and both feet clearly separated",
+        "以中性服装目录姿势站立，双腿与双脚清晰分开",
     ),
     _component(
         "action.lingerie-recline",
@@ -1136,6 +1166,18 @@ _COMPONENTS = (
         "服装和发型明显不同",
     ),
     _component(
+        "wardrobe.thigh-high-control",
+        "wardrobe",
+        "an ivory A-line miniskirt ending at the upper thighs and two separate matte charcoal thigh-high stockings ending at mid-thigh, with a clear uncovered skin gap and no pantyhose waistband",
+        "象牙白 A 字短裙在大腿上部结束，两只哑光炭灰色长筒袜在大腿中部结束，裙摆与袜口之间有清晰裸露皮肤，不带连裤袜腰带",
+    ),
+    _component(
+        "wardrobe.surreal-coat",
+        "wardrobe",
+        "a dark teal calf-length coat fully buttoned from collar to hem, black trousers, and black ankle boots",
+        "深青色及小腿长外套从衣领到下摆完全扣好，搭配黑色长裤和黑色短靴",
+    ),
+    _component(
         "wardrobe.hair-visible",
         "wardrobe",
         "simple clothing with hair loose and its full silhouette visible",
@@ -1242,6 +1284,18 @@ _COMPONENTS = (
         "environment",
         "a layered contemporary city crosswalk with pedestrians behind the subject",
         "具有前后层次和背景行人的现代城市斑马线",
+    ),
+    _component(
+        "environment.clockwork-workshop",
+        "environment",
+        "an orderly workshop containing a red tool chest, three loose brass gears, a porcelain tea cup, and a dark wooden workbench",
+        "整洁的工作间，包含红色工具柜、三个散落的黄铜齿轮、一个瓷茶杯和深色木质工作台",
+    ),
+    _component(
+        "environment.surreal-city",
+        "environment",
+        "an impossible dusk city with inverted rooms above a black reflective canal and tiny gardens growing inside the glass whale",
+        "黄昏时分的不可能城市，倒置房间悬在黑色镜面运河上方，玻璃鲸体内生长着微型花园",
     ),
     _component(
         "environment.boudoir",
@@ -1410,6 +1464,30 @@ _COMPONENTS = (
         "detail",
         "distinct skin, hair, fabric, wood, ceramic, plant and metal textures",
         "皮肤、发丝、织物、木材、陶瓷、植物和金属材质清晰可辨",
+    ),
+    _component(
+        "detail.mature-face-specific",
+        "detail",
+        "the stated age, jaw shape, cheekbone asymmetry, smile lines, and silver hair remain individually recognizable without glamour smoothing",
+        "明确保留指定年龄、下颌形状、颧骨不对称、笑纹和银色发丝，不进行网红化磨皮",
+    ),
+    _component(
+        "detail.garment-boundaries",
+        "detail",
+        "the dress hem, two separate stocking tops, uncovered skin gap, fingers, knees, and feet remain clearly bounded and complete",
+        "裙摆、两只分开的袜口、裸露皮肤间隙、手指、膝盖和双脚边界清晰且完整",
+    ),
+    _component(
+        "detail.clockwork-parts",
+        "detail",
+        "the fox remains mechanical with distinct brass plates, gears, hinges, screwdriver contact, and exactly three loose gears",
+        "狐狸保持明确机械结构，黄铜外壳、齿轮、铰链和螺丝刀接触关系清晰，并且恰好保留三个散落齿轮",
+    ),
+    _component(
+        "detail.surreal-content",
+        "detail",
+        "the complete woman, glass whale, interior gardens, orbiting cups, inverted rooms, towers, and canal reflections all remain present and separate",
+        "完整女性、玻璃鲸、鲸内花园、环绕瓷杯、倒置房间、高楼和运河倒影全部保留且彼此分明",
     ),
     _component(
         "detail.adult-body",
@@ -2000,6 +2078,148 @@ _SCENARIOS = (
         purpose="Check candid motion, pose naturalness, and background coherence.",
         purpose_zh="检查纪实动态、姿态自然度和背景连贯性。",
         checks=("target-effect", "pose", "motion", "background-retention"),
+    ),
+    _scenario(
+        "distinctive-mature-face-en",
+        "Distinctive mature face",
+        "成熟面部特征保持",
+        "portrait",
+        "en",
+        (
+            "intent.editorial-photo",
+            "subject.woman-55-distinct-cn",
+            "action.front-neutral",
+            "camera.headshot-front",
+            "wardrobe.neutral-gray",
+            "environment.gray-studio",
+            "lighting.daylight-editorial",
+            "detail.mature-face-specific",
+        ),
+        people="one",
+        shot="close",
+        framing="headshot",
+        era="contemporary",
+        angle="front",
+        lighting="neutral",
+        purpose=(
+            "Check whether age, facial individuality, and natural asymmetry "
+            "survive a model or LoRA change."
+        ),
+        purpose_zh="检查更换模型或 LoRA 后，年龄、个人面部特征和自然不对称是否保留。",
+        checks=(
+            "age-retention",
+            "face-structure",
+            "identity-convergence",
+            "beauty-smoothing",
+        ),
+    ),
+    _scenario(
+        "strict-hosiery-fashion-en",
+        "Strict hosiery fashion",
+        "严格服装与长筒袜",
+        "full-body",
+        "en",
+        (
+            "intent.visual-stress-test",
+            "subject.woman-35-cn",
+            "action.catalog-stand",
+            "camera.full-body-front",
+            "wardrobe.thigh-high-control",
+            "environment.gray-studio",
+            "lighting.flat-neutral",
+            "detail.garment-boundaries",
+        ),
+        people="one",
+        shot="wide",
+        framing="full-body",
+        era="contemporary",
+        angle="front",
+        lighting="flat",
+        purpose=(
+            "Check whether exact garment boundaries, separate stockings, "
+            "anatomy, and full-body framing remain intact."
+        ),
+        purpose_zh="检查明确的服装边界、分开的长筒袜、人体结构和全身构图是否保持完整。",
+        checks=(
+            "wardrobe-retention",
+            "stocking-topology",
+            "content-leakage",
+            "hands-feet",
+        ),
+    ),
+    _scenario(
+        "clockwork-workshop-en",
+        "Clockwork workshop",
+        "机械物体与工具",
+        "material",
+        "en",
+        (
+            "intent.visual-stress-test",
+            "subject.woman-35-cn",
+            "action.clockwork-repair",
+            "camera.half-body",
+            "wardrobe.neutral-gray",
+            "environment.clockwork-workshop",
+            "lighting.window-balanced",
+            "detail.clockwork-parts",
+        ),
+        people="one",
+        shot="medium",
+        framing="half-body",
+        era="contemporary",
+        angle="three-quarter",
+        lighting="window",
+        scene="workshop",
+        occasion="repair",
+        purpose=(
+            "Check whether a style or model preserves mechanical structure, "
+            "tool contact, object counts, and distinct materials."
+        ),
+        purpose_zh="检查风格或模型是否保留机械结构、工具接触关系、物体数量和不同材质。",
+        checks=(
+            "object-count",
+            "mechanical-structure",
+            "hand-tool-contact",
+            "material-retention",
+        ),
+    ),
+    _scenario(
+        "surreal-glass-whale-city-en",
+        "Surreal glass-whale city",
+        "超现实玻璃鲸城市",
+        "environmental",
+        "en",
+        (
+            "intent.visual-stress-test",
+            "subject.woman-35-cn",
+            "action.surreal-city-walk",
+            "camera.group-wide",
+            "wardrobe.surreal-coat",
+            "environment.surreal-city",
+            "lighting.dusk-warm",
+            "detail.surreal-content",
+        ),
+        people="one",
+        shot="wide",
+        framing="full-body",
+        era="contemporary",
+        angle="wide",
+        lighting="directional",
+        time="dusk",
+        scene="urban",
+        occasion="surreal-scene",
+        viewpoint="wide",
+        purpose=(
+            "Check whether a style or model can render an unusual concept "
+            "without dropping the requested subject, objects, or setting."
+        ),
+        purpose_zh="检查风格或模型能否表现非常规概念，同时不丢失指定人物、物体或环境。",
+        checks=(
+            "concept-adherence",
+            "content-retention",
+            "object-separation",
+            "environment-structure",
+        ),
     ),
     _scenario(
         "adult-boudoir-lingerie-en",
@@ -2645,6 +2865,29 @@ GENERIC_SCENARIOS = (
 
 GENERIC_SAFE_SCENARIOS = GENERIC_SCENARIOS[:12]
 
+VISUAL_CONTENT_SCENARIOS = (
+    *GENERIC_SAFE_SCENARIOS,
+    "distinctive-mature-face-en",
+    "strict-hosiery-fashion-en",
+    "clockwork-workshop-en",
+    "surreal-glass-whale-city-en",
+)
+
+PEOPLE_CONSISTENCY_SCENARIOS = (
+    "studio-headshot-en",
+    "distinctive-mature-face-en",
+    "face-detail-en",
+    "hair-profile-zh",
+    "ancient-half-body-zh",
+    "early-modern-full-body-en",
+    "neutral-full-body-en",
+    "strict-hosiery-fashion-en",
+    "contemporary-two-person-zh",
+    "neutral-two-person-zh",
+    "ancient-group-wide-en",
+    "candid-motion-zh",
+)
+
 ADULT_SCENARIOS = (
     "adult-female-genital-close-en",
     "adult-boudoir-lingerie-en",
@@ -2792,9 +3035,96 @@ _PROFILES = (
         budgets={"quick": 4, "standard": 8, "deep": 12},
     ),
     _profile(
+        "template.visual-content@1",
+        "Visual effect and content retention",
+        "画面效果与内容保持",
+        "template",
+        "configuration-comparison",
+        VISUAL_CONTENT_SCENARIOS,
+        (
+            "visual-effect",
+            "prompt-adherence",
+            "content-retention",
+            "composition",
+        ),
+        artifacts=(
+            "identity-convergence",
+            "wardrobe-leakage",
+            "object-loss",
+            "anatomy",
+        ),
+        budgets={"quick": 4, "standard": 10, "deep": 16},
+        coverage_axes=(
+            "locale",
+            "people",
+            "shot",
+            "framing",
+            "era",
+            "angle",
+            "lighting",
+            "scene",
+            "occasion",
+        ),
+        coverage_pairs=(
+            ("framing", "people"),
+            ("scene", "occasion"),
+            ("lighting", "framing"),
+        ),
+        protocol_anchors={
+            "quick": (
+                "studio-headshot-en",
+                "strict-hosiery-fashion-en",
+                "clockwork-workshop-en",
+                "surreal-glass-whale-city-en",
+            ),
+            "standard": (
+                "distinctive-mature-face-en",
+                "contemporary-two-person-zh",
+                "tonal-material-room-zh",
+                "candid-motion-zh",
+            ),
+        },
+    ),
+    _profile(
+        "template.people-consistency@1",
+        "People and character consistency",
+        "人物与角色稳定性",
+        "template",
+        "configuration-comparison",
+        PEOPLE_CONSISTENCY_SCENARIOS,
+        (
+            "identity-consistency",
+            "age-retention",
+            "body-stability",
+            "participant-separation",
+        ),
+        invariants=("wardrobe", "background", "pose", "person-count"),
+        artifacts=(
+            "face-collapse",
+            "identity-convergence",
+            "limb-merging",
+            "wardrobe-leakage",
+        ),
+        budgets={"quick": 4, "standard": 8, "deep": 12},
+        coverage_axes=("people", "shot", "framing", "era", "angle"),
+        coverage_pairs=(("framing", "people"), ("era", "framing")),
+        protocol_anchors={
+            "quick": (
+                "studio-headshot-en",
+                "neutral-full-body-en",
+                "contemporary-two-person-zh",
+                "hair-profile-zh",
+            ),
+            "standard": (
+                "distinctive-mature-face-en",
+                "strict-hosiery-fashion-en",
+            ),
+        },
+    ),
+    _profile(
         "template.chinese-woman-poses@1",
-        "Chinese woman · 32 poses",
-        "中国女性 · 32 种姿势",
+        "Adult Chinese woman · 32 intimate poses",
+        "成年中国女性 · 32 种成人姿势",
         "template",
         "configuration-comparison",
         CHINESE_WOMAN_POSE_BENCHMARK_SCENARIOS,
@@ -2819,8 +3149,8 @@ _PROFILES = (
     ),
     _profile(
         "template.adult-capability@1",
-        "Adult capability",
-        "成人能力",
+        "Adult content and anatomy",
+        "成人内容与人体结构",
         "template",
         "configuration-comparison",
         ADULT_SCENARIOS,
@@ -2838,8 +3168,8 @@ _PROFILES = (
     ),
     _profile(
         "sweep.lora-strength@1",
-        "LoRA strength sweep",
-        "LoRA 强度扫描",
+        "LoRA multi-strength comparison",
+        "LoRA 多强度对比",
         "sweep",
         "strength-response",
         tuple(SCENARIOS),
@@ -3331,9 +3661,10 @@ _PROFILES = (
 )
 PROFILES = {profile.profile_id: profile for profile in _PROFILES}
 COMPARISON_TEMPLATE_PROFILE_IDS = (
-    "template.general-capability@1",
-    "template.chinese-woman-poses@1",
+    "template.visual-content@1",
+    "template.people-consistency@1",
     "template.adult-capability@1",
+    "template.chinese-woman-poses@1",
 )
 
 
