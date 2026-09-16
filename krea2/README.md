@@ -1793,9 +1793,11 @@ sidebar and result surface are
 independent scroll regions, including while the sidebar is collapsed, and the
 result surface uses four edge-to-edge images per desktop row. Result
 annotations use a compact caption below each image rather than covering
-evaluation pixels. Single-image mode centers its complete image within the
-available image region; group mode keeps the result grid joined to its adaptive
-information region.
+evaluation pixels. Single images and result grids are centered on both axes
+within the available image region. Grid, tile, media, and image boxes have no
+gap, padding, or margin, so multi-image layouts always have at least one
+directly joined row or column. The adaptive panel centers its selected-result
+metadata, purpose, and checks within the available panel content area.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; a side control panel is used only when it produces more
@@ -1804,7 +1806,7 @@ bottom region, so nothing is pushed past the viewport. The selected image's
 prompt layer scrolls independently when its content exceeds the image. Images can be
 paged by swiping the picture sideways as well as by the arrows and arrow keys.
 A swipe has to travel at least 56 px and be clearly more sideways than vertical,
-so a tap on a control and a vertical scroll of the details layer both still do
+so a tap on a control and a vertical scroll of the prompt layer both still do
 what they say; mouse drags are ignored so text selection keeps working.
 Controls sized for a dense desktop rail — the segmented filters, the flag and
 favourite badges, the small buttons — grow to a 36 px minimum wherever the
