@@ -219,13 +219,18 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "diffusion_models",
         cfg.model_root,
     )
-    structure_control_models = [
-        model
-        for model in diffusion_models
-        if structure_control_models_available(
-            replace(cfg, dit_model_name=model)
-        )
-    ]
+    structure_control_models_by_mode = {
+        mode: [
+            model
+            for model in diffusion_models
+            if structure_control_models_available(
+                replace(cfg, dit_model_name=model),
+                mode,
+            )
+        ]
+        for mode in ("fast", "fidelity")
+    }
+    structure_control_models = structure_control_models_by_mode["fast"]
     return {
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
@@ -238,6 +243,36 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "structure_control": {
             "available": bool(structure_control_models),
             "compatible_models": structure_control_models,
+            "modes": [
+                {
+                    "id": "fast",
+                    "label": "Fast",
+                    "description": (
+                        "Preserve composition and pose with visual grounding "
+                        "and Depth."
+                    ),
+                    "available": bool(
+                        structure_control_models_by_mode["fast"]
+                    ),
+                    "compatible_models": (
+                        structure_control_models_by_mode["fast"]
+                    ),
+                },
+                {
+                    "id": "fidelity",
+                    "label": "High fidelity",
+                    "description": (
+                        "Also use Identity guidance and a clean source latent "
+                        "to retain the subject more closely."
+                    ),
+                    "available": bool(
+                        structure_control_models_by_mode["fidelity"]
+                    ),
+                    "compatible_models": (
+                        structure_control_models_by_mode["fidelity"]
+                    ),
+                },
+            ],
             "types": [
                 {
                     "id": "depth",
@@ -249,6 +284,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 },
             ],
             "default_type": "depth",
+            "default_mode": "fast",
             "default_strength": 1.0,
             "min_strength": 0.01,
             "max_strength": 2.0,

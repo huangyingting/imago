@@ -20,9 +20,9 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION}
+    {2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
 
@@ -280,6 +280,7 @@ def build_generation_manifest(
             "structure_control": {
                 "enabled": cfg.structure_control_enabled,
                 "type": cfg.structure_control_type,
+                "mode": cfg.structure_control_mode,
                 "strength": cfg.structure_control_strength,
                 "input": (
                     input_id(cfg.structure_control_image)
@@ -295,6 +296,36 @@ def build_generation_manifest(
                 "grounding_px": cfg.visual_relay_grounding_px,
                 "grounding_system_prompt": (
                     cfg.visual_relay_grounding_system_prompt
+                ),
+                "identity_edit": (
+                    cfg.structure_control_enabled
+                    and cfg.structure_control_mode == "fidelity"
+                ),
+                "identity_adapter": (
+                    {
+                        "name": _model_id(cfg.edit_lora_name),
+                        "strength": 1.0,
+                    }
+                    if (
+                        cfg.structure_control_enabled
+                        and cfg.structure_control_mode == "fidelity"
+                    )
+                    else None
+                ),
+                "clean_latent": (
+                    cfg.structure_control_enabled
+                    and cfg.structure_control_mode == "fidelity"
+                ),
+                "clean_reference_boost": (
+                    cfg.visual_relay_clean_reference_boost
+                    if (
+                        cfg.structure_control_enabled
+                        and cfg.structure_control_mode == "fidelity"
+                    )
+                    else 0.0
+                ),
+                "clean_reference_longest_side": (
+                    cfg.visual_relay_source_longest_side
                 ),
             },
         },

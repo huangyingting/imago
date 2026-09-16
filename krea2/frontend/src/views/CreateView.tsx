@@ -111,6 +111,7 @@ import type {
   Job,
   LoraCollectionItem,
   LoraSelection,
+  StructureControlMode,
   VisualRelayMode,
   ServiceStatus,
   SizePresetOption,
@@ -150,7 +151,7 @@ function visualRelayDescription(
 function visualRelayHint(locale: Locale): string {
   return composerText(
     locale,
-    "Translates a generated flat/illustrated intermediate into the profile's target medium.",
+    "Generates an intermediate first, then translates it to the target medium. Selecting it removes an uploaded reference.",
   );
 }
 
@@ -346,9 +347,32 @@ function CreateViewComponent({
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
   latestValuesRef.current = values;
-  const structureControlAvailable =
-    options?.structure_control?.available === true &&
-    options.structure_control.compatible_models.includes(values.model);
+  const structureControlCapability = options?.structure_control;
+  const structureControlModes = useMemo(() => {
+    if (!structureControlCapability?.available) return [];
+    const modes = structureControlCapability.modes ?? [{
+      id: "fast" as const,
+      label: "Fast",
+      description:
+        "Preserve composition and pose with visual grounding and Depth.",
+      available: true,
+      compatible_models: structureControlCapability.compatible_models,
+    }];
+    return modes
+      .filter(
+        (mode) =>
+          mode.available !== false &&
+          mode.compatible_models.includes(values.model),
+      )
+      .map((mode) => ({
+        ...mode,
+        label: c(mode.label),
+        description: c(mode.description),
+      }));
+  }, [c, structureControlCapability, values.model]);
+  const structureControlAvailable = structureControlModes.some(
+    (mode) => mode.id === values.structureControlMode,
+  );
   const promptQueue = useMemo(
     () =>
       planPromptQueue(values, queueEachLine, locale, {
@@ -574,6 +598,30 @@ function CreateViewComponent({
     [],
   );
 
+  useEffect(() => {
+    if (values.visualRelayMode === "off" || !structureReference) return;
+    setStructureReference(null);
+    setStructureUploadError(null);
+  }, [structureReference, values.visualRelayMode]);
+
+  useEffect(() => {
+    if (
+      !structureReference ||
+      structureControlModes.length === 0 ||
+      structureControlModes.some(
+        (mode) => mode.id === values.structureControlMode,
+      )
+    ) {
+      return;
+    }
+    setField("structureControlMode", structureControlModes[0].id);
+  }, [
+    setField,
+    structureControlModes,
+    structureReference,
+    values.structureControlMode,
+  ]);
+
   const uploadStructureReference = async (
     event: ChangeEvent<HTMLInputElement>,
   ) => {
@@ -608,6 +656,11 @@ function CreateViewComponent({
         "structureControlType",
         capability.default_type,
       );
+      setField(
+        "structureControlMode",
+        capability.default_mode ?? "fast",
+      );
+      setField("visualRelayMode", "off");
       setTouched((current) => {
         const next = new Set(current);
         next.delete("structureControl");
@@ -1581,7 +1634,10 @@ function CreateViewComponent({
     if (group === "human") return controlItems.length > 0;
     if (group === "image") return imageControlItems.length > 0;
     if (group === "structure") {
-      return options?.structure_control?.available === true;
+      return (
+        options?.structure_control?.available === true ||
+        visualRelayModes.some((mode) => mode.id !== "off")
+      );
     }
     return true;
   });
@@ -1594,12 +1650,23 @@ function CreateViewComponent({
   } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
     finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""
   }`;
-  const structureSummary = structureReference
-    ? c("Depth · {width} × {height}", {
+  const selectedStructureMode = structureControlModes.find(
+    (mode) => mode.id === values.structureControlMode,
+  );
+  const selectedRelayMode = visualRelayModes.find(
+    (mode) => mode.id === values.visualRelayMode,
+  );
+  const visualGuidanceSummary = structureReference
+    ? c("{mode} · Depth · {width} × {height}", {
+        mode: selectedStructureMode?.label ?? c("Fast"),
         width: structureReference.width ?? c("unknown"),
         height: structureReference.height ?? c("unknown"),
       })
-    : c("Upload an image to preserve its layout");
+    : values.visualRelayMode !== "off"
+      ? c("Generated reference · {mode}", {
+          mode: selectedRelayMode?.label ?? c("Fast"),
+        })
+      : c("Off · generate directly");
   const structureStrength = Number(values.structureControlStrength);
   const structureStrengthLabel = Number.isFinite(structureStrength)
     ? structureStrength.toFixed(2)
@@ -2059,165 +2126,6 @@ function CreateViewComponent({
                       ]}
                     />
                   </Field>
-                  <Field
-                    id="visual-relay-mode"
-                    label={c("Two-stage style transfer")}
-                    inline
-                    error={displayedError("visualRelayMode")}
-                    hint={visualRelayFieldHint}
-                    className="field--wide"
-                  >
-                    <Select
-                      id="visual-relay-mode"
-                      compact
-                      value={values.visualRelayMode}
-                      invalid={Boolean(displayedError("visualRelayMode"))}
-                      describedBy={controlDescription(
-                        "visual-relay-mode",
-                        displayedError("visualRelayMode"),
-                        visualRelayFieldHint,
-                      )}
-                      onChange={(value) =>
-                        setField(
-                          "visualRelayMode",
-                          value as GenerationFormValues["visualRelayMode"],
-                        )
-                      }
-                      options={visualRelayModes.map((mode) => ({
-                        value: mode.id,
-                        label: mode.label,
-                        hint: mode.description,
-                      }))}
-                    />
-                  </Field>
-                  {values.visualRelayMode !== "off" && (
-                    <>
-                      <Field
-                        id="visual-relay-source-preset"
-                        label={c("Source medium")}
-                        inline
-                        hint={c("Use an exact built-in source template")}
-                        className="field--wide"
-                      >
-                        <Select
-                          id="visual-relay-source-preset"
-                          compact
-                          value={values.visualRelaySourcePreset}
-                          onChange={(value) =>
-                            selectVisualRelayPreset("source", value)
-                          }
-                          options={[
-                            ...(visualRelayPresets?.source ?? []).map(
-                              (preset) => ({
-                                value: preset.id,
-                                label: c(preset.label),
-                                hint: c(preset.description),
-                              }),
-                            ),
-                            {
-                              value: "custom",
-                              label: c("Custom"),
-                              hint: c(
-                                "Write custom source-medium instructions",
-                              ),
-                            },
-                          ]}
-                        />
-                      </Field>
-                      <Field
-                        id="visual-relay-source-prefix"
-                        label={c("Source instructions")}
-                        error={displayedError("visualRelaySourcePrefix")}
-                        hint={c(
-                          "The first stage generates this intermediate medium. Editing the instructions switches the preset to Custom.",
-                        )}
-                        className="field--wide"
-                      >
-                        <textarea
-                          id="visual-relay-source-prefix"
-                          rows={3}
-                          maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
-                          value={values.visualRelaySourcePrefix}
-                          onChange={(event) =>
-                            customizeVisualRelayPrefix(
-                              "source",
-                              event.target.value,
-                            )
-                          }
-                          onBlur={() => touch("visualRelaySourcePrefix")}
-                          aria-invalid={Boolean(
-                            displayedError("visualRelaySourcePrefix"),
-                          )}
-                          aria-describedby={controlDescription(
-                            "visual-relay-source-prefix",
-                            displayedError("visualRelaySourcePrefix"),
-                          )}
-                        />
-                      </Field>
-                      <Field
-                        id="visual-relay-target-preset"
-                        label={c("Target medium")}
-                        inline
-                        hint={c("Use an exact built-in target template")}
-                        className="field--wide"
-                      >
-                        <Select
-                          id="visual-relay-target-preset"
-                          compact
-                          value={values.visualRelayTargetPreset}
-                          onChange={(value) =>
-                            selectVisualRelayPreset("target", value)
-                          }
-                          options={[
-                            ...(visualRelayPresets?.target ?? []).map(
-                              (preset) => ({
-                                value: preset.id,
-                                label: c(preset.label),
-                                hint: c(preset.description),
-                              }),
-                            ),
-                            {
-                              value: "custom",
-                              label: c("Custom"),
-                              hint: c(
-                                "Write custom target-medium instructions",
-                              ),
-                            },
-                          ]}
-                        />
-                      </Field>
-                      <Field
-                        id="visual-relay-target-prefix"
-                        label={c("Target instructions")}
-                        error={displayedError("visualRelayTargetPrefix")}
-                        hint={c(
-                          "The second stage translates the intermediate into this medium. Editing the instructions switches the preset to Custom.",
-                        )}
-                        className="field--wide"
-                      >
-                        <textarea
-                          id="visual-relay-target-prefix"
-                          rows={3}
-                          maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
-                          value={values.visualRelayTargetPrefix}
-                          onChange={(event) =>
-                            customizeVisualRelayPrefix(
-                              "target",
-                              event.target.value,
-                            )
-                          }
-                          onBlur={() => touch("visualRelayTargetPrefix")}
-                          aria-invalid={Boolean(
-                            displayedError("visualRelayTargetPrefix"),
-                          )}
-                          aria-describedby={controlDescription(
-                            "visual-relay-target-prefix",
-                            displayedError("visualRelayTargetPrefix"),
-                          )}
-                        />
-                      </Field>
-                    </>
-                  )}
                   {values.tiledRedrawEnabled && (
                     <Field
                       id="color-match-enabled"
@@ -2275,18 +2183,182 @@ function CreateViewComponent({
                 </div>
               </SettingsSection>
 
-              {options?.structure_control?.available === true && (
+              {(structureControlCapability?.available === true ||
+                visualRelayModes.some((mode) => mode.id !== "off")) && (
                 <SettingsSection
                   id="settings-structure"
-                  title={c("Structure reference")}
-                  summary={structureSummary}
+                  title={c("Visual guidance")}
+                  summary={visualGuidanceSummary}
                   open={openSettings.has("structure")}
                   onToggle={() => toggleSettings("structure")}
                 >
                   <div className="advanced-grid">
                     <Field
+                      id="visual-relay-mode"
+                      label={c("Generated reference")}
+                      inline
+                      error={displayedError("visualRelayMode")}
+                      hint={visualRelayFieldHint}
+                      className="field--wide"
+                    >
+                      <Select
+                        id="visual-relay-mode"
+                        compact
+                        value={values.visualRelayMode}
+                        invalid={Boolean(displayedError("visualRelayMode"))}
+                        describedBy={controlDescription(
+                          "visual-relay-mode",
+                          displayedError("visualRelayMode"),
+                          visualRelayFieldHint,
+                        )}
+                        onChange={(value) => {
+                          const mode = value as VisualRelayMode;
+                          setField("visualRelayMode", mode);
+                          if (mode !== "off") {
+                            setStructureReference(null);
+                            setStructureUploadError(null);
+                          }
+                        }}
+                        options={visualRelayModes.map((mode) => ({
+                          value: mode.id,
+                          label: mode.label,
+                          hint: mode.description,
+                        }))}
+                      />
+                    </Field>
+                    {values.visualRelayMode !== "off" && (
+                      <>
+                        <Field
+                          id="visual-relay-source-preset"
+                          label={c("Source medium")}
+                          inline
+                          hint={c("Use an exact built-in source template")}
+                          className="field--wide"
+                        >
+                          <Select
+                            id="visual-relay-source-preset"
+                            compact
+                            value={values.visualRelaySourcePreset}
+                            onChange={(value) =>
+                              selectVisualRelayPreset("source", value)
+                            }
+                            options={[
+                              ...(visualRelayPresets?.source ?? []).map(
+                                (preset) => ({
+                                  value: preset.id,
+                                  label: c(preset.label),
+                                  hint: c(preset.description),
+                                }),
+                              ),
+                              {
+                                value: "custom",
+                                label: c("Custom"),
+                                hint: c(
+                                  "Write custom source-medium instructions",
+                                ),
+                              },
+                            ]}
+                          />
+                        </Field>
+                        <Field
+                          id="visual-relay-source-prefix"
+                          label={c("Source instructions")}
+                          error={displayedError("visualRelaySourcePrefix")}
+                          hint={c(
+                            "The first stage generates this intermediate medium. Editing the instructions switches the preset to Custom.",
+                          )}
+                          className="field--wide"
+                        >
+                          <textarea
+                            id="visual-relay-source-prefix"
+                            rows={3}
+                            maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                            value={values.visualRelaySourcePrefix}
+                            onChange={(event) =>
+                              customizeVisualRelayPrefix(
+                                "source",
+                                event.target.value,
+                              )
+                            }
+                            onBlur={() => touch("visualRelaySourcePrefix")}
+                            aria-invalid={Boolean(
+                              displayedError("visualRelaySourcePrefix"),
+                            )}
+                            aria-describedby={controlDescription(
+                              "visual-relay-source-prefix",
+                              displayedError("visualRelaySourcePrefix"),
+                            )}
+                          />
+                        </Field>
+                        <Field
+                          id="visual-relay-target-preset"
+                          label={c("Target medium")}
+                          inline
+                          hint={c("Use an exact built-in target template")}
+                          className="field--wide"
+                        >
+                          <Select
+                            id="visual-relay-target-preset"
+                            compact
+                            value={values.visualRelayTargetPreset}
+                            onChange={(value) =>
+                              selectVisualRelayPreset("target", value)
+                            }
+                            options={[
+                              ...(visualRelayPresets?.target ?? []).map(
+                                (preset) => ({
+                                  value: preset.id,
+                                  label: c(preset.label),
+                                  hint: c(preset.description),
+                                }),
+                              ),
+                              {
+                                value: "custom",
+                                label: c("Custom"),
+                                hint: c(
+                                  "Write custom target-medium instructions",
+                                ),
+                              },
+                            ]}
+                          />
+                        </Field>
+                        <Field
+                          id="visual-relay-target-prefix"
+                          label={c("Target instructions")}
+                          error={displayedError("visualRelayTargetPrefix")}
+                          hint={c(
+                            "The second stage translates the intermediate into this medium. Editing the instructions switches the preset to Custom.",
+                          )}
+                          className="field--wide"
+                        >
+                          <textarea
+                            id="visual-relay-target-prefix"
+                            rows={3}
+                            maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                            value={values.visualRelayTargetPrefix}
+                            onChange={(event) =>
+                              customizeVisualRelayPrefix(
+                                "target",
+                                event.target.value,
+                              )
+                            }
+                            onBlur={() => touch("visualRelayTargetPrefix")}
+                            aria-invalid={Boolean(
+                              displayedError("visualRelayTargetPrefix"),
+                            )}
+                            aria-describedby={controlDescription(
+                              "visual-relay-target-prefix",
+                              displayedError("visualRelayTargetPrefix"),
+                            )}
+                          />
+                        </Field>
+                      </>
+                    )}
+                    {structureControlCapability?.available === true && (
+                      <>
+                    <Field
                       id="structure-reference"
-                      label={c("Reference image")}
+                      label={c("Uploaded reference")}
                       error={structureError}
                       hint={c(
                         "Depth keeps the reference layout and pose while your prompt controls the new image.",
@@ -2353,6 +2425,44 @@ function CreateViewComponent({
                       )}
                     </Field>
                     {structureReference && (
+                      <>
+                      <Field
+                        id="structure-control-mode"
+                        label={c("Reference fidelity")}
+                        inline
+                        error={displayedError("structureControlMode")}
+                        hint={c(
+                          "Fast preserves structure; High fidelity also retains identity and source details.",
+                        )}
+                        className="field--wide"
+                      >
+                        <Select
+                          id="structure-control-mode"
+                          compact
+                          value={values.structureControlMode}
+                          invalid={Boolean(
+                            displayedError("structureControlMode"),
+                          )}
+                          describedBy={controlDescription(
+                            "structure-control-mode",
+                            displayedError("structureControlMode"),
+                            c(
+                              "Fast preserves structure; High fidelity also retains identity and source details.",
+                            ),
+                          )}
+                          onChange={(value) =>
+                            setField(
+                              "structureControlMode",
+                              value as StructureControlMode,
+                            )
+                          }
+                          options={structureControlModes.map((mode) => ({
+                            value: mode.id,
+                            label: mode.label,
+                            hint: mode.description,
+                          }))}
+                        />
+                      </Field>
                       <Field
                         id="structure-control-strength"
                         label={c("Structure strength")}
@@ -2370,10 +2480,10 @@ function CreateViewComponent({
                             id="structure-control-strength"
                             type="range"
                             min={
-                              options.structure_control.min_strength
+                              structureControlCapability.min_strength
                             }
                             max={
-                              options.structure_control.max_strength
+                              structureControlCapability.max_strength
                             }
                             step="0.05"
                             value={values.structureControlStrength}
@@ -2403,12 +2513,15 @@ function CreateViewComponent({
                           </output>
                         </div>
                       </Field>
+                      </>
                     )}
                     <p className="field__hint field--wide">
                       {c(
-                        "Requires CFG 1. Visual Relay, negative guidance, anatomy review, and tiled redraw must be off.",
+                        "Uploading a reference turns generated-reference transfer off. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.",
                       )}
                     </p>
+                      </>
+                    )}
                   </div>
                 </SettingsSection>
               )}

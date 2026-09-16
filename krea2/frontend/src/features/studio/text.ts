@@ -74,6 +74,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Pick a framing; the long side is always 2048.":
     "请选择画幅；长边固定为 2048。",
   "Structure reference": "结构参考图",
+  "Visual guidance": "视觉引导",
+  "Generated reference": "系统生成参考图",
+  "Uploaded reference": "上传参考图",
   "Reference image": "参考图",
   "Structure reference preview": "结构参考图预览",
   "Depth reference ready": "深度参考图已就绪",
@@ -81,14 +84,28 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Remove structure reference": "移除结构参考图",
   "Uploading reference…": "正在上传参考图…",
   "Structure strength": "结构强度",
+  "Reference fidelity": "参考图保真度",
+  "High fidelity": "高保真",
+  "Fast preserves structure; High fidelity also retains identity and source details.":
+    "快速模式保留结构；高保真模式还会加强人物身份和原图细节。",
+  "Preserve composition and pose with visual grounding and Depth.":
+    "通过视觉定位和 Depth 保留构图与姿势。",
+  "Also use Identity guidance and a clean source latent to retain the subject more closely.":
+    "同时使用身份引导和原图 clean latent，更准确地保留主体。",
   "Depth keeps the reference layout and pose while your prompt controls the new image.":
     "Depth 会保留参考图的布局和姿势，新图内容由提示词控制。",
   "Higher values follow depth more strictly; lower values give the prompt more freedom.":
     "数值越高越严格遵循深度结构；数值越低，提示词发挥空间越大。",
   "Requires CFG 1. Visual Relay, negative guidance, anatomy review, and tiled redraw must be off.":
     "要求 CFG 为 1，并关闭 Visual Relay、负向引导、人体结构审查和分块重绘。",
+  "Uploading a reference turns generated-reference transfer off. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.":
+    "上传参考图后会关闭系统生成参考图转换。要求 CFG 为 1，并关闭负向引导、人体结构审查和分块重绘。",
   "Upload an image to preserve its layout": "上传图片以保留其布局",
   "Depth · {width} × {height}": "Depth · {width} × {height}",
+  "{mode} · Depth · {width} × {height}":
+    "{mode} · Depth · {width} × {height}",
+  "Generated reference · {mode}": "系统生成参考图 · {mode}",
+  "Off · generate directly": "关闭 · 直接生成",
   unknown: "未知",
   "Structure reference is unavailable on this worker.":
     "此工作节点暂不支持结构参考图。",
@@ -258,8 +275,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Visual Relay": "视觉中继",
   Fast: "快速转换",
   Fidelity: "高保真转换",
-  "Translates a generated flat/illustrated intermediate into the profile's target medium.":
-    "将生成的扁平/插画中间结果转译为当前配置的目标媒介。",
+  "Generates an intermediate first, then translates it to the target medium. Selecting it removes an uploaded reference.":
+    "先生成中间图，再转译为目标媒介；选择此项会移除当前上传的参考图。",
   "Generate the requested image directly.":
     "直接生成所请求的图像。",
   "Faster. Preserves composition with a reference image and depth guidance.":

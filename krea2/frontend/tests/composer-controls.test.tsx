@@ -380,7 +380,7 @@ describe("Composer model selection", () => {
 });
 
 describe("Composer feature exposure", () => {
-  it("places Sampling after Model and Image after Style", async () => {
+  it("places Visual guidance before Model and Image after Style", async () => {
     const harness = await mount();
     const sections = [
       ...harness.container.querySelectorAll(
@@ -396,9 +396,9 @@ describe("Composer feature exposure", () => {
 
     expect(sections.slice(0, 4)).toEqual([
       "settings-upscale-heading",
+      "settings-structure-heading",
       "settings-model-heading",
       "settings-sampling-heading",
-      "settings-style-heading",
     ]);
     harness.unmount();
   });
@@ -642,9 +642,10 @@ describe("Composer LoRA stack", () => {
             Number(getComputedStyle(right).order),
         )
         .map((section) => section.getAttribute("aria-labelledby"))
-        .slice(0, 7),
+        .slice(0, 8),
     ).toEqual([
       "settings-upscale-heading",
+      "settings-structure-heading",
       "settings-model-heading",
       "settings-sampling-heading",
       "settings-style-heading",
@@ -1928,6 +1929,7 @@ describe("Composer rail density", () => {
       );
     expect(sections).toEqual([
       "Framing & upscale",
+      "Visual guidance",
       "Model",
       "Sampling",
       "Style",

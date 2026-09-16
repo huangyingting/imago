@@ -64,7 +64,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 9
+JOB_REQUEST_SCHEMA_VERSION = 10
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -1252,6 +1252,7 @@ class JobImageControl:
 
     image: str
     type: str = "depth"
+    mode: str = "fast"
     strength: float = 1.0
 
     @classmethod
@@ -1260,7 +1261,7 @@ class JobImageControl:
             return None
         if not isinstance(value, dict):
             raise InvalidJobRequest("control must be a JSON object")
-        unknown = set(value) - {"image", "type", "strength"}
+        unknown = set(value) - {"image", "type", "mode", "strength"}
         if unknown:
             raise InvalidJobRequest(
                 f"unknown control field: {sorted(unknown)[0]}"
@@ -1272,6 +1273,11 @@ class JobImageControl:
         )
         if control_type != "depth":
             raise InvalidJobRequest("control.type must be depth")
+        mode = _text(value.get("mode", "fast"), "control.mode")
+        if mode not in {"fast", "fidelity"}:
+            raise InvalidJobRequest(
+                "control.mode must be fast or fidelity"
+            )
         raw_strength = value.get("strength", 1.0)
         if (
             isinstance(raw_strength, bool)
@@ -1289,6 +1295,7 @@ class JobImageControl:
         return cls(
             image=image,
             type=control_type,
+            mode=mode,
             strength=strength,
         )
 
@@ -1296,6 +1303,7 @@ class JobImageControl:
         return {
             "image": self.image,
             "type": self.type,
+            "mode": self.mode,
             "strength": self.strength,
         }
 
@@ -1311,6 +1319,7 @@ class JobImageControl:
         control_cfg = cfg.with_structure_control(
             image,
             self.type,
+            self.mode,
             self.strength,
         )
         try:
@@ -2559,6 +2568,7 @@ class SubmittedJobQueue:
             6,
             7,
             8,
+            9,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
