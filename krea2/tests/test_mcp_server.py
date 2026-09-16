@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import socket
 import threading
@@ -15,6 +16,7 @@ from mcp import Client
 from krea2pipe.mcp_server import (
     Krea2ApiClient,
     Krea2ApiError,
+    Krea2ImageContent,
     McpHttpServer,
     build_mcp_server,
 )
@@ -31,18 +33,31 @@ class StubApi(AbstractContextManager["StubApi"]):
         *,
         status: int = HTTPStatus.OK,
         payload: dict | None = None,
+        path: str = "/v1/jobs/job-1",
+        media: bytes | None = None,
+        media_type: str = "image/webp",
     ) -> None:
         self.status = status
-        self.payload = payload or {
-            "mode": "source",
-            "state": "ready",
-            "ready": True,
-        }
+        self.payload = payload or {"job": {"id": "job-1", "state": "queued"}}
+        self.path = path
+        self.media = media
+        self.media_type = media_type
+        self.requests: list[str] = []
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                if self.path != "/v1/status":
+                owner.requests.append(self.path)
+                if owner.media is not None and self.path.startswith(
+                    "/v1/images/image-1"
+                ):
+                    self.send_response(owner.status)
+                    self.send_header("Content-Type", owner.media_type)
+                    self.send_header("Content-Length", str(len(owner.media)))
+                    self.end_headers()
+                    self.wfile.write(owner.media)
+                    return
+                if self.path != owner.path:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
                 raw = json.dumps(owner.payload).encode()
@@ -125,7 +140,7 @@ def test_api_client_preserves_structured_rest_errors():
     ) as api:
         client = Krea2ApiClient(api.base_url)
         with pytest.raises(Krea2ApiError) as raised:
-            client.status()
+            client.get_job("job-1")
 
     assert raised.value.status == 400
     assert raised.value.code == "invalid_job"
@@ -179,19 +194,10 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
         )
 
     assert {tool.name for tool in tools.tools} == {
-        "krea2_get_status",
-        "krea2_get_generation_options",
         "krea2_create_generation",
-        "krea2_list_jobs",
         "krea2_get_job",
-        "krea2_cancel_job",
         "krea2_list_images",
-        "krea2_get_image_generation_data",
-        "krea2_list_references",
-        "krea2_list_comparisons",
-        "krea2_preview_comparison",
-        "krea2_create_comparison",
-        "krea2_get_comparison",
+        "krea2_get_image",
     }
     assert result.is_error is False
     assert result.structured_content == {
@@ -230,7 +236,7 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_mcp_returns_public_image_urls_and_lists_references(monkeypatch):
+async def test_mcp_returns_public_image_urls(monkeypatch):
     client = Krea2ApiClient(
         "http://127.0.0.1:8787",
         public_base_url="https://studio.example.com/krea2",
@@ -251,15 +257,6 @@ async def test_mcp_returns_public_image_urls_and_lists_references(monkeypatch):
                     }
                 ]
             }
-        if path == "/v1/identity-references":
-            return {
-                "references": [
-                    {
-                        "id": "a" * 32,
-                        "url": f"/v1/identity/references/{'a' * 32}",
-                    }
-                ]
-            }
         raise AssertionError(path)
 
     monkeypatch.setattr(client, "request_json", request_json)
@@ -267,7 +264,6 @@ async def test_mcp_returns_public_image_urls_and_lists_references(monkeypatch):
 
     async with Client(server, raise_exceptions=True) as mcp:
         images = await mcp.call_tool("krea2_list_images")
-        references = await mcp.call_tool("krea2_list_references")
 
     assert images.structured_content["images"][0]["public_urls"] == {
         "image": "https://studio.example.com/krea2/v1/images/image-1",
@@ -275,14 +271,78 @@ async def test_mcp_returns_public_image_urls_and_lists_references(monkeypatch):
             "https://studio.example.com/krea2/v1/images/image-1/thumbnail"
         ),
     }
-    assert references.structured_content == {
-        "references": [
-            {
-                "id": "a" * 32,
-                "url": f"/v1/identity/references/{'a' * 32}",
-            }
-        ]
+
+
+def test_api_client_fetches_preview_and_full_image_bytes():
+    data = b"inline-image-data"
+    with StubApi(media=data, media_type="image/webp") as api:
+        client = Krea2ApiClient(api.base_url)
+        preview = client.image_content(
+            "image-1",
+            variant="preview",
+            max_side=640,
+        )
+        full = client.image_content(
+            "image-1",
+            variant="full",
+            max_side=1024,
+        )
+
+    assert preview == Krea2ImageContent(data, "image/webp")
+    assert full == Krea2ImageContent(data, "image/webp")
+    assert api.requests == [
+        "/v1/images/image-1/thumbnail?max_side=640",
+        "/v1/images/image-1",
+    ]
+
+
+@pytest.mark.anyio
+async def test_mcp_returns_inline_preview_and_full_image_content(monkeypatch):
+    client = Krea2ApiClient("http://127.0.0.1:8787")
+    calls: list[tuple[str, str, int]] = []
+
+    def image_content(image_id, *, variant, max_side):
+        calls.append((image_id, variant, max_side))
+        return Krea2ImageContent(b"image-bytes", "image/png")
+
+    monkeypatch.setattr(client, "image_content", image_content)
+    server = build_mcp_server(client)
+
+    async with Client(server, raise_exceptions=True) as mcp:
+        preview = await mcp.call_tool(
+            "krea2_get_image",
+            {"image_id": "image-1", "max_side": 640},
+        )
+        full = await mcp.call_tool(
+            "krea2_get_image",
+            {"image_id": "image-1", "variant": "full"},
+        )
+
+    assert preview.is_error is False
+    assert preview.content[0].type == "image"
+    assert base64.b64decode(preview.content[0].data) == b"image-bytes"
+    assert preview.content[0].mime_type == "image/png"
+    assert preview.structured_content == {
+        "image": {
+            "id": "image-1",
+            "variant": "preview",
+            "mime_type": "image/png",
+            "bytes": 11,
+            "max_side": 640,
+        }
     }
+    assert full.structured_content == {
+        "image": {
+            "id": "image-1",
+            "variant": "full",
+            "mime_type": "image/png",
+            "bytes": 11,
+        }
+    }
+    assert calls == [
+        ("image-1", "preview", 640),
+        ("image-1", "full", 1024),
+    ]
 
 
 @pytest.mark.anyio
@@ -292,11 +352,14 @@ async def test_mcp_returns_rest_failures_as_tool_errors(monkeypatch):
     def fail() -> dict:
         raise Krea2ApiError(503, "not_ready", "worker is starting")
 
-    monkeypatch.setattr(client, "status", fail)
+    monkeypatch.setattr(client, "get_job", lambda _job_id: fail())
     server = build_mcp_server(client)
 
     async with Client(server, raise_exceptions=True) as mcp:
-        result = await mcp.call_tool("krea2_get_status")
+        result = await mcp.call_tool(
+            "krea2_get_job",
+            {"job_id": "job-1"},
+        )
 
     assert result.is_error is True
     assert result.structured_content is None
@@ -312,13 +375,14 @@ async def test_streamable_http_mcp_calls_local_api():
             api_base_url=api.base_url,
         ) as service:
             async with Client(service.url) as mcp:
-                result = await mcp.call_tool("krea2_get_status")
+                result = await mcp.call_tool(
+                    "krea2_get_job",
+                    {"job_id": "job-1"},
+                )
 
     assert result.is_error is False
     assert result.structured_content == {
-        "mode": "source",
-        "state": "ready",
-        "ready": True,
+        "job": {"id": "job-1", "state": "queued"}
     }
 
 
