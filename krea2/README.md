@@ -1786,7 +1786,9 @@ sidebar and result surface are
 independent scroll regions, including while the sidebar is collapsed, and the
 result surface uses four edge-to-edge images per desktop row. Result
 annotations use a compact caption below each image rather than covering
-evaluation pixels.
+evaluation pixels. Single-image mode centers its complete image within the
+available image region; group mode keeps the result grid joined to its adaptive
+information region.
 
 On a wide screen the viewer uses a one-row 112–132 px bottom band when that
 gives larger images; controls and details split that band horizontally. A side

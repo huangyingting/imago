@@ -106,6 +106,9 @@ describe("comparison viewer layout", () => {
     expect(stageRule).toContain("padding-block: 0");
     expect(stageRule).toContain("padding-inline: 0");
     expect(stageRule).toContain("justify-self: end");
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__layout\[data-view-mode="single"\]\s+\.comparison-image-viewer__stage\s*\{[^}]*justify-self:\s*center/s,
+    );
     expect(tileRule).toContain("border-radius: 0");
   });
 
