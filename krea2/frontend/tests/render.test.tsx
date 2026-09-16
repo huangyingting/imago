@@ -149,6 +149,7 @@ describe("App", () => {
     const html = renderToString(<App />);
 
     expect(html).not.toContain("app-shell__beam");
+    expect(html).not.toContain("status__thread");
   });
 
   it("constrains Compare to a viewport shell with two scroll regions", () => {

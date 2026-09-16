@@ -69,7 +69,7 @@
     Menlo, monospace;
 
   --gutter: clamp(16px, 2.8vw, 40px);
-  --topbar-h: 64px;
+  --topbar-h: 52px;
   --main-pad: clamp(16px, 2vw, 28px);
   --page: 1200px;
   --page-wide: 1560px;
@@ -380,15 +380,14 @@ textarea:focus-visible {
   top: 0;
   z-index: 50;
   background: var(--paper);
-  border-bottom: 1px solid var(--line);
 }
 
 .topbar__inner {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 20px;
   max-width: calc(var(--page-wide) + var(--gutter) * 2);
-  min-height: calc(var(--topbar-h) - 1px);
+  min-height: var(--topbar-h);
   margin: 0 auto;
   padding: 0 var(--gutter);
 }
@@ -396,7 +395,7 @@ textarea:focus-visible {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
   min-width: 0;
   flex: none;
 }
@@ -404,12 +403,17 @@ textarea:focus-visible {
 .brand__mark {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   border-radius: 3px;
   background: var(--ink);
   color: var(--paper);
   flex: none;
+}
+
+.brand__mark svg {
+  width: 19px;
+  height: 19px;
 }
 
 .brand__text {
@@ -418,7 +422,7 @@ textarea:focus-visible {
 }
 
 .brand__text strong {
-  font-size: 0.95rem;
+  font-size: var(--step-3);
   font-weight: 700;
   letter-spacing: -0.03em;
 }
@@ -433,7 +437,7 @@ textarea:focus-visible {
 
 .topnav {
   display: flex;
-  gap: 20px;
+  gap: 16px;
   align-self: stretch;
   flex: none;
 }
@@ -467,8 +471,8 @@ textarea:focus-visible {
 .theme-toggle {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-xs);
@@ -545,42 +549,17 @@ textarea:focus-visible {
 .status {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
   min-width: 0;
   flex: 1 1 auto;
-}
-
-/* Lane progress reads as a hairline along the whole bottom edge of the bar. */
-.status__thread {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  width: 100%;
-  height: 2px;
-  appearance: none;
-  border: 0;
-  background: transparent;
-}
-
-.status__thread::-webkit-progress-bar {
-  background: transparent;
-}
-
-.status__thread::-webkit-progress-value {
-  background: var(--accent-grad);
-}
-
-.status__thread::-moz-progress-bar {
-  background: var(--accent-grad);
 }
 
 .status__pulse {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   margin-left: auto;
-  padding: 6px 12px 6px 11px;
+  padding: 4px 7px;
   flex: none;
 }
 
@@ -685,9 +664,9 @@ textarea:focus-visible {
 .status__queue {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 14px;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
