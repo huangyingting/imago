@@ -143,6 +143,12 @@ describe("shared theme styles", () => {
     );
   });
 
+  it("keeps selected Compare LoRA names compact", () => {
+    expect(styles).toMatch(
+      /\.comparison-stack__member strong\s*\{[^}]*font-size:\s*var\(--step-0\);[^}]*font-weight:\s*600;[^}]*line-height:\s*1\.25/s,
+    );
+  });
+
   it("gives each Gallery detail section its own scroll area", () => {
     expect(styles).toMatch(
       /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow:\s*hidden/s,
