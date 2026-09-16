@@ -11,6 +11,12 @@ Merge it into the operator-owned `/etc/caddy/Caddyfile` only after selecting
 the hostname and preparing `/etc/caddy/caddy.env`; do not overwrite unrelated
 sites in an existing Caddyfile.
 
+Prefer the existing Krea2 HTTPS origin, for example
+`https://krea2.example.com/mcp`, rather than creating another hostname. When
+that origin already has a Caddy site block, move the template's `/mcp*` route
+into that block and exclude `/mcp*` from any catch-all browser authorization
+matcher. Keep the API-key policy on the MCP route itself.
+
 ## Create the first key
 
 The stable `caddy-security v1.1.64` build requires an API key between 64 and 72
@@ -30,7 +36,7 @@ JWT_SHARED_KEY="$(openssl rand -hex 32)"
 
 sudo install -o root -g caddy -m 0640 /dev/null /etc/caddy/caddy.env
 sudo sh -c 'cat > /etc/caddy/caddy.env' <<EOF
-MCP_HOST=mcp.example.com
+MCP_HOST=krea2.example.com
 MCP_CLIENT_PASSWORD=$MCP_CLIENT_PASSWORD
 MCP_API_KEY_BCRYPT=bcrypt:14:$API_KEY_HASH
 JWT_SHARED_KEY=$JWT_SHARED_KEY
@@ -73,10 +79,10 @@ Verify the three security boundaries:
 
 ```bash
 # No key: 401, never an HTML login redirect.
-curl -i https://mcp.example.com/mcp
+curl -i https://krea2.example.com/mcp
 
 # Wrong key: 401.
-curl -i -H 'X-Api-Key: invalid' https://mcp.example.com/mcp
+curl -i -H 'X-Api-Key: invalid' https://krea2.example.com/mcp
 
 # Correct key: an MCP protocol response rather than 401/302.
 export KREA2_MCP_API_KEY='<complete-key-from-secret-store>'
@@ -85,7 +91,7 @@ curl -i \
   -H 'Accept: application/json, text/event-stream' \
   -H 'Content-Type: application/json' \
   --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}' \
-  https://mcp.example.com/mcp
+  https://krea2.example.com/mcp
 unset KREA2_MCP_API_KEY
 ```
 

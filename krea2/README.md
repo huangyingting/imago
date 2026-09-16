@@ -2387,21 +2387,25 @@ with `mcp-enabled = false`. It intentionally implements no public
 authentication: the loopback socket is the trust boundary, while an HTTPS edge
 proxy owns caller identity, key revocation, rate limits, and audit policy.
 
-The tool surface is intentionally narrower than the administrative REST API:
+The tool surface is intentionally limited to generation and retrieval:
 
-| Area | MCP tools |
+| Purpose | MCP tool |
 | --- | --- |
-| Capability | `krea2_get_status`, `krea2_get_generation_options` |
-| Generation queue | `krea2_create_generation`, `krea2_list_jobs`, `krea2_get_job`, `krea2_cancel_job` |
-| Images and references | `krea2_list_images`, `krea2_get_image_generation_data`, `krea2_list_references` |
-| Comparisons | `krea2_list_comparisons`, `krea2_preview_comparison`, `krea2_create_comparison`, `krea2_get_comparison` |
+| Submit generation | `krea2_create_generation` |
+| Retrieve generation state/result | `krea2_get_job` |
+| Find catalog images and IDs | `krea2_list_images` |
+| Retrieve inline preview/full image content | `krea2_get_image` |
 
-Generation and Comparison creation return durable IDs rather than waiting for
-GPU work. Poll the corresponding `get` tool. `krea2_list_images` adds
+Generation creation returns a durable job ID rather than waiting for GPU work;
+poll `krea2_get_job`. `krea2_list_images` adds
 `public_urls` to each image using `mcp-public-base-url`, or the loopback REST
 origin when no public base is configured; large image binaries are not embedded
-in tool text. Image deletion, archives, recipe mutation, labels, Comparison
-deletion, and bulk queue clearing are deliberately not exposed.
+in tool text. `krea2_get_image` returns actual MCP image content: `preview`
+defaults to a 1024 px WebP thumbnail and accepts `max_side` from 128 to 2048;
+`full` returns the original PNG, JPEG, or WebP. Raw preview and full-image
+responses are capped at 8 MiB and 32 MiB respectively. Status/configuration
+discovery, queue mutation, image deletion, references, recipes, labels, and
+Comparison operations are deliberately not exposed.
 
 For private use without publishing another service, tunnel the loopback
 listener and configure the AI client with `http://127.0.0.1:8790/mcp`:
@@ -2440,7 +2444,7 @@ VS Code with GitHub Copilot can keep the API key in a password input:
   "servers": {
     "krea2": {
       "type": "http",
-      "url": "https://mcp.example.com/mcp",
+      "url": "https://krea2.example.com/mcp",
       "headers": {
         "X-Api-Key": "${input:krea2-api-key}"
       }
@@ -2452,7 +2456,7 @@ VS Code with GitHub Copilot can keep the API key in a password input:
 Claude Code accepts the same remote endpoint:
 
 ```bash
-claude mcp add --transport http krea2 https://mcp.example.com/mcp \
+claude mcp add --transport http krea2 https://krea2.example.com/mcp \
   --header "X-Api-Key: $KREA2_MCP_API_KEY"
 claude mcp get krea2
 ```
@@ -2464,7 +2468,7 @@ of repositories when it contains a literal API key:
 {
   "mcpServers": {
     "krea2": {
-      "url": "https://mcp.example.com/mcp",
+      "url": "https://krea2.example.com/mcp",
       "headers": {
         "X-Api-Key": "REPLACE_WITH_API_KEY"
       }
@@ -2475,8 +2479,8 @@ of repositories when it contains a literal API key:
 
 Check the listener independently with
 `curl http://127.0.0.1:8790/health`. A successful health response proves the
-transport process is live; `krea2_get_status` additionally proves MCP can reach
-the worker API.
+transport process is live; `krea2_list_images` additionally proves MCP can
+reach the worker API.
 
 ### Image formats and reproducibility metadata
 
