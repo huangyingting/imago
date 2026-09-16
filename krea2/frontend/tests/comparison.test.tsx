@@ -2540,9 +2540,17 @@ describe("CompareView", () => {
     expect(reviewSwitch?.classList.contains("icon-button")).toBe(true);
     expect(reviewSwitch?.classList.contains("is-active")).toBe(false);
     expect(reviewSwitch?.textContent).toBe("");
+    expect(
+      harness.container.querySelector(".comparison__results-body")
+        ?.hasAttribute("data-review-open"),
+    ).toBe(false);
     expect(harness.container.querySelector(".comparison-review")).toBeNull();
     const reviewPanel = await openReview(harness);
     expect(reviewSwitch?.classList.contains("is-active")).toBe(true);
+    expect(
+      harness.container.querySelector(".comparison__results-body")
+        ?.getAttribute("data-review-open"),
+    ).toBe("true");
     const reviewCase = reviewPanel.querySelector(
       ".comparison-review__case",
     )!;
