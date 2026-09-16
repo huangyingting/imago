@@ -63,7 +63,10 @@ describe("shared theme styles", () => {
       /\.comparison-image-viewer__content\s*\{[^}]*overflow-y:\s*auto/s,
     );
     expect(styles).toMatch(
-      /\.comparison-image-viewer__meta\s*\{[^}]*justify-content:\s*flex-start/s,
+      /\.comparison-image-viewer__content\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;[^}]*text-align:\s*center/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__meta\s*\{[^}]*justify-content:\s*center/s,
     );
     expect(styles).toMatch(
       /\.comparison-image-viewer__prompt\s*\{[^}]*text-align:\s*left/s,
