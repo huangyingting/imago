@@ -676,13 +676,15 @@ describe("CompareView", () => {
 
     const harness = await mount();
     expect(
-      button(harness, "Capability run")?.getAttribute("aria-pressed"),
-    ).toBe("false");
-    expect(
-      button(harness, "Compare configurations")?.getAttribute("aria-pressed"),
-    ).toBe("true");
+      harness.container.querySelector(
+        ".comparison-configuration-count output",
+      )?.textContent,
+    ).toBe("2");
+    expect(harness.container.textContent).toContain("Configuration comparison");
     await harness.act(async () => {
-      button(harness, "Add configuration")?.click();
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Add configuration"]',
+      )?.click();
     });
 
     expect(harness.container.textContent).toContain("Configuration C");
@@ -738,16 +740,18 @@ describe("CompareView", () => {
     );
 
     await harness.act(async () => {
-      button(harness, "Capability run")?.click();
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove last configuration"]',
+      )?.click();
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     expect(
-      button(harness, "Capability run")?.getAttribute("aria-pressed"),
-    ).toBe("true");
+      harness.container.querySelector(
+        ".comparison-configuration-count output",
+      )?.textContent,
+    ).toBe("1");
     expect(harness.container.textContent).toContain("Capability configuration");
-    expect(harness.container.textContent).toContain(
-      "Run one fixed configuration across the selected template",
-    );
+    expect(harness.container.textContent).toContain("Capability evaluation");
     expect(harness.container.textContent).not.toContain(
       "Require one meaningful change",
     );
@@ -765,7 +769,9 @@ describe("CompareView", () => {
     expect(harness.container.textContent).toContain("1 / 64 renders");
 
     await harness.act(async () => {
-      button(harness, "Compare configurations")?.click();
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Add configuration"]',
+      )?.click();
     });
     expect(
       harness.container.querySelector(

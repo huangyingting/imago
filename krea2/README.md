@@ -1437,13 +1437,15 @@ shown in Studio. Saving Studio defaults also persists the selected image format.
 
 The **Compare** workspace exposes two universal workflows. **Template matrix**
 runs one to eight configurations over a reusable built-in prompt suite. The
-planner exposes **Capability run** for one configuration and **Compare
-configurations** for two to eight; the familiar A/B setup remains the default,
-and C through H can be added for a wider matrix. Capability runs disable
-comparative attribution and apply one fixed configuration across the selected
-template. Each configuration selects its own checkpoint and an ordered stack
-of up to four fixed-strength LoRAs, so the same workflow covers model-only,
-LoRA-only, and combined configuration comparisons. Four focused built-in
+planner uses one configuration-count stepper instead of separate capability and
+comparison modes: one configuration automatically means capability evaluation,
+while two to eight automatically means configuration comparison. The familiar
+A/B setup remains the default, and C through H can be added for a wider matrix.
+At count one, comparative attribution is hidden and one fixed configuration is
+applied across the selected template. Each configuration selects its own
+checkpoint and an ordered stack of up to four fixed-strength LoRAs, so the same
+workflow covers model-only, LoRA-only, and combined configuration comparisons.
+Four focused built-in
 suites cover the capability families exercised by prior LoRA probes:
 
 - **Visual effect and content retention** checks people, exact clothing,
