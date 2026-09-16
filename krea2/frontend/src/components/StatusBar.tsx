@@ -41,15 +41,6 @@ export function StatusBar({
       className={`status status--${service.tone}`}
       aria-label={t("Service status")}
     >
-      {lane?.percent !== null && lane !== null && (
-        <progress
-          className="status__thread"
-          value={lane.completed}
-          max={lane.total ?? undefined}
-          aria-hidden="true"
-        />
-      )}
-
       <span className="status__pulse">
         <span className="status__dot" aria-hidden="true" />
         <span className="status__state">{service.label}</span>

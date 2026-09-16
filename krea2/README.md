@@ -1645,9 +1645,10 @@ identity input. It can compete with an incompatible generation prompt, so omit
 it when the prompt defines a different setting or layout.
 
 Composing and watching share one
-page: a single sticky top bar carries navigation together with service state,
-the current stage, and background lane progress drawn as a hairline along its
-bottom edge, and its Queue button opens a right-side drawer with the source or
+page: a compact 52 px sticky top bar carries navigation together with service
+state, the current stage, and concise background-lane counts. It avoids a
+full-width divider or duplicate progress hairline; its Queue button opens a
+right-side drawer with the source or
 theme lane above a dense, filterable list of submitted jobs; the drawer only
 opens when it is asked for, so submitting a prompt confirms with a
 notification instead of sliding a panel over the composer. When a render
