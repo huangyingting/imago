@@ -96,6 +96,22 @@
       "applicability": {
         "adult_only": true
       }
+    },
+    {
+      "id": "kreapinup",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.vintage-pinup",
+      "sampling": {
+        "sampler": "heunpp2",
+        "scheduler": "sgm_uniform",
+        "steps": 10
+      },
+      "applicability": {
+        "adult_only": true
+      }
     }
   ]
 }

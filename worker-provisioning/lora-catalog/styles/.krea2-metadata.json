@@ -219,6 +219,27 @@
           "guidance": "人物提示建议使用强度 0.3；本地测试发现 0.7 至 1.0 可能覆盖服装并产生意外成人化表现。非人物环境可使用强度 1.0、10 步和 er_sde / simple。评估基础风格时请关闭增强。外部生成服务发布已由操作方另行确认获得授权。"
         }
       }
+    },
+    {
+      "id": "kreapinup",
+      "trigger_words": [
+        "Bradhamel art style"
+      ],
+      "guidance": "Use strength 0.75 with 8 to 10 steps and heunpp2 / sgm_uniform, with enhancement disabled. Local paired probes found strong pin-up styling but also clothing removal, anatomy exaggeration, and prompt drift even at 0.75; use only in explicitly adult workflows and not when clothing fidelity matters. External-service publication is covered by permission separately confirmed by the operator.",
+      "source": {
+        "url": "https://civitai.com/models/2896033?modelVersionId=3274012",
+        "sha256": "c2501e1dfae292d6ffc22520520e9038c5282283f8716648194ac5632ba992ff",
+        "original_filename": "KreaPinup.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "KreaPinup V1",
+          "description": "复古海报女郎插画风格，具有明显的成人内容和脱衣偏向。",
+          "category": "敏感插画",
+          "guidance": "使用强度 0.75、8 至 10 步和 heunpp2 / sgm_uniform，并关闭增强。本地配对测试确认它能明显产生海报女郎风格，但在 0.75 也可能移除服装、夸张人体并偏离提示词；仅用于明确的成人工作流，不适合要求服装严格保持的任务。外部生成服务发布已由操作方另行确认获得授权。"
+        }
+      }
     }
   ],
   "translations": {

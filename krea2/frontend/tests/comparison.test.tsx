@@ -220,6 +220,7 @@ const options: ComparisonOptions = {
   ],
   limits: {
     max_lora_stack: 4,
+    max_configurations: 8,
     max_renders: 64,
     max_pixels: 128 * 1024 * 1024,
     max_sweep_strengths: 12,
@@ -662,6 +663,92 @@ describe("CompareView", () => {
     expect(harness.container.textContent).toContain(
       "Start a comparison",
     );
+    harness.unmount();
+  });
+
+  it("builds one-to-N configuration matrices without changing A/B payloads", async () => {
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [],
+    });
+    const previewComparison = vi.spyOn(api, "previewComparison")
+      .mockResolvedValue({ preview });
+
+    const harness = await mount();
+    await harness.act(async () => {
+      button(harness, "Add configuration")?.click();
+    });
+
+    expect(harness.container.textContent).toContain("Configuration C");
+    expect(harness.container.textContent).toContain(
+      "Every configuration must use a unique model and LoRA stack.",
+    );
+    expect(button(harness, "Run")?.disabled).toBe(true);
+
+    const addLoraButtons = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        'button[aria-label="Add LoRA"]',
+      ),
+    ];
+    await harness.act(async () => {
+      addLoraButtons.at(-1)?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+
+    expect(previewComparison.mock.calls.at(-1)?.[0]).toEqual({
+      kind: "suite",
+      configurations: [
+        { model: "base.safetensors", loras: [] },
+        { model: "target.safetensors", loras: [] },
+        {
+          model: "base.safetensors",
+          loras: [{ id: target.id, strength: 1 }],
+        },
+      ],
+      template_id: "template.visual-content@1",
+      protocol: "quick",
+      seed_batches: 1,
+      sampling_profile: "canonical",
+      width: 1024,
+      height: 1024,
+      include_sensitive: false,
+    });
+    expect(harness.container.textContent).toContain("3 / 64 renders");
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove configuration C"]',
+      )?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    expect(previewComparison.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({
+        base_model: "base.safetensors",
+        target_model: "target.safetensors",
+      }),
+    );
+    expect(previewComparison.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      "configurations",
+    );
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove configuration B"]',
+      )?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+    expect(previewComparison.mock.calls.at(-1)?.[0]).toEqual({
+      kind: "suite",
+      configurations: [{ model: "base.safetensors", loras: [] }],
+      template_id: "template.visual-content@1",
+      protocol: "quick",
+      seed_batches: 1,
+      sampling_profile: "canonical",
+      width: 1024,
+      height: 1024,
+      include_sensitive: false,
+    });
+    expect(harness.container.textContent).toContain("1 / 64 renders");
     harness.unmount();
   });
 
@@ -1711,7 +1798,7 @@ describe("CompareView", () => {
     expect(document.body.textContent).toContain("新建对比");
     expect(document.body.textContent).toContain("李知恩");
     expect(document.body.textContent).toContain("新建一个对比");
-    expect(document.body.textContent).toContain("两套配置批量对比");
+    expect(document.body.textContent).toContain("多套配置批量对比");
     expect(document.body.textContent).toContain("配置 A（对照）");
     expect(document.body.textContent).toContain("开始生成");
     harness.unmount();
@@ -1770,7 +1857,7 @@ describe("CompareView", () => {
     expect(
       harness.container.querySelector('[aria-label="Manage comparison"]'),
     ).toBeNull();
-    expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
+    expect(harness.container.querySelector(".comparison-sidebar")).toBeNull();
 
     await harness.act(async () => {
       resolveNext?.({ run: nextRun });
@@ -2094,6 +2181,13 @@ describe("CompareView", () => {
       "comparison-image-viewer__mode-switch",
     )).toBe(true);
     expect(
+      [...(modeSwitch?.querySelectorAll("button") ?? [])].every(
+        (item) =>
+          item.classList.contains("button")
+          && item.classList.contains("button--small"),
+      ),
+    ).toBe(true);
+    expect(
       modeSwitch?.querySelector<HTMLButtonElement>(
         'button[aria-pressed="true"]',
       )?.textContent,
@@ -2142,6 +2236,14 @@ describe("CompareView", () => {
     expect(
       viewerToolbar
         ?.contains(imageDialog!.querySelector(".comparison-image-viewer__close")!),
+    ).toBe(true);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__close")
+        ?.classList.contains("button--small"),
+    ).toBe(true);
+    expect(
+      imageDialog?.querySelector('[aria-label="Previous group"]')
+        ?.classList.contains("icon-button"),
     ).toBe(true);
     expect(
       viewerToolbar
@@ -2297,12 +2399,12 @@ describe("CompareView", () => {
       await Promise.resolve();
     });
     expect(harness.container.querySelectorAll(".comparison-grid__cell")).toHaveLength(4);
-    expect(harness.container.querySelector(".comparison-sidebar")).not.toBeNull();
+    expect(harness.container.querySelector(".comparison-sidebar")).toBeNull();
     expect(
       harness.container.querySelector(
-        'button[aria-label="Close comparison sidebar"]',
+        'button[aria-label="Open comparison sidebar"]',
       )?.getAttribute("aria-expanded"),
-    ).toBe("true");
+    ).toBe("false");
     harness.unmount();
   });
 
@@ -2359,6 +2461,129 @@ describe("CompareView", () => {
     expect(
       reviewCase.querySelector("summary i")?.textContent,
     ).toBe("A · Candidate configuration");
+    harness.unmount();
+  });
+
+  it("supports blind preferred-result review and full-screen groups for N configurations", async () => {
+    const matrixRun: ComparisonRun = {
+      ...run,
+      configurations: [
+        {
+          id: "configuration-a",
+          label: "Configuration A",
+          model: "base.safetensors",
+          loras: [],
+        },
+        {
+          id: "configuration-b",
+          label: "Configuration B",
+          model: "target.safetensors",
+          loras: [],
+        },
+        {
+          id: "configuration-c",
+          label: "Configuration C",
+          model: "base.safetensors",
+          loras: [{ ...target, strengths: [1] }],
+        },
+      ],
+      target_model: "target.safetensors",
+      target_loras: [],
+      render_count: 3,
+      pixel_count: 3 * 1024 * 1024,
+      progress: {
+        state: "succeeded",
+        completed: 3,
+        total: 3,
+        succeeded: 3,
+        failed: 0,
+      },
+      cases: [{
+        ...run.cases[0]!,
+        review_pair: undefined,
+        review_order: ["configuration-c", "configuration-a", "configuration-b"],
+        variants: [
+          {
+            ...run.cases[0]!.variants[0]!,
+            id: "configuration-a",
+            label: "Base model",
+            state: "succeeded",
+            image: comparisonImage("configuration-a"),
+          },
+          {
+            ...run.cases[0]!.variants[1]!,
+            id: "configuration-b",
+            label: "Target model",
+            state: "succeeded",
+            image: comparisonImage("configuration-b"),
+          },
+          {
+            ...run.cases[0]!.variants[1]!,
+            id: "configuration-c",
+            label: "Base + IU",
+            state: "succeeded",
+            image: comparisonImage("configuration-c"),
+          },
+        ],
+      }],
+      review: {
+        schema: 1,
+        run_id: run.id,
+        revision: 0,
+        updated_at: "",
+        blind: false,
+        cases: {},
+        overall: null,
+        notes: "",
+      },
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...matrixRun, case_count: 1, job_count: 3 }],
+    });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run: matrixRun });
+    vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
+
+    const harness = await mount();
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLInputElement>(
+        ".comparison-review__blind input",
+      )?.click();
+    });
+
+    expect(
+      [...harness.container.querySelectorAll<HTMLButtonElement>(
+        ".comparison-grid__image",
+      )].map((item) => item.getAttribute("aria-label")),
+    ).toEqual(["Open A result", "Open B result", "Open C result"]);
+    expect(
+      harness.container.querySelector('[aria-label="Overall decision"]'),
+    ).toBeNull();
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLElement>(
+        ".comparison-review__case summary",
+      )?.click();
+    });
+    expect(
+      [...harness.container.querySelectorAll<HTMLOptionElement>(
+        ".comparison-review__preferred option",
+      )].map((item) => item.textContent),
+    ).toEqual(["No preference", "A", "B", "C"]);
+
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        ".comparison-grid__image",
+      )?.click();
+    });
+    expect(
+      document.querySelectorAll(".comparison-image-viewer__tile"),
+    ).toHaveLength(3);
+    await harness.act(async () => {
+      document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Close image detail"]',
+      )?.click();
+    });
     harness.unmount();
   });
 
@@ -2687,10 +2912,14 @@ describe("CompareView", () => {
       button(harness, secondRun.name)?.click();
       await Promise.resolve();
       await Promise.resolve();
+    });
+    await openControls(harness, "All");
+    await harness.act(async () => {
       button(harness, firstRun.name)?.click();
       await Promise.resolve();
       await Promise.resolve();
     });
+    await openControls(harness, "All");
 
     expect(
       harness.container.querySelectorAll(
@@ -3336,6 +3565,86 @@ describe("CompareView", () => {
       sampler: "heunpp2",
       scheduler: "sgm_uniform",
       steps: 27,
+    });
+    harness.unmount();
+  });
+
+  it("restores every configuration from a retained N-way matrix", async () => {
+    const matrixRun: ComparisonRun = {
+      ...run,
+      configurations: [
+        {
+          id: "configuration-a",
+          label: "Configuration A",
+          model: "base.safetensors",
+          loras: [],
+        },
+        {
+          id: "configuration-b",
+          label: "Configuration B",
+          model: "target.safetensors",
+          loras: [],
+        },
+        {
+          id: "configuration-c",
+          label: "Configuration C",
+          model: "base.safetensors",
+          loras: [{ ...target, strengths: [0.8] }],
+        },
+      ],
+      target_model: "target.safetensors",
+      target_loras: [],
+    };
+    vi.spyOn(api, "comparisons").mockResolvedValue({
+      options,
+      runs: [{ ...matrixRun, case_count: 1, job_count: 3 }],
+    });
+    vi.spyOn(api, "comparison").mockResolvedValue({ run: matrixRun });
+    const previewComparison = vi.spyOn(api, "previewComparison")
+      .mockResolvedValue({ preview });
+
+    const harness = await mount();
+    await harness.act(async () => {
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Manage comparison"]',
+      )?.click();
+    });
+    await harness.act(async () => {
+      button(harness, "Reuse settings")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    });
+
+    const cards = harness.container.querySelectorAll(
+      ".comparison-config-card",
+    );
+    expect(cards).toHaveLength(3);
+    expect(
+      harness.container.querySelector(
+        "#comparison-configuration-3-model",
+      )?.textContent,
+    ).toContain("base.safetensors");
+    expect(cards[2]?.querySelector(".comparison-stack__member")?.textContent)
+      .toContain("IU");
+    expect(previewComparison.mock.calls.at(-1)?.[0]).toEqual({
+      kind: "suite",
+      configurations: [
+        { model: "base.safetensors", loras: [] },
+        { model: "target.safetensors", loras: [] },
+        {
+          model: "base.safetensors",
+          loras: [{ id: target.id, strength: 0.8 }],
+        },
+      ],
+      template_id: "template.visual-content@1",
+      protocol: "quick",
+      seed_batches: 1,
+      sampling_profile: "canonical",
+      sampler: "euler",
+      scheduler: "beta",
+      steps: 8,
+      width: 1024,
+      height: 1024,
+      include_sensitive: false,
     });
     harness.unmount();
   });

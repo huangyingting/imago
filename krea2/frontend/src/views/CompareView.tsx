@@ -113,6 +113,44 @@ interface ComparisonLoraDraft {
   strength: number;
 }
 
+interface AdditionalConfigurationDraft {
+  key: string;
+  model: string;
+  loras: ComparisonLoraDraft[];
+}
+
+function configurationBadge(index: number): string {
+  return String.fromCharCode("A".charCodeAt(0) + index);
+}
+
+function runConfigurations(run: ComparisonRun | ComparisonRunSummary) {
+  if (run.configurations?.length) return run.configurations;
+  return [
+    {
+      id: "baseline",
+      label: configurationLabel(run.base_model, run.base_loras, "en-US"),
+      model: run.base_model,
+      loras: run.base_loras,
+    },
+    ...(run.target_model
+      ? [{
+          id: "candidate",
+          label: configurationLabel(
+            run.target_model,
+            run.target_loras,
+            "en-US",
+          ),
+          model: run.target_model,
+          loras: run.target_loras,
+        }]
+      : []),
+  ];
+}
+
+function hasBlindOrder(item: ComparisonCase): boolean {
+  return Boolean(item.review_pair || item.review_order?.length);
+}
+
 function targetLabel(
   target: ComparisonLoraTarget,
   locale: string,
@@ -286,6 +324,10 @@ function reviewVariantLabel(
       return locale === "zh-CN" ? "参考" : "Reference";
     }
   }
+  if (blind && item.review_order) {
+    const index = item.review_order.indexOf(variant.id);
+    if (index >= 0) return configurationBadge(index);
+  }
   return variantDisplayLabel(variant, locale);
 }
 
@@ -293,12 +335,14 @@ function orderedVariants(
   item: ComparisonCase,
   blind: boolean,
 ): ComparisonVariant[] {
-  if (!blind || !item.review_pair) return item.variants;
-  const order = [
-    item.review_pair.a_variant_id,
-    item.review_pair.b_variant_id,
-    item.review_pair.reference_variant_id,
-  ].filter((id): id is string => Boolean(id));
+  if (!blind || !hasBlindOrder(item)) return item.variants;
+  const order = item.review_pair
+    ? [
+        item.review_pair.a_variant_id,
+        item.review_pair.b_variant_id,
+        item.review_pair.reference_variant_id,
+      ].filter((id): id is string => Boolean(id))
+    : item.review_order ?? [];
   return [...item.variants].sort((left, right) => {
     const leftIndex = order.indexOf(left.id);
     const rightIndex = order.indexOf(right.id);
@@ -486,7 +530,7 @@ function visibleComparisonPrompt(
   variant: ComparisonVariant,
   blind: boolean,
 ): string {
-  return blind && item.review_pair
+  return blind && hasBlindOrder(item)
     ? item.prompt.prompt
     : (variant.effective_prompt ?? item.prompt.prompt);
 }
@@ -545,6 +589,19 @@ function comparisonSearchText(item: ComparisonRunSummary): string {
       target.collection_id,
       target.collection_label,
       target.category,
+    ]),
+    ...(item.configurations ?? []).flatMap((configuration) => [
+      configuration.label,
+      configuration.model,
+      ...configuration.loras.flatMap((target) => [
+        target.id,
+        target.item_id,
+        target.label,
+        target.native_label,
+        target.collection_id,
+        target.collection_label,
+        target.category,
+      ]),
     ]),
   ]
     .filter(Boolean)
@@ -814,6 +871,7 @@ function ConfigurationEditor({
   maxLoras,
   onModelChange,
   onLorasChange,
+  onRemove,
 }: {
   id: string;
   title: string;
@@ -825,6 +883,7 @@ function ConfigurationEditor({
   maxLoras: number;
   onModelChange: (value: string) => void;
   onLorasChange: (value: ComparisonLoraDraft[]) => void;
+  onRemove?: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -836,6 +895,21 @@ function ConfigurationEditor({
       <header>
         <b aria-hidden="true">{badge}</b>
         <strong id={`${id}-title`}>{title}</strong>
+        {onRemove && (
+          <Tooltip
+            label={t("Remove configuration {label}", { label: badge })}
+            placement="left"
+          >
+            <button
+              type="button"
+              className="icon-button comparison-config-card__remove"
+              aria-label={t("Remove configuration {label}", { label: badge })}
+              onClick={onRemove}
+            >
+              <Trash2 size={13} aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
       </header>
       <div className="field">
         <label htmlFor={`${id}-model`}>{t("Model")}</label>
@@ -867,9 +941,14 @@ function variantRoleLabel(
   t: ReturnType<typeof useI18n>["t"],
 ): string {
   if (run.kind === "suite") {
-    return variantIndex === 0
-      ? t("Baseline configuration")
-      : t("Candidate configuration");
+    if (runConfigurations(run).length === 2) {
+      return variantIndex === 0
+        ? t("Baseline configuration")
+        : t("Candidate configuration");
+    }
+    return t("Configuration {label}", {
+      label: configurationBadge(variantIndex),
+    });
   }
   return (variant.active_lora_count ?? 0) === 0
     ? t("Reference · LoRA off")
@@ -906,11 +985,25 @@ const ResultGrid = memo(function ResultGrid({
 }) {
   const { locale, t } = useI18n();
   const [openDetails, setOpenDetails] = useState<string | null>(null);
+  const variantCount = Math.max(
+    1,
+    ...run.cases.map((item) => item.variants.length),
+  );
+  const columnCount =
+    run.kind === "suite" && variantCount > 2 ? variantCount : 4;
   useEffect(() => setOpenDetails(null), [run.id]);
 
   return (
     <div className="comparison-grid-scroll">
-      <div className="comparison-grid" data-columns="4">
+      <div
+        className="comparison-grid"
+        data-columns={columnCount}
+        style={{
+          gridTemplateColumns:
+            `repeat(${columnCount}, minmax(180px, 1fr))`,
+          minWidth: `${columnCount * 180}px`,
+        }}
+      >
         {run.cases.flatMap((item, caseIndex) =>
           orderedVariants(item, review.blind).map((variant) => {
             const variantIndex = item.variants.findIndex(
@@ -978,11 +1071,11 @@ const ResultGrid = memo(function ResultGrid({
                           {promptLabel(item.prompt, locale)}
                         </strong>
                         <div>
-                          {item.trigger && !(review.blind && item.review_pair) && (
+                          {item.trigger && !(review.blind && hasBlindOrder(item)) && (
                             <span>{item.trigger}</span>
                           )}
                           <span>
-                            {review.blind && item.review_pair
+                            {review.blind && hasBlindOrder(item)
                               ? t("Blind comparison")
                               : variantRoleLabel(
                                   run,
@@ -1208,6 +1301,7 @@ function ReviewPanel({
     reviewOptions?.max_case_note ?? DEFAULT_MAX_CASE_NOTE;
   const maxReviewNote =
     reviewOptions?.max_note ?? DEFAULT_MAX_REVIEW_NOTE;
+  const pairwiseReview = run.cases.every((item) => Boolean(item.review_pair));
   const updateCase = (
     caseId: string,
     update: (current: ComparisonCaseReview) => ComparisonCaseReview,
@@ -1256,7 +1350,7 @@ function ReviewPanel({
             onChange={(event) => onChange({ ...review, blind: event.target.checked })}
           />
           <EyeOff size={14} aria-hidden="true" />
-          <span>{t("Blind A/B")}</span>
+          <span>{t(pairwiseReview ? "Blind A/B" : "Blind review")}</span>
         </label>
       </header>
       <div className="comparison-review__cases">
@@ -1410,37 +1504,39 @@ function ReviewPanel({
         })}
       </div>
       <div className="comparison-review__overall">
-        <div
-          className="segmented"
-          role="group"
-          aria-label={t("Overall decision")}
-        >
-          {overallOptions.map(
-            (decision) => (
-              <button
-                type="button"
-                className={`segmented__option ${
-                  review.overall === decision ? "is-active" : ""
-                }`}
-                aria-pressed={review.overall === decision}
-                disabled={saving}
-                onClick={() =>
-                  onChange({
-                    ...review,
-                    overall: review.overall === decision ? null : decision,
-                  })
-                }
-                key={decision}
-              >
-                {decision === "candidate"
-                  ? t("Candidate")
-                  : decision === "hold"
-                    ? t("Hold")
-                    : t("Reject")}
-              </button>
-            ),
-          )}
-        </div>
+        {pairwiseReview && (
+          <div
+            className="segmented"
+            role="group"
+            aria-label={t("Overall decision")}
+          >
+            {overallOptions.map(
+              (decision) => (
+                <button
+                  type="button"
+                  className={`segmented__option ${
+                    review.overall === decision ? "is-active" : ""
+                  }`}
+                  aria-pressed={review.overall === decision}
+                  disabled={saving}
+                  onClick={() =>
+                    onChange({
+                      ...review,
+                      overall: review.overall === decision ? null : decision,
+                    })
+                  }
+                  key={decision}
+                >
+                  {decision === "candidate"
+                    ? t("Candidate")
+                    : decision === "hold"
+                      ? t("Hold")
+                      : t("Reject")}
+                </button>
+              ),
+            )}
+          </div>
+        )}
         <label>
           <span>{t("Overall notes")}</span>
           <textarea
@@ -1504,16 +1600,14 @@ function FullscreenResult({
           const candidateIndex = groupItem.variants.findIndex(
             (variantItem) => variantItem.id === candidate.id,
           );
-          return (
-          candidate.image
+          return candidate.image
             ? [{
                 variant: candidate,
                 item: groupItem,
                 caseIndex: groupCaseIndex,
                 variantIndex: candidateIndex,
               }]
-            : []
-          );
+            : [];
         },
       );
       return results.length > 0
@@ -1667,7 +1761,7 @@ function FullscreenResult({
     return (
       <button
         type="button"
-        className={className}
+        className={`icon-button ${className}`}
         aria-label={label}
         onClick={() => action?.()}
         disabled={!action}
@@ -1708,6 +1802,11 @@ function FullscreenResult({
             >
               <button
                 type="button"
+                className={`button button--small ${
+                  mode === "single"
+                    ? "button--primary"
+                    : "button--secondary"
+                }`}
                 aria-pressed={mode === "single"}
                 onClick={() => setMode("single")}
               >
@@ -1715,6 +1814,11 @@ function FullscreenResult({
               </button>
               <button
                 type="button"
+                className={`button button--small ${
+                  mode === "group"
+                    ? "button--primary"
+                    : "button--secondary"
+                }`}
                 aria-pressed={mode === "group"}
                 onClick={() => setMode("group")}
               >
@@ -1738,7 +1842,7 @@ function FullscreenResult({
             <button
               ref={closeRef}
               type="button"
-              className="button button--secondary comparison-image-viewer__close"
+              className="button button--secondary button--small comparison-image-viewer__close"
               aria-label={t("Close image detail")}
               onClick={onClose}
             >
@@ -1808,11 +1912,11 @@ function FullscreenResult({
               <div className="comparison-image-viewer__meta">
                 <span>{String(caseIndex + 1).padStart(2, "0")}</span>
                 <span>{promptLabel(item.prompt, locale)}</span>
-                {item.trigger && !(review.blind && item.review_pair) && (
+                {item.trigger && !(review.blind && hasBlindOrder(item)) && (
                   <span>{item.trigger}</span>
                 )}
                 <span>
-                  {review.blind && item.review_pair
+                  {review.blind && hasBlindOrder(item)
                     ? t("Blind comparison")
                     : variantRoleLabel(run, variant, variantIndex, t)}
                 </span>
@@ -1911,6 +2015,12 @@ export function CompareView({
   const [targetModel, setTargetModel] = useState("");
   const [baseLoras, setBaseLoras] = useState<ComparisonLoraDraft[]>([]);
   const [targetLoras, setTargetLoras] = useState<ComparisonLoraDraft[]>([]);
+  const [includeTargetConfiguration, setIncludeTargetConfiguration] =
+    useState(true);
+  const [additionalConfigurations, setAdditionalConfigurations] = useState<
+    AdditionalConfigurationDraft[]
+  >([]);
+  const nextConfigurationKeyRef = useRef(1);
   const [templateId, setTemplateId] = useState(
     "template.visual-content@1",
   );
@@ -1943,6 +2053,14 @@ export function CompareView({
     4,
     Math.max(1, options?.limits.max_suite_seed_batches ?? 4),
   );
+  const maxConfigurations = Math.min(
+    8,
+    Math.max(1, options?.limits.max_configurations ?? 2),
+  );
+  const suiteConfigurationCount =
+    1
+    + (includeTargetConfiguration ? 1 : 0)
+    + additionalConfigurations.length;
 
   const closeSidebar = useCallback((restoreFocus = false) => {
     restoreSidebarFocusRef.current = restoreFocus;
@@ -2063,6 +2181,14 @@ export function CompareView({
           options.models.find((model) => model !== resolvedBase)
           ?? resolvedBase
         ),
+    );
+    setAdditionalConfigurations((current) =>
+      current.map((configuration) => ({
+        ...configuration,
+        model: options.models.includes(configuration.model)
+          ? configuration.model
+          : resolvedBase,
+      }))
     );
     setTemplateId((current) =>
       options.templates.some((template) => template.id === current)
@@ -2202,7 +2328,7 @@ export function CompareView({
       }),
     [baseLoras, options],
   );
-  const selectedTargets = useMemo(
+  const selectedTargetConfigurationTargets = useMemo(
     () =>
       targetLoras.flatMap((selection) => {
         const target = options?.loras.find(
@@ -2211,6 +2337,32 @@ export function CompareView({
         return target ? [target] : [];
       }),
     [options, targetLoras],
+  );
+  const additionalConfigurationTargets = useMemo(
+    () =>
+      additionalConfigurations.map((configuration) =>
+        configuration.loras.flatMap((selection) => {
+          const target = options?.loras.find(
+            (item) => item.id === selection.id,
+          );
+          return target ? [target] : [];
+        })
+      ),
+    [additionalConfigurations, options],
+  );
+  const selectedTargets = useMemo(
+    () =>
+      [
+        ...(includeTargetConfiguration
+          ? selectedTargetConfigurationTargets
+          : []),
+        ...additionalConfigurationTargets.flat(),
+      ],
+    [
+      additionalConfigurationTargets,
+      includeTargetConfiguration,
+      selectedTargetConfigurationTargets,
+    ],
   );
   const selectedTemplate = useMemo(
     () => options?.templates.find((item) => item.id === templateId) ?? null,
@@ -2263,7 +2415,36 @@ export function CompareView({
       );
     setBaseLoras(valid);
     setTargetLoras(valid);
+      setAdditionalConfigurations((current) =>
+        current.map((configuration) => ({
+          ...configuration,
+          loras: valid(configuration.loras),
+        }))
+      );
   }, [options]);
+
+  useEffect(() => {
+      if (maxConfigurations === 1) {
+        setIncludeTargetConfiguration(false);
+        setAdditionalConfigurations([]);
+        return;
+      }
+      const maximumAdditional = Math.max(
+        0,
+        maxConfigurations - 1 - (includeTargetConfiguration ? 1 : 0),
+      );
+      setAdditionalConfigurations((current) =>
+        current.length > maximumAdditional
+          ? current.slice(0, maximumAdditional)
+          : current
+      );
+  }, [includeTargetConfiguration, maxConfigurations]);
+
+  useEffect(() => {
+      if (suiteConfigurationCount < 2 && strictAttribution) {
+        setStrictAttribution(false);
+      }
+  }, [strictAttribution, suiteConfigurationCount]);
 
   const lastSweepTargetRef = useRef("");
   useEffect(() => {
@@ -2328,9 +2509,37 @@ export function CompareView({
     model: string,
     loras: ComparisonLoraDraft[],
   ) => JSON.stringify([model, loras]);
+  const suiteConfigurations = useMemo(
+    () => [
+      {
+        key: "baseline",
+        model: baseModel,
+        loras: baseLoras,
+      },
+      ...(includeTargetConfiguration
+        ? [{
+            key: "candidate",
+            model: targetModel,
+            loras: targetLoras,
+          }]
+        : []),
+      ...additionalConfigurations,
+    ],
+    [
+      additionalConfigurations,
+      baseLoras,
+      baseModel,
+      includeTargetConfiguration,
+      targetLoras,
+      targetModel,
+    ],
+  );
+  const configurationSignatures = suiteConfigurations.map(
+    (configuration) =>
+      configurationSignature(configuration.model, configuration.loras),
+  );
   const configurationsDiffer =
-    configurationSignature(baseModel, baseLoras)
-    !== configurationSignature(targetModel, targetLoras);
+    new Set(configurationSignatures).size === configurationSignatures.length;
 
   const draft = useMemo<ComparisonSubmission | null>(() => {
     if (
@@ -2340,9 +2549,7 @@ export function CompareView({
     ) {
       return null;
     }
-    const common = {
-      base_model: baseModel,
-      base_loras: baseLoras,
+    const renderSettings = {
       sampling_profile:
         kind === "suite" ? samplingProfile : ("canonical" as const),
       width: size,
@@ -2351,19 +2558,38 @@ export function CompareView({
       ...(overrideSampling ? { sampler, scheduler, steps } : {}),
     };
     if (kind === "suite") {
-      if (!targetModel || !templateId || !configurationsDiffer) {
+      if (
+        !templateId
+        || !configurationsDiffer
+        || suiteConfigurations.some((configuration) => !configuration.model)
+      ) {
         return null;
       }
-      return {
-        ...common,
+      const suiteSettings = {
+        ...renderSettings,
         kind,
         protocol,
         seed_batches: suiteSeedBatches,
         ...(strictAttribution ? { strict_attribution: true } : {}),
-        target_model: targetModel,
-        target_loras: targetLoras,
         template_id: templateId,
       };
+      return suiteConfigurations.length === 2
+        ? {
+            ...suiteSettings,
+            base_model: suiteConfigurations[0]!.model,
+            base_loras: suiteConfigurations[0]!.loras,
+            target_model: suiteConfigurations[1]!.model,
+            target_loras: suiteConfigurations[1]!.loras,
+          }
+        : {
+            ...suiteSettings,
+            configurations: suiteConfigurations.map(
+              (configuration) => ({
+                model: configuration.model,
+                loras: configuration.loras,
+              }),
+            ),
+          };
     }
     if (
       !sweepTarget
@@ -2381,8 +2607,10 @@ export function CompareView({
       return null;
     }
     const sweepCommon = {
-      ...common,
+      ...renderSettings,
       kind,
+      base_model: baseModel,
+      base_loras: baseLoras,
       sweep_lora: sweepTarget.id,
       ...(sweepPromptMode === "builtin"
         ? { scenario_ids: [sweepScenario!.id] }
@@ -2420,6 +2648,7 @@ export function CompareView({
     size,
     steps,
     strictAttribution,
+    suiteConfigurations,
     suiteSeedBatches,
     sweepBatches,
     sweepEnd,
@@ -2489,6 +2718,53 @@ export function CompareView({
     setBaseModel(value);
   };
 
+  const copyBaseLoras = () =>
+    baseLoras.map((selection) => ({ ...selection }));
+
+  const addSuiteConfiguration = () => {
+    if (suiteConfigurationCount >= maxConfigurations) return;
+    if (!includeTargetConfiguration) {
+      setTargetModel(baseModel);
+      setTargetLoras(copyBaseLoras());
+      setIncludeTargetConfiguration(true);
+      return;
+    }
+    setAdditionalConfigurations((current) => [
+      ...current,
+      {
+        key: `configuration-${nextConfigurationKeyRef.current++}`,
+        model: baseModel,
+        loras: copyBaseLoras(),
+      },
+    ]);
+  };
+
+  const removeTargetConfiguration = () => {
+    const [next, ...remaining] = additionalConfigurations;
+    if (next) {
+      setTargetModel(next.model);
+      setTargetLoras(next.loras);
+      setAdditionalConfigurations(remaining);
+      return;
+    }
+    setIncludeTargetConfiguration(false);
+  };
+
+  const updateAdditionalConfiguration = (
+    index: number,
+    update: (
+      configuration: AdditionalConfigurationDraft,
+    ) => AdditionalConfigurationDraft,
+  ) => {
+    setAdditionalConfigurations((current) =>
+      current.map((configuration, configurationIndex) =>
+        configurationIndex === index
+          ? update(configuration)
+          : configuration
+      )
+    );
+  };
+
   const selectKind = (value: ComparisonPlannerMode) => {
     if (value === kind) return;
     setKind(value);
@@ -2531,11 +2807,12 @@ export function CompareView({
 
   const useRunSettings = () => {
     if (!run || !options) return;
+    const storedConfigurations =
+      run.kind === "suite" ? runConfigurations(run) : [];
     if (
       !options.models.includes(run.base_model)
-      || (
-        run.target_model !== null
-        && !options.models.includes(run.target_model)
+      || storedConfigurations.some(
+        (configuration) => !options.models.includes(configuration.model),
       )
     ) {
       onNotify({
@@ -2615,16 +2892,21 @@ export function CompareView({
         setSweepPrompt(sweep.prompt ?? "");
       }
     } else {
-      if (!run.target_model) {
+      if (!storedConfigurations.length) {
         onNotify({
           tone: "error",
-          title: t("The target model is no longer installed."),
+          title: t("One or more models are no longer installed."),
         });
         return;
       }
-      const resolvedTargetLoras = resolveLoras(run.target_loras);
+      const restoredConfigurations = storedConfigurations.map(
+        (configuration) => ({
+          configuration,
+          loras: resolveLoras(configuration.loras),
+        }),
+      );
       if (
-        !resolvedTargetLoras
+        restoredConfigurations.some(({ loras }) => !loras)
         || !run.template_id
         || !options.templates.some(
           (template) => template.id === run.template_id,
@@ -2645,11 +2927,24 @@ export function CompareView({
           Math.max(1, run.seed_batches ?? 1),
         ) as 1 | 2 | 3 | 4,
       );
-      setBaseLoras(resolvedBaseLoras);
-      setTargetModel(run.target_model);
-      setTargetLoras(resolvedTargetLoras);
+      const [restoredBase, restoredTarget, ...restoredAdditional] =
+        restoredConfigurations;
+      setBaseModel(restoredBase!.configuration.model);
+      setBaseLoras(restoredBase!.loras!);
+      setIncludeTargetConfiguration(Boolean(restoredTarget));
+      if (restoredTarget) {
+        setTargetModel(restoredTarget.configuration.model);
+        setTargetLoras(restoredTarget.loras!);
+      }
+      setAdditionalConfigurations(
+        restoredAdditional.map(({ configuration, loras }, index) => ({
+          key: `restored-${nextConfigurationKeyRef.current++}-${index}`,
+          model: configuration.model,
+          loras: loras!,
+        })),
+      );
     }
-    setBaseModel(run.base_model);
+    if (run.kind === "sweep") setBaseModel(run.base_model);
     setProtocol(run.protocol ?? run.suite);
     setSamplingProfile(run.sampling_profile);
     setSize(run.width === 2048 && run.height === 2048 ? 2048 : 1024);
@@ -2956,7 +3251,7 @@ export function CompareView({
   const estimatedRenderCount = kind === "suite"
     ? (
       selectedTemplate?.budgets[protocol] ?? 0
-    ) * 2 * suiteSeedBatches
+    ) * suiteConfigurationCount * suiteSeedBatches
     : (sweepMode === "trigger-isolation" ? 3 : sweepStrengths.length)
       * sweepBatches;
   const withinRenderBudget =
@@ -2978,8 +3273,23 @@ export function CompareView({
       kind === "suite"
         ? (
           configurationsDiffer
+          && suiteConfigurationCount <= maxConfigurations
           && suiteSeedBatches <= maxSuiteSeedBatches
-          && stackStrengthsValid(targetLoras, selectedTargets)
+          && (!strictAttribution || suiteConfigurationCount >= 2)
+          && (
+            !includeTargetConfiguration
+            || stackStrengthsValid(
+              targetLoras,
+              selectedTargetConfigurationTargets,
+            )
+          )
+          && additionalConfigurations.every(
+            (configuration, index) =>
+              stackStrengthsValid(
+                configuration.loras,
+                additionalConfigurationTargets[index] ?? [],
+              ),
+          )
         )
         : (
           sweepMode === "trigger-isolation"
@@ -2999,15 +3309,15 @@ export function CompareView({
     && loadError === null;
   const displayedTarget = displayedRun
     ? displayedRun.kind === "suite"
-      ? `${configurationLabel(
-        displayedRun.base_model,
-        displayedRun.base_loras,
-        locale,
-      )} ${t("versus")} ${configurationLabel(
-        displayedRun.target_model ?? displayedRun.base_model,
-        displayedRun.target_loras,
-        locale,
-      )}`
+      ? runConfigurations(displayedRun)
+        .map((configuration) =>
+          configurationLabel(
+            configuration.model,
+            configuration.loras,
+            locale,
+          )
+        )
+        .join(` ${t("versus")} `)
       : `${fileName(displayedRun.sweep?.lora_id ?? "")} · ${t("Strength sweep")}`
     : null;
   const resultsToolbar = (
@@ -3258,7 +3568,7 @@ export function CompareView({
                 <LayoutTemplate size={17} aria-hidden="true" />
                 <span>
                   <strong>{t("Template matrix")}</strong>
-                  <small>{t("Compare two complete configurations")}</small>
+                  <small>{t("Compare one to N complete configurations")}</small>
                 </span>
               </button>
               <button
@@ -3285,7 +3595,7 @@ export function CompareView({
                     </span>
                     <HelpTip
                       label={t(
-                        "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.",
+                        "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.",
                       )}
                     />
                   </header>
@@ -3339,7 +3649,11 @@ export function CompareView({
                     <label className="comparison-seed-batches" htmlFor="comparison-suite-seed-batches">
                       <span>
                         <strong>{t("Seed batches")}</strong>
-                        <small>{t("Repeat every planned pair with another matched seed.")}</small>
+                        <small>
+                          {t(
+                            "Repeat every planned configuration group with another matched seed.",
+                          )}
+                        </small>
                       </span>
                       <input
                         id="comparison-suite-seed-batches"
@@ -3383,42 +3697,118 @@ export function CompareView({
                     onModelChange={selectBaseModel}
                     onLorasChange={setBaseLoras}
                   />
-                  <div className="comparison-config-divider">
-                    <span>{t("versus")}</span>
+                  {includeTargetConfiguration && (
+                    <>
+                      <div className="comparison-config-divider">
+                        <span>{t("versus")}</span>
+                        <button
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={() => {
+                            setTargetModel(baseModel);
+                            setTargetLoras(copyBaseLoras());
+                          }}
+                        >
+                          <Copy size={13} aria-hidden="true" />
+                          {t("Copy baseline")}
+                        </button>
+                      </div>
+                      <ConfigurationEditor
+                        id="comparison-candidate"
+                        title={t("Candidate configuration")}
+                        badge="B"
+                        model={targetModel}
+                        models={options?.models ?? []}
+                        loras={targetLoras}
+                        availableLoras={options?.loras ?? []}
+                        maxLoras={options?.limits.max_lora_stack ?? 4}
+                        onModelChange={setTargetModel}
+                        onLorasChange={setTargetLoras}
+                        onRemove={removeTargetConfiguration}
+                      />
+                    </>
+                  )}
+                  {additionalConfigurations.map((configuration, index) => {
+                    const badge = configurationBadge(index + 2);
+                    return (
+                      <div
+                        className="comparison-additional-config"
+                        key={configuration.key}
+                      >
+                        <div className="comparison-config-divider">
+                          <span>{t("versus")}</span>
+                          <button
+                            type="button"
+                            className="button button--secondary button--small"
+                            onClick={() =>
+                              updateAdditionalConfiguration(
+                                index,
+                                (current) => ({
+                                  ...current,
+                                  model: baseModel,
+                                  loras: copyBaseLoras(),
+                                }),
+                              )
+                            }
+                          >
+                            <Copy size={13} aria-hidden="true" />
+                            {t("Copy baseline")}
+                          </button>
+                        </div>
+                        <ConfigurationEditor
+                          id={`comparison-configuration-${index + 3}`}
+                          title={t("Configuration {label}", { label: badge })}
+                          badge={badge}
+                          model={configuration.model}
+                          models={options?.models ?? []}
+                          loras={configuration.loras}
+                          availableLoras={options?.loras ?? []}
+                          maxLoras={options?.limits.max_lora_stack ?? 4}
+                          onModelChange={(model) =>
+                            updateAdditionalConfiguration(
+                              index,
+                              (current) => ({ ...current, model }),
+                            )
+                          }
+                          onLorasChange={(loras) =>
+                            updateAdditionalConfiguration(
+                              index,
+                              (current) => ({ ...current, loras }),
+                            )
+                          }
+                          onRemove={() =>
+                            setAdditionalConfigurations((current) =>
+                              current.filter(
+                                (_, configurationIndex) =>
+                                  configurationIndex !== index,
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                  {suiteConfigurationCount < maxConfigurations && (
                     <button
                       type="button"
-                      className="button button--ghost button--compact"
-                      onClick={() => {
-                        setTargetModel(baseModel);
-                        setTargetLoras(baseLoras.map((item) => ({ ...item })));
-                      }}
+                      className="button button--secondary button--small comparison-config-add"
+                      onClick={addSuiteConfiguration}
                     >
-                      <Copy size={13} aria-hidden="true" />
-                      {t("Copy baseline")}
+                      <Plus size={14} aria-hidden="true" />
+                      {t("Add configuration")}
                     </button>
-                  </div>
-                  <ConfigurationEditor
-                    id="comparison-candidate"
-                    title={t("Candidate configuration")}
-                    badge="B"
-                    model={targetModel}
-                    models={options?.models ?? []}
-                    loras={targetLoras}
-                    availableLoras={options?.loras ?? []}
-                    maxLoras={options?.limits.max_lora_stack ?? 4}
-                    onModelChange={setTargetModel}
-                    onLorasChange={setTargetLoras}
-                  />
+                  )}
                   {!configurationsDiffer && (
                     <p className="comparison-inline-notice">
                       <CircleAlert size={14} aria-hidden="true" />
-                      {t("Change model, LoRA order, or strength in configuration B.")}
+                      {t("Every configuration must use a unique model and LoRA stack.")}
                     </p>
                   )}
                   <label className="comparison-strict-attribution">
                     <input
                       type="checkbox"
                       checked={strictAttribution}
+                      disabled={suiteConfigurationCount < 2}
                       onChange={(event) =>
                         setStrictAttribution(event.target.checked)
                       }
@@ -3427,7 +3817,7 @@ export function CompareView({
                       <strong>{t("Require one meaningful change")}</strong>
                       <small>
                         {t(
-                          "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.",
+                          "Require every alternative to differ from configuration A in exactly one meaningful way.",
                         )}
                       </small>
                     </span>
@@ -3797,7 +4187,22 @@ export function CompareView({
                   !stackStrengthsValid(baseLoras, selectedBaseTargets)
                   || (
                     kind === "suite"
-                    && !stackStrengthsValid(targetLoras, selectedTargets)
+                    && (
+                      (
+                        includeTargetConfiguration
+                        && !stackStrengthsValid(
+                          targetLoras,
+                          selectedTargetConfigurationTargets,
+                        )
+                      )
+                      || additionalConfigurations.some(
+                        (configuration, index) =>
+                          !stackStrengthsValid(
+                            configuration.loras,
+                            additionalConfigurationTargets[index] ?? [],
+                          ),
+                      )
+                    )
                   )
                     ? "invalid"
                     : undefined
@@ -3833,20 +4238,37 @@ export function CompareView({
                           .join(" · ")
                       }
                     </small>
-                    {preview.difference?.status === "multiple" && (
-                      <p className="comparison-attribution-warning" role="alert">
+                    {(
+                      preview.differences?.length
+                        ? preview.differences
+                        : preview.difference
+                          ? [preview.difference]
+                          : []
+                    ).filter(
+                      (difference) => difference.status === "multiple",
+                    ).map((difference, index) => (
+                      <p
+                        className="comparison-attribution-warning"
+                        role="alert"
+                        key={index}
+                      >
                         <CircleAlert size={14} aria-hidden="true" />
                         <span>
-                          <strong>{t("Multiple variables changed")}</strong>
+                          <strong>
+                            {"configuration_label" in difference
+                              ? `${difference.configuration_label}: `
+                              : ""}
+                            {t("Multiple variables changed")}
+                          </strong>
                           {t("Results cannot be attributed to one change alone.")}{" "}
-                          {preview.difference.variables
+                          {difference.variables
                             .map((variable) =>
                               differenceVariableLabel(variable, t)
                             )
                             .join(" · ")}
                         </span>
                       </p>
-                    )}
+                    ))}
                     {visibleComparisonWarnings(
                       preview.difference,
                       preview.warnings,
@@ -3868,12 +4290,33 @@ export function CompareView({
                             )}
                           </dd>
                         </div>
-                        {preview.target_loras.length > 0 && (
+                        {(
+                          preview.configurations?.some(
+                            (configuration) => configuration.loras.length > 0,
+                          )
+                          || preview.target_loras.length > 0
+                        ) && (
                           <div>
                             <dt>{t("Strengths")}</dt>
                             <dd>
-                              {preview.target_loras.map((target) => (
-                                <span key={target.id}>
+                              {(preview.configurations?.length
+                                ? preview.configurations.flatMap(
+                                    (configuration, configurationIndex) =>
+                                      configuration.loras.map((target) => ({
+                                        configurationIndex,
+                                        target,
+                                      })),
+                                  )
+                                : preview.target_loras.map((target) => ({
+                                    configurationIndex: 1,
+                                    target,
+                                  }))
+                              ).map(({ configurationIndex, target }) => (
+                                <span
+                                  key={`${configurationIndex}:${target.id}`}
+                                >
+                                  {configurationBadge(configurationIndex)}
+                                  {" · "}
                                   {targetLabel(target, locale)}{" "}
                                   {(target.strengths ?? [])
                                     .map((strength) =>
@@ -3901,7 +4344,7 @@ export function CompareView({
                             {t(
                               kind === "sweep"
                                 ? "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths."
-                                : "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
+                                : "Prompt, seed, size, steps, and sampling stay matched within every configuration group.",
                             )}
                           </dd>
                         </div>
@@ -4178,7 +4621,7 @@ export function CompareView({
               {t(
                 kind === "sweep"
                   ? "Only swept LoRA strength changes within each matched batch."
-                  : "Same effective prompt and settings within every pair.",
+                  : "Same effective prompt and settings within every configuration group.",
               )}
             </p>
             <button
@@ -4265,6 +4708,7 @@ export function CompareView({
                     }
                     onClick={() => {
                       selectRun(item.id);
+                      closeSidebar(true);
                     }}
                     key={item.id}
                   >
@@ -4277,11 +4721,15 @@ export function CompareView({
                       </small>
                       <small>
                         {item.kind === "suite"
-                          ? configurationLabel(
-                            item.target_model ?? item.base_model,
-                            item.target_loras,
-                            locale,
-                          )
+                          ? runConfigurations(item).length === 1
+                            ? configurationLabel(
+                                item.base_model,
+                                item.base_loras,
+                                locale,
+                              )
+                            : t("{count} configurations", {
+                                count: runConfigurations(item).length,
+                              })
                           : fileName(item.sweep?.lora_id ?? "")}{" "}
                         ·{" "}
                         {item.progress.completed}/{item.progress.total}

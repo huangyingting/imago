@@ -208,6 +208,27 @@
           "krea2"
         ]
       }
+    },
+    {
+      "id": "kreapinup",
+      "label": "KreaPinup V1",
+      "path": "kreapinup__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Vintage pin-up illustration style with a strong adult-content and clothing-removal bias.",
+      "category": "Sensitive illustration",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 0.75,
+      "recommended_max_strength": 0.75,
+      "step": 0.05,
+      "default_visible": true,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
     }
   ],
   "category": "Styles"
