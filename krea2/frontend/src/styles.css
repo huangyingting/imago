@@ -5812,8 +5812,16 @@ textarea:focus-visible {
 
 .comparison__toolbar-actions {
   display: flex;
+  align-items: center;
   flex: none;
   gap: 5px;
+}
+
+.comparison-review-switch {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: var(--step-1);
 }
 
 .comparison-run-dialog {
@@ -7065,12 +7073,6 @@ textarea:focus-visible {
   flex: none;
 }
 
-.comparison-export-format {
-  font-family: var(--font-mono);
-  font-size: 0.45rem;
-  font-weight: 700;
-}
-
 .comparison-grid-scroll {
   width: 100%;
   min-height: 0;
@@ -7240,7 +7242,8 @@ textarea:focus-visible {
 }
 
 .comparison-review {
-  display: block;
+  display: grid;
+  gap: 0;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -7250,7 +7253,7 @@ textarea:focus-visible {
   border-radius: 0;
 }
 
-.comparison-review > summary {
+.comparison-review > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -7258,43 +7261,14 @@ textarea:focus-visible {
   min-width: 0;
   min-height: 44px;
   padding: 7px 10px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.comparison-review > summary::-webkit-details-marker {
-  display: none;
-}
-
-.comparison-review > summary:hover {
-  background: var(--surface-2);
-}
-
-.comparison-review > summary:focus-visible {
-  position: relative;
-  z-index: 1;
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.comparison-review > summary > div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.comparison-review > summary > svg {
-  flex: none;
-  color: var(--muted);
-  transition: transform 0.16s var(--ease);
-}
-
-.comparison-review[open] > summary {
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
-.comparison-review[open] > summary > svg {
-  transform: rotate(180deg);
+.comparison-review > header > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
 .comparison-review h2 {
@@ -7302,8 +7276,7 @@ textarea:focus-visible {
   font-size: var(--step-2);
 }
 
-.comparison-review summary small,
-.comparison-review__toolbar small {
+.comparison-review header small {
   color: var(--muted);
   font-size: 0.58rem;
 }
@@ -7312,16 +7285,6 @@ textarea:focus-visible {
   display: grid;
   gap: 0;
   min-width: 0;
-}
-
-.comparison-review__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--line);
 }
 
 .comparison-review__blind {

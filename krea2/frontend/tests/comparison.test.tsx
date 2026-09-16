@@ -445,6 +445,22 @@ function button(harness: RenderHarness, text: string) {
       .find((item) => item.textContent?.includes(text));
 }
 
+async function openReview(harness: RenderHarness) {
+  const reviewSwitch = harness.container.querySelector<HTMLButtonElement>(
+    ".comparison-review-switch",
+  );
+  expect(reviewSwitch).not.toBeNull();
+  if (reviewSwitch?.getAttribute("aria-checked") !== "true") {
+    await harness.act(async () => reviewSwitch?.click());
+  }
+  expect(reviewSwitch?.getAttribute("aria-checked")).toBe("true");
+  const panel = harness.container.querySelector<HTMLElement>(
+    ".comparison-review",
+  );
+  expect(panel).not.toBeNull();
+  return panel!;
+}
+
 function setNativeValue(node: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(
     HTMLInputElement.prototype,
@@ -2514,18 +2530,18 @@ describe("CompareView", () => {
     vi.spyOn(api, "comparison").mockResolvedValue({ run: mappedRun });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const harness = await mount();
-    const reviewPanel = harness.container.querySelector<HTMLDetailsElement>(
-      ".comparison-review",
-    )!;
-    const reviewCase = harness.container.querySelector(
+    const reviewSwitch = harness.container.querySelector<HTMLButtonElement>(
+      ".comparison-review-switch",
+    );
+
+    expect(reviewSwitch?.getAttribute("role")).toBe("switch");
+    expect(reviewSwitch?.getAttribute("aria-checked")).toBe("false");
+    expect(harness.container.querySelector(".comparison-review")).toBeNull();
+    const reviewPanel = await openReview(harness);
+    const reviewCase = reviewPanel.querySelector(
       ".comparison-review__case",
     )!;
 
-    expect(reviewPanel.open).toBe(false);
-    await harness.act(async () => {
-      reviewPanel.querySelector<HTMLElement>(":scope > summary")?.click();
-    });
-    expect(reviewPanel.open).toBe(true);
     await harness.act(async () => {
       reviewCase.querySelector<HTMLElement>("summary")?.click();
     });
@@ -2539,6 +2555,15 @@ describe("CompareView", () => {
     await harness.act(async () => decisions[0]?.click());
     expect(
       reviewCase.querySelector("summary i")?.textContent,
+    ).toBe("A · Candidate configuration");
+    await harness.act(async () => reviewSwitch?.click());
+    expect(reviewSwitch?.getAttribute("aria-checked")).toBe("false");
+    expect(harness.container.querySelector(".comparison-review")).toBeNull();
+    const reopenedReview = await openReview(harness);
+    expect(
+      reopenedReview.querySelector(
+        ".comparison-review__case > summary i",
+      )?.textContent,
     ).toBe("A · Candidate configuration");
     harness.unmount();
   });
@@ -2624,8 +2649,9 @@ describe("CompareView", () => {
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
 
     const harness = await mount();
+    const reviewPanel = await openReview(harness);
     await harness.act(async () => {
-      harness.container.querySelector<HTMLInputElement>(
+      reviewPanel.querySelector<HTMLInputElement>(
         ".comparison-review__blind input",
       )?.click();
     });
@@ -2640,12 +2666,12 @@ describe("CompareView", () => {
     ).toBeNull();
 
     await harness.act(async () => {
-      harness.container.querySelector<HTMLElement>(
+      reviewPanel.querySelector<HTMLElement>(
         ".comparison-review__case summary",
       )?.click();
     });
     expect(
-      [...harness.container.querySelectorAll<HTMLOptionElement>(
+      [...reviewPanel.querySelectorAll<HTMLOptionElement>(
         ".comparison-review__preferred option",
       )].map((item) => item.textContent),
     ).toEqual(["No preference", "A", "B", "C"]);
@@ -2694,7 +2720,8 @@ describe("CompareView", () => {
     vi.spyOn(api, "comparison").mockResolvedValue({ run: reviewRun });
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const harness = await mount("zh-CN");
-    const reviewCase = harness.container.querySelector(
+    const reviewPanel = await openReview(harness);
+    const reviewCase = reviewPanel.querySelector(
       ".comparison-review__case",
     )!;
 
@@ -2722,7 +2749,7 @@ describe("CompareView", () => {
       )?.maxLength,
     ).toBe(2_000);
     expect(
-      harness.container.querySelector<HTMLTextAreaElement>(
+      reviewPanel.querySelector<HTMLTextAreaElement>(
         ".comparison-review__overall textarea",
       )?.maxLength,
     ).toBe(4_000);
@@ -2838,7 +2865,8 @@ describe("CompareView", () => {
     expect(captions[0]?.textContent).toContain("A");
     expect(captions[1]?.textContent).toContain("B");
 
-    const reviewCase = harness.container.querySelector(
+    const reviewPanel = await openReview(harness);
+    const reviewCase = reviewPanel.querySelector(
       ".comparison-review__case",
     )!;
     await harness.act(async () => {
@@ -2853,7 +2881,7 @@ describe("CompareView", () => {
     const caseNotes = reviewCase.querySelector<HTMLTextAreaElement>(
       ".comparison-review__notes textarea",
     )!;
-    const overallCandidate = harness.container.querySelectorAll<HTMLButtonElement>(
+    const overallCandidate = reviewPanel.querySelectorAll<HTMLButtonElement>(
       ".comparison-review__overall .segmented button",
     )[0]!;
     await harness.act(() => decisionA.click());
@@ -2905,11 +2933,24 @@ describe("CompareView", () => {
       "This review changed elsewhere",
     );
 
+    const revokeTimer = vi.spyOn(window, "setTimeout");
+    expect(
+      harness.container.querySelector(".comparison__toolbar-actions")
+        ?.textContent,
+    ).not.toContain("Download Markdown");
     await harness.act(async () => {
-      const revokeTimer = vi.spyOn(window, "setTimeout");
       harness.container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Download Markdown"]',
+        'button[aria-label="Manage comparison"]',
       )?.click();
+    });
+    expect(
+      harness.container.querySelector('[role="menu"]')?.textContent,
+    ).toContain("Download JSON");
+    expect(
+      harness.container.querySelector('[role="menu"]')?.textContent,
+    ).toContain("Download Markdown");
+    await harness.act(async () => {
+      button(harness, "Download Markdown")?.click();
       await Promise.resolve();
       await Promise.resolve();
       expect(revokeTimer).toHaveBeenCalledWith(expect.any(Function), 30_000);
@@ -2976,7 +3017,8 @@ describe("CompareView", () => {
     }));
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const harness = await mount();
-    const firstReviewCase = harness.container.querySelector(
+    const firstReviewPanel = await openReview(harness);
+    const firstReviewCase = firstReviewPanel.querySelector(
       ".comparison-review__case",
     )!;
 
@@ -3076,7 +3118,8 @@ describe("CompareView", () => {
     );
     vi.spyOn(api, "previewComparison").mockResolvedValue({ preview });
     const harness = await mount();
-    const firstReviewCase = harness.container.querySelector(
+    const firstReviewPanel = await openReview(harness);
+    const firstReviewCase = firstReviewPanel.querySelector(
       ".comparison-review__case",
     )!;
 
@@ -3232,7 +3275,8 @@ describe("CompareView", () => {
       expect(detail).toHaveBeenCalledTimes(2);
       expect(resolveStalePoll).toBeTypeOf("function");
 
-      const reviewCase = harness.container.querySelector(
+      const reviewPanel = await openReview(harness);
+      const reviewCase = reviewPanel.querySelector(
         ".comparison-review__case",
       )!;
       await harness.act(async () => {
@@ -3494,7 +3538,8 @@ describe("CompareView", () => {
         'button[aria-label="Close image detail"]',
       )?.click();
     });
-    const reviewCase = harness.container.querySelector(
+    const reviewPanel = await openReview(harness);
+    const reviewCase = reviewPanel.querySelector(
       ".comparison-review__case",
     )!;
 
