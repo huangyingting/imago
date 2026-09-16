@@ -2086,14 +2086,18 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(2);
-    const modeSwitch = imageDialog?.querySelector<HTMLButtonElement>(
-      '[role="switch"][aria-label="Viewer mode"]',
+    const modeSwitch = imageDialog?.querySelector<HTMLElement>(
+      '[role="group"][aria-label="Viewer mode"]',
     );
     expect(modeSwitch).not.toBeNull();
     expect(modeSwitch?.classList.contains(
       "comparison-image-viewer__mode-switch",
     )).toBe(true);
-    expect(modeSwitch?.getAttribute("aria-checked")).toBe("true");
+    expect(
+      modeSwitch?.querySelector<HTMLButtonElement>(
+        'button[aria-pressed="true"]',
+      )?.textContent,
+    ).toContain("Group");
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__layout")
         ?.getAttribute("data-view-mode"),
@@ -2132,20 +2136,27 @@ describe("CompareView", () => {
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__info img"),
     ).toBeNull();
+    const viewerToolbar = imageDialog?.querySelector(
+      ".comparison-image-viewer__toolbar",
+    );
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__info")
-        ?.contains(imageDialog.querySelector(".comparison-image-viewer__close")!),
+      viewerToolbar
+        ?.contains(imageDialog!.querySelector(".comparison-image-viewer__close")!),
     ).toBe(true);
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__info")
+      viewerToolbar
         ?.contains(
-          imageDialog.querySelector('[aria-label="Previous group"]')!,
+          imageDialog!.querySelector('[aria-label="Previous group"]')!,
         ),
     ).toBe(true);
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__info")
-        ?.contains(imageDialog.querySelector('[aria-label="Next group"]')!),
+      viewerToolbar
+        ?.contains(imageDialog!.querySelector('[aria-label="Next group"]')!),
     ).toBe(true);
+    expect(
+      imageDialog?.querySelector(".comparison-image-viewer__info")
+        ?.contains(imageDialog.querySelector(".comparison-image-viewer__close")!),
+    ).toBe(false);
     expect(
       imageDialog?.querySelector(".comparison-image-viewer__content")?.parentElement,
     ).toBe(
@@ -2158,17 +2169,11 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__close")
         ?.textContent,
     ).toContain("Close");
-    const viewerFooter = imageDialog?.querySelector(
-      ".comparison-image-viewer__content footer",
-    );
-    expect(viewerFooter?.lastElementChild).toBe(
-      imageDialog?.querySelector(".comparison-image-viewer__close"),
-    );
     expect(
       imageDialog?.querySelector('[aria-label="Previous group"]')
         ?.parentElement?.classList.contains("comparison-image-viewer__paging"),
     ).toBe(true);
-    expect(imageDialog?.querySelectorAll("button")).toHaveLength(6);
+    expect(imageDialog?.querySelectorAll("button")).toHaveLength(7);
     expect(
       imageDialog?.querySelector<HTMLButtonElement>(
         '[aria-label="Previous group"]',
@@ -2207,7 +2212,11 @@ describe("CompareView", () => {
       imageDialog?.querySelector(".comparison-image-viewer__layout")
         ?.getAttribute("data-view-mode"),
     ).toBe("single");
-    expect(modeSwitch?.getAttribute("aria-checked")).toBe("false");
+    expect(
+      modeSwitch?.querySelector<HTMLButtonElement>(
+        'button[aria-pressed="true"]',
+      )?.textContent,
+    ).toContain("Single");
     expect(
       imageDialog?.querySelectorAll(".comparison-image-viewer__tile"),
     ).toHaveLength(1);
@@ -2222,11 +2231,11 @@ describe("CompareView", () => {
       imageStage?.querySelector('[aria-label="Next image"]'),
     ).toBeNull();
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__info")
+      imageDialog?.querySelector(".comparison-image-viewer__toolbar")
         ?.contains(imageDialog.querySelector('[aria-label="Previous image"]')!),
     ).toBe(true);
     expect(
-      imageDialog?.querySelector(".comparison-image-viewer__info")
+      imageDialog?.querySelector(".comparison-image-viewer__toolbar")
         ?.contains(imageDialog.querySelector('[aria-label="Next image"]')!),
     ).toBe(true);
     await harness.act(async () => {

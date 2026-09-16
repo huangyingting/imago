@@ -1489,7 +1489,7 @@ function FullscreenResult({
   const layoutRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<ComparisonViewerMode>("group");
-  const [viewerSize, setViewerSize] = useState(() => ({
+  const [workspaceSize, setWorkspaceSize] = useState(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
   }));
@@ -1592,8 +1592,8 @@ function FullscreenResult({
       width: result.variant.image?.width ?? 1,
       height: result.variant.image?.height ?? 1,
     })),
-    viewerSize.width,
-    viewerSize.height,
+    workspaceSize.width,
+    workspaceSize.height,
   );
   useLayoutEffect(() => {
     const node = layoutRef.current;
@@ -1616,10 +1616,10 @@ function FullscreenResult({
   ]);
   useLayoutEffect(() => {
     const measure = () => {
-      const bounds = dialogRef.current?.getBoundingClientRect();
+      const bounds = layoutRef.current?.getBoundingClientRect();
       const width = bounds?.width || window.innerWidth;
       const height = bounds?.height || window.innerHeight;
-      setViewerSize((current) =>
+      setWorkspaceSize((current) =>
         current.width === width && current.height === height
           ? current
           : { width, height }
@@ -1629,7 +1629,7 @@ function FullscreenResult({
     const observer = typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(measure);
-    if (dialogRef.current) observer?.observe(dialogRef.current);
+    if (layoutRef.current) observer?.observe(layoutRef.current);
     window.addEventListener("resize", measure);
     return () => {
       observer?.disconnect();
@@ -1691,6 +1691,62 @@ function FullscreenResult({
         data-view-mode={mode}
         data-layout={`${layout.columns}x${layout.rows}`}
       >
+        <header className="comparison-image-viewer__toolbar">
+          <div className="comparison-image-viewer__title">
+            <span className="comparison-image-viewer__index">
+              {navigationPosition} / {navigationTotal}
+            </span>
+            <h2 id="comparison-image-title">
+              {reviewVariantLabel(item, variant, locale, review.blind)}
+            </h2>
+          </div>
+          {caseResults.length > 1 && (
+            <div
+              className="comparison-image-viewer__mode-switch"
+              role="group"
+              aria-label={t("Viewer mode")}
+            >
+              <button
+                type="button"
+                aria-pressed={mode === "single"}
+                onClick={() => setMode("single")}
+              >
+                {t("Single image")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={mode === "group"}
+                onClick={() => setMode("group")}
+              >
+                {t("Image group")}
+              </button>
+            </div>
+          )}
+          <div className="comparison-image-viewer__toolbar-actions">
+            <div className="comparison-image-viewer__paging">
+              {navigationTotal > 1 &&
+                stepButton(
+                  "previous",
+                  "comparison-image-viewer__toolbar-step",
+                )}
+              {navigationTotal > 1 &&
+                stepButton(
+                  "next",
+                  "comparison-image-viewer__toolbar-step",
+                )}
+            </div>
+            <button
+              ref={closeRef}
+              type="button"
+              className="button button--secondary comparison-image-viewer__close"
+              aria-label={t("Close image detail")}
+              onClick={onClose}
+            >
+              <X size={16} aria-hidden="true" />
+              <span>{t("Close")}</span>
+            </button>
+          </div>
+        </header>
         <div
           ref={layoutRef}
           className="comparison-image-viewer__layout"
@@ -1749,29 +1805,6 @@ function FullscreenResult({
           </div>
           <aside className="comparison-image-viewer__info">
             <div className="comparison-image-viewer__content">
-              {caseResults.length > 1 && (
-                <button
-                  type="button"
-                  className="comparison-image-viewer__mode-switch"
-                  role="switch"
-                  aria-checked={mode === "group"}
-                  aria-label={t("Viewer mode")}
-                  onClick={() =>
-                    setMode(mode === "single" ? "group" : "single")
-                  }
-                >
-                  <span>{t("Single image")}</span>
-                  <span>{t("Image group")}</span>
-                </button>
-              )}
-              <header>
-                <span className="comparison-image-viewer__index">
-                  {navigationPosition} / {navigationTotal}
-                </span>
-                <h2 id="comparison-image-title">
-                  {reviewVariantLabel(item, variant, locale, review.blind)}
-                </h2>
-              </header>
               <div className="comparison-image-viewer__meta">
                 <span>{String(caseIndex + 1).padStart(2, "0")}</span>
                 <span>{promptLabel(item.prompt, locale)}</span>
@@ -1809,30 +1842,6 @@ function FullscreenResult({
               >
                 {visibleComparisonPrompt(item, variant, review.blind)}
               </p>
-              <footer>
-                <div className="comparison-image-viewer__paging">
-                  {navigationTotal > 1 &&
-                    stepButton(
-                      "previous",
-                      "comparison-image-viewer__info-step",
-                    )}
-                  {navigationTotal > 1 &&
-                    stepButton(
-                      "next",
-                      "comparison-image-viewer__info-step",
-                    )}
-                </div>
-                <button
-                  ref={closeRef}
-                  type="button"
-                  className="button button--secondary comparison-image-viewer__close"
-                  aria-label={t("Close image detail")}
-                  onClick={onClose}
-                >
-                  <X size={16} aria-hidden="true" />
-                  <span>{t("Close")}</span>
-                </button>
-              </footer>
             </div>
           </aside>
         </div>
