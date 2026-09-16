@@ -1790,72 +1790,6 @@ function FullscreenResult({
         data-view-mode={mode}
         data-layout={`${layout.columns}x${layout.rows}`}
       >
-        <header className="comparison-image-viewer__toolbar">
-          <div className="comparison-image-viewer__title">
-            <span className="comparison-image-viewer__index">
-              {navigationPosition} / {navigationTotal}
-            </span>
-            <h2 id="comparison-image-title">
-              {reviewVariantLabel(item, variant, locale, review.blind)}
-            </h2>
-          </div>
-          {caseResults.length > 1 && (
-            <div
-              className="comparison-image-viewer__mode-switch"
-              role="group"
-              aria-label={t("Viewer mode")}
-            >
-              <button
-                type="button"
-                className={`button button--small ${
-                  mode === "single"
-                    ? "button--primary"
-                    : "button--secondary"
-                }`}
-                aria-pressed={mode === "single"}
-                onClick={() => setMode("single")}
-              >
-                {t("Single image")}
-              </button>
-              <button
-                type="button"
-                className={`button button--small ${
-                  mode === "group"
-                    ? "button--primary"
-                    : "button--secondary"
-                }`}
-                aria-pressed={mode === "group"}
-                onClick={() => setMode("group")}
-              >
-                {t("Image group")}
-              </button>
-            </div>
-          )}
-          <div className="comparison-image-viewer__toolbar-actions">
-            <div className="comparison-image-viewer__paging">
-              {navigationTotal > 1 &&
-                stepButton(
-                  "previous",
-                  "comparison-image-viewer__toolbar-step",
-                )}
-              {navigationTotal > 1 &&
-                stepButton(
-                  "next",
-                  "comparison-image-viewer__toolbar-step",
-                )}
-            </div>
-            <button
-              ref={closeRef}
-              type="button"
-              className="button button--secondary button--small comparison-image-viewer__close"
-              aria-label={t("Close image detail")}
-              onClick={onClose}
-            >
-              <X size={16} aria-hidden="true" />
-              <span>{t("Close")}</span>
-            </button>
-          </div>
-        </header>
         <div
           ref={layoutRef}
           className="comparison-image-viewer__layout"
@@ -1913,6 +1847,71 @@ function FullscreenResult({
             })}
           </div>
           <aside className="comparison-image-viewer__info">
+            <header className="comparison-image-viewer__controls">
+              <div className="comparison-image-viewer__title">
+                <span className="comparison-image-viewer__index">
+                  {navigationPosition} / {navigationTotal}
+                </span>
+                <h2 id="comparison-image-title">
+                  {reviewVariantLabel(item, variant, locale, review.blind)}
+                </h2>
+              </div>
+              {caseResults.length > 1 && (
+                <div
+                  className="comparison-image-viewer__mode-switch"
+                  role="group"
+                  aria-label={t("Viewer mode")}
+                >
+                  <button
+                    type="button"
+                    className={`button button--small ${
+                      mode === "single"
+                        ? "button--primary"
+                        : "button--secondary"
+                    }`}
+                    aria-pressed={mode === "single"}
+                    onClick={() => setMode("single")}
+                  >
+                    {t("Single image")}
+                  </button>
+                  <button
+                    type="button"
+                    className={`button button--small ${
+                      mode === "group"
+                        ? "button--primary"
+                        : "button--secondary"
+                    }`}
+                    aria-pressed={mode === "group"}
+                    onClick={() => setMode("group")}
+                  >
+                    {t("Image group")}
+                  </button>
+                </div>
+              )}
+              <div className="comparison-image-viewer__controls-actions">
+                <div className="comparison-image-viewer__paging">
+                  {navigationTotal > 1 &&
+                    stepButton(
+                      "previous",
+                      "comparison-image-viewer__control-step",
+                    )}
+                  {navigationTotal > 1 &&
+                    stepButton(
+                      "next",
+                      "comparison-image-viewer__control-step",
+                    )}
+                </div>
+                <button
+                  ref={closeRef}
+                  type="button"
+                  className="icon-button comparison-image-viewer__close"
+                  aria-label={t("Close image detail")}
+                  onClick={onClose}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+            </header>
             <div className="comparison-image-viewer__content">
               <div className="comparison-image-viewer__meta">
                 <span>{String(caseIndex + 1).padStart(2, "0")}</span>

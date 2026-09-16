@@ -189,11 +189,17 @@ export function calculateComparisonViewerLayout(
     SIDE_PANEL_MAX_WIDTH,
     Math.max(SIDE_PANEL_MIN_WIDTH, safeWidth * SIDE_PANEL_VIEWPORT_RATIO),
   );
-  const minimumInfoHeight = Math.min(
-    190,
-    Math.max(128, safeHeight * 0.18),
-    safeHeight * 0.42,
-  );
+  const minimumInfoHeight = safeWidth >= 621
+    ? Math.min(
+        132,
+        Math.max(112, safeHeight * 0.11),
+        safeHeight * 0.35,
+      )
+    : Math.min(
+        240,
+        Math.max(168, safeHeight * 0.24),
+        safeHeight * 0.42,
+      );
   const workspaceRatio = safeWidth / safeHeight;
   const bottomOnly = workspaceRatio < 1;
   let best: LayoutCandidate | null = null;
