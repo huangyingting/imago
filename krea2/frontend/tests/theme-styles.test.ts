@@ -46,9 +46,12 @@ describe("shared theme styles", () => {
     );
   });
 
-  it("separates persistent viewer controls from scrollable details", () => {
+  it("integrates persistent viewer controls beside scrollable details", () => {
     expect(styles).toMatch(
-      /\.comparison-image-viewer__toolbar\s*\{[^}]*display:\s*grid/s,
+      /\.comparison-image-viewer__controls\s*\{[^}]*display:\s*grid/s,
+    );
+    expect(styles).toMatch(
+      /\.comparison-image-viewer__info\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\)/s,
     );
     expect(styles).toMatch(
       /\.comparison-image-viewer__content\s*\{[^}]*overflow-y:\s*auto/s,

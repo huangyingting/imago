@@ -55,8 +55,11 @@ describe("comparison viewer layout", () => {
       resolve("frontend/src/styles.css"),
       "utf8",
     );
-    const toolbarRule = styles.match(
-      /\.comparison-image-viewer__toolbar\s*\{([^}]+)\}/,
+    const sectionRule = styles.match(
+      /\.comparison-image-viewer > section\s*\{([^}]+)\}/,
+    )?.[1];
+    const controlsRule = styles.match(
+      /\.comparison-image-viewer__controls\s*\{([^}]+)\}/,
     )?.[1];
     const contentRule = styles.match(
       /\.comparison-image-viewer__content\s*\{([^}]+)\}/,
@@ -65,12 +68,14 @@ describe("comparison viewer layout", () => {
       /\.comparison-image-viewer__info\s*\{([^}]+)\}/,
     )?.[1];
     const titleRule = styles.match(
-      /\.comparison-image-viewer__toolbar h2\s*\{([^}]+)\}/,
+      /\.comparison-image-viewer__controls h2\s*\{([^}]+)\}/,
     )?.[1];
 
-    expect(toolbarRule).toContain("display: grid");
-    expect(toolbarRule).toContain("grid-template-columns:");
-    expect(toolbarRule).toContain("minmax(0, 1fr) auto auto");
+    expect(sectionRule).toContain("grid-template-rows: minmax(0, 1fr)");
+    expect(styles).not.toContain(".comparison-image-viewer__toolbar");
+    expect(controlsRule).toContain("display: grid");
+    expect(controlsRule).toContain('"title actions"');
+    expect(controlsRule).toContain('"mode mode"');
     expect(titleRule).toContain("font-size: var(--step-3)");
     expect(contentRule).toContain("overflow-y: auto");
     expect(contentRule).toContain("overscroll-behavior: contain");
@@ -145,8 +150,8 @@ describe("comparison viewer layout", () => {
     );
 
     expect(landscape.infoPosition).toBe("bottom");
-    expect(landscape.infoSize).toBe(190);
-    expect(landscape.stageWidth).toBeLessThan(1920);
+    expect(landscape.infoSize).toBeCloseTo(118.8);
+    expect(landscape.stageWidth).toBe(1920);
     expect(landscape.stageWidth / landscape.stageHeight).toBeCloseTo(2);
     expect(portrait.infoPosition).toBe("right");
     expect(portrait.infoSize).toBe(360);
@@ -232,6 +237,24 @@ describe("comparison viewer layout", () => {
         layout.infoPosition === "right" ? 1920 : 1080,
       );
     }
+  });
+
+  it("fills a 16:9 screen with two seamless square results and a compact footer", () => {
+    const layout = calculateComparisonViewerLayout(
+      [
+        { id: "a", width: 1024, height: 1024 },
+        { id: "b", width: 1024, height: 1024 },
+      ],
+      1920,
+      1080,
+    );
+
+    expect(layout.infoPosition).toBe("bottom");
+    expect(layout.columns).toBe(2);
+    expect(layout.rows).toBe(1);
+    expect(layout.stageWidth).toBe(1920);
+    expect(layout.stageHeight).toBe(960);
+    expect(layout.infoSize).toBeCloseTo(118.8);
   });
 
   it("keeps both stage and details viable in a very short viewport", () => {
