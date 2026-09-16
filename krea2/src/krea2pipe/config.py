@@ -150,6 +150,7 @@ _PLACEHOLDERS: dict[str, Any] = {
     "edit_subject_image": "/data/krea2/subject.jpg",
     "edit_scene_image": "/data/krea2/scene.jpg",
     "edit_subject_boost_mask": "/data/krea2/subject-boost-mask.png",
+    "mcp_public_base_url": "https://studio.example.com",
 }
 _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "config_schema": CONFIG_SCHEMA,
@@ -193,6 +194,10 @@ _HELP_OVERRIDES = {
     "service_mode": "Run the loopback service API alongside persistent source or theme processing; CLI --prompt and --reset-status do not start it",
     "api_host": "Numeric loopback IP address for the HTTP API, normally 127.0.0.1; hostnames and non-loopback bindings are rejected",
     "api_port": "Unused TCP port from 1 to 65535 for the HTTP API",
+    "mcp_enabled": "Expose the first-party Streamable HTTP MCP endpoint while service mode is running",
+    "mcp_host": "Numeric loopback IP address for MCP; expose it only through an authenticated HTTPS reverse proxy",
+    "mcp_port": "Unused TCP port from 1 to 65535 for MCP; it must differ from api-port",
+    "mcp_public_base_url": "Optional HTTPS Krea2 API base URL used in MCP image results; HTTP is accepted only for loopback",
     "run_tiled_redraw": "Run tiled redraw after base generation",
     "run_color_match": "Run ColorMatch after tiled redraw",
     "run_seedvr2": "Run the SeedVR2 diffusion upscaler",
@@ -257,8 +262,9 @@ _GROUP_INTROS = {
     ),
     "HTTP service": (
         "The API provides health, runtime status, durable job submission/status, image listing/download, thumbnails, embedded generation data, and deletion.",
+        "The companion MCP endpoint exposes safe generation, job, image, and Comparison tools through the same validated API and durable queues.",
         "Submitted jobs run FIFO before the next source/theme item and may override the documented generation parameters without interrupting an active render.",
-        "No authentication or TLS is provided, so the server deliberately accepts only numeric loopback IP addresses.",
+        "Both listeners deliberately accept only numeric loopback IP addresses; put MCP behind authenticated HTTPS before remote use.",
         "Source service mode requires a positive reconcile-interval so file watching remains active; a finite theme remains available for image management after reaching prompt-count.",
         "Thumbnail cache files live under state-dir/thumbnails and never pollute either output root.",
     ),

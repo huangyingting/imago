@@ -14,6 +14,7 @@ playbook.
 | [Manifests](manifests.md) | How are custom nodes and model assets declared and verified? | Maintainers and asset curators |
 | [Security](security.md) | What are the trust boundaries, secret paths, and exposed surfaces? | Security reviewers and operators |
 | [Operations](operations.md) | How is a worker deployed, verified, maintained, and recovered? | Operators and incident responders |
+| [MCP reverse proxy](mcp-reverse-proxy.md) | How is unattended MCP access authenticated, rotated, and revoked? | Operators and security reviewers |
 
 The root [worker provisioning guide](../README.md) remains the quick deployment
 reference. Application behavior belongs to the
@@ -64,6 +65,7 @@ recovery belongs to the
 | ComfyUI service | Worker provisioning | [`ansible/templates/comfy.service.j2`](../ansible/templates/comfy.service.j2) |
 | Caddy binary and unit | Worker provisioning | [`ansible/templates/caddy.service.j2`](../ansible/templates/caddy.service.j2) |
 | Caddyfile, DNS, TLS, and access policy | Operator | `/etc/caddy/Caddyfile` and optional `caddy.env` |
+| MCP API-key edge policy | Operator | [`ansible/examples/Caddyfile.mcp-api-key`](../ansible/examples/Caddyfile.mcp-api-key) |
 | Krea2Pipe runtime and systemd unit | Krea2 application | [`krea2/deploy/install-krea2pipe-service.sh`](../../krea2/deploy/install-krea2pipe-service.sh) |
 | Cloud VM/service recovery | Monitor | [`krea2-monitor`](../../krea2-monitor/docs/README.md) |
 

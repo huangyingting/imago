@@ -29,6 +29,7 @@ dependencies = [
     "pathspec>=0.12",
     "comfy-kitchen==0.2.26",
     "torchsde==0.2.6",
+    "mcp==2.0.0",
 ]
 
 [dependency-groups]

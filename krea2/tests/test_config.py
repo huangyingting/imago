@@ -286,7 +286,8 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     documented = file.read_text().replace("\n# ", " ")
     assert "SOURCE MODE: Git-style glob list where normal entries include" in documented
     assert "relative entries resolve from the process working directory" in documented
-    assert "No authentication or TLS is provided" in documented
+    assert "Both listeners deliberately accept only numeric loopback" in documented
+    assert "# mcp-public-base-url = " in file.read_text()
     assert "Source service mode requires a positive reconcile-interval" in documented
     assert "# increase VRAM usage" in file.read_text()
     from krea2pipe.workflow import WorkflowConfig
@@ -807,6 +808,53 @@ def test_toml_configures_loopback_http_service(tmp_path):
     assert cfg.api_port == 9876
 
 
+def test_toml_configures_loopback_mcp_service(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        "service-mode = true\n"
+        'mcp-host = "127.0.0.2"\n'
+        "mcp-port = 9877\n"
+        'mcp-public-base-url = "https://studio.example.com"\n',
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.mcp_enabled is True
+    assert cfg.mcp_host == "127.0.0.2"
+    assert cfg.mcp_port == 9877
+    assert cfg.mcp_public_base_url == "https://studio.example.com"
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            'mcp-host = "0.0.0.0"\n',
+            "mcp-host must be a loopback IP address",
+        ),
+        (
+            "service-mode = true\napi-port = 8787\nmcp-port = 8787\n",
+            "mcp-port must differ from api-port",
+        ),
+        (
+            'mcp-public-base-url = "http://studio.example.com"\n',
+            "mcp-public-base-url must use HTTPS",
+        ),
+    ],
+)
+def test_mcp_service_rejects_unsafe_network_settings(
+    tmp_path,
+    settings,
+    message,
+):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(file, settings)
+
+    with pytest.raises(SystemExit, match=message):
+        config_from_args(parse_args(["--config", str(file)]))
+
+
 def test_toml_configures_idle_generation(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
@@ -1316,6 +1364,17 @@ def test_service_reconciles_source_before_reporting_ready(
         def __exit__(self, *_exc):
             events.append("api-close")
 
+    class McpServer:
+        def __init__(self, *_args, **_kwargs):
+            events.append("mcp-init")
+
+        def __enter__(self):
+            events.append("mcp-enter")
+            return self
+
+        def __exit__(self, *_exc):
+            events.append("mcp-close")
+
     original_ready = cli.RuntimeStatus.ready
 
     def ready(runtime):
@@ -1345,6 +1404,7 @@ def test_service_reconciles_source_before_reporting_ready(
     monkeypatch.setattr(cli.batch, "SourceQueue", SourceQueue)
     monkeypatch.setattr(cli.jobs, "SubmittedJobQueue", SubmittedQueue)
     monkeypatch.setattr(cli, "HttpApiServer", ApiServer)
+    monkeypatch.setattr(cli, "McpHttpServer", McpServer)
     monkeypatch.setattr(cli, "ImageCatalog", lambda *_args: object())
     monkeypatch.setattr(cli, "LabelStore", lambda *_args: object())
     monkeypatch.setattr(cli.RuntimeStatus, "ready", ready)
@@ -1353,6 +1413,8 @@ def test_service_reconciles_source_before_reporting_ready(
 
     assert main(["--config", str(config)]) == 0
     assert events.index("source-reconcile") < events.index("api-enter")
+    assert events.index("api-enter") < events.index("mcp-enter")
+    assert events.index("mcp-enter") < events.index("ready")
     assert events.index("source-reconcile") < events.index("ready")
     assert events.index("ready") < events.index("deployment-wait")
     assert events.index("deployment-wait") < events.index("dispatch")
@@ -2253,6 +2315,9 @@ def test_canonical_config_exposes_every_optional_stage():
     assert cfg.service_mode
     assert cfg.api_host == "127.0.0.1"
     assert cfg.api_port == 8787
+    assert cfg.mcp_enabled
+    assert cfg.mcp_host == "127.0.0.1"
+    assert cfg.mcp_port == 8790
 
 
 def test_documentation_uses_current_queue_and_service_terms():

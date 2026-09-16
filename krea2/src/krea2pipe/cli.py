@@ -49,6 +49,7 @@ from .idle_prompt import PromptGenerator, load_bundled_generator
 from .int8 import INT8_BACKENDS
 from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .mcp_server import McpHttpServer, loopback_http_url
 from .output_paths import IDLE_OUTPUT_DIRECTORY
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
@@ -925,6 +926,29 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="loopback IP address used by the HTTP API")
     g.add_argument("--api-port", type=int, default=d.api_port,
                    help="TCP port used by the HTTP API")
+    g.add_argument(
+        "--no-mcp",
+        dest="mcp_enabled",
+        action="store_false",
+        default=d.mcp_enabled,
+        help="disable the first-party Streamable HTTP MCP endpoint",
+    )
+    g.add_argument(
+        "--mcp-host",
+        default=d.mcp_host,
+        help="loopback IP address used by the MCP endpoint",
+    )
+    g.add_argument(
+        "--mcp-port",
+        type=int,
+        default=d.mcp_port,
+        help="TCP port used by the Streamable HTTP MCP endpoint",
+    )
+    g.add_argument(
+        "--mcp-public-base-url",
+        default=d.mcp_public_base_url,
+        help="optional HTTPS base URL used to return externally reachable image URLs",
+    )
 
     g = p.add_argument_group("anatomy review")
     g.add_argument("--anatomy-review", action="store_true",
@@ -1208,6 +1232,10 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         service_mode=args.service_mode,
         api_host=args.api_host,
         api_port=args.api_port,
+        mcp_enabled=args.mcp_enabled,
+        mcp_host=args.mcp_host,
+        mcp_port=args.mcp_port,
+        mcp_public_base_url=args.mcp_public_base_url,
         anatomy_review=args.anatomy_review,
         anatomy_review_attempts=args.anatomy_review_attempts,
         anatomy_review_on_reject=args.anatomy_review_on_reject,
@@ -2492,6 +2520,19 @@ def main(argv: list[str] | None = None) -> int:
                         config_valid=config_options(build_config_parser()),
                     )
                 )
+                if cfg.mcp_enabled:
+                    stack.enter_context(
+                        McpHttpServer(
+                            cfg.mcp_host,
+                            cfg.mcp_port,
+                            api_base_url=loopback_http_url(
+                                cfg.api_host,
+                                cfg.api_port,
+                            ),
+                            public_base_url=cfg.mcp_public_base_url,
+                            failure_callback=stop_event.set,
+                        )
+                    )
             if runtime is not None:
                 journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
                 if (

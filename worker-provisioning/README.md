@@ -361,6 +361,10 @@ Create `/etc/caddy/Caddyfile` manually, along with an optional
 Keep configuration and secret files readable by the `caddy` group but not by
 other users. Configure DNS, TLS, authentication, and any reverse proxy to
 `127.0.0.1:8080` according to the deployment's own requirements.
+For Krea2 MCP machine access, use the reviewed
+[API-key reverse-proxy template](docs/mcp-reverse-proxy.md); it authenticates
+with `caddy-security`, strips credentials before proxying, and leaves
+`127.0.0.1:8790` private.
 
 Useful service operations on the worker are:
 

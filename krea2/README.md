@@ -2362,6 +2362,122 @@ while protecting structural edges. It is disabled by default and uses the
 validated `final-cleanup-strength = 0.4` when enabled. Neutral tonal balance,
 when enabled, runs after cleanup.
 
+### First-party MCP server
+
+Service mode also starts a first-party
+[Streamable HTTP MCP](https://modelcontextprotocol.io/) endpoint at
+`http://127.0.0.1:8790/mcp`. It is part of the main `krea2pipe` process, so
+systemd startup, graceful drain, double-slot release switching, and rollback
+cover the REST and MCP listeners together. MCP handlers call the fixed
+loopback REST origin instead of opening the job databases or model directories;
+REST remains the single source of truth for validation, queue ordering,
+sensitive-content confirmation, deployment drains, and error responses.
+
+```toml
+mcp-enabled = true
+mcp-host = "127.0.0.1"
+mcp-port = 8790
+
+# Set this when image URLs returned to remote clients use a public Studio origin.
+# mcp-public-base-url = "https://studio.example.com"
+```
+
+The MCP listener, like the REST API, rejects non-loopback bindings. Disable it
+with `mcp-enabled = false`. It intentionally implements no public
+authentication: the loopback socket is the trust boundary, while an HTTPS edge
+proxy owns caller identity, key revocation, rate limits, and audit policy.
+
+The tool surface is intentionally narrower than the administrative REST API:
+
+| Area | MCP tools |
+| --- | --- |
+| Capability | `krea2_get_status`, `krea2_get_generation_options` |
+| Generation queue | `krea2_create_generation`, `krea2_list_jobs`, `krea2_get_job`, `krea2_cancel_job` |
+| Images and references | `krea2_list_images`, `krea2_get_image_generation_data`, `krea2_list_references` |
+| Comparisons | `krea2_list_comparisons`, `krea2_preview_comparison`, `krea2_create_comparison`, `krea2_get_comparison` |
+
+Generation and Comparison creation return durable IDs rather than waiting for
+GPU work. Poll the corresponding `get` tool. `krea2_list_images` adds
+`public_urls` to each image using `mcp-public-base-url`, or the loopback REST
+origin when no public base is configured; large image binaries are not embedded
+in tool text. Image deletion, archives, recipe mutation, labels, Comparison
+deletion, and bulk queue clearing are deliberately not exposed.
+
+For private use without publishing another service, tunnel the loopback
+listener and configure the AI client with `http://127.0.0.1:8790/mcp`:
+
+```bash
+ssh -N -L 8790:127.0.0.1:8790 -p <ssh-port> USER@WORKER
+```
+
+For unattended shared access, use a revocable API key at the pinned
+`caddy-security` edge. The client sends `X-Api-Key` on every request, Caddy
+authorizes the `mcp/client` role, removes the key and forced realm headers,
+rewrites the upstream `Host` for MCP's DNS-rebinding guard, and only then
+proxies to `127.0.0.1:8790`. The complete tested template, key creation,
+rotation, revocation, and OAuth compatibility boundary are in
+[`worker-provisioning/docs/mcp-reverse-proxy.md`](../worker-provisioning/docs/mcp-reverse-proxy.md).
+
+Do not expose TCP 8790 or the unauthenticated REST listener directly. A
+`caddy-security` browser JWT is not a durable machine credential: increasing
+its lifetime does not renew it, and an HTML login redirect does not implement
+MCP OAuth 2.1. Use the API-key path for clients with custom-header support and
+a standards-compliant OAuth 2.1 gateway for clients that only support MCP
+OAuth.
+
+VS Code with GitHub Copilot can keep the API key in a password input:
+
+```json
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "krea2-api-key",
+      "description": "Krea2 MCP API key",
+      "password": true
+    }
+  ],
+  "servers": {
+    "krea2": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "X-Api-Key": "${input:krea2-api-key}"
+      }
+    }
+  }
+}
+```
+
+Claude Code accepts the same remote endpoint:
+
+```bash
+claude mcp add --transport http krea2 https://mcp.example.com/mcp \
+  --header "X-Api-Key: $KREA2_MCP_API_KEY"
+claude mcp get krea2
+```
+
+Cursor uses the equivalent user-global `~/.cursor/mcp.json`; keep the file out
+of repositories when it contains a literal API key:
+
+```json
+{
+  "mcpServers": {
+    "krea2": {
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "X-Api-Key": "REPLACE_WITH_API_KEY"
+      }
+    }
+  }
+}
+```
+
+Check the listener independently with
+`curl http://127.0.0.1:8790/health`. A successful health response proves the
+transport process is live; `krea2_get_status` additionally proves MCP can reach
+the worker API.
+
 ### Image formats and reproducibility metadata
 
 The saver supports PNG, JPG/JPEG, and WebP. Every final image and optional

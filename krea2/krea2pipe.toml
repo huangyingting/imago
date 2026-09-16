@@ -230,10 +230,12 @@ save = true
 # --- HTTP service ---
 # The API provides health, runtime status, durable job submission/status, image
 # listing/download, thumbnails, embedded generation data, and deletion.
+# The companion MCP endpoint exposes safe generation, job, image, and Comparison
+# tools through the same validated API and durable queues.
 # Submitted jobs run FIFO before the next source/theme item, without interrupting an
 # active render, and may override the documented generation parameters.
-# No authentication or TLS is provided, so the server deliberately accepts only
-# numeric loopback IP addresses.
+# Both listeners deliberately accept only numeric loopback IP addresses; put MCP
+# behind authenticated HTTPS before remote use.
 # Source service mode requires a positive reconcile-interval so file watching remains
 # active; a finite theme remains available for image management after reaching prompt-
 # count.
@@ -248,6 +250,16 @@ service-mode = true
 api-host = "127.0.0.1"
 # Unused TCP port from 1 to 65535 for the HTTP API
 api-port = 8787
+# Expose the first-party Streamable HTTP MCP endpoint while service mode is running
+mcp-enabled = true
+# Numeric loopback IP address for MCP; expose it only through an authenticated HTTPS
+# reverse proxy
+mcp-host = "127.0.0.1"
+# Unused TCP port from 1 to 65535 for MCP; it must differ from api-port
+mcp-port = 8790
+# Optional HTTPS Krea2 API base URL used in MCP image results; HTTP is accepted only
+# for loopback
+# mcp-public-base-url = "https://studio.example.com"
 
 # --- Anatomy review ---
 # The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so
