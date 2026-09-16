@@ -131,13 +131,17 @@ describe("comparison viewer layout", () => {
     expect(tileRule).toContain("border-radius: 0");
     expect(mediaRule).toContain("margin: 0");
     expect(mediaRule).toContain("padding: 0");
-    expect(infoRule).toContain("grid-column: 2");
-    expect(infoRule).toContain("grid-row: 1");
-    expect(infoRule).toContain("justify-self: stretch");
-    expect(infoRule).toContain("align-self: stretch");
+    expect(infoRule).toContain("position: absolute");
+    expect(infoRule).toContain("top: 0");
+    expect(infoRule).toContain("right: 0");
+    expect(infoRule).toContain("bottom: 0");
+    expect(infoRule).toContain("left: auto");
+    expect(infoRule).toContain(
+      "width: var(--viewer-info-size, var(--side-panel-width))",
+    );
     expect(infoRule).toContain("margin: 0");
     expect(styles).toMatch(
-      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__info\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*2/s,
+      /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__info\s*\{[^}]*top:\s*auto;[^}]*right:\s*0;[^}]*bottom:\s*0;[^}]*left:\s*0;[^}]*width:\s*auto;[^}]*height:\s*var\(--viewer-info-size,\s*180px\)/s,
     );
     expect(styles).not.toMatch(
       /\.comparison-image-viewer__stage\s*\{[^}]*(?:justify-self|align-self):\s*end/s,
