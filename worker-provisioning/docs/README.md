@@ -48,8 +48,8 @@ recovery belongs to the
   installer but does not recreate its service contract. `krea2pipe.service` is
   owned by `krea2/deploy/install-krea2pipe-service.sh`.
 - **Pinned** means an immutable version, revision, exact size, or checksum is
-  verified. ComfyUI, custom nodes, and krea2 source instead intentionally track
-  their remote default branches and fail rather than overwrite local drift.
+  verified. ComfyUI and custom nodes use reviewed commits; krea2 source still
+  tracks its remote default branch and fails rather than overwrite local drift.
 - **Publish** for a model means atomically moving a size- and SHA-256-verified
   `.part` file to its final path.
 

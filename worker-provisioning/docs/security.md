@@ -170,6 +170,7 @@ second unit definition.
 - Go archive URL/version/size/SHA-256;
 - Oh My Zsh and plugins by commit;
 - Caddy, xcaddy, and caddy-security versions;
+- ComfyUI and all custom nodes by reviewed full Git commit;
 - model and LoRA URLs, exact sizes, and SHA-256 values.
 
 ### Rolling inputs
@@ -178,15 +179,14 @@ second unit definition.
 - NVIDIA `cuda` package repository;
 - Node.js current 24.x release;
 - GitHub Copilot CLI current package when installed;
-- ComfyUI remote default branch;
-- 21 custom-node remote default branches;
 - custom-node and ComfyUI Python dependency resolution; and
 - Krea2 monorepo remote default branch.
 
 Rolling inputs are a deliberate operational tradeoff and prevent fully
-reproducible rebuilds. For stronger assurance, introduce reviewed revision and
-lockfile fields with validation/tests rather than assuming current default
-branches are stable.
+reproducible rebuilds. Update every third-party Git revision only after
+reviewing the exact new commit. For stronger Python dependency assurance,
+introduce reviewed hash-locked requirement sets instead of accepting fresh
+resolution from the pinned source trees.
 
 ## Named deployment profiles
 
