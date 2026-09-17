@@ -94,19 +94,21 @@ one.
 
 ### Fail on source drift instead of discarding work
 
-ComfyUI, custom nodes, and the monorepo checkout intentionally follow their
-remote default branches. Ansible uses `force: false`, refreshes `origin/HEAD`,
-and requires local `HEAD` to equal the remote default revision after update.
+ComfyUI and every custom node use reviewed full Git commit IDs. Ansible uses
+`force: false` and requires local `HEAD` to equal the configured immutable
+revision. The monorepo checkout still follows its remote default branch,
+requires local `HEAD` to equal `origin/HEAD`, and fails on local drift.
 
-This is rolling rather than fully reproducible software. The safety property is
-that provisioning does not force-reset local modifications or hide a
-non-fast-forward state. An operator must resolve drift explicitly.
+Provisioning does not force-reset local modifications or hide a divergent
+state. An operator must resolve drift explicitly, and third-party runtime code
+advances only through a reviewed repository change.
 
 Pinned components use a different policy:
 
 - Go archive version, size, and SHA-256;
 - Oh My Zsh and plugin commits;
 - NVM, xcaddy, Caddy, and caddy-security versions;
+- ComfyUI and custom-node Git commits;
 - model URLs/revisions, sizes, and SHA-256 values.
 
 ### Bound public exposure

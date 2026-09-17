@@ -178,8 +178,8 @@ not reproduce its service definition.
 | GitHub Copilot CLI | Installed globally when absent; not version-pinned |
 | Oh My Zsh/plugins | Pinned Git commits, no force reset |
 | Caddy/xcaddy/security | Pinned versions, built and verified |
-| ComfyUI | Rolling remote default branch, no force reset |
-| Custom nodes | Rolling remote default branches, no force reset |
+| ComfyUI | Reviewed full Git commit, no force reset |
+| Custom nodes | Reviewed full Git commits, no force reset |
 | Models/LoRA | Immutable/revisioned URL where available, exact size and SHA-256 |
 | Krea2 source | Rolling remote default branch, no force reset |
 | Krea2 `uv` | Version passed to application installer |

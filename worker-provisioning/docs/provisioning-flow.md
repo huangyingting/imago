@@ -175,8 +175,8 @@ unit, and enables it. It does not create a Caddyfile or start/restart the unit.
 
 ### 7. ComfyUI
 
-Stops an existing `comfy.service`, requires `/data`, updates ComfyUI without
-force reset, refreshes `origin/HEAD`, and requires local `HEAD` to match.
+Stops an existing `comfy.service`, requires `/data`, checks out the reviewed
+ComfyUI commit without force reset, and requires local `HEAD` to match.
 
 It creates `.venv`, installs current CUDA 13.0 PyTorch wheels plus ComfyUI
 requirements, writes a loopback-only `run.sh`, and executes a PyTorch CUDA
@@ -184,11 +184,12 @@ availability check.
 
 ### 8. Custom nodes
 
-Validates manifest version, exact count, unique/safe destinations, and GitHub
-HTTPS repositories. Each repository is cloned or updated recursively without
-force reset, checked against its requested origin and `origin/HEAD`, and has a
-root `requirements.txt` installed into the shared ComfyUI virtual environment.
-A final `pip check` rejects dependency conflicts.
+Validates manifest version, exact count, unique/safe destinations, GitHub HTTPS
+repositories, and full immutable revisions. Each repository is cloned or
+updated recursively without force reset, checked against its requested origin
+and reviewed commit, and has a root `requirements.txt` installed into the
+shared ComfyUI virtual environment. A final `pip check` rejects dependency
+conflicts.
 
 ### 9. Models
 

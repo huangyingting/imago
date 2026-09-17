@@ -16,7 +16,7 @@
 - name: Require the supported custom-node manifest
   ansible.builtin.assert:
     that:
-      - custom_node_manifest_version | int == 1
+      - custom_node_manifest_version | int == 2
       - comfyui_custom_nodes is sequence
       - comfyui_custom_nodes | length == 21
       - >-
@@ -34,6 +34,7 @@
     that:
       - custom_node.name | length > 0
       - custom_node.repository is match('^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+      - custom_node.revision is match('^[0-9a-f]{40}$')
       - custom_node.destination is match('^[A-Za-z0-9][A-Za-z0-9_.-]*$')
     fail_msg: >-
       Invalid custom-node manifest entry:
