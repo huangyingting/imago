@@ -288,6 +288,13 @@ comfyui_lora_assets:
     size_bytes: 1828256432
     sha256: 6adf9a69cc9502d286db7b69964d37da7e9cfe4b05b4d004bc275f087d3fd3cf
 
+  - name: "Ostris Krea 2 Turbo Style Reference v1.0"
+    source: huggingface
+    url: https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/269e1e4266b89bbabdc64a4f8cebfa0b7254078a/krea2_style_reference.safetensors
+    destination: loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors
+    size_bytes: 457111760
+    sha256: f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8
+
   - name: "GirlsLike Ai Mi character LoRA"
     source: huggingface
     url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_aimi.safetensors
