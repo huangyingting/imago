@@ -229,12 +229,6 @@ When `cloud_recovery_issued` is already true, the monitor:
 3. records monitor-owned stop state if deallocation succeeds; or
 4. retains lockout and retries deallocation on later polls if it fails.
 
-For a VM explicitly configured with `retry_failed_service: true`, the monitor
-does not contain the VM after a repeated service failure. It clears that
-service's incident and issues another `systemctl reset-failed` plus restart on
-the next check. This is intended only for workloads where continuous restart
-is preferred over containment.
-
 ## Service state: active
 
 An active observation clears the service-recovery incident if one exists. It
