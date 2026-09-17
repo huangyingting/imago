@@ -481,6 +481,41 @@ def test_grounded_conditioning_cache_uses_reference_hashes():
     assert third is not first
 
 
+def test_style_reference_conditioning_cache_uses_reference_hashes():
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+
+    class Encoder:
+        calls = 0
+
+        def encode_style_references(self, *_args, **_kwargs):
+            self.calls += 1
+            return torch.full((1, 2, 8), float(self.calls))
+
+    encoder = Encoder()
+    pipe._text_encoder = encoder
+    reference = torch.zeros(1, 16, 16, 3)
+
+    first = pipe.encode_style_references(
+        "prompt",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+    second = pipe.encode_style_references(
+        "prompt",
+        [reference.clone()],
+        reference_keys=("sha256-a",),
+    )
+    third = pipe.encode_style_references(
+        "different prompt",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+
+    assert encoder.calls == 2
+    assert second is first
+    assert third is not first
+
+
 def test_weighted_negative_conditioning_cache_uses_prompt_text():
     pipe = Krea2Pipeline(
         Krea2Models(device="cpu", dtype=torch.float32)
@@ -580,6 +615,31 @@ def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
     assert second[0] is first[0]
 
 
+def test_style_reference_source_cache_skips_repeated_vae_encoding(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    calls = 0
+
+    def encode(image):
+        nonlocal calls
+        calls += 1
+        return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
+
+    monkeypatch.setattr(pipe, "vae_encode", encode)
+    reference = torch.rand(1, 1600, 800, 3)
+    first = pipe.prepare_style_reference_sources(
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+    second = pipe.prepare_style_reference_sources(
+        [reference.clone()],
+        reference_keys=("sha256-a",),
+    )
+
+    assert calls == 1
+    assert first[0].shape == (1, 16, 182, 90)
+    assert second[0] is first[0]
+
+
 def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     pipe._dit = object()
@@ -654,3 +714,80 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
         )
 
     assert projection_calls == 1
+
+
+def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe._dit = object()
+    projection_calls = 0
+
+    def project(*_args, **_kwargs):
+        nonlocal projection_calls
+        projection_calls += 1
+        return object()
+
+    def make_denoiser(*_args, **_kwargs):
+        return lambda x, _sigma: x
+
+    def run_sample(make_denoiser, latent, *_args):
+        make_denoiser(latent)
+        return latent
+
+    monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
+    monkeypatch.setattr(
+        pipe,
+        "_make_style_reference_denoiser",
+        make_denoiser,
+    )
+    monkeypatch.setattr(pipe, "_run_sample", run_sample)
+    latent = pipe.empty_latent(32, 32)
+
+    for scheduler in ("normal", "simple", "beta"):
+        pipe.sample_style_reference(
+            torch.zeros(1, 3, 8),
+            [torch.zeros_like(latent)],
+            latent,
+            seed=1,
+            steps=1,
+            sampler_name="euler",
+            scheduler=scheduler,
+            source_cache_key=(("sha256-a",), "area-fit"),
+        )
+
+    assert projection_calls == 1
+
+
+def test_txt2img_forwards_prompt_adherence_and_decodes(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    latent = object()
+    sampled = object()
+    decoded = object()
+    calls = []
+
+    monkeypatch.setattr(pipe, "empty_latent", lambda *_args: latent)
+
+    def sample(*args, **kwargs):
+        calls.append((args, kwargs))
+        return sampled
+
+    monkeypatch.setattr(pipe, "sample", sample)
+    monkeypatch.setattr(
+        pipe,
+        "vae_decode",
+        lambda value: decoded if value is sampled else None,
+    )
+
+    result = pipe.txt2img(
+        torch.zeros(1, 3, 8),
+        32,
+        48,
+        seed=1,
+        steps=2,
+        prompt_adherence_strength=0.4,
+        prompt_adherence_text_scale=1.2,
+    )
+
+    assert result is decoded
+    assert calls[0][1]["latent_is_empty"] is True
+    assert calls[0][1]["prompt_adherence_strength"] == 0.4
+    assert calls[0][1]["prompt_adherence_text_scale"] == 1.2

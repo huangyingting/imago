@@ -260,6 +260,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `vae/qwen_image_vae.safetensors` | VAE |
 | `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
 | `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
+| `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Experimental internal style-reference adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
@@ -915,6 +916,51 @@ The Qwen checkpoint must include `model.visual.*` tensors. Vision weights are
 loaded lazily only when edit mode is enabled, so text-to-image startup and VRAM
 behavior are unchanged. Attribution and the retained Apache-2.0 license are
 listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+### Experimental style reference
+
+The Python pipeline includes the native conditioning protocol used by Ostris
+Krea 2 style-reference LoRAs. Unlike Identity Edit, this mode transfers visual
+style rather than preserving a person or scene: Qwen3-VL sees `Picture N:`
+references, and the DiT appends their clean VAE tokens after the noisy target.
+Reference tokens use independent RoPE frames and remain conditioned at
+timestep zero.
+
+Use this only with an edit-trained style-reference adapter and Krea 2 Turbo.
+The bundled public adapter accepts one or two references, has no trigger word,
+and was validated with Euler/simple, eight steps, CFG 1, and no other LoRAs.
+KV caching must remain off because this adapter was not trained with isolated
+reference attention. The implementation caps the Qwen view at `384 × 384`
+total pixels and the VAE view at one megapixel, without upscaling either.
+It is intentionally a low-level Python API while broader reference styles and
+source-content leakage are evaluated; it does not alter Identity Edit.
+
+```python
+from PIL import Image
+
+from krea2pipe.image_ops import pil_to_tensor
+from krea2pipe.pipeline import Krea2Models, Krea2Pipeline
+
+reference = pil_to_tensor(Image.open("style.jpg").convert("RGB"))
+pipe = Krea2Pipeline(
+    Krea2Models(
+        dit_model_name="krea2_turbo_bf16.safetensors",
+        loras=((
+            "_internal/ostris-krea2-style-reference__v1.0.0.safetensors",
+            1.0,
+        ),),
+    )
+)
+conditioning = pipe.encode_style_references("A glass observatory at dusk", [reference])
+sources = pipe.prepare_style_reference_sources([reference])
+latent = pipe.sample_style_reference(
+    conditioning,
+    sources,
+    pipe.empty_latent(1024, 1024),
+    seed=7,
+)
+image = pipe.vae_decode(latent)
+```
 
 ### Where the time went
 

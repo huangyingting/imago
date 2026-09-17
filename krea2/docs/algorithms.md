@@ -549,6 +549,27 @@ The forward pass returns only the target-token suffix. Optional attention bias
 uses independent scene and subject multipliers for their reference columns. A
 grayscale subject boost mask can limit the subject reference's boosted region.
 
+## Style reference
+
+The experimental Ostris path deliberately remains separate from Identity Edit
+because its adapter was trained against a different token and timestep
+contract:
+
+```text
+[text at t | noisy target at t | clean reference 1 at t=0 | reference 2 at t=0]
+```
+
+Text and target tokens use RoPE frame zero. Each reference starts its own
+height/width grid at zero and uses frame one or two. Only the target span is
+returned to the sampler. The reference images are independently area-fitted:
+Qwen3-VL receives at most `384 * 384` pixels, while the clean VAE view receives
+at most `1024 * 1024` pixels with dimensions snapped to multiples of 16.
+
+The fused text context, projected clean-reference tokens, and RoPE frequencies
+are prepared once and reused across denoising steps. Normal joint attention is
+retained. Reference K/V caching is not valid for the bundled public adapter
+because it was not trained with isolated reference attention.
+
 ## Model loading and LoRA application
 
 ### Checkpoint loading
