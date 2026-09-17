@@ -28,7 +28,6 @@ from . import (
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
-from .mcp_server import validate_public_base_url
 from .negative_prompt import validate_negative_prompt
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
@@ -345,6 +344,11 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError("mcp-host must be a loopback IP address")
     if not 1 <= cfg.mcp_port <= 65535:
         raise ValueError("mcp-port must be between 1 and 65535")
+    if cfg.service_mode and cfg.mcp_enabled and cfg.batch_size != 1:
+        raise ValueError(
+            "MCP service mode requires batch-size=1 so each generation "
+            "produces exactly one image"
+        )
     if (
         cfg.service_mode
         and cfg.mcp_enabled
@@ -352,10 +356,6 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         and cfg.mcp_port == cfg.api_port
     ):
         raise ValueError("mcp-port must differ from api-port on the same host")
-    if cfg.mcp_public_base_url is not None:
-        if not isinstance(cfg.mcp_public_base_url, str):
-            raise ValueError("mcp-public-base-url must be a string")
-        validate_public_base_url(cfg.mcp_public_base_url)
     if cfg.service_mode:
         output_root = Path(
             os.path.abspath(os.path.expanduser(cfg.output_dir))

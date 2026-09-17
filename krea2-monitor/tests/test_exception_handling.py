@@ -174,6 +174,68 @@ class ConfigValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(monitor.ConfigError, "recovery_timeout_seconds"):
             monitor.validate_config(config)
 
+    def test_rejects_fractional_integer_setting(self):
+        config = valid_config()
+        config["global"]["poll_interval_seconds"] = 1.5
+
+        with self.assertRaisesRegex(
+            monitor.ConfigError,
+            "poll_interval_seconds must be a positive integer",
+        ):
+            monitor.validate_config(config)
+
+    def test_rejects_unknown_hook_fields(self):
+        config = valid_config()
+        config["vms"][0]["job_check"] = {
+            "type": "always",
+            "http": "https://queue.example.test/pending",
+        }
+
+        with self.assertRaisesRegex(monitor.ConfigError, "unknown fields: http"):
+            monitor.validate_config(config)
+
+    def test_rejects_unknown_log_activity_fields(self):
+        config = valid_config()
+        config["vms"][0]["work_check"] = {
+            "type": "log_activity",
+            "log_activity": {
+                "path": "/var/log/krea2.log",
+                "max_idle_second": 60,
+            },
+        }
+
+        with self.assertRaisesRegex(
+            monitor.ConfigError,
+            "unknown fields: max_idle_second",
+        ):
+            monitor.validate_config(config)
+
+    def test_rejects_non_string_certificate_password(self):
+        config = valid_config()
+        config["credentials"]["account-one"] = {
+            "auth_type": "certificate",
+            "tenant_id": "tenant-one",
+            "client_id": "client-one",
+            "certificate_path": "/run/secrets/client.pem",
+            "certificate_password": 1234,
+        }
+
+        with self.assertRaisesRegex(
+            monitor.ConfigError,
+            "certificate_password must be a non-empty string",
+        ):
+            monitor.validate_config(config)
+
+    def test_rejects_non_string_device_code_client_id(self):
+        config = valid_config()
+        config["credentials"]["account-one"]["client_id"] = 1234
+
+        with self.assertRaisesRegex(
+            monitor.ConfigError,
+            "client_id must be a non-empty string",
+        ):
+            monitor.validate_config(config)
+
     def test_rejects_invalid_start_retry_interval(self):
         config = valid_config()
         config["global"]["start_retry_interval_seconds"] = 0

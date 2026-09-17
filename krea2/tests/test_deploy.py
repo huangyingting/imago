@@ -93,9 +93,15 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")' in script
     assert '"${STAGED_RELEASE}/.venv/bin/krea2pipe"' in script
     assert "--show-effective-config >/dev/null" in script
-    assert 'print(f"http://{args.api_host}:{args.api_port}/health")' in script
+    assert "loopback_http_url(args.api_host, args.api_port)" in script
+    assert "loopback_http_url(args.mcp_host, args.mcp_port)" in script
     assert "urllib.request.urlopen" in script
     assert "health check failed" in script
+    assert '"method": "initialize"' in script
+    assert '"protocolVersion": "2025-11-25"' in script
+    assert '"Accept": "application/json, text/event-stream"' in script
+    assert '"${MCP_URL}"' in script
+    assert "MCP check failed" in script
     assert '"${APP_HOME}/bin/uv" sync' in script
     assert '--project "${STAGED_RELEASE}"' in script
     assert '--project "${APP_HOME}"' not in script

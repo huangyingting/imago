@@ -870,7 +870,6 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
         job_output_dir=str(tmp_path / "jobs"),
         mcp_enabled=True,
         mcp_port=8791,
-        mcp_public_base_url="https://studio.example.com",
     )
     with SubmittedJobQueue(tmp_path / "state") as queue:
         submitted = queue.submit("service-neutral snapshot", base)
@@ -880,7 +879,6 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
         "mcp_enabled",
         "mcp_host",
         "mcp_port",
-        "mcp_public_base_url",
     } & submitted.config_snapshot.keys()
     assert submitted.render_config(base).mcp_port == 8790
 

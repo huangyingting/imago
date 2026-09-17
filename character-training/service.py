@@ -122,8 +122,11 @@ def install(
 ) -> Path:
     require_root()
     pipeline_path = Path(pipeline.__file__).resolve()
+    python = python.expanduser().resolve()
     if not python.is_file():
         raise pipeline.PipelineError(f"Python executable does not exist: {python}")
+    if not os.access(python, os.X_OK):
+        raise pipeline.PipelineError(f"Python executable is not executable: {python}")
     unit_path = systemd_directory / service_name(config)
     content = render_unit(
         config,

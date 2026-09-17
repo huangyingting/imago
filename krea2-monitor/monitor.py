@@ -118,15 +118,11 @@ def _required_string(cfg: Dict[str, Any], key: str, context: str) -> str:
 
 
 def _positive_int(value: Any, context: str) -> int:
-    if isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, int):
         raise ConfigError(f"{context} must be a positive integer")
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ConfigError(f"{context} must be a positive integer") from exc
-    if parsed <= 0:
+    if value <= 0:
         raise ConfigError(f"{context} must be a positive integer")
-    return parsed
+    return value
 
 
 def _validate_hook(
@@ -141,9 +137,23 @@ def _validate_hook(
         raise ConfigError(f"{context} must be a mapping")
 
     hook_type = hook.get("type", default_type)
-    if hook_type not in allowed_types:
+    if not isinstance(hook_type, str) or hook_type not in allowed_types:
         raise ConfigError(
             f"{context}.type must be one of {', '.join(sorted(allowed_types))}"
+        )
+    allowed_fields = {
+        "always": {"type"},
+        "systemd_only": {"type"},
+        "file": {"type", "file"},
+        "http": {"type", "http"},
+        "command": {"type", "command"},
+        "log_activity": {"type", "log_activity"},
+    }[hook_type]
+    unknown_fields = set(hook) - allowed_fields
+    if unknown_fields:
+        raise ConfigError(
+            f"{context} contains unknown fields: "
+            + ", ".join(sorted(unknown_fields))
         )
 
     if hook_type == "file":
@@ -159,6 +169,12 @@ def _validate_hook(
         log_activity = hook.get("log_activity")
         if not isinstance(log_activity, dict):
             raise ConfigError(f"{context}.log_activity must be a mapping")
+        unknown_fields = set(log_activity) - {"path", "max_idle_seconds"}
+        if unknown_fields:
+            raise ConfigError(
+                f"{context}.log_activity contains unknown fields: "
+                + ", ".join(sorted(unknown_fields))
+            )
         _required_string(log_activity, "path", f"{context}.log_activity")
         _positive_int(
             log_activity.get("max_idle_seconds", 900),
@@ -299,7 +315,10 @@ def validate_config(config: Any) -> Dict[str, Any]:
             "auth_type",
             "client_secret" if "client_secret" in credential_cfg else "device_code",
         )
-        if auth_type not in required_by_auth_type:
+        if (
+            not isinstance(auth_type, str)
+            or auth_type not in required_by_auth_type
+        ):
             raise ConfigError(
                 f"{context}.auth_type must be one of "
                 f"{', '.join(sorted(required_by_auth_type))}"
@@ -308,6 +327,16 @@ def validate_config(config: Any) -> Dict[str, Any]:
             _required_string(credential_cfg, key, context)
         if auth_type == "azure_cli" and credential_cfg.get("tenant_id") is not None:
             _required_string(credential_cfg, "tenant_id", context)
+        if (
+            auth_type == "device_code"
+            and credential_cfg.get("client_id") is not None
+        ):
+            _required_string(credential_cfg, "client_id", context)
+        if (
+            auth_type == "certificate"
+            and credential_cfg.get("certificate_password") is not None
+        ):
+            _required_string(credential_cfg, "certificate_password", context)
         if (
             auth_type == "managed_identity"
             and credential_cfg.get("client_id") is not None

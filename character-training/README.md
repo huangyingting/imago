@@ -267,6 +267,11 @@ recipe-critical values. This is a compatibility fork, not OneTrainer's
 official main branch; official OneTrainer does not currently provide this
 fork's `NEG_SQUARE` and Automagic3 combination.
 
+The legacy factor, LR, optimizer, precision, epoch-selection, EMA, and
+compilation knobs in `[training]` configure the Fizgig fallback and are not
+silently substituted into this fixed OneTrainer recipe. Only shared controls
+such as `seed` and `minimum_free_vram_gib` apply to both backends.
+
 Set `training.backend = "fizgig"` to retain the earlier factor-8 full-matrix
 recipe. That backend targets about 1200 image presentations, selects 20-60
 epochs, uses adaptive `5e-5..1e-4` LR, EMA 0.98, per-image loss handling,
