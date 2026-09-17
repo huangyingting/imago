@@ -156,6 +156,7 @@ cp \
   "$PROJECT_ROOT/guest_actions.py" \
   "$PROJECT_ROOT/host.json" \
   "$PROJECT_ROOT/monitor.py" \
+  "$PROJECT_ROOT/notifications.py" \
   "$PROJECT_ROOT/requirements.txt" \
   "$PROJECT_ROOT/service_config.py" \
   "$PROJECT_ROOT/state_store.py" \
@@ -175,6 +176,7 @@ EXPECTED_FUNCTIONS=(
   management_list_vms
   management_set_control
   management_submit_command
+  management_test_notification
   management_unlock_recovery
   monitor_timer
 )

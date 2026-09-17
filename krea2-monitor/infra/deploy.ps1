@@ -258,6 +258,7 @@ try {
         'guest_actions.py',
         'host.json',
         'monitor.py',
+        'notifications.py',
         'requirements.txt',
         'service_config.py',
         'state_store.py'
@@ -290,6 +291,7 @@ try {
         'management_list_vms',
         'management_set_control',
         'management_submit_command',
+        'management_test_notification',
         'management_unlock_recovery',
         'monitor_timer'
     )
