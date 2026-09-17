@@ -382,12 +382,6 @@ def validate_config(config: Any) -> Dict[str, Any]:
         if not isinstance(monitor_service, bool):
             raise ConfigError(f"{context}.monitor_service must be true or false")
 
-        retry_failed_service = vm_cfg.get("retry_failed_service", False)
-        if not isinstance(retry_failed_service, bool):
-            raise ConfigError(
-                f"{context}.retry_failed_service must be true or false"
-            )
-
         services = vm_cfg.get("services")
         if services is not None:
             if "service_name" in vm_cfg or "work_check" in vm_cfg:
@@ -668,14 +662,6 @@ def _synchronize_recovery_state(
 ) -> Dict[str, Any]:
     """Apply an operator reset token or migrate a legacy restart counter."""
     updates: Dict[str, Any] = {}
-    if vm_cfg.get("retry_failed_service", False) and vm_state.get(
-        "recovery_lockout"
-    ):
-        updates.update(cleared_all_recovery_state())
-        log.warning(
-            "[%s] Cleared recovery lockout because retry_failed_service is enabled",
-            name,
-        )
     reset_token = vm_cfg.get("recovery_reset_token")
     if reset_token is not None:
         token_hash = hashlib.sha256(reset_token.encode("utf-8")).hexdigest()
@@ -1074,7 +1060,6 @@ def _process_monitored_service(
     multi_service: bool,
     observe_only: bool,
     control_mode: str,
-    retry_failed_service: bool,
     recovery_timeout: int,
     now: float,
 ) -> bool:
@@ -1084,37 +1069,19 @@ def _process_monitored_service(
         vm_state, service_name, multi_service
     )
     if recovery["recovery_lockout"]:
-        if retry_failed_service:
-            _update_service_recovery_state(
-                state,
-                vm_name,
-                vm_state,
-                service_name,
-                multi_service,
-                **cleared_recovery_state(),
-            )
-            recovery = _service_recovery_state(
-                vm_state, service_name, multi_service
-            )
+        reason = recovery.get("recovery_lockout_reason") or (
+            f"{service_name} has a durable recovery lockout"
+        )
+        if observe_only:
             log.warning(
-                "[%s] Retrying %s despite its prior recovery lockout",
+                "[%s] %s is recovery-locked, but observation-only mode "
+                "suppresses deallocation",
                 vm_name,
                 service_name,
             )
-        else:
-            reason = recovery.get("recovery_lockout_reason") or (
-                f"{service_name} has a durable recovery lockout"
-            )
-            if observe_only:
-                log.warning(
-                    "[%s] %s is recovery-locked, but observation-only mode "
-                    "suppresses deallocation",
-                    vm_name,
-                    service_name,
-                )
-                return False
-            _lock_recovery_and_deallocate(vm_name, reason, vm_ctrl, state)
-            return True
+            return False
+        _lock_recovery_and_deallocate(vm_name, reason, vm_ctrl, state)
+        return True
 
     service_state = check_service_state(vm_ctrl, service_name)
     log.info("[%s] %s systemd state=%s", vm_name, service_name, service_state)
@@ -1129,35 +1096,16 @@ def _process_monitored_service(
             )
             return False
         if recovery["cloud_recovery_issued"]:
-            if retry_failed_service:
-                _update_service_recovery_state(
-                    state,
-                    vm_name,
-                    vm_state,
-                    service_name,
-                    multi_service,
-                    **cleared_recovery_state(),
-                )
-                recovery = _service_recovery_state(
-                    vm_state, service_name, multi_service
-                )
-                log.warning(
-                    "[%s] %s failed after recovery; retry_failed_service "
-                    "will issue another restart",
-                    vm_name,
-                    service_name,
-                )
-            else:
-                _lock_service_recovery_and_deallocate(
-                    vm_name,
-                    service_name,
-                    f"{service_name} returned to failed after its one cloud recovery",
-                    vm_ctrl,
-                    state,
-                    vm_state,
-                    multi_service,
-                )
-                return True
+            _lock_service_recovery_and_deallocate(
+                vm_name,
+                service_name,
+                f"{service_name} returned to failed after its one cloud recovery",
+                vm_ctrl,
+                state,
+                vm_state,
+                multi_service,
+            )
+            return True
 
         log.warning(
             "[%s] %s is in failed state; immediately clearing systemd's "
@@ -1488,7 +1436,6 @@ def process_vm(
     recovery_timeout = int(global_cfg.get("recovery_timeout_seconds", 900))
     observe_only = vm_cfg.get("observe_only", False) or control_mode == "observe"
     monitor_service = vm_cfg.get("monitor_service", True)
-    retry_failed_service = vm_cfg.get("retry_failed_service", False)
     if control_mode == "managed":
         vm_state = _synchronize_recovery_state(
             name, vm_cfg, vm_state, state, now, services
@@ -1659,7 +1606,7 @@ def process_vm(
             )
         return
 
-    if vm_state["recovery_lockout"] and not retry_failed_service:
+    if vm_state["recovery_lockout"]:
         if observe_only:
             log.warning(
                 "[%s] VM is recovery-locked, but observation-only mode "
@@ -1680,7 +1627,6 @@ def process_vm(
             multi_service=multi_service,
             observe_only=observe_only,
             control_mode=control_mode,
-            retry_failed_service=retry_failed_service,
             recovery_timeout=recovery_timeout,
             now=now,
         ):

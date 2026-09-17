@@ -89,8 +89,6 @@ credentials:
 # ---------------------------------------------------------------------------
 # VM inventory. Add one block per VM you want monitored, each can live in a
 # different tenant/subscription/resource group.
-# Set retry_failed_service: true on a specific VM only when it should keep
-# restarting a failed systemd service instead of entering recovery lockout.
 #
 # job_check / work_check are PLUGGABLE HOOKS (see hooks/README.md). They let
 # you plug in the *real* business logic for:

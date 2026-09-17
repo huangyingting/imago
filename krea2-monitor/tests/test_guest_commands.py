@@ -994,44 +994,6 @@ class MultiServiceRuntimeTests(unittest.TestCase):
         )
         controller.stop.assert_called_once_with(deallocate=True)
 
-    def test_second_failure_retries_when_configured(self):
-        config = self.multi_config()
-        config["vms"][0]["retry_failed_service"] = True
-        controller = Mock()
-        controller.get_power_state.return_value = PowerState("PowerState/running")
-        credential_cache = Mock()
-        credential_cache.compute_client.return_value = Mock()
-        state = FakeState(
-            {
-                "service_states": {
-                    "service-one": {
-                        "cloud_recovery_issued": True,
-                        "recovery_started_at": 1000,
-                    }
-                }
-            }
-        )
-
-        with (
-            patch("monitor.VmController", return_value=controller),
-            patch("monitor.check_service_state", return_value="failed"),
-            patch("monitor.restart_service", return_value=True) as restart,
-        ):
-            monitor.process_vm(
-                config["vms"][0],
-                config["global"],
-                credential_cache,
-                config["credentials"],
-                state,
-            )
-
-        self.assertFalse(state.data["recovery_lockout"])
-        self.assertTrue(
-            state.data["service_states"]["service-one"]["cloud_recovery_issued"]
-        )
-        restart.assert_called_once()
-        controller.stop.assert_not_called()
-
     def test_legacy_incident_migrates_by_persisted_service_identity(self):
         config = self.multi_config()
         state = FakeState(
