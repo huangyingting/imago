@@ -1102,11 +1102,14 @@ reconciliation runs every five minutes by default to recover from missed events
 or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
 consumes the current files and exits.
 
-The source index uses schema 5. A transactional migration preserves existing
-completion records while adding pinned file-level profile routing. Dispatch
-walks files in path order without repeatedly scanning completed prompt
-history; completion and reset transactions maintain the pending index across
-source views.
+The source index uses schema 6. A transactional migration preserves existing
+completion records and rejected-input state while adding pinned file-level
+profile routing. Source prompts whose effective text exceeds the supported
+length are durably rejected with an explicit error, allowing later valid
+prompts and the loopback service to continue instead of restart-looping.
+Dispatch walks files in path order without repeatedly scanning completed
+prompt history; completion and reset transactions maintain the pending index
+across source views.
 
 Each indexed file receives a persistent random identity. Same-filesystem
 renames retain it through device/inode matching; Git-style moves that recreate
@@ -1387,6 +1390,17 @@ therefore mandatory; use operating-system access controls or an authenticated
 local proxy if another trust boundary is needed. Source service mode requires
 `reconcile-interval > 0` so watching stays active. When a finite theme reaches
 `prompt-count`, generation becomes idle but the API continues running.
+
+Every request must carry exactly one `Host` authority matching the configured
+numeric loopback address and listening port. This prevents a browser from
+crossing the unauthenticated local API boundary through DNS rebinding. A
+reverse proxy must replace the upstream authority, for example:
+
+```caddyfile
+reverse_proxy 127.0.0.1:8787 {
+	header_up Host 127.0.0.1:8787
+}
+```
 
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,

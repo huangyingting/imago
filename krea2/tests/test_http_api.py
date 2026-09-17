@@ -107,6 +107,61 @@ def _request(
         )
 
 
+@pytest.mark.parametrize(
+    ("authority", "host", "port", "expected"),
+    [
+        ("127.0.0.1:8787", "127.0.0.1", 8787, True),
+        ("[::1]:8787", "::1", 8787, True),
+        ("[0:0:0:0:0:0:0:1]:8787", "::1", 8787, True),
+        ("localhost:8787", "127.0.0.1", 8787, False),
+        ("attacker.example:8787", "127.0.0.1", 8787, False),
+        ("127.0.0.1:8788", "127.0.0.1", 8787, False),
+        ("127.0.0.1", "127.0.0.1", 8787, False),
+        (" 127.0.0.1:8787", "127.0.0.1", 8787, False),
+        ("127.0.0.1:8787/path", "127.0.0.1", 8787, False),
+    ],
+)
+def test_request_authority_must_match_bound_loopback(
+    authority,
+    host,
+    port,
+    expected,
+):
+    assert (
+        http_api._matches_server_authority(authority, host, port)
+        is expected
+    )
+
+
+def test_http_api_rejects_missing_foreign_and_duplicate_host_headers(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        accepted = f"{host}:{port}"
+        for authorities in (
+            (),
+            (f"attacker.example:{port}",),
+            ("localhost:" + str(port),),
+            (accepted, accepted),
+        ):
+            connection = HTTPConnection(host, port, timeout=5)
+            connection.putrequest("GET", "/v1/images", skip_host=True)
+            for authority in authorities:
+                connection.putheader("Host", authority)
+            connection.endheaders()
+            response = connection.getresponse()
+            assert response.status == HTTPStatus.MISDIRECTED_REQUEST
+            response.read()
+            connection.close()
+
+        assert _request(
+            f"http://{accepted}",
+            "/v1/images",
+        )[0] == HTTPStatus.OK
+
+
 def test_image_catalog_lists_only_safe_supported_images(tmp_path):
     output = tmp_path / "output"
     state = tmp_path / "state"

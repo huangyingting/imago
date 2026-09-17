@@ -262,19 +262,18 @@ The playbook also installs:
   unprivileged `caddy` account with state under `/var/lib/caddy`. Ansible does
   not create, validate, or start `/etc/caddy/Caddyfile`; that configuration is
   intentionally owned by the operator.
-- ComfyUI at `/data/ComfyUI`, updated to its remote default branch on every
-  provisioning run, with its Python environment at
+- ComfyUI at `/data/ComfyUI`, pinned to the reviewed blueprint-worker commit,
+  with its Python environment at
   `/data/ComfyUI/.venv` and current official NVIDIA PyTorch wheels from the
   CUDA 13.0 (`cu130`) index. `/data/ComfyUI/run.sh` activates that environment
   and starts ComfyUI only on `127.0.0.1:8080`. Direct public access is not
   supported. The hardened, enabled `comfy.service` starts only after all custom
   nodes and model downloads have completed.
 - Twenty-one custom-node repositories under `/data/ComfyUI/custom_nodes`, each
-  updated to its remote default branch on every provisioning run. Recursive Git
-  submodules are initialized at the revisions recorded by the current
-  superproject, and every checkout is verified against its requested `origin`
-  and `origin/HEAD`. Existing local modifications are never force-reset. When a
-  repository has a
+  pinned to the reviewed blueprint-worker commit. Recursive Git submodules are
+  initialized at the revisions recorded by the pinned superproject, and every
+  checkout is verified against its requested `origin` and revision. Existing
+  local modifications are never force-reset. When a repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
 - One hundred thirty-nine pinned model and LoRA assets under
@@ -394,10 +393,8 @@ Guest automation runs in this order:
   administrator login shell.
 7. Build pinned Caddy with caddy-security and install its hardened systemd
   service; enable it without creating or starting a Caddyfile.
-8. Update ComfyUI to its remote default branch and verify PyTorch can access
-  CUDA.
-9. Update and verify the 21 ComfyUI custom-node repositories against their
-  remote default branches.
+8. Check out the reviewed ComfyUI commit and verify PyTorch can access CUDA.
+9. Check out and verify the reviewed commits for all 21 ComfyUI custom nodes.
 10. Download and verify the pinned ComfyUI model and LoRA assets.
 11. Install, enable, and start `comfy.service` on loopback TCP 8080.
 12. Update the persistent `/data/krea2-source` monorepo checkout to its remote
