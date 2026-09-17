@@ -13,6 +13,11 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
   `86f886dac23013d88996e3a2e99093ba44d322fb` — Apache-2.0 and copyright
   2026 lbouaraba. The retained license is
   `src/krea2pipe/third_party/identity-edit.Apache-2.0.txt`.
+- Style-reference conditioning derived from
+  `ostris/ComfyUI-Krea2-Ostris-Edit` at
+  `7756566160c4a1b24bb1bd9f0ff3ced1a83d7547` — MIT and copyright 2026
+  Ostris, LLC. The retained license is
+  `src/krea2pipe/third_party/ostris-style-reference.MIT.txt`.
 - Prompt-adherence activation shaping derived from
   `capitan01R/ComfyUI-Krea2T-Enhancer` at
   `6666ffb729b2afc8ecdffd3cb6f121555ec948cb` — MIT and copyright 2026

@@ -798,8 +798,18 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
         self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
         self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 140)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 140)
+        self.assertIn(
+            "resolve/269e1e4266b89bbabdc64a4f8cebfa0b7254078a/"
+            "krea2_style_reference.safetensors",
+            MODEL_MANIFEST,
+        )
+        self.assertIn("size_bytes: 457111760", MODEL_MANIFEST)
+        self.assertIn(
+            "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
+            MODEL_MANIFEST,
+        )
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 141)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 141)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(

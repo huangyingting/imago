@@ -13,7 +13,7 @@ from numbers import Real
 import torch
 from torch import Tensor
 
-from . import accel, edit, loaders, sampling
+from . import accel, edit, loaders, sampling, style_reference
 from .models import vae as vae_module
 from .models.dit import SingleStreamDiT
 from .models.vae import WanVAE
@@ -365,6 +365,41 @@ class Krea2Pipeline:
                 max_bytes=256 * 1024**2,
             )
 
+    def encode_style_references(
+        self,
+        prompt: str,
+        references: list[Tensor],
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> Tensor:
+        """Encode the prompt and references for an Ostris style LoRA."""
+        cache_key = (
+            "style-reference",
+            prompt,
+            reference_keys,
+        )
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                cached = self._grounded_cache.get(cache_key)
+                if cached is not None:
+                    self._grounded_cache.move_to_end(cache_key)
+                    return cached
+        conditioning = self.text_encoder.encode_style_references(
+            prompt,
+            references,
+            reference_keys=reference_keys,
+        )
+        if reference_keys is None:
+            return conditioning
+        with self._sampler_cache_lock:
+            return self._remember(
+                self._grounded_cache,
+                cache_key,
+                conditioning,
+                max_entries=8,
+                max_bytes=256 * 1024**2,
+            )
+
     def expand_theme(
         self,
         theme: str,
@@ -628,6 +663,34 @@ class Krea2Pipeline:
 
         return denoise
 
+    def _make_style_reference_denoiser(
+        self,
+        cond: Tensor,
+        latent: Tensor,
+        source_latents: list[Tensor],
+        *,
+        prepared_sources: edit.PreparedSources | None = None,
+    ):
+        context = self._prepare_context(cond, latent.shape[0], 0.0, 1.0)
+        prepared = style_reference.prepare_style_reference(
+            self.dit,
+            source_latents,
+            latent,
+            context.shape[1],
+            prepared_sources=prepared_sources,
+        )
+
+        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            return style_reference.style_reference_forward(
+                self.dit,
+                x.to(self.dtype),
+                sigma.to(self.device).float(),
+                context,
+                prepared,
+            ).float()
+
+        return denoise
+
     @staticmethod
     def _guided_denoiser(positive, negative, cfg: float):
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
@@ -872,6 +935,45 @@ class Krea2Pipeline:
         )
 
     @torch.no_grad()
+    def prepare_style_reference_sources(
+        self,
+        references: list[Tensor],
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> list[Tensor]:
+        """Area-fit and VAE-encode references for an Ostris style LoRA."""
+        if not 1 <= len(references) <= 2:
+            raise ValueError("style reference requires one or two images")
+        cache_key = ("style-reference", reference_keys)
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                cached = self._edit_source_cache.get(cache_key)
+                if cached is not None:
+                    self._edit_source_cache.move_to_end(cache_key)
+                    return list(cached)
+        source_latents = []
+        for reference in references:
+            fitted = style_reference.fit_area_pixels(
+                reference,
+                style_reference.REFERENCE_MAX_PIXELS,
+                style_reference.REFERENCE_SNAP,
+            )
+            source = self.vae_encode(fitted)
+            source = vae_module.process_latent_in(
+                source.to(self.device)
+            ).to(self.dtype)
+            source_latents.append(source)
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                self._remember(
+                    self._edit_source_cache,
+                    cache_key,
+                    tuple(source_latents),
+                    max_entries=4,
+                )
+        return source_latents
+
+    @torch.no_grad()
     def sample_edit(
         self,
         cond: Tensor,
@@ -997,3 +1099,71 @@ class Krea2Pipeline:
             prompt_adherence_text_scale=prompt_adherence_text_scale,
         )
         return self.vae_decode(out)
+
+    @torch.no_grad()
+    def sample_style_reference(
+        self,
+        cond: Tensor,
+        source_latents: list[Tensor],
+        latent: Tensor,
+        seed: int,
+        steps: int = 8,
+        sampler_name: str = "euler",
+        scheduler: str = "simple",
+        *,
+        disable_pbar: bool = False,
+        source_cache_key: tuple | None = None,
+    ) -> Tensor:
+        """Sample with the protocol expected by the Ostris style-reference LoRA."""
+
+        def make_denoiser(latent_image: Tensor):
+            projected_key = (
+                "style-reference",
+                source_cache_key,
+                tuple(latent_image.shape),
+                str(latent_image.device),
+            )
+            prepared_sources = None
+            if source_cache_key is not None:
+                with self._sampler_cache_lock:
+                    prepared_sources = self._projected_source_cache.get(
+                        projected_key
+                    )
+                    if prepared_sources is not None:
+                        self._projected_source_cache.move_to_end(projected_key)
+            if prepared_sources is None:
+                prepared_sources = edit.project_edit_sources(
+                    self.dit,
+                    source_latents,
+                    latent_image,
+                )
+                if source_cache_key is not None:
+                    with self._sampler_cache_lock:
+                        self._remember(
+                            self._projected_source_cache,
+                            projected_key,
+                            prepared_sources,
+                            max_entries=4,
+                        )
+            return self._make_style_reference_denoiser(
+                cond,
+                latent_image,
+                source_latents,
+                prepared_sources=prepared_sources,
+            )
+
+        return self._run_sample(
+            make_denoiser,
+            latent,
+            seed,
+            steps,
+            sampler_name,
+            scheduler,
+            1.0,
+            None,
+            None,
+            True,
+            True,
+            disable_pbar,
+            True,
+        )

@@ -280,8 +280,8 @@ The playbook also installs:
   `/data/ComfyUI/models`. The 17 model assets include Moody Krea 2 Mix V5 and
   V7, Krea 2 Turbo BF16, the Qwen image VAE and text encoders, depth control
   and preprocessing assets, four image upscalers, and the three SeedVR2 files.
-  The 122 LoRAs include the internal
-  identity-edit adapter plus complete versioned catalogs for 66 GirlsLike
+  The 123 LoRAs include the internal identity-edit and style-reference
+  adapters plus complete versioned catalogs for 66 GirlsLike
   characters, 27 human controls, seven image controls, ten independent
   characters, and eleven styles. The style catalog retains the
   permission-confirmed KreaKult V2 entry and the locally validated V0id
