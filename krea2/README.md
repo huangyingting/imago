@@ -1102,11 +1102,14 @@ reconciliation runs every five minutes by default to recover from missed events
 or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
 consumes the current files and exits.
 
-The source index uses schema 5. A transactional migration preserves existing
-completion records while adding pinned file-level profile routing. Dispatch
-walks files in path order without repeatedly scanning completed prompt
-history; completion and reset transactions maintain the pending index across
-source views.
+The source index uses schema 6. A transactional migration preserves existing
+completion records and rejected-input state while adding pinned file-level
+profile routing. Source prompts whose effective text exceeds the supported
+length are durably rejected with an explicit error, allowing later valid
+prompts and the loopback service to continue instead of restart-looping.
+Dispatch walks files in path order without repeatedly scanning completed
+prompt history; completion and reset transactions maintain the pending index
+across source views.
 
 Each indexed file receives a persistent random identity. Same-filesystem
 renames retain it through device/inode matching; Git-style moves that recreate
