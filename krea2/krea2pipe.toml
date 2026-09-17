@@ -250,17 +250,14 @@ service-mode = true
 api-host = "127.0.0.1"
 # Unused TCP port from 1 to 65535 for the HTTP API
 api-port = 8787
-# Expose the first-party Streamable HTTP MCP endpoint while service mode is running
+# Expose the first-party Streamable HTTP MCP endpoint while service mode is running;
+# enabled MCP requires batch-size=1 because every tool generation returns one image
 mcp-enabled = true
 # Numeric loopback IP address for MCP; expose it only through an authenticated HTTPS
 # reverse proxy
 mcp-host = "127.0.0.1"
 # Unused TCP port from 1 to 65535 for MCP; it must differ from api-port
 mcp-port = 8790
-# Optional HTTPS Krea2 API base URL used in MCP image results; HTTP is accepted only
-# for loopback
-# mcp-public-base-url = "https://studio.example.com"
-
 # --- Anatomy review ---
 # The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so
 # it costs a short generation rather than a model load.

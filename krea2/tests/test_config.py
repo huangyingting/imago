@@ -287,7 +287,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert "SOURCE MODE: Git-style glob list where normal entries include" in documented
     assert "relative entries resolve from the process working directory" in documented
     assert "Both listeners deliberately accept only numeric loopback" in documented
-    assert "# mcp-public-base-url = " in file.read_text()
+    assert "mcp-public-base-url" not in file.read_text()
     assert "Source service mode requires a positive reconcile-interval" in documented
     assert "# increase VRAM usage" in file.read_text()
     from krea2pipe.workflow import WorkflowConfig
@@ -808,14 +808,14 @@ def test_toml_configures_loopback_http_service(tmp_path):
     assert cfg.api_port == 9876
 
 
-def test_toml_configures_loopback_mcp_service(tmp_path):
+def test_toml_accepts_legacy_unused_mcp_public_base_url(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
         "service-mode = true\n"
         'mcp-host = "127.0.0.2"\n'
         "mcp-port = 9877\n"
-        'mcp-public-base-url = "https://studio.example.com"\n',
+        'mcp-public-base-url = "http://legacy.example.com"\n',
     )
 
     cfg = config_from_args(parse_args(["--config", str(file)]))
@@ -823,7 +823,7 @@ def test_toml_configures_loopback_mcp_service(tmp_path):
     assert cfg.mcp_enabled is True
     assert cfg.mcp_host == "127.0.0.2"
     assert cfg.mcp_port == 9877
-    assert cfg.mcp_public_base_url == "https://studio.example.com"
+    assert not hasattr(cfg, "mcp_public_base_url")
 
 
 @pytest.mark.parametrize(
@@ -836,10 +836,6 @@ def test_toml_configures_loopback_mcp_service(tmp_path):
         (
             "service-mode = true\napi-port = 8787\nmcp-port = 8787\n",
             "mcp-port must differ from api-port",
-        ),
-        (
-            'mcp-public-base-url = "http://studio.example.com"\n',
-            "mcp-public-base-url must use HTTPS",
         ),
     ],
 )

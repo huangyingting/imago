@@ -171,8 +171,12 @@ def integer(table: dict[str, Any], key: str, default: int) -> int:
 
 def number(table: dict[str, Any], key: str, default: float) -> float:
     value = table.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise PipelineError(f"{key} must be a number")
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise PipelineError(f"{key} must be a finite number")
     return float(value)
 
 
@@ -661,8 +665,12 @@ instruction_file = {toml_string(workspace / "caption-instruction.txt")}
 maximum_tokens = 160
 
 [training]
-lokr_factor = 8
 backend = {toml_string(backend)}
+# OneTrainer generates the fixed GirlsLike recipe documented in README.md:
+# factor 24, constant 3e-4 LR, Automagic3, INT_W8A8, and BF16. The legacy
+# factor/LR/optimizer/precision knobs below configure only the Fizgig fallback;
+# seed and minimum_free_vram_gib are shared by both backends.
+lokr_factor = 8
 target_image_steps = 1200
 minimum_epochs = 20
 maximum_epochs = 60

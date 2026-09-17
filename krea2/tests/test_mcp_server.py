@@ -135,13 +135,9 @@ def test_api_client_accepts_only_fixed_loopback_origins():
     with pytest.raises(ValueError, match="explicit port"):
         Krea2ApiClient("http://127.0.0.1")
 
-    client = Krea2ApiClient(
-        "http://127.0.0.1:8787",
-        public_base_url="https://studio.example.com/krea2",
-    )
+    client = Krea2ApiClient("http://127.0.0.1:8787")
 
     assert client.base_url == "http://127.0.0.1:8787"
-    assert client.public_base_url == "https://studio.example.com/krea2"
 
 
 @pytest.mark.parametrize(
@@ -171,21 +167,6 @@ def test_base_dimensions_rejects_invalid_ratios(aspect_ratio):
 def test_base_dimensions_rejects_scale_above_two():
     with pytest.raises(ValueError, match="scale_factor"):
         base_dimensions("1:1", 3)
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        "https://studio.example.com:invalid",
-        "https://studio.example.com/contains space",
-    ],
-)
-def test_api_client_rejects_invalid_public_base_urls(value):
-    with pytest.raises(ValueError, match="mcp-public-base-url"):
-        Krea2ApiClient(
-            "http://127.0.0.1:8787",
-            public_base_url=value,
-        )
 
 
 def test_api_client_preserves_structured_rest_errors():

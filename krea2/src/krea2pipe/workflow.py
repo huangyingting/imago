@@ -273,7 +273,6 @@ class WorkflowConfig:
     mcp_enabled: bool = True
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8790
-    mcp_public_base_url: str | None = None
 
     # --- stage toggles / runtime ---
     run_tiled_redraw: bool = False

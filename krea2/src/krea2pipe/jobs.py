@@ -1405,7 +1405,6 @@ def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
         "mcp_enabled",
         "mcp_host",
         "mcp_port",
-        "mcp_public_base_url",
     ):
         snapshot.pop(field_name)
     snapshot["dtype"] = str(cfg.dtype).removeprefix("torch.")

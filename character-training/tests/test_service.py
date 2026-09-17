@@ -103,6 +103,7 @@ class ServiceTests(unittest.TestCase):
     def test_install_writes_and_enables_unit(self, systemctl, _require_root):
         python = self.root / "python3"
         python.write_bytes(b"python")
+        python.chmod(0o700)
         systemd = self.root / "systemd"
         systemd.mkdir()
         unit = service.install(
@@ -122,6 +123,26 @@ class ServiceTests(unittest.TestCase):
                 mock.call("start", "character-training-alice.service"),
             ],
         )
+
+    @mock.patch.object(service, "require_root")
+    @mock.patch.object(service, "systemctl")
+    def test_install_rejects_non_executable_python(self, systemctl, _require_root):
+        python = self.root / "python3"
+        python.write_bytes(b"python")
+
+        with self.assertRaisesRegex(
+            pipeline.PipelineError,
+            "Python executable is not executable",
+        ):
+            service.install(
+                self.config,
+                user="trainer",
+                python=python,
+                start=False,
+                systemd_directory=self.root / "systemd",
+            )
+
+        systemctl.assert_not_called()
 
     @mock.patch.object(service, "require_root")
     @mock.patch.object(service, "systemctl")
