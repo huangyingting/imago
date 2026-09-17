@@ -1545,6 +1545,8 @@ def _render_pending(
             render_cfg.resolve_effective_prompt()
         except ValueError as exc:
             queue.reject(prompt, str(exc))
+            if pending is not None:
+                pending -= 1
             logger.error(
                 "source prompt %s:%d rejected: %s",
                 prompt.file,
