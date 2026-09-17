@@ -14,23 +14,26 @@ before the version is accepted.
 
 ### Schema
 
-The supported format is version 1:
+The supported format is version 2:
 
 ```yaml
-custom_node_manifest_version: 1
+custom_node_manifest_version: 2
 comfyui_custom_nodes:
   - name: Human-readable name
     repository: https://github.com/owner/repository
+    revision: 0123456789abcdef0123456789abcdef01234567
     destination: SafeDirectoryName
 ```
 
 Current validation requires:
 
-- manifest version exactly 1;
+- manifest version exactly 2;
 - exactly 21 entries;
 - unique destinations;
 - non-empty names;
-- repository URLs matching GitHub HTTPS owner/repository syntax; and
+- repository URLs matching GitHub HTTPS owner/repository syntax;
+- reviewed revisions containing exactly 40 lowercase hexadecimal characters;
+  and
 - destinations beginning with an alphanumeric character and containing only
   alphanumerics, underscore, dot, or hyphen.
 
@@ -39,20 +42,18 @@ path separators are not accepted by the naming pattern.
 
 ### Update behavior
 
-Custom nodes intentionally do not have a manifest revision field. Each checkout
-tracks its remote default branch:
+Every custom node is pinned to a reviewed immutable Git commit:
 
 1. Existing submodule-local untracked runtime artifacts are ignored for Git
    status without ignoring tracked changes.
 2. The repository is cloned or updated with recursive submodules,
-   `update: true`, and `force: false`.
+   `update: true`, `force: false`, and the manifest's exact `revision`.
 3. Checkout retries three times for transient network failures.
-4. `origin/HEAD` is refreshed automatically.
-5. The configured origin URL is read and compared to the manifest.
-6. Local `HEAD` must equal `origin/HEAD`.
-7. A root `requirements.txt`, when present, is installed into the shared
+4. The configured origin URL is read and compared to the manifest.
+5. Local `HEAD` must equal the reviewed revision.
+6. A root `requirements.txt`, when present, is installed into the shared
    `/data/ComfyUI/.venv`.
-8. After all entries, `python -m pip check` must succeed.
+7. After all entries, `python -m pip check` must succeed.
 
 Local edits, a divergent branch, changed origin, or dependency conflict fail the
 run. Provisioning does not reset or discard those conditions.
@@ -61,18 +62,16 @@ run. Provisioning does not reset or discard those conditions.
 
 1. Review repository ownership, license, maintenance status, installation
    behavior, and transitive code execution.
-2. Choose a unique safe destination.
-3. Add or replace the manifest entry.
+2. Review the exact upstream commit and record its full lowercase SHA.
+3. Choose a unique safe destination and add or replace the manifest entry.
 4. Keep the required count aligned with validation and contract tests.
 5. Update `tests/test_raid_contract.py` expected repositories/destinations.
 6. Provision a test worker and verify recursive submodules and dependencies.
 7. Run `pip check` and start ComfyUI to confirm node import compatibility.
 8. Update the root README inventory if the human-readable list changes.
 
-Tracking a remote default branch means maintainers accept upstream changes on
-future runs. For a higher-assurance node, change the schema and installer to
-support a reviewed immutable revision rather than encoding a revision in an
-unvalidated ad hoc field.
+Provisioning never advances a custom node to a new upstream commit
+automatically. Updating a node requires a reviewed manifest change.
 
 ## Model manifest
 

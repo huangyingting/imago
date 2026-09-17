@@ -1388,6 +1388,17 @@ local proxy if another trust boundary is needed. Source service mode requires
 `reconcile-interval > 0` so watching stays active. When a finite theme reaches
 `prompt-count`, generation becomes idle but the API continues running.
 
+Every request must carry exactly one `Host` authority matching the configured
+numeric loopback address and listening port. This prevents a browser from
+crossing the unauthenticated local API boundary through DNS rebinding. A
+reverse proxy must replace the upstream authority, for example:
+
+```caddyfile
+reverse_proxy 127.0.0.1:8787 {
+	header_up Host 127.0.0.1:8787
+}
+```
+
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
