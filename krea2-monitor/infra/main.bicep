@@ -20,6 +20,9 @@ param monitoredVmScopes array
 @description('Six-field NCRONTAB schedule. The default runs every ten minutes.')
 param monitorSchedule string = '0 */10 * * * *'
 
+@description('Comma-separated email recipients for new containment incidents.')
+param notificationRecipients string = 'ythuang@microsoft.com'
+
 @description('Name of the dedicated VNet used for Flex outbound integration and Storage private endpoints.')
 param virtualNetworkName string = 'vnet-krea2-${take(environmentName, 12)}-${take(toLower(uniqueString(subscription().id, resourceGroup().id, environmentName)), 8)}'
 
@@ -78,6 +81,37 @@ var storagePrivateLinkServices = [
 var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
 var storageQueueDataContributorRoleId = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
 var storageTableDataContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
+var communicationAndEmailServiceOwnerRoleId = '09976791-48a7-449e-bb21-39d1a415f350'
+var emailServiceName = 'email-krea2-${take(resourceToken, 12)}'
+var communicationServiceName = 'cs-krea2-${take(resourceToken, 12)}'
+
+resource emailService 'Microsoft.Communication/emailServices@2023-03-31' = {
+  name: emailServiceName
+  location: 'global'
+  properties: {
+    dataLocation: 'United States'
+  }
+}
+
+resource emailDomain 'Microsoft.Communication/emailServices/domains@2023-03-31' = {
+  parent: emailService
+  name: 'AzureManagedDomain'
+  location: 'global'
+  properties: {
+    domainManagement: 'AzureManaged'
+  }
+}
+
+resource communicationService 'Microsoft.Communication/communicationServices@2023-03-31' = {
+  name: communicationServiceName
+  location: 'global'
+  properties: {
+    dataLocation: 'United States'
+    linkedDomains: [
+      emailDomain.id
+    ]
+  }
+}
 
 resource virtualNetwork 'Microsoft.Network/virtualNetworks@2024-05-01' = {
   name: virtualNetworkName
@@ -292,6 +326,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       KREA2_STATE_BLOB: 'state.json'
       KREA2_CONTROL_BLOB: 'control.json'
       KREA2_COMMAND_PREFIX: 'commands'
+      KREA2_EMAIL_ENDPOINT: 'https://${communicationService.name}.communication.azure.com'
+      KREA2_EMAIL_RECIPIENTS: notificationRecipients
+      KREA2_EMAIL_SENDER: 'DoNotReply@${emailDomain.properties.mailFromSenderDomain}'
+      KREA2_NOTIFICATION_PREFIX: 'notifications'
     }
   }
 }
@@ -321,6 +359,16 @@ resource storageTableContributor 'Microsoft.Authorization/roleAssignments@2022-0
   scope: storage
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageTableDataContributorRoleId)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource communicationEmailOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(communicationService.id, functionApp.id, communicationAndEmailServiceOwnerRoleId)
+  scope: communicationService
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', communicationAndEmailServiceOwnerRoleId)
     principalId: functionApp.identity.principalId
     principalType: 'ServicePrincipal'
   }

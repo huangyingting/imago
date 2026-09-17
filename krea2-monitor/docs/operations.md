@@ -74,7 +74,7 @@ A production code update should also satisfy:
 The normal deployment scripts are the source of truth because they update
 infrastructure, settings, RBAC scopes, deployment-storage identity binding, and
 code together. They fail the deployment if trigger discovery does not return
-the timer and all four management routes (five functions total):
+the timer and all eight management routes (nine functions total):
 
 - PowerShell: [`infra/deploy.ps1`](../infra/deploy.ps1)
 - Bash: [`infra/deploy.sh`](../infra/deploy.sh)
@@ -88,6 +88,7 @@ still include:
 - `function_app.py`;
 - `host.json`;
 - `monitor.py`;
+- `notifications.py`;
 - `requirements.txt`;
 - `state_store.py`; and
 - `hooks/__init__.py`.
@@ -102,7 +103,7 @@ Do not stop at a successful upload. Verify all of the following:
 
 1. Function App state is `Running`.
 2. Runtime is Python 3.12.
-3. `monitor_timer` and the four HTTP management functions are registered (five
+3. `monitor_timer` and the eight HTTP management functions are registered (nine
   functions total) and not disabled.
 4. The app setting still contains the intended VM count and inventory.
 5. The timer schedule is the intended six-field NCRONTAB expression.
@@ -112,6 +113,29 @@ Do not stop at a successful upload. Verify all of the following:
 9. Running VMs accept the systemd RunCommand check.
 10. No VM action occurred outside configured hooks and policy.
 
+## Containment email alerts
+
+The production Function sends an email when a VM first enters recovery
+lockout or permanent-disable containment. Azure Communication Services Email
+uses the Function's managed identity; no mail password or connection string is
+stored in application settings. The default recipient is
+`ythuang@microsoft.com`.
+
+Notification marker Blobs under `notifications/` provide at-most-once delivery
+attempts while a containment condition remains active. Clearing the lockout or
+permanent disable removes its marker during the next timer cycle, re-arming
+email for a future incident of the same type. An ambiguous provider failure
+retains the marker to avoid duplicate mail. Email failures are logged and
+never undo containment or block the monitor cycle.
+
+Change recipients with the deployment template's `notificationRecipients`
+parameter. Use comma-separated addresses for multiple recipients. Azure
+managed domains have limited sending volume, which is appropriate for these
+low-frequency operational alerts.
+
+Use `POST /api/v1/notifications/test` with a Function key for an explicit
+delivery test. It sends no VM incident and does not create a deduplication
+marker.
 ## Runtime management API
 
 The API is protected by Azure Functions `FUNCTION` authorization. Retrieve a

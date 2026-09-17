@@ -142,6 +142,13 @@ Administrator` at these resource-group scopes only:
   VM-role module and maintain the Function identity's VM Contributor
   assignment.
 
+The template also provisions a dedicated Azure Communication Services Email
+resource with a free Azure-managed sender domain. The Function identity is
+granted the Communication and Email Service Owner role only on that dedicated
+Communication Services resource. Production containment alerts default to
+`ythuang@microsoft.com`; override the `notificationRecipients` Bicep parameter
+with a comma-separated list when deploying for another operations team.
+
 Production inventory is checked in as
 `function.config.production.json`. It contains no credential secret. Pushes to
 `main` that affect `krea2-monitor/**` or the workflow trigger deployment;
