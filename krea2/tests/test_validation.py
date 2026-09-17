@@ -153,6 +153,27 @@ def test_service_rejects_overlapping_output_roots(source, jobs):
         )
 
 
+def test_mcp_service_requires_single_image_batches():
+    with pytest.raises(
+        ValueError,
+        match="MCP service mode requires batch-size=1",
+    ):
+        validation.validate_settings(
+            WorkflowConfig(
+                service_mode=True,
+                mcp_enabled=True,
+                batch_size=2,
+            )
+        )
+    validation.validate_settings(
+        WorkflowConfig(
+            service_mode=True,
+            mcp_enabled=False,
+            batch_size=2,
+        )
+    )
+
+
 @pytest.mark.parametrize(
     ("changes", "message"),
     [

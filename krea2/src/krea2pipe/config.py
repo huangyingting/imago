@@ -132,6 +132,7 @@ _TEMPLATE_HIDE: set[str] = {
     "tiled_redraw_seed",
     "seedvr2_seed",
     "anatomy_review",
+    "mcp_public_base_url",
 }
 _TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
 _PLACEHOLDERS: dict[str, Any] = {
@@ -150,7 +151,6 @@ _PLACEHOLDERS: dict[str, Any] = {
     "edit_subject_image": "/data/krea2/subject.jpg",
     "edit_scene_image": "/data/krea2/scene.jpg",
     "edit_subject_boost_mask": "/data/krea2/subject-boost-mask.png",
-    "mcp_public_base_url": "https://studio.example.com",
 }
 _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "config_schema": CONFIG_SCHEMA,
@@ -194,10 +194,9 @@ _HELP_OVERRIDES = {
     "service_mode": "Run the loopback service API alongside persistent source or theme processing; CLI --prompt and --reset-status do not start it",
     "api_host": "Numeric loopback IP address for the HTTP API, normally 127.0.0.1; hostnames and non-loopback bindings are rejected",
     "api_port": "Unused TCP port from 1 to 65535 for the HTTP API",
-    "mcp_enabled": "Expose the first-party Streamable HTTP MCP endpoint while service mode is running",
+    "mcp_enabled": "Expose the first-party Streamable HTTP MCP endpoint while service mode is running; enabled MCP requires batch-size=1 because each generation returns one image",
     "mcp_host": "Numeric loopback IP address for MCP; expose it only through an authenticated HTTPS reverse proxy",
     "mcp_port": "Unused TCP port from 1 to 65535 for MCP; it must differ from api-port",
-    "mcp_public_base_url": "Optional HTTPS Krea2 API base URL used in MCP image results; HTTP is accepted only for loopback",
     "run_tiled_redraw": "Run tiled redraw after base generation",
     "run_color_match": "Run ColorMatch after tiled redraw",
     "run_seedvr2": "Run the SeedVR2 diffusion upscaler",

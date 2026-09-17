@@ -945,9 +945,10 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="TCP port used by the Streamable HTTP MCP endpoint",
     )
     g.add_argument(
+        # Compatibility tombstone for the pre-inline-image MCP prototype.
         "--mcp-public-base-url",
-        default=d.mcp_public_base_url,
-        help="optional HTTPS base URL used to return externally reachable image URLs",
+        default=None,
+        help=argparse.SUPPRESS,
     )
 
     g = p.add_argument_group("anatomy review")
@@ -1235,7 +1236,6 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         mcp_enabled=args.mcp_enabled,
         mcp_host=args.mcp_host,
         mcp_port=args.mcp_port,
-        mcp_public_base_url=args.mcp_public_base_url,
         anatomy_review=args.anatomy_review,
         anatomy_review_attempts=args.anatomy_review_attempts,
         anatomy_review_on_reject=args.anatomy_review_on_reject,
@@ -2529,7 +2529,6 @@ def main(argv: list[str] | None = None) -> int:
                                 cfg.api_host,
                                 cfg.api_port,
                             ),
-                            public_base_url=cfg.mcp_public_base_url,
                             failure_callback=stop_event.set,
                         )
                     )

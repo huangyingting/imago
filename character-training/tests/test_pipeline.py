@@ -117,6 +117,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_onetrainer_config_matches_girlslike_recipe(self):
         config = self.make_onetrainer_config()
+        source = config.path.read_text(encoding="utf-8")
         generated = pipeline.write_onetrainer_configs(config)
         concepts = json.loads(
             config.onetrainer_concepts_path.read_text(encoding="utf-8")
@@ -132,6 +133,8 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(generated["continue_last_backup"])
         self.assertEqual(concepts[0]["text"]["prompt_source"], "sample")
         self.assertEqual(concepts[0]["path"], str(config.images))
+        self.assertIn("factor 24, constant 3e-4 LR", source)
+        self.assertIn("configure only the Fizgig fallback", source)
 
     def test_onetrainer_command_explicitly_selects_validated_backup(self):
         config = self.make_onetrainer_config()
@@ -976,6 +979,23 @@ class PipelineTests(unittest.TestCase):
             pipeline.cache_inputs(self.config),
         )
         self.assertNotEqual(second["contract_sha256"], third["contract_sha256"])
+
+    def test_config_rejects_non_finite_numbers(self):
+        source = self.config_path.read_text(encoding="utf-8")
+        for value in ("nan", "inf", "-inf"):
+            with self.subTest(value=value):
+                self.config_path.write_text(
+                    source.replace(
+                        "learning_rate = 0.00005",
+                        f"learning_rate = {value}",
+                    ),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(
+                    pipeline.PipelineError,
+                    "learning_rate must be a finite number",
+                ):
+                    pipeline.load_config(self.config_path)
 
     def test_changed_caption_invalidates_only_text_cache(self):
         self.add_images()

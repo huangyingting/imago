@@ -1279,8 +1279,9 @@ release completely at its final path before touching the running service.
 reviewed lock entries change; deployment never follows an unpinned latest
 version. Once the release layout is installed, the old worker drains its
 current render without claiming another item, the `current` symlink changes
-atomically, and the new process must pass its health check before deployment
-is accepted. A startup or health failure atomically restores the previous
+atomically, and the new process must pass its REST readiness check and, when
+enabled, an MCP initialize request before deployment is accepted. A startup
+or health failure atomically restores the previous
 release, service assets, configuration, and queue checkpoints. The one-time
 migration from a legacy in-place installation cannot add drain support to its
 already-running process, so an interrupted active item may be retried once.
@@ -2402,7 +2403,8 @@ ratio and is rounded to a multiple of 8. An optional `seed` accepts an unsigned
 Every MCP job uses the service's currently configured base model, an empty
 LoRA stack, Base-only output processing, one image, and no Visual Relay,
 anatomy review, final cleanup, or tonal balance. It cannot select another
-model, LoRA, reference, or enhancement profile.
+model, LoRA, reference, or enhancement profile. An MCP-enabled service requires
+`batch-size = 1`; disable MCP before configuring larger native batches.
 
 Generation creation returns a compact durable job ID rather than waiting for
 GPU work. Poll `krea2_get_generation` until `image_ready` is true, then pass
@@ -2485,10 +2487,18 @@ of repositories when it contains a literal API key:
 }
 ```
 
-Check the listener independently with
-`curl http://127.0.0.1:8790/health`. A successful health response proves the
-transport process is live; `krea2_get_generation` additionally proves MCP can
-reach the worker API when called with a returned job ID.
+Check the listener independently with an MCP initialize request:
+
+```bash
+curl --fail-with-body http://127.0.0.1:8790/mcp \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"operator-probe","version":"1"}}}'
+```
+
+A successful JSON-RPC result proves the transport process is live;
+`krea2_get_generation` additionally proves MCP can reach the worker API when
+called with a returned job ID.
 
 ### Image formats and reproducibility metadata
 

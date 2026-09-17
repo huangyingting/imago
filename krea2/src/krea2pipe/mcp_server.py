@@ -115,42 +115,6 @@ def _validate_api_base_url(value: str) -> str:
     return value.rstrip("/")
 
 
-def validate_public_base_url(value: str) -> str:
-    """Validate an optional URL used only to present browser-accessible assets."""
-
-    if any(character.isspace() for character in value):
-        raise ValueError("mcp-public-base-url must not contain whitespace")
-    parsed = urlsplit(value)
-    try:
-        parsed.port
-    except ValueError as exc:
-        raise ValueError("mcp-public-base-url contains an invalid port") from exc
-    if (
-        parsed.scheme not in {"http", "https"}
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-        or parsed.hostname is None
-    ):
-        raise ValueError(
-            "mcp-public-base-url must be an HTTP(S) URL without credentials, "
-            "query parameters, or a fragment"
-        )
-    if parsed.scheme == "http":
-        try:
-            address = ipaddress.ip_address(parsed.hostname)
-        except ValueError as exc:
-            raise ValueError(
-                "mcp-public-base-url must use HTTPS unless it is loopback"
-            ) from exc
-        if not address.is_loopback:
-            raise ValueError(
-                "mcp-public-base-url must use HTTPS unless it is loopback"
-            )
-    return value.rstrip("/")
-
-
 class Krea2ApiClient:
     """Strict JSON client for one fixed local Krea2 API origin."""
 
@@ -158,15 +122,9 @@ class Krea2ApiClient:
         self,
         base_url: str,
         *,
-        public_base_url: str | None = None,
         timeout: float = DEFAULT_REQUEST_TIMEOUT,
     ) -> None:
         self.base_url = _validate_api_base_url(base_url)
-        self.public_base_url = (
-            validate_public_base_url(public_base_url)
-            if public_base_url is not None
-            else self.base_url
-        )
         if timeout <= 0:
             raise ValueError("Krea2 API timeout must be positive")
         self.timeout = timeout
@@ -709,13 +667,11 @@ class McpHttpServer:
         port: int,
         *,
         api_base_url: str,
-        public_base_url: str | None = None,
         failure_callback: Callable[[], None] | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.api_base_url = api_base_url
-        self.public_base_url = public_base_url
         self.failure_callback = failure_callback
         self.mcp: MCPServer | None = None
         self._server: uvicorn.Server | None = None
@@ -728,10 +684,7 @@ class McpHttpServer:
         return f"{loopback_http_url(self.host, self.port)}/mcp"
 
     def __enter__(self) -> McpHttpServer:
-        client = Krea2ApiClient(
-            self.api_base_url,
-            public_base_url=self.public_base_url,
-        )
+        client = Krea2ApiClient(self.api_base_url)
         self.mcp = build_mcp_server(client)
         app: ASGIApp = self.mcp.streamable_http_app(
             json_response=True,
