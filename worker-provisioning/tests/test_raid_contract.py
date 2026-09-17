@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import unittest
 
 
@@ -588,17 +589,20 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn('source "$NVM_DIR/nvm.sh"', SHELL_TASKS)
         self.assertNotIn("bash_completion", SHELL_TASKS)
 
-    def test_comfyui_tracks_remote_default_under_data_with_cuda_pytorch(self):
-        self.assertNotIn("comfyui_version:", PLAYBOOK)
+    def test_comfyui_is_pinned_under_data_with_cuda_pytorch(self):
         self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
         self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
-        self.assertNotIn('version: "{{ comfyui_version }}"', COMFYUI_TASKS)
+        self.assertIn(
+            "comfyui_revision: 1f641fd9337f0ec4d635a28415a8d25a8d15f753",
+            PLAYBOOK,
+        )
+        self.assertIn('version: "{{ comfyui_revision }}"', COMFYUI_TASKS)
         self.assertIn("update: true", COMFYUI_TASKS)
         self.assertIn("force: false", COMFYUI_TASKS)
-        self.assertIn("remote\n      - set-head\n      - origin", COMFYUI_TASKS)
-        self.assertIn("rev-parse\n      - origin/HEAD", COMFYUI_TASKS)
+        self.assertNotIn("origin/HEAD", COMFYUI_TASKS)
+        self.assertIn("^[0-9a-f]{40}$", COMFYUI_TASKS)
         self.assertIn("comfyui_local_revision.stdout", COMFYUI_TASKS)
-        self.assertIn("comfyui_remote_revision.stdout", COMFYUI_TASKS)
+        self.assertIn("== comfyui_revision", COMFYUI_TASKS)
         self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', COMFYUI_TASKS)
         self.assertIn('requirements: "{{ comfyui_path }}/requirements.txt"', COMFYUI_TASKS)
         self.assertIn('dest: "{{ comfyui_path }}/run.sh"', COMFYUI_TASKS)
@@ -662,7 +666,12 @@ class RaidContractTests(unittest.TestCase):
             self.assertIn(f"repository: https://github.com/{repository}", CUSTOM_NODE_MANIFEST)
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", CUSTOM_NODE_MANIFEST)
-        self.assertNotRegex(CUSTOM_NODE_MANIFEST, r"(?m)^    version:")
+        revisions = re.findall(
+            r"(?m)^    revision: ([0-9a-f]{40})$",
+            CUSTOM_NODE_MANIFEST,
+        )
+        self.assertEqual(len(revisions), 21)
+        self.assertEqual(len(set(revisions)), 21)
 
     def test_custom_nodes_are_cloned_recursively_and_verified(self):
         self.assertIn(
@@ -677,11 +686,13 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("retries: 3", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("until: custom_node_checkout is succeeded", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("remote\n      - get-url\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("remote\n      - set-head\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("rev-parse\n      - HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("rev-parse\n      - origin/HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertNotIn("custom_node.version", CUSTOM_NODE_TASKS)
-        self.assertNotIn("custom_node.version", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertNotIn("origin/HEAD", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("custom_node.revision", CUSTOM_NODE_TASKS)
+        self.assertIn(
+            'version: "{{ custom_node.revision }}"',
+            CUSTOM_NODE_INSTALL_TASKS,
+        )
         self.assertIn(
             'become_user: "{{ worker_admin_user }}"', CUSTOM_NODE_INSTALL_TASKS
         )
@@ -1199,7 +1210,7 @@ class RaidContractTests(unittest.TestCase):
             COMFYUI_TASKS.index(
                 "Protect ComfyUI restart intent before runtime updates"
             ),
-            COMFYUI_TASKS.index("Update ComfyUI from its remote default branch"),
+            COMFYUI_TASKS.index("Check out the reviewed ComfyUI revision"),
         )
         self.assertLess(
             CUSTOM_NODE_TASKS.index(

@@ -1828,6 +1828,31 @@ class _IPv6ThreadingHTTPServer(_BacklogThreadingHTTPServer):
     address_family = socket.AF_INET6
 
 
+def _matches_server_authority(
+    authority: str,
+    expected_host: str,
+    expected_port: int,
+) -> bool:
+    if not authority or authority != authority.strip():
+        return False
+    try:
+        parsed = urlsplit(f"//{authority}")
+        if (
+            parsed.username is not None
+            or parsed.password is not None
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.port != expected_port
+        ):
+            return False
+        request_address = ipaddress.ip_address(parsed.hostname or "")
+        server_address = ipaddress.ip_address(expected_host)
+    except ValueError:
+        return False
+    return request_address == server_address
+
+
 class HttpApiServer:
     """Context-managed loopback HTTP server running in a daemon thread."""
 
@@ -2412,6 +2437,27 @@ class HttpApiServer:
             # Keep-alive matters here: a gallery page pulls dozens of
             # thumbnails, and HTTP/1.0 forced a fresh connection for each one.
             protocol_version = "HTTP/1.1"
+
+            def parse_request(self) -> bool:
+                if not super().parse_request():
+                    return False
+                authorities = self.headers.get_all("Host", [])
+                host, port = self.server.server_address[:2]
+                if (
+                    len(authorities) == 1
+                    and _matches_server_authority(
+                        authorities[0],
+                        str(host),
+                        int(port),
+                    )
+                ):
+                    return True
+                self.send_error(
+                    HTTPStatus.MISDIRECTED_REQUEST,
+                    "request authority does not match the local API",
+                )
+                self.close_connection = True
+                return False
 
             def setup(self) -> None:
                 super().setup()

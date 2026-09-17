@@ -1187,6 +1187,36 @@ def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkey
     ) & cli.MAX_SEEDVR2
 
 
+def test_source_worker_rejects_oversized_prompt_and_continues(
+    tmp_path,
+    monkeypatch,
+    caplog,
+):
+    from krea2pipe import batch
+    from krea2pipe.workflow import MAX_PROMPT_LENGTH, WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text(f"{'x' * (MAX_PROMPT_LENGTH + 1)}\nvalid prompt\n")
+    rendered = []
+    monkeypatch.setattr(
+        cli,
+        "_render",
+        lambda cfg: rendered.append(cfg.prompt)
+        or SimpleNamespace(paths=["image.jpg"]),
+    )
+    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        assert cli._render_pending(cfg, queue) == 1
+        assert queue.failure_count() == 1
+        assert queue.counts() == (2, 1, 0)
+
+    assert rendered == ["valid prompt"]
+    assert "source prompt" in caplog.text
+    assert "rejected: effective prompt must be at most" in caplog.text
+
+
 def test_source_worker_finishes_current_prompt_before_shutdown(
     tmp_path,
     monkeypatch,
