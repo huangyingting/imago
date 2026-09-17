@@ -1483,20 +1483,30 @@ def _render_pending(
     pending: int | None = None
     if announce_empty:
         total, done, pending = queue.counts()
+        failed = queue.failure_count()
         print(
-            f"{total} prompts, {done} already rendered, {pending} to go",
+            f"{total} prompts, {done} rendered, {failed} rejected, "
+            f"{pending} to go",
             flush=True,
         )
         if runtime is not None:
-            runtime.set_queue(total=total, completed=done, pending=pending)
+            queue_status = {
+                "total": total,
+                "completed": done,
+                "pending": pending,
+            }
+            if failed:
+                queue_status["failed"] = failed
+            runtime.set_queue(
+                **queue_status,
+            )
     rendered = 0
     while (
         not _shutdown_requested(stop_event)
         and (prompt := queue.next_pending()) is not None
     ):
-        rendered += 1
         queue_status = (
-            f"{pending - rendered + 1} pending"
+            f"{pending - rendered} pending"
             if pending is not None
             else "source queue"
         )
@@ -1531,6 +1541,21 @@ def _render_pending(
                 seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2,
             ),
         )
+        try:
+            render_cfg.resolve_effective_prompt()
+        except ValueError as exc:
+            queue.reject(prompt, str(exc))
+            logger.error(
+                "source prompt %s:%d rejected: %s",
+                prompt.file,
+                prompt.line,
+                exc,
+            )
+            if runtime is not None:
+                runtime.job_failed(exc)
+                _update_source_status(queue, runtime)
+            continue
+        rendered += 1
         if runtime is not None:
             current = {
                 "source": "file",
@@ -1728,7 +1753,16 @@ def _update_source_status(
     if runtime is None:
         return
     total, completed, pending = queue.counts()
-    runtime.set_queue(total=total, completed=completed, pending=pending)
+    queue_status = {
+        "total": total,
+        "completed": completed,
+        "pending": pending,
+    }
+    failure_count = getattr(queue, "failure_count", None)
+    failed = failure_count() if failure_count is not None else 0
+    if failed:
+        queue_status["failed"] = failed
+    runtime.set_queue(**queue_status)
 
 
 def _reconcile_source_with_priority(

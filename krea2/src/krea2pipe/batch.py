@@ -428,7 +428,7 @@ class SourceQueue:
     """Compact incremental SQLite index backed by immutable source-file ranges."""
 
     # Bump this for every table or index change so incompatible state is rejected.
-    _SCHEMA_VERSION = 5
+    _SCHEMA_VERSION = 6
     _TAIL_BYTES = 4096
     _INSERT_BATCH = 1000
     _PROMPT_UPSERT = """
@@ -509,7 +509,7 @@ class SourceQueue:
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, 2, 3, 4, self._SCHEMA_VERSION}:
+        if version not in {0, 2, 3, 4, 5, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -545,6 +545,18 @@ class SourceQueue:
                     SET mtime_ns = -1, ends_newline = 0
                     """
                 )
+            if version in {2, 3, 4, 5}:
+                columns = {
+                    row["name"]
+                    for row in self._db.execute(
+                        "PRAGMA table_info(source_prompts)"
+                    )
+                }
+                if "rejected_error" not in columns:
+                    self._db.execute(
+                        "ALTER TABLE source_prompts "
+                        "ADD COLUMN rejected_error TEXT"
+                    )
             self._create_schema()
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._db.commit()
@@ -602,6 +614,7 @@ class SourceQueue:
                 occurrence INTEGER NOT NULL,
                 active INTEGER NOT NULL DEFAULT 1,
                 pending INTEGER NOT NULL DEFAULT 1,
+                rejected_error TEXT,
                 PRIMARY KEY (source_id, prompt_id)
             ) WITHOUT ROWID
             """
@@ -1402,7 +1415,8 @@ class SourceQueue:
             """
             SELECT
                 COUNT(*) AS total,
-                COALESCE(SUM(c.prompt_id IS NOT NULL), 0) AS done
+                COALESCE(SUM(c.prompt_id IS NOT NULL), 0) AS done,
+                COALESCE(SUM(q.pending), 0) AS pending
             FROM source_prompts AS q
             LEFT JOIN source_prompt_completions AS c
                 ON c.prompt_id = q.prompt_id
@@ -1412,7 +1426,19 @@ class SourceQueue:
         ).fetchone()
         total = int(row["total"])
         done = int(row["done"])
-        return total, done, total - done
+        return total, done, int(row["pending"])
+
+    def failure_count(self) -> int:
+        row = self._db.execute(
+            """
+            SELECT COUNT(*) AS failed
+            FROM source_prompts
+            WHERE source_id = ? AND active = 1
+              AND rejected_error IS NOT NULL
+            """,
+            (self.source_id,),
+        ).fetchone()
+        return int(row["failed"])
 
     def mark(self, prompt: Prompt) -> None:
         with self._db:
@@ -1426,10 +1452,26 @@ class SourceQueue:
                 (prompt.identifier, int(time.time())),
             )
 
-    def reset(self) -> int:
-        """Clear completion records for prompts active in this filtered source."""
+    def reject(self, prompt: Prompt, error: str) -> None:
         with self._db:
             cursor = self._db.execute(
+                """
+                UPDATE source_prompts
+                SET pending = 0, rejected_error = ?
+                WHERE source_id = ? AND prompt_id = ? AND active = 1
+                """,
+                (error, self.source_id, prompt.identifier),
+            )
+        if cursor.rowcount != 1:
+            raise RuntimeError(
+                f"cannot reject unavailable source prompt "
+                f"{prompt.file}:{prompt.line}"
+            )
+
+    def reset(self) -> int:
+        """Clear completion and rejection records for active prompts."""
+        with self._db:
+            completed = self._db.execute(
                 """
                 DELETE FROM source_prompt_completions
                 WHERE prompt_id IN (
@@ -1439,7 +1481,16 @@ class SourceQueue:
                 """,
                 (self.source_id,),
             )
-        return max(cursor.rowcount, 0)
+            rejected = self._db.execute(
+                """
+                UPDATE source_prompts
+                SET rejected_error = NULL, pending = 1
+                WHERE source_id = ? AND active = 1
+                  AND rejected_error IS NOT NULL
+                """,
+                (self.source_id,),
+            )
+        return max(completed.rowcount, 0) + max(rejected.rowcount, 0)
 
 
 class SourceWatcher:
