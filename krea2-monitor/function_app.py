@@ -28,6 +28,7 @@ from control_store import (
     default_vm_control,
 )
 from monitor import ConfigError, configured_services, run_once, validate_config
+from notifications import ContainmentNotifier, NotificationError
 from service_config import azure_vm_resource_id, vm_state_key
 from state_store import (
     StateStoreError,
@@ -98,6 +99,25 @@ def build_blob_command_store() -> BlobCommandStore:
         container_name=container_name,
         prefix=prefix,
         credential=build_credential("function-command", credential_config),
+    )
+
+
+def build_containment_notifier() -> ContainmentNotifier | None:
+    endpoint = os.environ.get("KREA2_EMAIL_ENDPOINT")
+    sender = os.environ.get("KREA2_EMAIL_SENDER")
+    recipients = os.environ.get("KREA2_EMAIL_RECIPIENTS")
+    if not endpoint or not sender or not recipients:
+        return None
+    account_url, container_name, credential_config = _blob_storage_settings()
+    credential = build_credential("function-notifications", credential_config)
+    return ContainmentNotifier(
+        account_url=account_url,
+        container_name=container_name,
+        prefix=os.environ.get("KREA2_NOTIFICATION_PREFIX", "notifications"),
+        credential=credential,
+        email_endpoint=endpoint,
+        sender=sender,
+        recipients=recipients.split(","),
     )
 
 
@@ -205,7 +225,36 @@ def monitor_timer(timer: func.TimerRequest) -> None:
         controls,
         command_store=command_store,
     )
+    notifier = build_containment_notifier()
+    if notifier is not None:
+        try:
+            notifier.reconcile(config, state)
+        except NotificationError:
+            log.exception("Containment email notification reconciliation failed")
     log.info("Scheduled krea2-monitor cycle completed")
+
+
+@app.route(
+    route="v1/notifications/test",
+    methods=["POST"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_test_notification(req: func.HttpRequest) -> func.HttpResponse:
+    """Send one operator-requested email to the configured recipients."""
+    try:
+        notifier = build_containment_notifier()
+        if notifier is None:
+            return _json_response({"error": "Email notifications are not configured"}, 503)
+        result = notifier.send_test()
+        return _json_response(
+            {
+                "status": result.get("status"),
+                "operation_id": result.get("id"),
+            }
+        )
+    except NotificationError as exc:
+        log.warning("Notification delivery test failed: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
 
 
 @app.route(
