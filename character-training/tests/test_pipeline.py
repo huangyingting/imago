@@ -132,6 +132,8 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(generated["timestep_distribution"], "NEG_SQUARE")
         self.assertFalse(generated["continue_last_backup"])
         self.assertTrue(generated["rolling_backup"])
+        self.assertEqual(generated["rolling_backup_count"], 4)
+        self.assertEqual(generated["samples"], [])
         self.assertEqual(concepts[0]["text"]["prompt_source"], "sample")
         self.assertEqual(concepts[0]["path"], str(config.images))
         self.assertIn("factor 24, constant 3e-4 LR", source)
