@@ -574,9 +574,15 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("Style Reference requires Stable variation")
         if cfg.batch_size != 1:
             raise ValueError("Style Reference requires batch-size=1")
-        if cfg.resolve_loras():
+        loras = cfg.resolve_loras()
+        lora_kinds = cfg.resolve_lora_kinds()
+        if len(loras) > 1 or any(
+            lora_kinds.get(name) != "character"
+            for name, _strength in loras
+        ):
             raise ValueError(
-                "Style Reference cannot be combined with other LoRAs"
+                "Style Reference supports at most one catalogued character "
+                "LoRA and cannot be combined with other LoRAs"
             )
         if cfg.negative_guidance_strength:
             raise ValueError(
@@ -962,6 +968,14 @@ def validate_style_reference_models(cfg: WorkflowConfig) -> None:
         STYLE_REFERENCE_ADAPTER,
         "Ostris Style Reference adapter",
     )
+    for name, strength in cfg.resolve_loras():
+        if strength:
+            _required_model(
+                cfg,
+                "loras",
+                name,
+                "Style Reference character adapter",
+            )
     text_encoder = _required_model(
         cfg,
         "text_encoders",

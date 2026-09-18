@@ -357,6 +357,12 @@ class WorkflowConfig:
             )
         return resolved
 
+    def resolve_lora_kinds(self) -> dict[str, str]:
+        """Return manifest-owned semantic kinds for configured LoRAs."""
+
+        selected = {name for name, _strength in self.resolve_loras()}
+        return loaders.lora_collection_kinds(selected, self.model_root)
+
     def resolve_lora_trigger_buckets(self) -> tuple[LoraTriggerBucket, ...]:
         by_name = {
             bucket.name: bucket
@@ -429,10 +435,22 @@ class WorkflowConfig:
     ) -> WorkflowConfig:
         """Apply the validated Ostris Style Reference policy to one render."""
 
+        kinds = self.resolve_lora_kinds()
+        character_names = {
+            name for name, kind in kinds.items() if kind == "character"
+        }
         return replace(
             self,
-            loras=[],
-            lora_trigger_buckets=(),
+            loras=[
+                (name, strength)
+                for name, strength in self.loras
+                if name in character_names
+            ],
+            lora_trigger_buckets=tuple(
+                bucket
+                for bucket in self.lora_trigger_buckets
+                if bucket.name in character_names
+            ),
             style_reference_images=tuple(os.fspath(image) for image in images),
             style_reference_ids=reference_ids,
             performance_mode="standard",
