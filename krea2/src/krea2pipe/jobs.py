@@ -2182,6 +2182,12 @@ class SubmittedJobQueue:
                     raise InvalidJobRequest(
                         "Style Reference is unavailable in this service"
                     )
+                explicit_loras = (
+                    render_config.resolve_loras()
+                    if parameters.loras is not None
+                    else []
+                )
+                explicit_lora_kinds = render_config.resolve_lora_kinds()
                 if (
                     parameters.performance_mode
                     not in {None, "standard"}
@@ -2197,13 +2203,20 @@ class SubmittedJobQueue:
                     )
                     or (
                         parameters.loras is not None
-                        and len(parameters.loras) != 0
+                        and (
+                            len(explicit_loras) > 1
+                            or any(
+                                explicit_lora_kinds.get(name) != "character"
+                                for name, _strength in explicit_loras
+                            )
+                        )
                     )
                     or explicitly_enables_tiled_redraw
                 ):
                     raise InvalidJobRequest(
-                        "Style Reference requires Standard/Stable, no other "
-                        "LoRAs or guidance modes, and no tiled redraw"
+                        "Style Reference requires Standard/Stable, at most "
+                        "one catalogued character LoRA, no other guidance "
+                        "modes, and no tiled redraw"
                     )
                 render_config = style_reference.apply(
                     render_config,

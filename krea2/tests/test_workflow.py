@@ -256,6 +256,35 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
     }
 
 
+def test_style_reference_policy_keeps_only_catalogued_character_state(
+    monkeypatch,
+):
+    character = "characters/portrait__v1.0.0.safetensors"
+    style = "styles/grain__v1.0.0.safetensors"
+    monkeypatch.setattr(
+        workflow.loaders,
+        "lora_collection_kinds",
+        lambda _names, _root: {
+            character: "character",
+            style: "style",
+        },
+    )
+    cfg = workflow.WorkflowConfig(
+        loras=[(character, 0.8), (style, 0.5)],
+        lora_trigger_buckets=(
+            workflow.LoraTriggerBucket(character, ("portrait",)),
+            workflow.LoraTriggerBucket(style, ("grain",)),
+        ),
+    )
+
+    result = cfg.with_style_references(("style.png",))
+
+    assert result.loras == [(character, 0.8)]
+    assert result.lora_trigger_buckets == (
+        workflow.LoraTriggerBucket(character, ("portrait",)),
+    )
+
+
 def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
     calls = []
 

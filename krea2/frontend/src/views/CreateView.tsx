@@ -421,6 +421,15 @@ function CreateViewComponent({
   const styleReferenceCapability = options?.style_reference;
   const styleReferenceAvailable =
     styleReferenceCapability?.available === true;
+  const styleReferenceCharacterPaths = useMemo(
+    () =>
+      new Set(
+        (options?.lora_collections ?? [])
+          .filter(({ kind }) => kind === "character")
+          .flatMap(({ items }) => items.map(({ path }) => path)),
+      ),
+    [options?.lora_collections],
+  );
   const structureControlModes = useMemo(() => {
     if (!structureControlCapability?.available) return [];
     const modes = structureControlCapability.modes ?? [{
@@ -459,6 +468,7 @@ function CreateViewComponent({
         styleReferenceEnabled,
         styleReferences,
         unavailableStyleReferenceIds,
+        characterPaths: styleReferenceCharacterPaths,
       }),
     [
       locale,
@@ -466,6 +476,7 @@ function CreateViewComponent({
       activeStructureReference,
       styleReferenceAvailable,
       styleReferenceEnabled,
+      styleReferenceCharacterPaths,
       styleReferences,
       unavailableStyleReferenceIds,
       queueEachLine,
@@ -750,7 +761,9 @@ function CreateViewComponent({
             negativeGuidanceStrength: "0",
             anatomyReview: false,
             visualRelayMode: "off",
-            loras: [],
+            loras: values.loras.filter(({ name }) =>
+              styleReferenceCharacterPaths.has(name)
+            ),
             enhancementPreset: values.tiledRedrawEnabled
               ? "custom"
               : values.enhancementPreset,
@@ -781,7 +794,13 @@ function CreateViewComponent({
       setStyleReferenceUploadError(null);
       setSubmitError(null);
     },
-    [c, styleReferenceAvailable, values, visualGuidanceSource],
+    [
+      c,
+      styleReferenceAvailable,
+      styleReferenceCharacterPaths,
+      values,
+      visualGuidanceSource,
+    ],
   );
 
   const uploadStyleReference = async (
@@ -2061,6 +2080,7 @@ function CreateViewComponent({
       styleReferenceEnabled,
       styleReferences,
       unavailableStyleReferenceIds,
+      characterPaths: styleReferenceCharacterPaths,
     });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);
@@ -2164,7 +2184,9 @@ function CreateViewComponent({
   const structureError =
     structureUploadError ?? displayedError("structureControl");
   const styleReferenceError =
-    styleReferenceUploadError ?? displayedError("styleReference");
+    styleReferenceUploadError ??
+    displayedError("styleReference") ??
+    (styleReferenceEnabled ? displayedError("loras") : undefined);
   const basePromptError = displayedError("prompt");
   const promptError =
     basePromptError && queueEachLine && promptQueue.invalidLine !== null
@@ -3520,7 +3542,7 @@ function CreateViewComponent({
                           <div className="style-reference field--wide">
                             <p className="field__hint">
                               {c(
-                                "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. Other LoRAs and image guidance are paused.",
+                                "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character LoRA can remain active; strong identity LoRAs may soften the transferred style.",
                               )}
                             </p>
                             {styleReferences.length > 0 && (
@@ -3864,7 +3886,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {controlItems.length > 0 && (
+              {!styleReferenceEnabled && controlItems.length > 0 && (
                 <SettingsSection
                   id="settings-human"
                   title={c("Human controls")}
@@ -3883,7 +3905,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {imageControlItems.length > 0 && (
+              {!styleReferenceEnabled && imageControlItems.length > 0 && (
                 <SettingsSection
                   id="settings-image"
                   title={c("Image")}

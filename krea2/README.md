@@ -924,9 +924,22 @@ without treating either image as an identity or depth input. Studio exposes it
 inline in the Style section and preserves image order. It retains the selected
 Krea 2 checkpoint, sampler, and scheduler while adding the internal Ostris
 protocol adapter at strength 1 and enforcing eight steps, CFG 1, Standard
-performance, Stable variation, batch size 1, no creative LoRAs, and no KV
-cache. Controlled H100 probes cover both Krea 2 Turbo and Moody Krea 2 Mix V5;
-Moody retains its normal ER-SDE/simple sampling path.
+performance, Stable variation, batch size 1, and no KV cache. One enabled LoRA
+whose validated `.krea2-collection.json` declares `kind: "character"` may stay
+active. Its strength and trigger bucket are preserved and it is merged before
+the Ostris protocol adapter. Style, control, unregistered, or additional
+character LoRAs are rejected.
+
+All 76 deployed character LoRAs match Moody Krea 2 Mix V5's targets and tensor
+shapes. Controlled H100 probes additionally cover full-matrix LoKR, rank-32
+LoRA, and rank-48 LoRA characters combined with Style Reference. Each
+combination retained character identity without load failures or structural
+artifacts. Strong identity adapters can reduce the visible style-transfer
+effect at strength 1; this is weighting competition, not execution
+incompatibility. Full-matrix LoKR support still requires BF16/FP16 foundation
+weights and does not extend to packed FP8/INT8 checkpoints. Separate probes
+cover both Krea 2 Turbo and Moody Krea 2 Mix V5; Moody retains its normal
+ER-SDE/simple sampling path.
 
 Upload each image through `POST /v1/identity-references`, then submit its opaque
 managed id in order:
@@ -945,13 +958,14 @@ managed id in order:
 
 The request is mutually exclusive with Identity Edit and Structure Control.
 Fast, Explore, Visual Relay, negative guidance, seed variance, prompt-adherence
-shaping, anatomy review, tiled redraw, ColorMatch, and other LoRAs are also
-excluded. SeedVR2, Blend, final cleanup, and tonal balance remain available.
-Queue snapshots retain the ordered managed ids across restarts and protect
-active reference files from pruning. Generation metadata records each id,
-prepared filename, SHA-256 digest, protocol, adapter identity, and immutable
-execution-plan fingerprint; Gallery can therefore show provenance and restore
-available references for remixing.
+shaping, anatomy review, tiled redraw, ColorMatch, and non-character LoRAs are
+also excluded. SeedVR2, Blend, final cleanup, and tonal balance remain
+available. Queue snapshots retain the ordered managed ids, character LoRA, and
+trigger bucket across restarts and protect active reference files from pruning.
+Generation metadata records each id, prepared filename, SHA-256 digest,
+protocol, adapter identities, and immutable execution-plan fingerprint;
+Gallery can therefore show provenance and restore available references for
+remixing.
 
 References are transient job inputs, not recipe-owned settings. Studio disables
 recipe management while the mode is active, stores the current references in
@@ -1732,7 +1746,9 @@ It accepts one required and one optional managed image, shows upload progress,
 dimensions, replacement and removal actions, and lets two inputs be reordered.
 Enabling it retains the selected Krea 2 checkpoint, sampler, and scheduler
 while normalizing incompatible inherited settings to the eight-step, CFG-1
-execution contract before submission. Disabling it restores the prior
+execution contract before submission. One selected character remains available
+with its triggers; Style, Human control, and Image control adapters are paused
+and hidden until the mode is disabled. Disabling it restores the prior
 compatible form settings during the mounted session; after a reload the draft
 still restores the references and validated Style Reference settings. Concrete
 images never enter recipes.
