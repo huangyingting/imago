@@ -27,7 +27,6 @@ export const MAX_STRUCTURE_CONTROL_STRENGTH = 2;
 export const MAX_STEPS = 100;
 export const MAX_UINT64 = 18_446_744_073_709_551_615n;
 export const MAX_VISUAL_RELAY_PREFIX_LENGTH = 4_096;
-export const STYLE_REFERENCE_MODEL = "krea2_turbo_bf16.safetensors";
 export const DEFAULT_VISUAL_RELAY_SOURCE_PREFIX =
   "Flat 2D editorial satirical caricature, bold contours, deliberately " +
   "distorted faces and bodies, muted print colors, minimal shading.";
@@ -1517,10 +1516,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "风格参考不能与其他图像引导模式同时使用。",
   "Style Reference uses Standard performance and Stable variation.":
     "风格参考使用标准性能与稳定变化。",
-  "Style Reference uses the Krea 2 Turbo model.":
-    "风格参考使用 Krea 2 Turbo 模型。",
-  "Style Reference uses its fixed 8-step Euler kernel.":
-    "风格参考使用固定的 8 步 Euler 内核。",
+  "Style Reference requires exactly 8 base-render steps.":
+    "风格参考要求基础渲染严格使用 8 步。",
   "Style Reference requires CFG 1.":
     "风格参考要求 CFG 为 1。",
   "Style Reference cannot be combined with other LoRAs.":
@@ -2080,16 +2077,8 @@ export function validateGenerationForm(
       errors.performanceMode =
         "Style Reference uses Standard performance and Stable variation.";
     }
-    if (values.model !== STYLE_REFERENCE_MODEL) {
-      errors.model = "Style Reference uses the Krea 2 Turbo model.";
-    }
-    if (
-      values.steps !== "8" ||
-      values.sampler !== "euler" ||
-      values.scheduler !== "simple"
-    ) {
-      errors.steps =
-        "Style Reference uses its fixed 8-step Euler kernel.";
+    if (values.steps !== "8") {
+      errors.steps = "Style Reference requires exactly 8 base-render steps.";
     }
     if (cfg !== 1) {
       errors.cfg = "Style Reference requires CFG 1.";

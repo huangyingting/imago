@@ -6,7 +6,6 @@ from krea2pipe.planning import (
     DISTILL_ADAPTER,
     SDA_ADAPTER,
     STYLE_REFERENCE_ADAPTER,
-    STYLE_REFERENCE_MODEL,
     DenoisePhase,
     ExecutionPlan,
     resolve_execution_plan,
@@ -80,8 +79,11 @@ def test_explore_plan_uses_one_schedule_and_a_two_step_runtime_adapter():
     assert plan.render.foundation.static_adapters == ()
 
 
-def test_style_reference_plan_pins_the_validated_protocol_kernel():
+def test_style_reference_plan_preserves_model_and_sampling_kernel():
     cfg = WorkflowConfig(
+        dit_model_name="moodyKrea2Mix_v50BF16.safetensors",
+        sampler_name="er_sde",
+        scheduler="beta",
         loras=[],
         run_seedvr2=False,
         run_blend=False,
@@ -95,14 +97,14 @@ def test_style_reference_plan_pins_the_validated_protocol_kernel():
     )
     assert plan.render.strategy == "single-pass"
     assert plan.render.conditioning.protocol == "style-reference"
-    assert plan.render.foundation.model == STYLE_REFERENCE_MODEL
+    assert plan.render.foundation.model == cfg.dit_model_name
     assert [
         adapter.model for adapter in plan.render.foundation.static_adapters
     ] == [STYLE_REFERENCE_ADAPTER]
     assert plan.render.foundation.runtime_adapters == ()
     assert plan.render.denoise.program_id == "style-reference-8"
-    assert plan.render.denoise.sampler == "euler"
-    assert plan.render.denoise.scheduler == "simple"
+    assert plan.render.denoise.sampler == "er_sde"
+    assert plan.render.denoise.scheduler == "beta"
     assert plan.render.denoise.steps == 8
     assert plan.render.denoise.cfg == 1.0
     assert plan.capability_ids[:2] == (
