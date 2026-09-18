@@ -56,6 +56,7 @@
   "backup_after_unit": "EPOCH",
   "backup_before_save": true,
   "rolling_backup": true,
+  "rolling_backup_count": 12,
   "save_every": 0,
   "save_every_unit": "NEVER",
   "sample_after": 0,
