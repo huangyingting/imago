@@ -131,10 +131,32 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(generated["optimizer"]["fused_back_pass"])
         self.assertEqual(generated["timestep_distribution"], "NEG_SQUARE")
         self.assertFalse(generated["continue_last_backup"])
+        self.assertTrue(generated["rolling_backup"])
         self.assertEqual(concepts[0]["text"]["prompt_source"], "sample")
         self.assertEqual(concepts[0]["path"], str(config.images))
         self.assertIn("factor 24, constant 3e-4 LR", source)
         self.assertIn("configure only the Fizgig fallback", source)
+
+    def test_validation_rejects_low_training_disk_space(self):
+        config = replace(
+            self.config,
+            training={**self.config.training, "minimum_free_disk_gib": 40},
+        )
+        usage = types.SimpleNamespace(
+            total=100 * 1024**3,
+            used=80 * 1024**3,
+            free=20 * 1024**3,
+        )
+        with mock.patch.object(pipeline.shutil, "disk_usage", return_value=usage):
+            report = pipeline.validate(
+                config,
+                require_tool=False,
+                require_models=False,
+                require_captions=False,
+                require_free_gpu=False,
+            )
+        self.assertFalse(report["ok"])
+        self.assertIn("configured minimum is 40.0 GiB", "\n".join(report["errors"]))
 
     def test_onetrainer_command_explicitly_selects_validated_backup(self):
         config = self.make_onetrainer_config()
@@ -159,7 +181,7 @@ class PipelineTests(unittest.TestCase):
             self.assertIn(revision, rendered)
         self.assertIn("checkout -B krea2_lora", rendered)
         self.assertIn("config core.abbrev 8", rendered)
-        self.assertIn("bash install.sh", rendered)
+        self.assertIn("bash ./install.sh", rendered)
 
     def test_onetrainer_backup_selection_skips_newer_partial_backup(self):
         config = self.make_onetrainer_config()

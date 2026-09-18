@@ -4,6 +4,7 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -82,6 +83,22 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("TimeoutStopSec=1800", content)
         self.assertIn(str(config.onetrainer_root), content)
         self.assertIn(str(config.onetrainer_base_model), content)
+
+    def test_managed_inference_is_restored_only_after_completion(self):
+        config = pipeline.load_config(self.config_path)
+        config = replace(
+            config,
+            training={**config.training, "manage_inference_service": True},
+        )
+        content = service.render_unit(
+            config,
+            user="trainer",
+            python=Path("/usr/bin/python3"),
+            pipeline_path=ROOT / "pipeline.py",
+        )
+        self.assertIn("Conflicts=krea2pipe.service", content)
+        self.assertIn("ExecStopPost=+", content)
+        self.assertIn("restore-inference --config", content)
 
     def test_render_unit_rejects_invalid_user(self):
         with self.assertRaisesRegex(pipeline.PipelineError, "invalid service user"):
