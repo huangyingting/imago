@@ -743,6 +743,7 @@ describe("validateGenerationForm", () => {
           url: `/v1/identity-references/${"a".repeat(32)}`,
         }],
         characterPaths: new Set([character]),
+        styleReferenceCompatiblePaths: new Set([character]),
       },
     );
 
@@ -779,11 +780,50 @@ describe("validateGenerationForm", () => {
           url: `/v1/identity-references/${"a".repeat(32)}`,
         }],
         characterPaths: new Set(characters),
+        styleReferenceCompatiblePaths: new Set(characters),
       },
     );
 
     expect(result.payload).toBeNull();
-    expect(result.errors.loras).toContain("extra characters");
+    expect(result.errors.loras).toContain("one character");
+  });
+
+  it("submits a catalog-approved Loraholic stack with Style Reference", () => {
+    const character =
+      "characters/portrait-character__v1.0.0.safetensors";
+    const approved = [
+      character,
+      "human-controls/loraholic-hair-length__v1.0.0.safetensors",
+      "image-controls/loraholic-brightness__v1.0.0.safetensors",
+      "styles/loraholic-candid__v0.1.0.safetensors",
+    ];
+    const loras = approved.map((name, index) => ({
+      name,
+      strength: index === 3 ? 3 : 1,
+      triggers: index === 0 ? ["portrait-character"] : [],
+    }));
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A candid styled portrait",
+        steps: "8",
+        loras,
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+        characterPaths: new Set([character]),
+        styleReferenceCompatiblePaths: new Set(approved),
+      },
+    );
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params?.loras).toEqual(loras);
   });
 
   it("rejects incompatible Style Reference settings before submission", () => {
@@ -806,7 +846,7 @@ describe("validateGenerationForm", () => {
     );
 
     expect(result.payload).toBeNull();
-    expect(result.errors.loras).toContain("other LoRAs");
+    expect(result.errors.loras).toContain("explicitly marked compatible");
     expect(result.errors.steps).toContain("exactly 8");
   });
 

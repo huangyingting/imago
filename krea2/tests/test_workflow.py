@@ -263,10 +263,13 @@ def test_style_reference_policy_keeps_only_catalogued_character_state(
     style = "styles/grain__v1.0.0.safetensors"
     monkeypatch.setattr(
         workflow.loaders,
-        "lora_collection_kinds",
+        "lora_catalog_entries",
         lambda _names, _root: {
-            character: "character",
-            style: "style",
+            character: workflow.loaders.LoraCatalogEntry(
+                "character",
+                False,
+            ),
+            style: workflow.loaders.LoraCatalogEntry("style", False),
         },
     )
     cfg = workflow.WorkflowConfig(
@@ -283,6 +286,33 @@ def test_style_reference_policy_keeps_only_catalogued_character_state(
     assert result.lora_trigger_buckets == (
         workflow.LoraTriggerBucket(character, ("portrait",)),
     )
+
+
+def test_style_reference_policy_keeps_explicitly_compatible_loras(
+    monkeypatch,
+):
+    control = "human-controls/loraholic-hair__v1.0.0.safetensors"
+    style = "styles/loraholic-candid__v0.1.0.safetensors"
+    monkeypatch.setattr(
+        workflow.loaders,
+        "lora_catalog_entries",
+        lambda _names, _root: {
+            control: workflow.loaders.LoraCatalogEntry("control", True),
+            style: workflow.loaders.LoraCatalogEntry("style", True),
+        },
+    )
+    cfg = workflow.WorkflowConfig(
+        loras=[(control, 1.5), (style, 3.0)],
+        lora_trigger_buckets=(
+            workflow.LoraTriggerBucket(control),
+            workflow.LoraTriggerBucket(style),
+        ),
+    )
+
+    result = cfg.with_style_references(("style.png",))
+
+    assert result.loras == [(control, 1.5), (style, 3.0)]
+    assert result.lora_trigger_buckets == cfg.lora_trigger_buckets
 
 
 def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
