@@ -113,6 +113,32 @@ def test_style_reference_plan_preserves_model_and_sampling_kernel():
     )
 
 
+def test_style_reference_plan_merges_one_catalogued_character_first(
+    monkeypatch,
+):
+    character = "characters/portrait__v1.0.0.safetensors"
+    monkeypatch.setattr(
+        WorkflowConfig,
+        "resolve_lora_kinds",
+        lambda _cfg: {character: "character"},
+    )
+    cfg = WorkflowConfig(
+        loras=[(character, 0.8)],
+        run_seedvr2=False,
+        run_blend=False,
+    ).with_style_references(("style.png",))
+
+    plan = resolve_execution_plan(cfg)
+
+    assert [
+        (adapter.model, adapter.role, adapter.strength)
+        for adapter in plan.render.foundation.static_adapters
+    ] == [
+        (character, "character", 0.8),
+        (STYLE_REFERENCE_ADAPTER, "protocol", 1.0),
+    ]
+
+
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
