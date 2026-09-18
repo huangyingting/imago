@@ -387,6 +387,48 @@ def test_style_reference_rejects_unsupported_combinations(
         validation.validate_settings(WorkflowConfig(**values))
 
 
+def test_style_reference_accepts_one_catalogued_character(monkeypatch):
+    character = "characters/portrait__v1.0.0.safetensors"
+    monkeypatch.setattr(
+        WorkflowConfig,
+        "resolve_lora_kinds",
+        lambda _cfg: {character: "character"},
+    )
+    cfg = WorkflowConfig(
+        style_reference_images=("style.png",),
+        steps=8,
+        cfg=1.0,
+        loras=[(character, 0.8)],
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    validation.validate_settings(cfg)
+
+
+def test_style_reference_rejects_two_catalogued_characters(monkeypatch):
+    characters = (
+        "characters/alice__v1.0.0.safetensors",
+        "characters/bob__v1.0.0.safetensors",
+    )
+    monkeypatch.setattr(
+        WorkflowConfig,
+        "resolve_lora_kinds",
+        lambda _cfg: {name: "character" for name in characters},
+    )
+    cfg = WorkflowConfig(
+        style_reference_images=("style.png",),
+        steps=8,
+        cfg=1.0,
+        loras=[(name, 0.8) for name in characters],
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    with pytest.raises(ValueError, match="at most one"):
+        validation.validate_settings(cfg)
+
+
 def test_style_reference_policy_normalizes_inherited_generation_settings():
     cfg = WorkflowConfig(
         loras=[("creative.safetensors", 0.8)],

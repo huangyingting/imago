@@ -699,6 +699,12 @@ describe("Composer LoRA stack", () => {
       params: { ...DEFAULTS.params, loras: [] },
       options: {
         ...DEFAULTS.options,
+        style_reference: {
+          available: true,
+          min_images: 1,
+          max_images: 2,
+          max_upload_bytes: 20 * 1024 * 1024,
+        },
         lora_collections: [
           {
             schema: 1,
@@ -856,6 +862,27 @@ describe("Composer LoRA stack", () => {
       { name: imageControl, strength: 1, triggers: [] },
       { name: style, strength: 0.5, triggers: [] },
     ]);
+    const styleReferenceToggle =
+      harness.container.querySelector<HTMLInputElement>(
+        "#style-reference-enabled",
+      )!;
+    await harness.act(() => styleReferenceToggle.click());
+    expect(
+      harness.container.querySelector(
+        "#settings-character-heading",
+      )?.textContent,
+    ).toContain("IU");
+    expect(harness.container.querySelector("#style-stack")).toBeNull();
+    expect(harness.container.querySelector("#settings-human")).toBeNull();
+    expect(harness.container.querySelector("#settings-image")).toBeNull();
+    expect(harness.container.textContent).toContain(
+      "strong identity LoRAs may soften the transferred style",
+    );
+
+    await harness.act(() => styleReferenceToggle.click());
+    expect(harness.container.querySelector("#style-stack")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
     harness.unmount();
   });
 

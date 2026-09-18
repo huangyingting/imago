@@ -66,6 +66,8 @@ class SupportsPlanning(Protocol):
 
     def resolve_loras(self) -> list[tuple[str, float]]: ...
 
+    def resolve_lora_kinds(self) -> dict[str, str]: ...
+
 
 @dataclass(frozen=True)
 class CapabilityContract:
@@ -446,11 +448,20 @@ def _conditioning(cfg: SupportsPlanning) -> tuple[str, str, tuple[str, ...]]:
     return "single-pass", "text", ()
 
 
-def _creative_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
+def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
     result = []
     edit_name = getattr(cfg, "edit_lora_name", None)
+    kinds = cfg.resolve_lora_kinds()
     for name, strength in cfg.resolve_loras():
-        role = "protocol" if name == edit_name else "creative"
+        role = (
+            "protocol"
+            if name == edit_name
+            else (
+                "character"
+                if kinds.get(name) == "character"
+                else "creative"
+            )
+        )
         result.append(
             AdapterPlan(
                 adapter_id=f"{role}.{name}",
@@ -467,12 +478,18 @@ def _denoise_program(
     cfg: SupportsPlanning,
     strategy: str,
     conditioning: str,
-    creative: tuple[AdapterPlan, ...],
+    selected: tuple[AdapterPlan, ...],
 ) -> tuple[DenoiseProgram, tuple[AdapterPlan, ...], tuple[AdapterPlan, ...]]:
     if conditioning == "style-reference":
-        if creative:
+        character_adapters = tuple(
+            item for item in selected if item.role == "character"
+        )
+        if len(character_adapters) > 1 or any(
+            item.role != "character" for item in selected
+        ):
             raise ValueError(
-                "Style Reference cannot be combined with other LoRAs"
+                "Style Reference supports at most one catalogued character "
+                "LoRA and cannot be combined with other LoRAs"
             )
         adapter = AdapterPlan(
             STYLE_REFERENCE_ADAPTER_ID,
@@ -491,7 +508,7 @@ def _denoise_program(
                 1.0,
                 (DenoisePhase(0, 8),),
             ),
-            (adapter,),
+            (*character_adapters, adapter),
             (),
         )
     if cfg.performance_mode == "fast" and cfg.variation_mode == "explore":
@@ -524,7 +541,7 @@ def _denoise_program(
                 1.0,
                 (DenoisePhase(0, 4),),
             ),
-            (*creative, adapter),
+            (*selected, adapter),
             (),
         )
     if cfg.variation_mode == "explore":
@@ -538,7 +555,7 @@ def _denoise_program(
             raise ValueError(
                 "Explore variation does not support tiled redraw"
             )
-        if creative:
+        if selected:
             raise ValueError(
                 "Explore variation cannot be combined with creative or protocol LoRAs"
             )
@@ -575,7 +592,7 @@ def _denoise_program(
             cfg.cfg,
             (DenoisePhase(0, cfg.steps),),
         ),
-        creative,
+        selected,
         (),
     )
 
@@ -680,12 +697,12 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         raise ValueError(f"variation-mode must be one of: {choices}")
 
     strategy, conditioning, roles = _conditioning(cfg)
-    creative = _creative_adapters(cfg)
+    selected = _selected_adapters(cfg)
     denoise, static_adapters, runtime_adapters = _denoise_program(
         cfg,
         strategy,
         conditioning,
-        creative,
+        selected,
     )
     width, height = cfg.resolve_size()
     capability_ids = [

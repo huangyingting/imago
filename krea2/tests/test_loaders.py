@@ -209,6 +209,11 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
             ],
         }
     ]
+    name = f"characters/{filename}"
+    assert loaders.lora_collection_kinds(
+        [name, "characters/missing__v1.0.0.safetensors", "../outside"],
+        str(tmp_path),
+    ) == {name: "character"}
 
 
 @pytest.mark.parametrize(
