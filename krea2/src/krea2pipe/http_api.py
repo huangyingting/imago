@@ -2190,6 +2190,14 @@ class HttpApiServer:
         )
         params = deepcopy(default.settings["params"])
         params.setdefault(
+            "performance_mode",
+            self.job_config.performance_mode,
+        )
+        params.setdefault(
+            "variation_mode",
+            self.job_config.variation_mode,
+        )
+        params.setdefault(
             "visual_relay_mode",
             self.job_config.visual_relay_mode,
         )
