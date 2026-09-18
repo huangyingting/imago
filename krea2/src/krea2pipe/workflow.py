@@ -50,7 +50,6 @@ from .pipeline import (
 )
 from .planning import (
     ExecutionPlan,
-    STYLE_REFERENCE_MODEL,
     resolve_execution_plan,
 )
 from .profiles import (
@@ -432,7 +431,6 @@ class WorkflowConfig:
 
         return replace(
             self,
-            dit_model_name=STYLE_REFERENCE_MODEL,
             loras=[],
             lora_trigger_buckets=(),
             style_reference_images=tuple(os.fspath(image) for image in images),
@@ -441,8 +439,6 @@ class WorkflowConfig:
             variation_mode="stable",
             steps=8,
             cfg=1.0,
-            sampler_name="euler",
-            scheduler="simple",
             batch_size=1,
             visual_relay_mode="off",
             structure_control_image=None,

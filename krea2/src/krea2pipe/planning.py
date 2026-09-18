@@ -22,7 +22,6 @@ DISTILL_ADAPTER = (
 )
 SDA_ADAPTER = "_internal/krea2-turbo-sda__v1.0.0.safetensors"
 SDA_ADAPTER_ID = "diversity.sda"
-STYLE_REFERENCE_MODEL = "krea2_turbo_bf16.safetensors"
 STYLE_REFERENCE_ADAPTER = (
     "_internal/ostris-krea2-style-reference__v1.0.0.safetensors"
 )
@@ -125,10 +124,7 @@ CAPABILITIES = {
             "conditioning",
             "Ostris clean-latent style-reference conditioning",
             allows_creative_adapters=False,
-            required_assets=(
-                STYLE_REFERENCE_MODEL,
-                STYLE_REFERENCE_ADAPTER,
-            ),
+            required_assets=(STYLE_REFERENCE_ADAPTER,),
         ),
         CapabilityContract(
             "render.visual-relay",
@@ -169,10 +165,8 @@ CAPABILITIES = {
             "denoise.style-reference-8",
             1,
             "denoise",
-            "Eight-step Ostris Style Reference Euler/simple denoising",
+            "Eight-step Ostris Style Reference denoising",
             allowed_conditioning=("style-reference",),
-            exact_sampler="euler",
-            exact_scheduler="simple",
             exact_steps=8,
             allows_creative_adapters=False,
             required_assets=(STYLE_REFERENCE_ADAPTER,),
@@ -491,8 +485,8 @@ def _denoise_program(
             DenoiseProgram(
                 "style-reference-8",
                 1,
-                "euler",
-                "simple",
+                cfg.sampler_name,
+                cfg.scheduler,
                 8,
                 1.0,
                 (DenoisePhase(0, 8),),
@@ -712,11 +706,6 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         else ()
     )
     capability_ids.extend(f"review.{gate.gate_id}" for gate in reviews)
-    foundation_model = (
-        STYLE_REFERENCE_MODEL
-        if conditioning == "style-reference"
-        else cfg.dit_model_name
-    )
     plan = ExecutionPlan(
         intent=GenerationIntent(
             width,
@@ -730,7 +719,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         render=RenderPlan(
             strategy,
             FoundationPlan(
-                model=foundation_model,
+                model=cfg.dit_model_name,
                 text_encoder=cfg.text_encoder_model_name,
                 vae=cfg.vae_name,
                 dtype=str(cfg.dtype).removeprefix("torch."),

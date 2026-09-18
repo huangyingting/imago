@@ -921,11 +921,12 @@ listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Style Reference transfers the visual language of one or two uploaded images
 without treating either image as an identity or depth input. Studio exposes it
-inline in the Style section, preserves image order, and automatically selects
-the validated execution contract: Krea 2 Turbo BF16, the internal Ostris
-protocol adapter at strength 1, Euler/simple, eight steps, CFG 1, Standard
+inline in the Style section and preserves image order. It retains the selected
+Krea 2 checkpoint, sampler, and scheduler while adding the internal Ostris
+protocol adapter at strength 1 and enforcing eight steps, CFG 1, Standard
 performance, Stable variation, batch size 1, no creative LoRAs, and no KV
-cache. The user does not need to reproduce those kernel details manually.
+cache. Controlled H100 probes cover both Krea 2 Turbo and Moody Krea 2 Mix V5;
+Moody retains its normal ER-SDE/simple sampling path.
 
 Upload each image through `POST /v1/identity-references`, then submit its opaque
 managed id in order:
@@ -1729,7 +1730,8 @@ personal reference images.
 Style Reference is a separate inline workflow in Studio's **Style** section.
 It accepts one required and one optional managed image, shows upload progress,
 dimensions, replacement and removal actions, and lets two inputs be reordered.
-Enabling it normalizes incompatible inherited settings to the fixed Turbo
+Enabling it retains the selected Krea 2 checkpoint, sampler, and scheduler
+while normalizing incompatible inherited settings to the eight-step, CFG-1
 execution contract before submission. Disabling it restores the prior
 compatible form settings during the mounted session; after a reload the draft
 still restores the references and validated Style Reference settings. Concrete
