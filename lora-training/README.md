@@ -118,7 +118,8 @@ The default contract:
 - creates a content-addressed project and a deterministic synthetic trigger;
 - selects up to 30 suitable images from at most 500 inputs;
 - reuses existing captions and generates only missing captions;
-- runs the pinned 31-epoch GirlsLike OneTrainer recipe;
+- runs the pinned GirlsLike OneTrainer recipe for the configured epoch count
+  (`queue.epochs`, 31 by default);
 - retains the latest **eight** complete optimizer checkpoints;
 - stops Krea2Pipe only while captioning, training, or evaluating on the GPU;
 - resumes the latest validated checkpoint after a service or machine restart;

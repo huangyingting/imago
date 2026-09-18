@@ -37,6 +37,7 @@ class QueueConfig:
     settle_seconds: int
     retry_seconds: int
     maximum_source_images: int
+    epochs: int
     rolling_backup_count: int
     pipeline_python: Path
     krea_executable: Path
@@ -123,6 +124,7 @@ def load_config(path: Path) -> QueueConfig:
             queue.get("maximum_source_images", 500),
             "queue.maximum_source_images",
         ),
+        epochs=positive_int(queue.get("epochs", 31), "queue.epochs"),
         rolling_backup_count=backups,
         pipeline_python=absolute(
             queue.get("pipeline_python", sys.executable),
@@ -204,7 +206,9 @@ def slug(value: str) -> str:
 
 
 def atomic_state(config: QueueConfig, name: str, value: Any) -> None:
-    pipeline.atomic_json(config.state_directory / name, value)
+    path = config.state_directory / name
+    pipeline.atomic_json(path, value)
+    path.chmod(0o644)
 
 
 def read_json(path: Path, default: Any) -> Any:
@@ -265,7 +269,9 @@ def job_path(config: QueueConfig, job_id: str) -> Path:
 
 
 def write_job(config: QueueConfig, job: dict[str, Any]) -> None:
-    pipeline.atomic_json(job_path(config, str(job["id"])), job)
+    path = job_path(config, str(job["id"]))
+    pipeline.atomic_json(path, job)
+    path.chmod(0o644)
 
 
 def eligible(config: QueueConfig, candidate: dict[str, Any], now: datetime) -> bool:
@@ -349,12 +355,13 @@ def copy_sources(
     }
 
 
-def configure_project(config_path: Path, backups: int) -> None:
+def configure_project(config_path: Path, backups: int, epochs: int) -> None:
     source = config_path.read_text(encoding="utf-8")
     source = source.replace(
         "rolling_backup_count = 8",
         f"rolling_backup_count = {backups}",
     )
+    source = source.replace("epochs = 31", f"epochs = {epochs}")
     source = source.replace(
         "manage_inference_service = false",
         "manage_inference_service = false",
@@ -451,7 +458,7 @@ def prepare_project(
                 f"source folder changed while it was being imported: "
                 f"{candidate['folder']}"
             )
-        configure_project(config_path, config.rolling_backup_count)
+        configure_project(config_path, config.rolling_backup_count, config.epochs)
         pipeline.atomic_json(
             import_marker,
             {
@@ -686,6 +693,7 @@ poll_seconds = 30
 settle_seconds = 120
 retry_seconds = 300
 maximum_source_images = 500
+epochs = 31
 rolling_backup_count = 8
 pipeline_python = "/usr/bin/python3.12"
 

@@ -7,6 +7,7 @@ poll_seconds = 30
 settle_seconds = 120
 retry_seconds = 300
 maximum_source_images = 500
+epochs = 31
 rolling_backup_count = 8
 pipeline_python = "/usr/bin/python3.12"
 
