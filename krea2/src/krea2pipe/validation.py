@@ -29,7 +29,11 @@ from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
-from .planning import resolve_execution_plan
+from .planning import (
+    STYLE_REFERENCE_ADAPTER,
+    STYLE_REFERENCE_MODEL,
+    resolve_execution_plan,
+)
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 
@@ -146,6 +150,22 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         if value is not None:
             _string(value, option)
+    if not isinstance(cfg.style_reference_images, tuple):
+        raise ValueError("style-reference-images must be an immutable tuple")
+    if not isinstance(cfg.style_reference_ids, tuple):
+        raise ValueError("style-reference-ids must be an immutable tuple")
+    for index, image in enumerate(cfg.style_reference_images, start=1):
+        _string(image, f"style-reference-image {index}")
+    for index, reference_id in enumerate(cfg.style_reference_ids, start=1):
+        _string(reference_id, f"style-reference-id {index}")
+    if cfg.style_reference_ids and (
+        len(cfg.style_reference_ids) != len(cfg.style_reference_images)
+    ):
+        raise ValueError(
+            "style-reference IDs must match the configured images"
+        )
+    if len(set(cfg.style_reference_ids)) != len(cfg.style_reference_ids):
+        raise ValueError("style-reference IDs must be unique")
     if (
         not isinstance(cfg.default_recipe_id, str)
         or not cfg.default_recipe_id
@@ -527,6 +547,58 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "structure control fidelity requires a positive "
                 "clean-reference boost"
             )
+    if cfg.style_reference_enabled:
+        reference_count = len(cfg.style_reference_images)
+        if not 1 <= reference_count <= 2:
+            raise ValueError("Style Reference requires one or two images")
+        if cfg.edit_enabled:
+            raise ValueError(
+                "Style Reference cannot be combined with Identity Edit"
+            )
+        if cfg.structure_control_enabled:
+            raise ValueError(
+                "Style Reference cannot be combined with structure control"
+            )
+        if cfg.visual_relay_mode != "off":
+            raise ValueError(
+                "Style Reference cannot be combined with visual relay"
+            )
+        if cfg.performance_mode != "standard":
+            raise ValueError(
+                "Style Reference requires Standard performance"
+            )
+        if cfg.variation_mode != "stable":
+            raise ValueError("Style Reference requires Stable variation")
+        if cfg.batch_size != 1:
+            raise ValueError("Style Reference requires batch-size=1")
+        if cfg.resolve_loras():
+            raise ValueError(
+                "Style Reference cannot be combined with other LoRAs"
+            )
+        if cfg.negative_guidance_strength:
+            raise ValueError(
+                "Style Reference does not support negative-conditioning "
+                "guidance"
+            )
+        if cfg.seed_variance_strength:
+            raise ValueError(
+                "Style Reference does not support seed variance"
+            )
+        if (
+            cfg.prompt_adherence_strength
+            or cfg.prompt_adherence_text_scale != 1.0
+        ):
+            raise ValueError(
+                "Style Reference requires prompt adherence to be disabled"
+            )
+        if cfg.anatomy_review:
+            raise ValueError(
+                "Style Reference does not support anatomy review"
+            )
+        if cfg.run_tiled_redraw:
+            raise ValueError(
+                "Style Reference does not support tiled redraw"
+            )
     if cfg.run_color_match and not cfg.run_tiled_redraw:
         raise ValueError("ColorMatch requires tiled redraw")
     if cfg.run_blend and not cfg.run_seedvr2:
@@ -872,6 +944,47 @@ def structure_control_models_available(
     return True
 
 
+def validate_style_reference_models(cfg: WorkflowConfig) -> None:
+    """Validate deployment assets used by Ostris Style Reference."""
+
+    _required_model(
+        cfg,
+        "diffusion_models",
+        STYLE_REFERENCE_MODEL,
+        "Krea 2 Turbo Style Reference checkpoint",
+    )
+    _required_model(
+        cfg,
+        "loras",
+        STYLE_REFERENCE_ADAPTER,
+        "Ostris Style Reference adapter",
+    )
+    text_encoder = _required_model(
+        cfg,
+        "text_encoders",
+        cfg.text_encoder_model_name,
+        "text encoder",
+    )
+    _validate_edit_vision_weights(text_encoder)
+    _required_model(cfg, "vae", cfg.vae_name, "image VAE")
+
+
+def style_reference_models_available(cfg: WorkflowConfig) -> bool:
+    """Return whether the deployment can execute Style Reference jobs."""
+
+    try:
+        validate_style_reference_models(cfg)
+    except (
+        FileNotFoundError,
+        PermissionError,
+        OSError,
+        SafetensorError,
+        ValueError,
+    ):
+        return False
+    return True
+
+
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
     plan = resolve_execution_plan(cfg)
@@ -936,6 +1049,16 @@ def validate_models(cfg: WorkflowConfig) -> None:
             "structure control image",
         )
         validate_structure_control_models(cfg)
+    if cfg.style_reference_enabled:
+        for index, image in enumerate(
+            cfg.style_reference_images,
+            start=1,
+        ):
+            _required_input_file(
+                image,
+                f"style reference image {index}",
+            )
+        validate_style_reference_models(cfg)
     validate_enhancement_models(cfg)
 
 

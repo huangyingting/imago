@@ -48,7 +48,11 @@ export const STUDIO_SETTINGS_SECTIONS = [
     id: "settings-sampling",
     fields: ["steps", "sampler", "scheduler", "cfg"],
   },
-  { group: "style", id: "settings-style", fields: ["loras"] },
+  {
+    group: "style",
+    id: "settings-style",
+    fields: ["styleReference", "loras"],
+  },
   { group: "image", id: "settings-image", fields: ["loras"] },
   { group: "character", id: "settings-character", fields: ["loras"] },
   { group: "human", id: "settings-human", fields: ["loras"] },

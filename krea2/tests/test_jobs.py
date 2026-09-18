@@ -27,6 +27,7 @@ from krea2pipe.jobs import (
     JobImageControl,
     JobLora,
     JobParameters,
+    JobStyleReferences,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
@@ -575,6 +576,160 @@ def test_submitted_job_snapshots_durable_structure_control(
     assert render.structure_control_type == "depth"
     assert render.structure_control_mode == "fidelity"
     assert render.structure_control_strength == 0.85
+
+
+def test_submitted_job_snapshots_style_references(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    reference_store = IdentityReferenceStore(state)
+    references = []
+    for color in ("navy", "gold"):
+        data = BytesIO()
+        Image.new("RGB", (800, 600), color).save(data, format="PNG")
+        references.append(
+            reference_store.put(data.getvalue(), "image/png")
+        )
+    config = WorkflowConfig(
+        job_output_dir=str(tmp_path / "jobs"),
+        width=1_024,
+        height=1_024,
+        loras=[("inherited-style.safetensors", 0.5)],
+        sampler_name="er_sde",
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "a quiet editorial portrait",
+                "style_reference": {
+                    "images": [
+                        reference.reference_id
+                        for reference in references
+                    ],
+                },
+            },
+            config,
+            reference_store.resolve,
+        )
+        assert submitted.as_json()["request"]["style_reference"] == {
+            "images": [
+                reference.reference_id
+                for reference in references
+            ],
+        }
+        assert queue.active_reference_ids() == {
+            reference.reference_id for reference in references
+        }
+
+    with SubmittedJobQueue(state) as queue:
+        restored = queue.get(submitted.job_id)
+        render = restored.render_config(config)
+
+    assert render.style_reference_images == tuple(
+        str(reference.path) for reference in references
+    )
+    assert render.style_reference_ids == tuple(
+        reference.reference_id for reference in references
+    )
+    assert render.style_reference_enabled is True
+    assert render.dit_model_name == "krea2_turbo_bf16.safetensors"
+    assert render.loras == []
+    assert render.sampler_name == "euler"
+    assert render.scheduler == "simple"
+    assert render.steps == 8
+    assert render.cfg == 1
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ([], "JSON object"),
+        ({}, "must be an array"),
+        ({"images": []}, "one or two"),
+        ({"images": ["a", "b", "c"]}, "one or two"),
+        ({"images": ["a", "a"]}, "unique"),
+        ({"images": ["a"], "strength": 1}, "unknown style_reference"),
+    ],
+)
+def test_style_reference_rejects_invalid_json(payload, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobStyleReferences.from_json(payload)
+
+
+def test_style_reference_rejects_another_conditioning_mode(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="mutually exclusive"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "identity": {"subject": "a"},
+                    "style_reference": {"images": ["b"]},
+                },
+                WorkflowConfig(),
+                lambda reference_id: reference_id,
+            )
+
+
+def test_style_reference_normalizes_inherited_tiled_redraw(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+    config = WorkflowConfig(
+        run_tiled_redraw=True,
+        run_color_match=True,
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "portrait",
+                "style_reference": {"images": ["a" * 32]},
+            },
+            config,
+            lambda _reference_id: "style.png",
+        )
+
+    assert submitted.enhancement is not None
+    assert submitted.enhancement.tiled_redraw.enabled is False
+    assert submitted.enhancement.color_match.enabled is False
+    render = submitted.render_config(config)
+    assert render.run_tiled_redraw is False
+    assert render.run_color_match is False
+
+
+def test_style_reference_rejects_explicit_tiled_redraw(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_enhancement_models",
+        lambda _cfg: None,
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="no tiled redraw"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "style_reference": {"images": ["a" * 32]},
+                    "enhancement": {
+                        "tiled_redraw": {"enabled": True},
+                    },
+                },
+                WorkflowConfig(),
+                lambda _reference_id: "style.png",
+            )
 
 
 @pytest.mark.parametrize(
@@ -2697,7 +2852,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 11
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 12
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

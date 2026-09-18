@@ -11,6 +11,7 @@ import {
   MAX_LORA_STRENGTH,
   MAX_PROMPT_LENGTH,
   MAX_UINT64,
+  STYLE_REFERENCE_MODEL,
   jobResubmission,
   validateGenerationForm,
   validateGenerationSettings,
@@ -685,6 +686,88 @@ describe("validateGenerationForm", () => {
     expect(result.settings).toBeNull();
   });
 
+  it("submits one or two Style Reference images as a separate protocol", () => {
+    const references = ["a".repeat(32), "b".repeat(32)].map((id) => ({
+      id,
+      url: `/v1/identity-references/${id}`,
+    }));
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A new composition in this visual language",
+        model: STYLE_REFERENCE_MODEL,
+        steps: "8",
+        sampler: "euler",
+        scheduler: "simple",
+        loras: [],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: references,
+      },
+    );
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.style_reference).toEqual({
+      images: references.map((reference) => reference.id),
+    });
+    expect(result.payload).not.toHaveProperty("identity");
+    expect(result.payload).not.toHaveProperty("control");
+  });
+
+  it("rejects incompatible Style Reference settings before submission", () => {
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        model: STYLE_REFERENCE_MODEL,
+        loras: [{ name: "creative.safetensors", strength: 1, triggers: [] }],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.loras).toContain("other LoRAs");
+    expect(result.errors.steps).toContain("fixed 8-step");
+  });
+
+  it("rejects duplicate Style Reference IDs restored outside the uploader", () => {
+    const reference = {
+      id: "a".repeat(32),
+      url: `/v1/identity-references/${"a".repeat(32)}`,
+    };
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        model: STYLE_REFERENCE_MODEL,
+        steps: "8",
+        sampler: "euler",
+        scheduler: "simple",
+        loras: [],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [reference, { ...reference }],
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.styleReference).toContain("must be different");
+  });
+
   it("rejects visual relay modes outside the contract", () => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
@@ -978,6 +1061,32 @@ describe("generationRemixFromMetadata", () => {
       generationRemixFromMetadata({ prompt: { negative: "blur" } }, "x.jpg"),
     ).toBeNull();
   });
+
+  it("restores durable Style Reference IDs from image metadata", () => {
+    const ids = ["a".repeat(32), "b".repeat(32)];
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: { positive: "A new composition" },
+        base: {
+          style_reference: {
+            enabled: true,
+            protocol: "ostris-krea2-style-reference",
+            references: ids.map((id) => ({ id, sha256: `${id}-sha` })),
+          },
+        },
+      },
+      "style-reference.webp",
+    );
+
+    expect(remix?.styleReference).toEqual({
+      enabled: true,
+      references: ids.map((id) => ({
+        id,
+        url: `/v1/identity-references/${id}`,
+        thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+      })),
+    });
+  });
 });
 
 describe("generationRemixFromJob", () => {
@@ -1170,6 +1279,37 @@ describe("generationRemixFromJob", () => {
     expect(jobResubmission(job)?.control).toEqual(
       job.request.control,
     );
+  });
+
+  it("restores and retries Style Reference IDs in order", () => {
+    const ids = ["a".repeat(32), "b".repeat(32)];
+    const job: Job = {
+      id: "style-reference",
+      state: "failed",
+      request: {
+        prompt: "A new composition",
+        style_reference: { images: ids },
+      },
+      attempts: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: null,
+      error: "worker restarted",
+      url: "/v1/jobs/style-reference",
+    };
+
+    expect(jobResubmission(job)?.style_reference).toEqual({
+      images: ids,
+    });
+    expect(generationRemixFromJob(job)?.styleReference).toEqual({
+      enabled: true,
+      references: ids.map((id) => ({
+        id,
+        url: `/v1/identity-references/${id}`,
+        thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+      })),
+    });
   });
 });
 

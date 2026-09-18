@@ -108,6 +108,7 @@ from .recipes import (
 )
 from .validation import (
     identity_edit_models_available,
+    style_reference_models_available,
     structure_control_models_available,
     visual_relay_models_available,
 )
@@ -249,6 +250,12 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "identity_edit": {
             "available": identity_edit_models_available(cfg),
             "sizes": aspect_ratio_presets(long_side=1_408),
+            "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
+        },
+        "style_reference": {
+            "available": style_reference_models_available(cfg),
+            "min_images": 1,
+            "max_images": 2,
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "structure_control": {
@@ -4146,6 +4153,7 @@ class HttpApiServer:
                             and (
                                 payload.get("identity") is not None
                                 or payload.get("control") is not None
+                                or payload.get("style_reference") is not None
                             )
                         )
                         else nullcontext()

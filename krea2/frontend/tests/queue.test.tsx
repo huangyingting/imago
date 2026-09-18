@@ -256,6 +256,47 @@ describe("QueuePanel", () => {
     load.mockRestore();
   });
 
+  it("shows Style Reference conditioning and its ordered image count", async () => {
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+      next_cursor: null,
+    });
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[
+          job({
+            request: {
+              prompt: "Styled editorial portrait",
+              style_reference: {
+                images: ["a".repeat(32), "b".repeat(32)],
+              },
+            },
+          }),
+        ]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+
+    expect(
+      harness.container.querySelector(".job-row__summary")
+        ?.getAttribute("aria-label"),
+    ).toContain("Style Reference · 2 references");
+    await harness.act(async () => {
+      harness.container
+        .querySelector<HTMLButtonElement>(".job-row__summary")
+        ?.click();
+    });
+    expect(harness.container.textContent).toContain(
+      "ConditioningStyle Reference · 2 references",
+    );
+    harness.unmount();
+    load.mockRestore();
+  });
+
   it("keeps the counts inside the filter control", () => {
     const html = renderToString(
       <QueuePanel

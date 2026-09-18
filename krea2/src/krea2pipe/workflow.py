@@ -48,7 +48,11 @@ from .pipeline import (
     RuntimeAdapterWindow,
     SharedModels,
 )
-from .planning import ExecutionPlan, resolve_execution_plan
+from .planning import (
+    ExecutionPlan,
+    STYLE_REFERENCE_MODEL,
+    resolve_execution_plan,
+)
 from .profiles import (
     CONFIG_SCHEMA,
     DEFAULT_ENHANCEMENT_PRESET,
@@ -169,6 +173,10 @@ class WorkflowConfig:
     structure_control_type: str = "depth"
     structure_control_mode: str = "fast"
     structure_control_strength: float = 1.0
+
+    # --- style reference ---
+    style_reference_images: tuple[str, ...] = ()
+    style_reference_ids: tuple[str, ...] = ()
 
     # --- resolution ---
     aspect_ratio: str = "1:1"
@@ -381,6 +389,10 @@ class WorkflowConfig:
     def structure_control_enabled(self) -> bool:
         return self.structure_control_image is not None
 
+    @property
+    def style_reference_enabled(self) -> bool:
+        return bool(self.style_reference_images)
+
     def with_identity_references(
         self,
         subject: str | os.PathLike,
@@ -407,6 +419,43 @@ class WorkflowConfig:
             edit_scene_image=None,
             edit_subject_boost_mask=None,
             structure_control_image=None,
+            style_reference_images=(),
+            style_reference_ids=(),
+        )
+
+    def with_style_references(
+        self,
+        images: tuple[str | os.PathLike, ...],
+        reference_ids: tuple[str, ...] = (),
+    ) -> WorkflowConfig:
+        """Apply the validated Ostris Style Reference policy to one render."""
+
+        return replace(
+            self,
+            dit_model_name=STYLE_REFERENCE_MODEL,
+            loras=[],
+            lora_trigger_buckets=(),
+            style_reference_images=tuple(os.fspath(image) for image in images),
+            style_reference_ids=reference_ids,
+            performance_mode="standard",
+            variation_mode="stable",
+            steps=8,
+            cfg=1.0,
+            sampler_name="euler",
+            scheduler="simple",
+            batch_size=1,
+            visual_relay_mode="off",
+            structure_control_image=None,
+            edit_subject_image=None,
+            edit_scene_image=None,
+            edit_subject_boost_mask=None,
+            seed_variance_strength=0.0,
+            prompt_adherence_strength=0.0,
+            prompt_adherence_text_scale=1.0,
+            negative_guidance_strength=0.0,
+            anatomy_review=False,
+            run_tiled_redraw=False,
+            run_color_match=False,
         )
 
     def with_structure_control(
@@ -1205,6 +1254,10 @@ def run_workflow(config: WorkflowConfig | None = None,
         _load_input_image(cfg.edit_scene_image) if cfg.edit_scene_image else None,
         _load_input_mask(cfg.edit_subject_boost_mask)
         if cfg.edit_enabled and cfg.edit_subject_boost_mask else None,
+        tuple(
+            _load_input_image(image)
+            for image in cfg.style_reference_images
+        ),
     )
     with _INFERENCE_COORDINATOR.acquire():
         output = _run_workflow(cfg, progress, inputs=inputs)
@@ -1217,7 +1270,16 @@ def run_workflow(config: WorkflowConfig | None = None,
 
 def _run_workflow(config: WorkflowConfig | None = None,
                   progress: Callable[[str], None] | None = None, *,
-                  inputs: tuple[LoadedInput | None, LoadedInput | None, LoadedInput | None],
+                  inputs: tuple[
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      tuple[LoadedInput, ...],
+                  ] | tuple[
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      LoadedInput | None,
+                  ],
                   ) -> _WorkflowOutput:
     """Execute the pipeline and return the final image plus intermediates."""
     cfg = config or WorkflowConfig()
@@ -1230,6 +1292,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     denoise = plan.render.denoise
     cfg = replace(
         cfg,
+        dit_model_name=plan.render.foundation.model,
         steps=denoise.steps,
         sampler_name=denoise.sampler,
         scheduler=denoise.scheduler,
@@ -1263,21 +1326,42 @@ def _run_workflow(config: WorkflowConfig | None = None,
         )
 
     pipe = _cached_pipeline(cfg, plan)
-    loaded_subject, loaded_scene, loaded_mask = inputs
-    loaded_references = [
-        reference
-        for reference in (loaded_scene, loaded_subject)
-        if reference is not None
-    ]
+    loaded_subject, loaded_scene, loaded_mask = inputs[:3]
+    loaded_style_references = inputs[3] if len(inputs) == 4 else ()
+    loaded_references = (
+        list(loaded_style_references)
+        if cfg.style_reference_enabled
+        else [
+            reference
+            for reference in (loaded_scene, loaded_subject)
+            if reference is not None
+        ]
+    )
     references = [reference.tensor for reference in loaded_references]
-    reference_ids = {
-        role: reference.identifier
-        for role, reference in (
-            ("scene", loaded_scene),
-            ("subject", loaded_subject),
-        )
-        if reference is not None
-    }
+    if cfg.style_reference_enabled:
+        reference_ids = {
+            f"style-reference-{index}": {
+                **reference.identifier,
+                **(
+                    {"id": cfg.style_reference_ids[index - 1]}
+                    if cfg.style_reference_ids
+                    else {}
+                ),
+            }
+            for index, reference in enumerate(
+                loaded_style_references,
+                start=1,
+            )
+        }
+    else:
+        reference_ids = {
+            role: reference.identifier
+            for role, reference in (
+                ("scene", loaded_scene),
+                ("subject", loaded_subject),
+            )
+            if reference is not None
+        }
     reference_cache_keys = tuple(
         reference.identifier["sha256"] for reference in loaded_references
     )
@@ -1288,7 +1372,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     # ``import transformers`` that the text encoder triggers.
     prefetch = (
         (lambda: None)
-        if cfg.edit_enabled
+        if cfg.edit_enabled or cfg.style_reference_enabled
         else _prefetch(lambda: pipe.dit)
     )
 
@@ -1301,7 +1385,15 @@ def _run_workflow(config: WorkflowConfig | None = None,
             or cfg.negative_guidance_strength
             or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
         )
-        if cfg.edit_enabled:
+        if cfg.style_reference_enabled:
+            cond = pipe.encode_style_references(
+                prompt,
+                references,
+                reference_keys=reference_cache_keys,
+            )
+            rendered_prompt = prompt
+            negative_cond = None
+        elif cfg.edit_enabled:
             cond = pipe.encode_grounded(
                 prompt,
                 references,
@@ -1347,7 +1439,23 @@ def _run_workflow(config: WorkflowConfig | None = None,
             f"{cfg.negative_guidance_strength:g} for the first "
             f"{min(cfg.negative_guidance_steps, cfg.steps)} steps"
         )
-    if cfg.edit_enabled:
+    if cfg.style_reference_enabled:
+        say(
+            f"preparing {len(references)} style reference"
+            f"{'s' if len(references) != 1 else ''}"
+        )
+        with _stage(
+            timings,
+            "style_reference_source_encode",
+            cfg,
+            width,
+            height,
+        ):
+            source_latents = pipe.prepare_style_reference_sources(
+                references,
+                reference_keys=reference_cache_keys,
+            )
+    elif cfg.edit_enabled:
         say(
             f"preparing {len(references)} edit reference"
             f"{'s' if len(references) != 1 else ''}"
@@ -1374,7 +1482,18 @@ def _run_workflow(config: WorkflowConfig | None = None,
     def _sample_base(seed: int) -> Tensor:
         """Render one base candidate; only the seed changes between attempts."""
         latent = pipe.empty_latent(width, height, cfg.batch_size)
-        if cfg.edit_enabled:
+        if cfg.style_reference_enabled:
+            samples = pipe.sample_style_reference(
+                cond,
+                source_latents,
+                latent,
+                seed,
+                cfg.steps,
+                cfg.sampler_name,
+                cfg.scheduler,
+                source_cache_key=reference_cache_keys,
+            )
+        elif cfg.edit_enabled:
             samples = pipe.sample_edit(
                 cond,
                 source_latents,

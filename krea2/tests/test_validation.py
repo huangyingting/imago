@@ -340,6 +340,72 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
         validation.validate_settings(cfg)
 
 
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        (
+            {"style_reference_images": ("one.png", "two.png", "three.png")},
+            "one or two",
+        ),
+        ({"performance_mode": "fast"}, "Standard performance"),
+        ({"variation_mode": "explore"}, "Stable variation"),
+        ({"batch_size": 2}, "batch-size=1"),
+        ({"loras": [("creative.safetensors", 1.0)]}, "other LoRAs"),
+        ({"visual_relay_mode": "fast"}, "visual relay"),
+        ({"edit_subject_image": "subject.png"}, "Identity Edit"),
+        ({"structure_control_image": "depth.png"}, "structure control"),
+        (
+            {
+                "negative_guidance_strength": 0.2,
+                "negative_prompt": "blur",
+            },
+            "negative-conditioning",
+        ),
+        ({"seed_variance_strength": 0.2}, "seed variance"),
+        ({"prompt_adherence_strength": 0.2}, "prompt adherence"),
+        ({"anatomy_review": True}, "anatomy review"),
+        ({"run_tiled_redraw": True}, "tiled redraw"),
+    ],
+)
+def test_style_reference_rejects_unsupported_combinations(
+    updates,
+    message,
+):
+    values = {
+        "style_reference_images": ("style.png",),
+        "loras": [],
+        "run_seedvr2": False,
+        "run_blend": False,
+        **updates,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        validation.validate_settings(WorkflowConfig(**values))
+
+
+def test_style_reference_policy_normalizes_inherited_generation_settings():
+    cfg = WorkflowConfig(
+        loras=[("creative.safetensors", 0.8)],
+        performance_mode="fast",
+        variation_mode="stable",
+        run_tiled_redraw=True,
+        run_color_match=True,
+        anatomy_review=True,
+    ).with_style_references(("style.png",))
+
+    validation.validate_settings(cfg)
+
+    assert cfg.loras == []
+    assert cfg.performance_mode == "standard"
+    assert cfg.variation_mode == "stable"
+    assert cfg.sampler_name == "euler"
+    assert cfg.scheduler == "simple"
+    assert cfg.steps == 8
+    assert cfg.run_tiled_redraw is False
+    assert cfg.run_color_match is False
+    assert cfg.anatomy_review is False
+
+
 def test_structure_control_limits_direct_target_to_four_megapixels():
     cfg = WorkflowConfig(
         structure_control_image="reference.png",
