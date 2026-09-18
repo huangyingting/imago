@@ -575,14 +575,26 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         if cfg.batch_size != 1:
             raise ValueError("Style Reference requires batch-size=1")
         loras = cfg.resolve_loras()
-        lora_kinds = cfg.resolve_lora_kinds()
-        if len(loras) > 1 or any(
-            lora_kinds.get(name) != "character"
+        lora_catalog = cfg.resolve_lora_catalog()
+        compatible_names = {
+            name
+            for name, entry in lora_catalog.items()
+            if (
+                entry.kind == "character"
+                or entry.style_reference_compatible
+            )
+        }
+        character_count = sum(
+            lora_catalog.get(name) is not None
+            and lora_catalog[name].kind == "character"
             for name, _strength in loras
+        )
+        if character_count > 1 or any(
+            name not in compatible_names for name, _strength in loras
         ):
             raise ValueError(
                 "Style Reference supports at most one catalogued character "
-                "LoRA and cannot be combined with other LoRAs"
+                "and only explicitly compatible LoRAs"
             )
         if cfg.negative_guidance_strength:
             raise ValueError(

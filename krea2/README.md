@@ -926,9 +926,13 @@ Krea 2 checkpoint, sampler, and scheduler while adding the internal Ostris
 protocol adapter at strength 1 and enforcing eight steps, CFG 1, Standard
 performance, Stable variation, batch size 1, and no KV cache. One enabled LoRA
 whose validated `.krea2-collection.json` declares `kind: "character"` may stay
-active. Its strength and trigger bucket are preserved and it is merged before
-the Ostris protocol adapter. Style, control, unregistered, or additional
-character LoRAs are rejected.
+active. Additional published LoRAs may stay active only when their item
+compatibility declares `style_reference: true`; collection-level flags do
+not opt items in, so future additions require their own evaluation. All
+retained adapters preserve their strengths and trigger buckets and are merged
+in stack order before Ostris. A second character, an unregistered LoRA, or a
+published LoRA without that explicit capability is rejected. The normal
+16-adapter request limit still applies.
 
 All 76 deployed character LoRAs match Moody Krea 2 Mix V5's targets and tensor
 shapes. Controlled H100 probes additionally cover full-matrix LoKR, rank-32
@@ -940,6 +944,15 @@ incompatibility. Full-matrix LoKR support still requires BF16/FP16 foundation
 weights and does not extend to packed FP8/INT8 checkpoints. Separate probes
 cover both Krea 2 Turbo and Moody Krea 2 Mix V5; Moody retains its normal
 ER-SDE/simple sampling path.
+
+All 36 deployed Loraholic adapters are explicitly approved: 27 Human controls,
+7 Image controls, and the Wetness and Candid styles. They are 256-target
+rank-1 through rank-8 LoRAs whose targets and tensor shapes fully match Moody
+V5 and overlap the Ostris adapter. H100 comparisons confirmed that Hair length,
+Brightness, and Candid remain directionally effective alone and together with
+a character plus Style Reference. The combined stack remained stable and kept
+the reference's palette and geometry; sampling stayed near 5.1 seconds with
+the same 26.37 GiB peak allocation as the baseline.
 
 Upload each image through `POST /v1/identity-references`, then submit its opaque
 managed id in order:
@@ -958,14 +971,14 @@ managed id in order:
 
 The request is mutually exclusive with Identity Edit and Structure Control.
 Fast, Explore, Visual Relay, negative guidance, seed variance, prompt-adherence
-shaping, anatomy review, tiled redraw, ColorMatch, and non-character LoRAs are
-also excluded. SeedVR2, Blend, final cleanup, and tonal balance remain
-available. Queue snapshots retain the ordered managed ids, character LoRA, and
-trigger bucket across restarts and protect active reference files from pruning.
-Generation metadata records each id, prepared filename, SHA-256 digest,
-protocol, adapter identities, and immutable execution-plan fingerprint;
-Gallery can therefore show provenance and restore available references for
-remixing.
+shaping, anatomy review, tiled redraw, ColorMatch, and LoRAs without explicit
+Style Reference compatibility are also excluded. SeedVR2, Blend, final cleanup,
+and tonal balance remain available. Queue snapshots retain the ordered managed
+ids, compatible LoRA stack, and trigger buckets across restarts and protect
+active reference files from pruning. Generation metadata records each id,
+prepared filename, SHA-256 digest, protocol, adapter identities, and immutable
+execution-plan fingerprint; Gallery can therefore show provenance and restore
+available references for remixing.
 
 References are transient job inputs, not recipe-owned settings. Studio disables
 recipe management while the mode is active, stores the current references in
@@ -1747,11 +1760,12 @@ dimensions, replacement and removal actions, and lets two inputs be reordered.
 Enabling it retains the selected Krea 2 checkpoint, sampler, and scheduler
 while normalizing incompatible inherited settings to the eight-step, CFG-1
 execution contract before submission. One selected character remains available
-with its triggers; Style, Human control, and Image control adapters are paused
-and hidden until the mode is disabled. Disabling it restores the prior
-compatible form settings during the mounted session; after a reload the draft
-still restores the references and validated Style Reference settings. Concrete
-images never enter recipes.
+with its triggers. Studio also keeps only Style, Human control, and Image
+control adapters carrying the server-published compatibility flag, and hides
+unapproved choices while the mode is active. Disabling it restores the prior
+form settings during the mounted session; after a reload the draft still
+restores the references and validated Style Reference settings. Concrete images
+never enter recipes.
 
 Studio groups generated-reference Visual Relay and uploaded references under
 **Visual guidance** inside **Image pipeline**, next to **Output processing**,

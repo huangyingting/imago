@@ -261,6 +261,7 @@ export interface GenerationValidationContext {
   styleReferences?: IdentityReference[];
   unavailableStyleReferenceIds?: ReadonlySet<string>;
   characterPaths?: ReadonlySet<string>;
+  styleReferenceCompatiblePaths?: ReadonlySet<string>;
 }
 
 export interface GenerationSettingsValidation {
@@ -1521,8 +1522,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "风格参考要求基础渲染严格使用 8 步。",
   "Style Reference requires CFG 1.":
     "风格参考要求 CFG 为 1。",
-  "Style Reference supports one catalogued character LoRA and cannot be combined with other LoRAs or extra characters.":
-    "风格参考仅支持一个清单登记的角色 LoRA，不能同时使用其他 LoRA 或额外角色。",
+  "Style Reference supports one character and only LoRAs explicitly marked compatible in the worker catalog.":
+    "风格参考支持一个角色，并且仅可同时使用工作节点清单中明确标记为兼容的 LoRA。",
   "Style Reference does not support negative guidance.":
     "风格参考不支持负向引导。",
   "Style Reference does not support anatomy review.":
@@ -2087,13 +2088,17 @@ export function validateGenerationForm(
     if (
       loras !== null &&
       (
-        loras.length > 1 ||
-        loras.some(({ name }) => !context.characterPaths?.has(name))
+        loras.filter(({ name }) => context.characterPaths?.has(name))
+          .length > 1 ||
+        loras.some(
+          ({ name }) =>
+            !context.styleReferenceCompatiblePaths?.has(name),
+        )
       )
     ) {
       errors.loras =
-        "Style Reference supports one catalogued character LoRA and cannot " +
-        "be combined with other LoRAs or extra characters.";
+        "Style Reference supports one character and only LoRAs explicitly " +
+        "marked compatible in the worker catalog.";
     }
     if (guidanceStrength !== null && guidanceStrength > 0) {
       errors.negativeGuidanceStrength =

@@ -2547,12 +2547,48 @@ def _write_trigger_collection(model_root, policy="required_one"):
     return "characters/portrait-character__v1.0.0.safetensors"
 
 
-def test_style_reference_snapshots_one_explicit_catalogued_character(
+def _write_style_reference_compatible_control(model_root):
+    collection = model_root / "loras" / "human-controls"
+    collection.mkdir(parents=True)
+    filename = "loraholic-hair-length__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / ".krea2-collection.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "human-controls",
+                "label": "Human controls",
+                "kind": "control",
+                "selection": "sliders",
+                "description": "Semantic controls.",
+                "items": [
+                    {
+                        "id": "hair-length",
+                        "label": "Hair length",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Hair-length control.",
+                        "default_strength": 0,
+                        "min_strength": -2,
+                        "max_strength": 2,
+                        "low_label": "Shorter",
+                        "high_label": "Longer",
+                        "compatibility": {"style_reference": True},
+                    }
+                ],
+            }
+        )
+    )
+    return f"human-controls/{filename}"
+
+
+def test_style_reference_snapshots_catalogued_character_and_control(
     tmp_path,
     monkeypatch,
 ):
     model_root = tmp_path / "models"
     character = _write_trigger_collection(model_root)
+    control = _write_style_reference_compatible_control(model_root)
     base = WorkflowConfig(
         model_root=str(model_root),
         job_output_dir=str(tmp_path / "jobs"),
@@ -2573,6 +2609,10 @@ def test_style_reference_snapshots_one_explicit_catalogued_character(
                         "name": character,
                         "strength": 0.8,
                         "triggers": ["alice"],
+                    }, {
+                        "name": control,
+                        "strength": 1.5,
+                        "triggers": [],
                     }],
                 },
                 "style_reference": {"images": ["a" * 32]},
@@ -2584,9 +2624,10 @@ def test_style_reference_snapshots_one_explicit_catalogued_character(
     with SubmittedJobQueue(tmp_path / "state") as queue:
         render = queue.get(submitted.job_id).render_config(base)
 
-    assert render.loras == [(character, 0.8)]
+    assert render.loras == [(character, 0.8), (control, 1.5)]
     assert render.lora_trigger_buckets == (
         LoraTriggerBucket(character, ("alice",)),
+        LoraTriggerBucket(control, ()),
     )
 
 

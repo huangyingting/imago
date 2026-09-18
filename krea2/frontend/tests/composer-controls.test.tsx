@@ -690,7 +690,10 @@ describe("Composer LoRA stack", () => {
       step: 0.1,
       default_visible: true,
       sensitive: false,
-      compatibility: { base_models: ["krea2"] },
+      compatibility: {
+        base_models: ["krea2"],
+        style_reference: true,
+      },
     });
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -771,6 +774,15 @@ describe("Composer LoRA stack", () => {
             description: "Visual styles",
             items: [
               item("atmospheric", "Atmospheric photography", style, 0.5),
+              {
+                ...item(
+                  "unapproved",
+                  "Unapproved style",
+                  "styles/unapproved__v1.0.0.safetensors",
+                  0.5,
+                ),
+                compatibility: { base_models: ["krea2"] },
+              },
             ],
           },
         ],
@@ -862,6 +874,9 @@ describe("Composer LoRA stack", () => {
       { name: imageControl, strength: 1, triggers: [] },
       { name: style, strength: 0.5, triggers: [] },
     ]);
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Unapproved style");
+    expect(harness.container.textContent).toContain("Unapproved style");
     const styleReferenceToggle =
       harness.container.querySelector<HTMLInputElement>(
         "#style-reference-enabled",
@@ -872,17 +887,19 @@ describe("Composer LoRA stack", () => {
         "#settings-character-heading",
       )?.textContent,
     ).toContain("IU");
-    expect(harness.container.querySelector("#style-stack")).toBeNull();
-    expect(harness.container.querySelector("#settings-human")).toBeNull();
-    expect(harness.container.querySelector("#settings-image")).toBeNull();
+    expect(harness.container.querySelector("#style-stack")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
+    expect(harness.container.textContent).not.toContain("Unapproved style");
     expect(harness.container.textContent).toContain(
-      "strong identity LoRAs may soften the transferred style",
+      "compatible Style, Human, or Image adapters can remain active",
     );
 
     await harness.act(() => styleReferenceToggle.click());
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.querySelector("#settings-human")).not.toBeNull();
     expect(harness.container.querySelector("#settings-image")).not.toBeNull();
+    expect(harness.container.textContent).toContain("Unapproved style");
     harness.unmount();
   });
 
