@@ -24,6 +24,11 @@ from safetensors import SafetensorError
 from . import loaders, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
+from .planning import (
+    PERFORMANCE_MODES,
+    VARIATION_MODES,
+    resolve_execution_plan,
+)
 from .profiles import (
     DEFAULT_ENHANCEMENT_PRESET,
     enhancement_preset_names,
@@ -64,10 +69,12 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 10
+JOB_REQUEST_SCHEMA_VERSION = 11
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
+        "performance_mode",
+        "variation_mode",
         "width",
         "height",
         "steps",
@@ -930,6 +937,8 @@ class JobParameters:
     """Allowlisted per-job generation overrides."""
 
     seed: int | None = None
+    performance_mode: str | None = None
+    variation_mode: str | None = None
     width: int | None = None
     height: int | None = None
     steps: int | None = None
@@ -974,6 +983,19 @@ class JobParameters:
                         "or 'random'"
                     )
                 normalized["seed"] = seed
+        for name, choices in (
+            ("performance_mode", PERFORMANCE_MODES),
+            ("variation_mode", VARIATION_MODES),
+        ):
+            if name not in value:
+                continue
+            selected = _text(value[name], f"params.{name}")
+            if selected not in choices:
+                allowed = ", ".join(sorted(choices))
+                raise InvalidJobRequest(
+                    f"params.{name} must be one of: {allowed}"
+                )
+            normalized[name] = selected
 
         for name in ("width", "height"):
             if name in value:
@@ -1152,6 +1174,8 @@ class JobParameters:
         }
         for name in (
             "seed",
+            "performance_mode",
+            "variation_mode",
             "width",
             "height",
             "steps",
@@ -1188,6 +1212,9 @@ class JobParameters:
                 LoraTriggerBucket(entry.name, entry.triggers)
                 for entry in self.loras
             )
+        elif self.variation_mode == "explore":
+            updates["loras"] = []
+            updates["lora_trigger_buckets"] = ()
         cfg = replace(base, **updates)
         try:
             validate_settings(cfg)
@@ -1203,6 +1230,24 @@ class JobParameters:
                 )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
+        if validate_model and (
+            cfg.performance_mode == "fast"
+            or cfg.variation_mode == "explore"
+        ):
+            try:
+                foundation = resolve_execution_plan(cfg).render.foundation
+                for adapter in (
+                    *foundation.static_adapters,
+                    *foundation.runtime_adapters,
+                ):
+                    loaders.require_model(
+                        "loras",
+                        adapter.model,
+                        cfg.model_root,
+                        f"{adapter.role} adapter",
+                    )
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
         if validate_model and cfg.visual_relay_mode != "off":
             try:
                 validate_visual_relay_models(cfg)
@@ -1214,20 +1259,24 @@ class JobParameters:
     def effective_json(cfg: WorkflowConfig) -> dict[str, Any]:
         width, height = cfg.resolve_size()
         model = Path(cfg.dit_model_name).expanduser()
+        plan = resolve_execution_plan(cfg)
+        denoise = plan.render.denoise
         return {
             "seed": cfg.seed,
+            "performance_mode": plan.intent.performance,
+            "variation_mode": plan.intent.variation,
             "width": width,
             "height": height,
-            "steps": cfg.steps,
+            "steps": denoise.steps,
             "model": (
                 model.name if model.is_absolute() else cfg.dit_model_name
             ),
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,
             "negative_guidance_steps": cfg.negative_guidance_steps,
-            "cfg": cfg.cfg,
-            "sampler": cfg.sampler_name,
-            "scheduler": cfg.scheduler,
+            "cfg": denoise.cfg,
+            "sampler": denoise.sampler,
+            "scheduler": denoise.scheduler,
             "anatomy_review": cfg.anatomy_review,
             "visual_relay_mode": cfg.visual_relay_mode,
             "visual_relay_source_prefix": cfg.visual_relay_source_prefix,
@@ -2575,6 +2624,7 @@ class SubmittedJobQueue:
             7,
             8,
             9,
+            10,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(

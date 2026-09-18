@@ -84,7 +84,11 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: Pipeline())
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg, _plan=None: Pipeline(),
+    )
     cfg = workflow.WorkflowConfig(
         prompt="  a shared phrase in the user prompt  ",
         width=32,
@@ -152,7 +156,11 @@ def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: Pipeline())
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg, _plan=None: Pipeline(),
+    )
     monkeypatch.setattr(workflow.final_cleanup, "finish", cleanup)
     monkeypatch.setattr(workflow.tonal_balance, "finish", balance)
     cfg = workflow.WorkflowConfig(
@@ -241,7 +249,11 @@ def test_workflow_does_not_sample_after_prefetch_failure(monkeypatch):
     pipe = FailingPipeline()
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: pipe)
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg, _plan=None: pipe,
+    )
     cfg = workflow.WorkflowConfig(
         width=32,
         height=32,
@@ -320,7 +332,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg: EditPipeline(),
+        lambda _cfg, _plan=None: EditPipeline(),
     )
     cfg = workflow.WorkflowConfig(
         prompt="Change her coat to red.",
@@ -416,7 +428,7 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
     monkeypatch.setattr(
         workflow,
         "_cached_pipeline",
-        lambda _cfg: EditPipeline(),
+        lambda _cfg, _plan=None: EditPipeline(),
     )
     monkeypatch.setattr(
         workflow.image_output,

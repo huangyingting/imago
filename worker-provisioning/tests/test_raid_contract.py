@@ -747,6 +747,8 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/1xSkinContrast-SuperUltraCompact.pth",
             "upscale_models/4x-ClearRealityV1.pth",
             "loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+            "loras/_internal/krea2-turbo-distill-4step__v1.0.0.safetensors",
+            "loras/_internal/krea2-turbo-sda__v1.0.0.safetensors",
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
             "loras/styles/v0id-krea2__v1.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
@@ -808,8 +810,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 141)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 141)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 143)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 143)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(

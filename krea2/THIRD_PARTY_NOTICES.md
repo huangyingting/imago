@@ -66,6 +66,15 @@ Model artifact provenance:
 | `qwen3vl_4b_fp8_scaled.safetensors` | <https://huggingface.co/AlperKTS/Krea2_FP8> |
 | `Krea2-Turbo-int8-ConvRot.safetensors` | <https://huggingface.co/lilcheaty/Krea2-INT8-ConvRot> |
 | `qwen3-vl-4b-heretic_int8.safetensors` | <https://huggingface.co/DreamFast/Qwen3-VL-4b-Heretic-ComfyUI> |
+| `krea2-turbo-distill-4step__v1.0.0.safetensors` | <https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA> |
+| `krea2-turbo-sda__v1.0.0.safetensors` | <https://huggingface.co/F16/krea2-turbo-sda> |
+
+The four-step distillation and SDA adapters are derivatives of Krea 2 Turbo
+and are subject to the Krea 2 Community License Agreement and Krea Acceptable
+Use Policy. They are not official Krea products and are not endorsed by
+Krea.ai, Inc. The four-step adapter modifies Krea 2 Turbo through distillation
+to a four-step schedule; its upstream notice is retained at
+`src/krea2pipe/third_party/krea2-distill.NOTICE.txt`.
 
 ## Optional validation
 

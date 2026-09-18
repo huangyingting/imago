@@ -45,6 +45,9 @@ MCP_BASE_PARAM_FIELDS = frozenset(
         "tonal_balance",
     }
 )
+MCP_SEMANTIC_PARAM_FIELDS = frozenset(
+    {"performance_mode", "variation_mode"}
+)
 MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_FULL_IMAGE_BYTES = 32 * 1024 * 1024
@@ -379,11 +382,26 @@ def _validate_mcp_base_job(job: dict[str, Any]) -> None:
         if isinstance(request, dict)
         else None
     )
+    effective = job.get("effective")
+    effective_params = (
+        effective.get("params")
+        if isinstance(effective, dict)
+        else None
+    )
     width = params.get("width") if isinstance(params, dict) else None
     height = params.get("height") if isinstance(params, dict) else None
     if (
         not isinstance(params, dict)
-        or set(params) != MCP_BASE_PARAM_FIELDS
+        or frozenset(params)
+        not in {
+            MCP_BASE_PARAM_FIELDS,
+            MCP_BASE_PARAM_FIELDS | MCP_SEMANTIC_PARAM_FIELDS,
+        }
+        or params.get("performance_mode", "standard") != "standard"
+        or params.get("variation_mode", "stable") != "stable"
+        or not isinstance(effective_params, dict)
+        or effective_params.get("performance_mode", "standard") != "standard"
+        or effective_params.get("variation_mode", "stable") != "stable"
         or params.get("loras") != []
         or params.get("anatomy_review") is not False
         or params.get("visual_relay_mode") != "off"
@@ -607,6 +625,8 @@ def build_mcp_server(client: Krea2ApiClient) -> MCPServer:
                 "seed": seed,
                 "width": width,
                 "height": height,
+                "performance_mode": "standard",
+                "variation_mode": "stable",
                 "loras": [],
                 "anatomy_review": False,
                 "visual_relay_mode": "off",

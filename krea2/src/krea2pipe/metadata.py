@@ -17,12 +17,13 @@ from .anatomy_review import AnatomyVerdict
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
+    from .planning import ExecutionPlan
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION}
+    {2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
 
@@ -55,6 +56,7 @@ def build_generation_manifest(
     width: int,
     height: int,
     *,
+    execution_plan: ExecutionPlan | None = None,
     edit_reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     edit_mask_id: Mapping[str, str] | None = None,
     rendered_prompt: str | None = None,
@@ -86,7 +88,7 @@ def build_generation_manifest(
                 else None
             ),
         }
-    return {
+    manifest = {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
         "profile": {
@@ -395,6 +397,9 @@ def build_generation_manifest(
             "quality": cfg.quality,
         },
     }
+    if execution_plan is not None:
+        manifest["execution_plan"] = execution_plan.as_json()
+    return manifest
 
 
 def manifest_for_image(

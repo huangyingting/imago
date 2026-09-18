@@ -38,6 +38,7 @@ flowchart TB
     subgraph Policy
         CFG[config.py]
         PROF[profiles.py]
+        PLAN[planning.py]
         VAL[validation.py]
     end
 
@@ -71,11 +72,14 @@ flowchart TB
     API --> JOBS
     PY --> FLOW
     CFG --> PROF
+    PROF --> PLAN
     CFG --> VAL
+    VAL --> PLAN
     CLI --> BATCH
     CLI --> FLOW
     BATCH --> FLOW
-    JOBS --> FLOW
+    JOBS --> PLAN
+    PLAN --> FLOW
     FLOW --> PIPE
     FLOW --> EDIT
     FLOW --> STAGES
@@ -144,6 +148,10 @@ The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
 operational paths other than the relative job subdirectory are never accepted
 from clients. `"random"` seeds become concrete before the SQLite transaction.
+Job request schema 11 adds optional `performance_mode` and `variation_mode`
+intent fields. Readers remain compatible with older records; missing fields
+resolve to `standard` and `stable`, and existing SQLite rows are never rewritten
+or migrated for this change.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -188,9 +196,48 @@ Model keys are `dit-model` and `text-encoder-model`.
 Identity Edit accepts only role-based `edit-subject-*` and `edit-scene-*`
 keys, which propagate unchanged into the workflow.
 
-Three profiles are exposed publicly: `fast`, `balanced`, and
-`maximum-detail`. Identity Edit is an independent layer that can be enabled on
-`fast` or `balanced`; the tiled-redraw profile rejects it.
+### Intent, policy, and execution plans
+
+`planning.py` is the boundary between product intent and runtime mechanics:
+
+```text
+GenerationIntent
+    -> PolicyResolver
+    -> immutable ExecutionPlan
+    -> workflow executor
+    -> artifacts + provenance
+```
+
+The intent has two independent semantic axes. Performance is `standard` or
+`fast`; variation is `stable` or `explore`. Profiles still choose deployment
+defaults and enhancement policy, while the resolver compiles the exact
+foundation model, conditioning protocol, adapter lifecycle, denoise program,
+finish stages, review gates, and delivery contract. The plan has a canonical
+SHA-256 fingerprint and is written to every generated artifact.
+
+Adapters occupy typed roles rather than one undifferentiated stack:
+
+| Role | Lifecycle | Example |
+| --- | --- | --- |
+| Creative | Static merge | User-selected style or character |
+| Protocol | Static merge | Four-step distillation kernel |
+| Scheduled | Runtime-gated side adapter | SDA during steps `[0, 2)` |
+| Control | Capability-owned | Depth or identity protocol |
+
+Fast is a fixed Euler/simple four-step direct-text kernel. Explore is a fixed
+Euler/simple eight-step direct-text kernel that evaluates one shared sigma
+schedule and activates SDA only for the first two steps. Explore excludes
+creative LoRAs; Fast and Explore exclude tiled redraw, reference workflows, negative
+guidance, seed variance, and prompt-adherence shaping until those combinations
+are independently validated. The resolver rejects conflicts before model or
+GPU work. Executors consume the plan and do not select models, schedulers,
+steps, or fallbacks.
+
+Five service profiles are exposed publicly: `fast`, `balanced`,
+`maximum-detail`, `visual-relay`, and `visual-relay-4k`. Semantic Fast
+performance is an intent axis within compatible direct-text profiles, not the
+same concept as the historical `fast` service bundle. Identity Edit is an
+independent layer that can be enabled on compatible non-tiled profiles.
 
 ### Validation and preflight
 

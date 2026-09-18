@@ -44,6 +44,8 @@ def _base_job(
                     "seed": "random",
                     "width": 1024,
                     "height": 1024,
+                    "performance_mode": "standard",
+                    "variation_mode": "stable",
                     "loras": [],
                     "anatomy_review": False,
                     "visual_relay_mode": "off",
@@ -53,6 +55,12 @@ def _base_job(
                 "enhancement": {
                     "preset": "base-only",
                     "revision": 1,
+                },
+            },
+            "effective": {
+                "params": {
+                    "performance_mode": "standard",
+                    "variation_mode": "stable",
                 },
             },
             "result": result,
@@ -201,6 +209,12 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
                 "state": "queued",
                 "attempts": 0,
                 "request": payload,
+                "effective": {
+                    "params": {
+                        "performance_mode": "standard",
+                        "variation_mode": "stable",
+                    },
+                },
             }
         }
 
@@ -252,6 +266,8 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
                 "seed": "random",
                 "width": 2048,
                 "height": 1152,
+                "performance_mode": "standard",
+                "variation_mode": "stable",
                 "loras": [],
                 "anatomy_review": False,
                 "visual_relay_mode": "off",
@@ -374,6 +390,24 @@ async def test_mcp_rejects_jobs_outside_restricted_base_profile(monkeypatch):
     client = Krea2ApiClient("http://127.0.0.1:8787")
     job = _base_job()
     job["job"]["request"]["params"]["model"] = "other.safetensors"
+    monkeypatch.setattr(client, "get_job", lambda _job_id: job)
+    server = build_mcp_server(client)
+
+    async with Client(server, raise_exceptions=True) as mcp:
+        result = await mcp.call_tool(
+            "krea2_get_generation",
+            {"job_id": "job-1"},
+        )
+
+    assert result.is_error is True
+    assert "restricted MCP base profile" in result.content[0].text
+
+
+@pytest.mark.anyio
+async def test_mcp_rejects_nonstandard_effective_semantic_modes(monkeypatch):
+    client = Krea2ApiClient("http://127.0.0.1:8787")
+    job = _base_job()
+    job["job"]["effective"]["params"]["performance_mode"] = "fast"
     monkeypatch.setattr(client, "get_job", lambda _job_id: job)
     server = build_mcp_server(client)
 

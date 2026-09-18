@@ -225,6 +225,30 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Generate: "生成",
   "Generation settings": "生成设置",
   "Generation setup": "生成设置",
+  "Render behavior": "渲染行为",
+  Performance: "性能",
+  Variation: "变化程度",
+  Standard: "标准",
+  Fast: "快速",
+  Stable: "稳定",
+  Explore: "探索",
+  "Full quality": "完整质量",
+  "4-step": "4 步",
+  "More variety": "更多变化",
+  "Repeatable style": "稳定风格",
+  "Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.":
+    "标准模式保留配方采样设置；快速模式使用固定的四步蒸馏程序。",
+  "Stable preserves the selected style; Explore uses the base model and increases variation across seeds.":
+    "稳定模式保留所选风格；探索模式使用基础模型并提高不同种子之间的变化。",
+  "Fixed 4-step distilled rendering for lower latency.":
+    "使用固定的 4 步蒸馏渲染来降低延迟。",
+  "Uses the SDA adapter only during the first two steps to increase variation across seeds.":
+    "仅在前两步使用 SDA 适配器，提高不同种子之间的变化。",
+  "Standard and Stable preserve the recipe's model, styles, and advanced sampling.":
+    "标准与稳定模式会保留配方中的模型、风格和高级采样设置。",
+  "{mode} uses a fixed sampling program.": "{mode}使用固定的采样程序。",
+  "Switch to Standard and Stable to edit these advanced controls.":
+    "切换到标准与稳定模式后可编辑这些高级控制。",
   "Image pipeline": "图像流程",
   "Output processing": "输出处理",
   "Choose how the generated image is processed before delivery.":
@@ -293,7 +317,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
     "使用视觉模型检查基础渲染；发现明显人体结构错误时会更换种子重试或中止。",
   "Visual Relay": "视觉中继",
-  Fast: "快速转换",
   Fidelity: "高保真转换",
   "Generates an intermediate first, then translates it to the target medium. Selecting it removes an uploaded reference.":
     "先生成中间图，再转译为目标媒介；选择此项会移除当前上传的参考图。",

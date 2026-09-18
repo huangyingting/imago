@@ -248,7 +248,7 @@ def try_reserve_conversion(
 
 
 class LowRankAdapter(nn.Module):
-    """Compute-dtype LoRA side adapter retained beside a packed base weight."""
+    """Compute-dtype LoRA side adapter retained beside a base weight."""
 
     def __init__(
         self,
@@ -257,14 +257,40 @@ class LowRankAdapter(nn.Module):
         scale: float,
         dtype: torch.dtype,
         device: torch.device,
+        *,
+        adapter_id: str | None = None,
+        gate: Tensor | None = None,
     ):
         super().__init__()
         self.register_buffer("down", down.to(device=device, dtype=dtype))
         self.register_buffer("up", up.to(device=device, dtype=dtype))
         self.scale = scale
+        self.adapter_id = adapter_id
+        if gate is not None:
+            if gate.numel() != 1:
+                raise ValueError("runtime adapter gate must be a scalar")
+            self.register_buffer("gate", gate, persistent=False)
+        else:
+            self.gate = None
 
     def forward(self, inputs: Tensor) -> Tensor:
-        return F.linear(F.linear(inputs, self.down), self.up) * self.scale
+        output = F.linear(F.linear(inputs, self.down), self.up) * self.scale
+        if self.gate is not None:
+            output.mul_(self.gate)
+        return output
+
+
+def _apply_linear_adapters(
+    module: nn.Module,
+    inputs: tuple[Tensor, ...],
+    output: Tensor,
+) -> Tensor:
+    adapters = get_low_rank_adapters(module)
+    if adapters is None or not inputs:
+        return output
+    for adapter in adapters:
+        output.add_(adapter(inputs[0]))
+    return output
 
 
 def add_low_rank_adapter(
@@ -273,14 +299,32 @@ def add_low_rank_adapter(
     up: Tensor,
     scale: float,
     dtype: torch.dtype,
+    *,
+    adapter_id: str | None = None,
+    gate: Tensor | None = None,
 ) -> None:
-    """Attach a LoRA adapter for transfer into any packed linear backend."""
+    """Attach a side adapter to a compute or packed linear backend."""
     adapters = get_low_rank_adapters(linear)
     if adapters is None:
         adapters = nn.ModuleList()
         linear.add_module(_ADAPTERS_NAME, adapters)
+    if gate is not None and not getattr(
+        linear,
+        "_krea2_runtime_adapter_hook",
+        False,
+    ):
+        linear.register_forward_hook(_apply_linear_adapters)
+        linear._krea2_runtime_adapter_hook = True
     adapters.append(
-        LowRankAdapter(down, up, scale, dtype, linear.weight.device)
+        LowRankAdapter(
+            down,
+            up,
+            scale,
+            dtype,
+            linear.weight.device,
+            adapter_id=adapter_id,
+            gate=gate,
+        )
     )
 
 

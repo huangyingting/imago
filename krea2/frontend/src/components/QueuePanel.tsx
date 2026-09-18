@@ -180,6 +180,17 @@ const JobRow = memo(function JobRow({
     baseHeight !== undefined &&
     (outputWidth !== baseWidth || outputHeight !== baseHeight);
   const steps = effective?.steps;
+  const performance =
+    effective?.performance_mode ??
+    job.request.params?.performance_mode ??
+    "standard";
+  const variation =
+    effective?.variation_mode ??
+    job.request.params?.variation_mode ??
+    "stable";
+  const behavior = `${t(performance === "fast" ? "Fast" : "Standard")} · ${t(
+    variation === "explore" ? "Explore" : "Stable",
+  )}`;
   const seed = effective?.seed;
   const model = effective?.model;
   const pipeline = enhancement
@@ -203,6 +214,7 @@ const JobRow = memo(function JobRow({
           : t("queued");
 
   const detailFacts = [
+    behavior,
     job.request.identity ? t("Identity Edit") : null,
     job.request.control
       ? t("Depth reference {strength}", {
@@ -336,6 +348,10 @@ const JobRow = memo(function JobRow({
           <p className="job-row__full">{job.request.prompt}</p>
 
           <dl className="job-specs">
+            <div>
+              <dt>{t("Render behavior")}</dt>
+              <dd>{behavior}</dd>
+            </div>
             <div>
               <dt>{t("Output size")}</dt>
               <dd>

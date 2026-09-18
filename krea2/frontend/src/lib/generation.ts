@@ -10,7 +10,9 @@ import type {
   StructureControlType,
   LoraSelection,
   OutputFormat,
+  PerformanceMode,
   VisualRelayMode,
+  VariationMode,
   Sampler,
   Scheduler,
 } from "../types/api";
@@ -88,6 +90,8 @@ export const VISUAL_RELAY_MODES: readonly VisualRelayMode[] = [
 
 export interface GenerationFormValues {
   prompt: string;
+  performanceMode: PerformanceMode;
+  variationMode: VariationMode;
   width: string;
   height: string;
   steps: string;
@@ -272,6 +276,8 @@ export interface PendingGenerationRemix extends GenerationRemix {
 
 export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
+  performanceMode: "standard",
+  variationMode: "stable",
   width: "",
   height: "",
   steps: String(DEFAULT_COMPOSER_STEPS),
@@ -513,6 +519,12 @@ export function generationRemixFromMetadata(
   const prompt = isRecord(data.prompt) ? data.prompt : null;
   const base = isRecord(data.base) ? data.base : null;
   const models = isRecord(data.models) ? data.models : null;
+  const executionPlan = isRecord(data.execution_plan)
+    ? data.execution_plan
+    : null;
+  const planIntent = isRecord(executionPlan?.intent)
+    ? executionPlan.intent
+    : null;
   const positive =
     typeof prompt?.user === "string"
       ? prompt.user.trim()
@@ -533,6 +545,18 @@ export function generationRemixFromMetadata(
     tonalBalance: false,
     visualRelayMode: "off",
   };
+  if (
+    planIntent?.performance === "standard" ||
+    planIntent?.performance === "fast"
+  ) {
+    values.performanceMode = planIntent.performance;
+  }
+  if (
+    planIntent?.variation === "stable" ||
+    planIntent?.variation === "explore"
+  ) {
+    values.variationMode = planIntent.variation;
+  }
   if (
     typeof prompt?.negative === "string" &&
     prompt.negative.length <= MAX_PROMPT_LENGTH
@@ -822,6 +846,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const effective = job.effective?.params;
   const values: Partial<GenerationFormValues> = {
     prompt,
+    performanceMode:
+      requested?.performance_mode ?? effective?.performance_mode ?? "standard",
+    variationMode:
+      requested?.variation_mode ?? effective?.variation_mode ?? "stable",
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
     finalCleanup: false,
@@ -1349,6 +1377,16 @@ function validateEnhancement(
 }
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
+  "Fast performance and Explore variation cannot be combined.":
+    "快速性能与探索变化不能同时启用。",
+  "Explore variation uses the base model without LoRAs.":
+    "探索变化仅使用基础模型，不支持 LoRA。",
+  "Fast and Explore are available only for direct text generation.":
+    "快速与探索模式仅支持直接文本生成。",
+  "Fast and Explore do not support tiled redraw.":
+    "快速与探索模式不支持分块重绘。",
+  "Fast and Explore do not support negative guidance.":
+    "快速与探索模式不支持负向引导。",
   "Output subdirectory must be at most 1,024 characters.":
     "输出子目录最多可包含 1,024 个字符。",
   "Use a relative path with forward slashes.": "请使用以正斜杠分隔的相对路径。",
@@ -1553,6 +1591,16 @@ export function validateGenerationForm(
     errors.prompt = `Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`;
   }
 
+  params.performance_mode = values.performanceMode;
+  params.variation_mode = values.variationMode;
+  if (
+    values.performanceMode === "fast" &&
+    values.variationMode === "explore"
+  ) {
+    errors.performanceMode =
+      "Fast performance and Explore variation cannot be combined.";
+  }
+
   const widthRaw = values.width.trim();
   const heightRaw = values.height.trim();
   if (!widthRaw || !heightRaw) {
@@ -1597,9 +1645,11 @@ export function validateGenerationForm(
       errors,
     );
     if (steps !== null) {
-      if (steps < MIN_COMPOSER_STEPS || steps > MAX_COMPOSER_STEPS) {
+      const minimumSteps =
+        values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
+      if (steps < minimumSteps || steps > MAX_COMPOSER_STEPS) {
         errors.steps =
-          `Steps must be between ${MIN_COMPOSER_STEPS} and ` +
+          `Steps must be between ${minimumSteps} and ` +
           `${MAX_COMPOSER_STEPS}.`;
       } else {
         params.steps = steps;
@@ -1768,6 +1818,13 @@ export function validateGenerationForm(
       errors.negativePrompt =
         "Add a negative prompt when negative guidance is enabled.";
     }
+    if (
+      values.performanceMode === "fast" ||
+      values.variationMode === "explore"
+    ) {
+      errors.negativeGuidanceStrength =
+        "Fast and Explore do not support negative guidance.";
+    }
   }
 
   if (values.visualRelayMode !== "off") {
@@ -1882,6 +1939,38 @@ export function validateGenerationForm(
   if (loras !== null) {
     params.loras = loras;
   }
+  if (
+    values.variationMode === "explore" &&
+    loras !== null &&
+    loras.length > 0
+  ) {
+    errors.loras = "Explore variation uses the base model without LoRAs.";
+  }
+  if (
+    (values.performanceMode === "fast" ||
+      values.variationMode === "explore") &&
+    visualRelayMode !== null &&
+    visualRelayMode !== "off"
+  ) {
+    errors.visualRelayMode =
+      "Fast and Explore are available only for direct text generation.";
+  }
+  if (
+    (values.performanceMode === "fast" ||
+      values.variationMode === "explore") &&
+    control !== undefined
+  ) {
+    errors.structureControl =
+      "Fast and Explore are available only for direct text generation.";
+  }
+  if (
+    (values.performanceMode === "fast" ||
+      values.variationMode === "explore") &&
+    values.tiledRedrawEnabled
+  ) {
+    errors.tiledRedrawEnabled =
+      "Fast and Explore do not support tiled redraw.";
+  }
 
   const subdir = validateOutputSubdir(values.outputSubdir, errors);
   if (!OUTPUT_FORMATS.includes(values.outputFormat)) {
@@ -1963,6 +2052,8 @@ export function validateGenerationSettings(
     settings: {
       params: {
         seed: params.seed ?? "random",
+        performance_mode: values.performanceMode,
+        variation_mode: values.variationMode,
         width: params.width ?? Number(values.width),
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),
