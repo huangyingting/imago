@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import pwd
 import subprocess
 import sys
 from pathlib import Path
@@ -87,6 +88,9 @@ def install(
     require_root()
     for path in (config.inbox, config.training_root, config.state_directory):
         path.mkdir(parents=True, exist_ok=True)
+    account = pwd.getpwnam(config.user)
+    os.chown(config.inbox, account.pw_uid, account.pw_gid)
+    config.inbox.chmod(0o775)
     (config.model_root / "loras" / "_evaluation").mkdir(
         parents=True,
         exist_ok=True,

@@ -48,6 +48,7 @@ class AutoQueueTests(unittest.TestCase):
 
     def test_default_contract_keeps_eight_backups(self):
         self.assertEqual(self.config.rolling_backup_count, 8)
+        self.assertEqual(self.config.epochs, 31)
         self.assertEqual(self.config.settle_seconds, 120)
 
     def test_ready_marker_enqueues_folder_without_waiting(self):
@@ -61,6 +62,10 @@ class AutoQueueTests(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
         self.assertTrue(jobs[0]["id"].startswith("my-character-"))
         self.assertEqual(len(jobs[0]["images"]), 1)
+        self.assertEqual(
+            (self.config.state_directory / "discovery.json").stat().st_mode & 0o777,
+            0o644,
+        )
 
     def test_copy_sources_preserves_only_matching_nonempty_captions(self):
         folder = self.root / "drop"
@@ -88,6 +93,10 @@ class AutoQueueTests(unittest.TestCase):
         auto_queue.write_job(
             self.config,
             {"id": candidate["id"], "status": "complete"},
+        )
+        self.assertEqual(
+            auto_queue.job_path(self.config, candidate["id"]).stat().st_mode & 0o777,
+            0o644,
         )
 
         self.assertFalse(
@@ -133,6 +142,7 @@ class AutoQueueTests(unittest.TestCase):
 
         self.assertEqual(project.trigger, f"ct_{fingerprint[:10]}")
         self.assertEqual(project.onetrainer["rolling_backup_count"], 8)
+        self.assertEqual(project.onetrainer["epochs"], 31)
         self.assertEqual(captions["existing_captions"], 0)
         marker = json.loads(
             (project.workspace / "automation-import-complete.json").read_text()
