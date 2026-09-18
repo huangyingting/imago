@@ -3,6 +3,10 @@
 __pycache__/
 *.py[cod]
 
+# Runtime and local training data must never enter repository history.
+/dataset/
+/state/
+
 # Worker provisioning: commit examples, not local access details or downloads.
 worker-provisioning/ansible/inventory.yml
 worker-provisioning/ansible/known_hosts
