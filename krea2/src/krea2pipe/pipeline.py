@@ -29,6 +29,9 @@ class Krea2Models:
     text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
+    runtime_loras: tuple[tuple[str, str, float], ...] = field(
+        default_factory=tuple
+    )
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
     fp8_backend: str = "auto"
@@ -37,6 +40,7 @@ class Krea2Models:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "loras", tuple(self.loras))
+        object.__setattr__(self, "runtime_loras", tuple(self.runtime_loras))
 
     @property
     def text_encoder_key(self) -> tuple:
@@ -53,9 +57,19 @@ class Krea2Models:
     def dit_key(self) -> tuple:
         return (
             self.model_root, self.dit_model_name, self.loras, self.device,
+            self.runtime_loras,
             self.dtype, self.fp8_backend, self.int8_backend,
             self.compile_blocks,
         )
+
+
+@dataclass(frozen=True)
+class RuntimeAdapterWindow:
+    """Half-open active step range for one runtime-gated adapter."""
+
+    adapter_id: str
+    start_step: int
+    end_step: int
 
 
 class SharedModels:
@@ -106,6 +120,7 @@ class Krea2Pipeline:
         self.dtype = self.config.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=1.15)
         self._dit: SingleStreamDiT | None = None
+        self._runtime_adapter_gates: dict[str, Tensor] = {}
         self._dit_lock = threading.Lock()
         self._vae: WanVAE | None = None
         self._text_encoder = None
@@ -132,6 +147,7 @@ class Krea2Pipeline:
         with self._dit_lock:
             if self._dit is not None:
                 return self._dit
+            self._runtime_adapter_gates.clear()
             dit = loaders.load_dit(
                 self.config.dit_model_name,
                 self.device,
@@ -152,6 +168,34 @@ class Krea2Pipeline:
                     strength,
                     lora_name=lora_name,
                 )
+            runtime_adapter_gates: dict[str, Tensor] = {}
+            for adapter_id, lora_name, strength in self.config.runtime_loras:
+                from .lora import apply_lora, load_lora_file
+
+                if adapter_id in runtime_adapter_gates:
+                    raise ValueError(
+                        f"runtime adapter ID {adapter_id!r} is duplicated"
+                    )
+                gate = torch.zeros(
+                    (),
+                    device=self.device,
+                    dtype=self.dtype,
+                )
+                path = loaders.require_model(
+                    "loras",
+                    lora_name,
+                    self.config.model_root,
+                    f"runtime LoRA {lora_name!r}",
+                )
+                apply_lora(
+                    dit,
+                    load_lora_file(path),
+                    strength,
+                    lora_name=lora_name,
+                    runtime_gate=gate,
+                    adapter_id=adapter_id,
+                )
+                runtime_adapter_gates[adapter_id] = gate
             loaders.finalize_dit_quantization(dit)
             # Compute-dtype weights benefit from one reusable compiled graph.
             # Packed backends already own the GEMM and currently graph-break.
@@ -161,6 +205,7 @@ class Krea2Pipeline:
                 or getattr(dit, "_uses_int8", False)
             ):
                 accel.compile_repeated_blocks(dit.blocks)
+            self._runtime_adapter_gates = runtime_adapter_gates
             self._dit = dit
             return dit
 
@@ -201,6 +246,7 @@ class Krea2Pipeline:
         """Release the previous DiT before loading a different model/adapter set."""
         with self._dit_lock:
             self._dit = None
+            self._runtime_adapter_gates.clear()
             with self._sampler_cache_lock:
                 self._prepared_contexts.clear()
                 self._frequency_cache.clear()
@@ -222,6 +268,8 @@ class Krea2Pipeline:
             raise ValueError("cannot reuse a different DiT or adapter configuration")
         with previous._dit_lock:
             self._dit, previous._dit = previous._dit, None
+            self._runtime_adapter_gates = previous._runtime_adapter_gates
+            previous._runtime_adapter_gates = {}
         with previous._sampler_cache_lock:
             self._frequency_cache = previous._frequency_cache.copy()
             if self.config.text_encoder_key == previous.config.text_encoder_key:
@@ -773,17 +821,64 @@ class Krea2Pipeline:
         add_noise: bool,
         disable_pbar: bool,
         latent_is_empty: bool | None,
+        runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
-        sigmas = self._prepare_sigmas(
+        full_sigmas = self._prepare_sigmas(
             scheduler,
             steps,
             denoise,
+            None,
+            None,
+            False,
+        )
+        sigmas = sampling.slice_sigmas(
+            full_sigmas,
             start_step,
             last_step,
             force_full_denoise,
         )
         if len(sigmas) <= 1:
             return latent
+
+        windows_by_adapter: dict[
+            str,
+            list[tuple[float | None, float | None]],
+        ] = {}
+        for window in runtime_adapter_windows:
+            if window.adapter_id not in self._runtime_adapter_gates:
+                raise ValueError(
+                    f"runtime adapter {window.adapter_id!r} is not loaded"
+                )
+            if not 0 <= window.start_step < window.end_step <= steps:
+                raise ValueError(
+                    f"runtime adapter {window.adapter_id!r} has invalid "
+                    f"step window {window.start_step}:{window.end_step}"
+                )
+            high = (
+                float(
+                    (
+                        full_sigmas[window.start_step - 1]
+                        + full_sigmas[window.start_step]
+                    )
+                    / 2
+                )
+                if window.start_step
+                else None
+            )
+            low = (
+                float(
+                    (
+                        full_sigmas[window.end_step - 1]
+                        + full_sigmas[window.end_step]
+                    )
+                    / 2
+                )
+                if window.end_step < steps
+                else None
+            )
+            windows_by_adapter.setdefault(window.adapter_id, []).append(
+                (high, low)
+            )
 
         if add_noise:
             noise = sampling.prepare_noise(latent, seed).to(self.device)
@@ -795,17 +890,43 @@ class Krea2Pipeline:
         if not latent_is_empty:
             latent_image = vae_module.process_latent_in(latent_image)
 
-        samples = sampling.sample(
-            make_denoiser(latent_image),
-            noise,
-            latent_image,
-            sigmas,
-            sampler_name,
-            self.model_sampling,
-            seed=seed,
-            disable_pbar=disable_pbar,
-        )
-        return vae_module.process_latent_out(samples.float())
+        denoise = make_denoiser(latent_image)
+
+        def gated_denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            sigma_value = sigma.flatten()[0]
+            for adapter_id, gate in self._runtime_adapter_gates.items():
+                active = torch.zeros(
+                    (),
+                    dtype=torch.bool,
+                    device=sigma_value.device,
+                )
+                for high, low in windows_by_adapter.get(adapter_id, ()):
+                    in_window = torch.ones_like(active)
+                    if high is not None:
+                        in_window.logical_and_(sigma_value <= high)
+                    if low is not None:
+                        in_window.logical_and_(sigma_value > low)
+                    active.logical_or_(in_window)
+                gate.copy_(active.to(dtype=gate.dtype, device=gate.device))
+            return denoise(x, sigma)
+
+        for gate in self._runtime_adapter_gates.values():
+            gate.zero_()
+        try:
+            samples = sampling.sample(
+                gated_denoise,
+                noise,
+                latent_image,
+                sigmas,
+                sampler_name,
+                self.model_sampling,
+                seed=seed,
+                disable_pbar=disable_pbar,
+            )
+            return vae_module.process_latent_out(samples.float())
+        finally:
+            for gate in self._runtime_adapter_gates.values():
+                gate.zero_()
 
     @torch.no_grad()
     def sample(
@@ -829,6 +950,7 @@ class Krea2Pipeline:
         negative_cond: Tensor | None = None,
         negative_guidance_strength: float = 0.0,
         negative_guidance_steps: int = 5,
+        runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
         """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
         self._validate_guidance_settings(
@@ -876,6 +998,7 @@ class Krea2Pipeline:
             add_noise,
             disable_pbar,
             latent_is_empty,
+            runtime_adapter_windows,
         )
 
     @torch.no_grad()

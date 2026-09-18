@@ -513,7 +513,14 @@ def test_workflow_saves_outside_inference_and_deduplicates_aliased_stages(monkey
 
     def infer(config, progress, *, inputs):
         assert coordinator._active
-        return workflow._WorkflowOutput(result, cfg, {}, None, "prompt")
+        return workflow._WorkflowOutput(
+            result,
+            cfg,
+            workflow.resolve_execution_plan(cfg),
+            {},
+            None,
+            "prompt",
+        )
 
     saved = []
 
@@ -554,7 +561,14 @@ def test_workflow_decodes_references_before_acquiring_inference(monkeypatch):
         assert coordinator._active
         assert len(inputs) == 3
         assert all(isinstance(item, workflow.LoadedInput) for item in inputs)
-        return workflow._WorkflowOutput(result, cfg, {}, None, "prompt")
+        return workflow._WorkflowOutput(
+            result,
+            cfg,
+            workflow.resolve_execution_plan(cfg),
+            {},
+            None,
+            "prompt",
+        )
 
     monkeypatch.setattr(workflow, "_load_input_image", load)
     monkeypatch.setattr(workflow, "_load_input_mask", load)

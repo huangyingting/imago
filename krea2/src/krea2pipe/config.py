@@ -171,6 +171,8 @@ _HELP_OVERRIDES = {
     "negative_guidance_steps": "Number of initial sampling steps that evaluate negative conditioning; values above total steps cover the full schedule",
     "prompt_count": "THEME MODE ONLY: total expansion count; omitted or 0 continues until interrupted, while a positive value is resumable and finite",
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
+    "performance_mode": "Semantic render performance intent; standard uses the configured schedule and fast uses the validated four-step distilled kernel",
+    "variation_mode": "Semantic composition intent; stable preserves the configured model behavior and explore uses the validated early-step SDA program",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, and SEEDVR2",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
     "edit_subject_image": "IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",

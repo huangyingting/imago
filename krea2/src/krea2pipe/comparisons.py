@@ -1430,6 +1430,8 @@ def _plan_unified_comparison(
     common_params = {
         "width": width,
         "height": height,
+        "performance_mode": "standard",
+        "variation_mode": "stable",
         "steps": steps,
         "negative_prompt": "",
         "negative_guidance_strength": 0,

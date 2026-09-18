@@ -2,7 +2,11 @@ import pytest
 import torch
 
 from krea2pipe import lora, pipeline as pipeline_module
-from krea2pipe.pipeline import Krea2Models, Krea2Pipeline
+from krea2pipe.pipeline import (
+    Krea2Models,
+    Krea2Pipeline,
+    RuntimeAdapterWindow,
+)
 
 
 class RecordingVAE:
@@ -83,6 +87,90 @@ def test_model_config_is_immutable_hashable_cache_identity():
         loras=[("portrait.safetensors", 0.5)],
         fp8_backend="marlin",
     )
+
+
+def test_runtime_adapters_are_part_of_model_cache_identity():
+    configured = Krea2Models(
+        runtime_loras=[("diversity.sda", "sda.safetensors", 1.0)]
+    )
+
+    assert configured.runtime_loras == (
+        ("diversity.sda", "sda.safetensors", 1.0),
+    )
+    assert configured.dit_key != Krea2Models().dit_key
+
+
+def test_inherit_dit_transfers_runtime_adapter_gate_ownership():
+    models = Krea2Models(
+        runtime_loras=[
+            ("diversity.sda", "sda.safetensors", 1.0),
+        ],
+        device="cpu",
+        dtype=torch.float32,
+    )
+    previous = Krea2Pipeline(models)
+    current = Krea2Pipeline(models)
+    dit = TinyDiT()
+    gate = torch.tensor(0.0)
+    previous._dit = dit
+    previous._runtime_adapter_gates["diversity.sda"] = gate
+
+    current.inherit_dit(previous)
+
+    assert current._dit is dit
+    assert previous._dit is None
+    assert current._runtime_adapter_gates == {"diversity.sda": gate}
+    assert previous._runtime_adapter_gates == {}
+
+
+def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    gate = torch.tensor(0.0)
+    pipe._runtime_adapter_gates["diversity.sda"] = gate
+    observed = []
+
+    def make_denoiser(_latent):
+        def denoise(x, _sigma):
+            observed.append(float(gate))
+            return torch.zeros_like(x)
+
+        return denoise
+
+    def sample(
+        denoise_fn,
+        _noise,
+        latent_image,
+        sigmas,
+        _sampler_name,
+        _model_sampling,
+        **_kwargs,
+    ):
+        for sigma in sigmas[:-1]:
+            denoise_fn(latent_image, sigma.unsqueeze(0))
+        return latent_image
+
+    monkeypatch.setattr(pipeline_module.sampling, "sample", sample)
+    pipe._run_sample(
+        make_denoiser,
+        torch.zeros(1, 1, 2, 2),
+        seed=1,
+        steps=8,
+        sampler_name="euler",
+        scheduler="simple",
+        denoise=1.0,
+        start_step=None,
+        last_step=None,
+        force_full_denoise=True,
+        add_noise=True,
+        disable_pbar=True,
+        latent_is_empty=True,
+        runtime_adapter_windows=(
+            RuntimeAdapterWindow("diversity.sda", 0, 2),
+        ),
+    )
+
+    assert observed == [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert float(gate) == 0.0
 
 
 def lora_update(value):
@@ -183,6 +271,62 @@ def test_dit_publishes_only_after_all_loras_and_retries_cleanly(monkeypatch):
     assert dit.layer.weight.item() == 3.0
     assert len(models) == 2
     assert compiled == [True]
+
+
+def test_runtime_adapter_gates_retry_after_partial_dit_load(monkeypatch):
+    models = []
+    finalize_calls = 0
+
+    def load_dit(*_args):
+        model = TinyDiT()
+        models.append(model)
+        return model
+
+    def finalize(_dit):
+        nonlocal finalize_calls
+        finalize_calls += 1
+        if finalize_calls == 1:
+            raise RuntimeError("finalization failed")
+
+    monkeypatch.setattr(pipeline_module.loaders, "load_dit", load_dit)
+    monkeypatch.setattr(
+        pipeline_module.loaders,
+        "require_model",
+        lambda _kind, name, _root, _description: name,
+    )
+    monkeypatch.setattr(lora, "load_lora_file", lambda _path: {})
+    monkeypatch.setattr(lora, "apply_lora", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        pipeline_module.loaders,
+        "finalize_dit_quantization",
+        finalize,
+    )
+    monkeypatch.setattr(
+        pipeline_module.accel,
+        "compile_repeated_blocks",
+        lambda _blocks: None,
+    )
+    pipe = Krea2Pipeline(
+        Krea2Models(
+            runtime_loras=[
+                ("diversity.sda", "sda.safetensors", 1.0),
+            ],
+            device="cpu",
+            dtype=torch.float32,
+        )
+    )
+
+    with pytest.raises(RuntimeError, match="finalization failed"):
+        _ = pipe.dit
+
+    assert pipe._dit is None
+    assert pipe._runtime_adapter_gates == {}
+
+    dit = pipe.dit
+
+    assert dit is models[1]
+    assert pipe._dit is dit
+    assert set(pipe._runtime_adapter_gates) == {"diversity.sda"}
 
 
 def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):

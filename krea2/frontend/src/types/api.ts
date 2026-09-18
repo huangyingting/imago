@@ -174,8 +174,13 @@ export interface EnhancementSettings {
   blend: BlendSettings;
 }
 
+export type PerformanceMode = "standard" | "fast";
+export type VariationMode = "stable" | "explore";
+
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
+  performance_mode?: PerformanceMode;
+  variation_mode?: VariationMode;
   width?: number;
   height?: number;
   steps?: number;
@@ -244,6 +249,8 @@ export interface JobRequest {
 export interface EffectiveJob {
   params: {
     seed: number | string;
+    performance_mode?: PerformanceMode;
+    variation_mode?: VariationMode;
     width: number;
     height: number;
     steps: number;
@@ -378,6 +385,8 @@ export interface GenerationDefaults {
   prompt: string;
   params: {
     seed: number | string;
+    performance_mode?: PerformanceMode;
+    variation_mode?: VariationMode;
     width: number;
     height: number;
     steps: number;
@@ -409,6 +418,8 @@ export interface GenerationDefaults {
 export interface RecipeSettings {
   params: {
     seed: number | bigint | "random";
+    performance_mode?: PerformanceMode;
+    variation_mode?: VariationMode;
     width: number;
     height: number;
     steps: number;
