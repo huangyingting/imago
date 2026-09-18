@@ -330,12 +330,15 @@ loads the optimizer with the pinned OneTrainer Python, checks the saved recipe
 and concepts, then explicitly passes the validated backup path. It never uses
 OneTrainer's unsafe name-only `continue_last_backup` selection.
 
-OneTrainer uses `rolling_backup = true`, so epoch backups replace the prior
-complete recovery generation instead of accumulating 31 optimizer snapshots.
-Every validation also enforces `[training].minimum_free_disk_gib` (40 GiB by
-default) on the workspace filesystem before GPU work starts. Put the workspace,
-model snapshot, cache, backup, and output on a persistent volume with enough
-headroom; do not place them on a small root filesystem.
+OneTrainer uses `rolling_backup = true` with a configurable
+`rolling_backup_count` (four by default), so older epoch backups are pruned
+instead of accumulating every optimizer snapshot. Keeping several complete
+generations allows recovery when power loss interrupts the newest write. Every
+validation also enforces
+`[training].minimum_free_disk_gib` (40 GiB by default) on the workspace
+filesystem before GPU work starts. Put the workspace, model snapshot, cache,
+backup, and output on a persistent volume with enough headroom; do not place
+them on a small root filesystem.
 
 ## Run as a Linux service
 
