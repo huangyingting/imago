@@ -50,6 +50,10 @@ class QueueServiceTests(unittest.TestCase):
             self.assertIn("User=root", content)
             self.assertIn("KillMode=control-group", content)
             self.assertIn("SuccessExitStatus=130 SIGINT", content)
+            self.assertIn(
+                f"KREA2_INSIGHTFACE_ROOT={config.training_root / 'models' / 'insightface'}",
+                content,
+            )
             self.assertIn("ProtectSystem=strict", content)
             self.assertIn(str(config.training_root), content)
             self.assertIn(str(config.state_directory), content)
