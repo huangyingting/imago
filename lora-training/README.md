@@ -73,13 +73,94 @@ reserved for recovery.
     resumes the newest contract-compatible state after a crash or power loss,
     and exits without retraining after a verified completion.
 
+## Automatic drop-folder queue
+
+For unattended operation, install the generic queue once and then drop one
+folder per character into `/data/krea2-training/inbox/`. No project config is
+required inside the folder:
+
+```text
+inbox/
+  new-character/
+    portrait-01.jpg
+    portrait-01.txt       optional existing caption
+    portrait-02.png
+    ...
+    .ready                optional: declare a slow copy complete immediately
+```
+
+Without `.ready`, the queue waits until the folder has been unchanged for 120
+seconds. This prevents training from starting on a partially copied dataset.
+Adding `.ready` is useful for large network copies: create it only after every
+image and caption has arrived.
+
+Existing, non-empty same-basename `.txt` captions are reused and never sent to
+Qwen for replacement. The queue only prepends its generated synthetic trigger
+when the caption does not already begin with it. Images without a usable
+sidecar are captioned automatically. Every task records the input caption
+counts in its durable job state.
+
+Create and review the host-level configuration:
+
+```bash
+sudo python3 lora-training/auto_queue.py init-config \
+  --output /data/krea2-training/auto-queue.toml \
+  --user "$(id -un)"
+
+sudo python3 lora-training/queue_service.py install \
+  --config /data/krea2-training/auto-queue.toml \
+  --python /usr/bin/python3.12 \
+  --start
+```
+
+The default contract:
+
+- creates a content-addressed project and a deterministic synthetic trigger;
+- selects up to 30 suitable images from at most 500 inputs;
+- reuses existing captions and generates only missing captions;
+- runs the pinned 31-epoch GirlsLike OneTrainer recipe;
+- retains the latest **eight** complete optimizer checkpoints;
+- stops Krea2Pipe only while captioning, training, or evaluating on the GPU;
+- resumes the latest validated checkpoint after a service or machine restart;
+- evaluates the retained checkpoints with four fixed prompts at seed `424242`;
+- ranks identity using ArcFace similarity to the selected training-set
+  identity centroid, with consistency and face-coverage penalties;
+- writes `output/<job>-recommended.safetensors`,
+  `evaluation/EVALUATION.md`, `evaluation/evaluation-report.json`, and
+  `evaluation/checkpoint-comparison.jpg`;
+- removes the completed job's large optimizer backups and OneTrainer cache
+  after the recommendation and report are durably published;
+- removes temporary copies from the inference model directory and restores
+  Krea2Pipe after success or a reported failure.
+
+Automatic identity scores are useful for repeatable checkpoint selection, but
+they do not measure every kind of prompt drift or aesthetic artifact. Review
+the generated comparison sheet before publishing a real-person adapter.
+
+Inspect the queue without changing it:
+
+```bash
+python3 lora-training/auto_queue.py status \
+  --config /data/krea2-training/auto-queue.toml
+
+sudo systemctl status lora-training.service
+sudo journalctl -u lora-training.service -f
+```
+
+Each input content fingerprint is processed once. If files are added or
+changed, the new fingerprint becomes a separate isolated job instead of
+silently mutating a completed training contract. Failed jobs retain an
+explicit error and retry after five minutes. Only supported images and their
+matching `.txt` files are imported; scripts or other files in the drop folder
+are never executed or copied.
+
 ## First run
 
 Create a project. Use a synthetic trigger that is not an ordinary word or a
 real name:
 
 ```bash
-python3 character-training/pipeline.py init \
+python3 lora-training/pipeline.py init \
   --name my-character \
   --trigger ohwx_character \
   --backend onetrainer \
@@ -97,7 +178,7 @@ Review `training.toml`, `caption-instruction.txt`, and
 `sample-prompts.txt`. The shortest complete workflow is:
 
 ```bash
-python3 character-training/pipeline.py all \
+python3 lora-training/pipeline.py all \
   --config /data/krea2-training/my-character/training.toml \
   --download-models
 ```
@@ -120,10 +201,10 @@ Preparation uses InsightFace and OpenCV through Fizgig's CPU environment. It is
 safe to run while `krea2pipe.service` is active:
 
 ```bash
-python3 character-training/pipeline.py setup \
+python3 lora-training/pipeline.py setup \
   --config /data/krea2-training/my-character/training.toml
 
-python3 character-training/pipeline.py prepare \
+python3 lora-training/pipeline.py prepare \
   --config /data/krea2-training/my-character/training.toml \
   --cpu-only
 ```
@@ -151,7 +232,7 @@ files. A similarly named user file is never treated as owned. To deliberately
 reanalyze unchanged input:
 
 ```bash
-python3 character-training/pipeline.py prepare \
+python3 lora-training/pipeline.py prepare \
   --config /data/krea2-training/my-character/training.toml \
   --cpu-only \
   --force
@@ -165,14 +246,14 @@ preflight is blocked.
 Inspect the exact commands and automatically selected epoch count:
 
 ```bash
-python3 character-training/pipeline.py plan \
+python3 lora-training/pipeline.py plan \
   --config /data/krea2-training/my-character/training.toml
 ```
 
 Run the entire caption/cache/train/verify pipeline:
 
 ```bash
-python3 character-training/pipeline.py run \
+python3 lora-training/pipeline.py run \
   --config /data/krea2-training/my-character/training.toml
 ```
 
@@ -189,7 +270,7 @@ unchanged. This command needs only the pinned Qwen3-VL text encoder, not the RAW
 DiT, VAE, or Turbo LoRA. To regenerate all captions:
 
 ```bash
-python3 character-training/pipeline.py caption \
+python3 lora-training/pipeline.py caption \
   --config /data/krea2-training/my-character/training.toml \
   --overwrite
 ```
@@ -305,14 +386,14 @@ after reviewing the initial captions and accepting those controlled mutations.
 For a direct Fizgig run, request a graceful pause with:
 
 ```bash
-python3 character-training/pipeline.py pause \
+python3 lora-training/pipeline.py pause \
   --config /data/krea2-training/my-character/training.toml
 ```
 
 Resume the newest complete state:
 
 ```bash
-python3 character-training/pipeline.py run \
+python3 lora-training/pipeline.py run \
   --config /data/krea2-training/my-character/training.toml \
   --resume-latest
 ```
@@ -331,7 +412,7 @@ and concepts, then explicitly passes the validated backup path. It never uses
 OneTrainer's unsafe name-only `continue_last_backup` selection.
 
 OneTrainer uses `rolling_backup = true` with a configurable
-`rolling_backup_count` (four by default), so older epoch backups are pruned
+`rolling_backup_count` (eight by default), so older epoch backups are pruned
 instead of accumulating every optimizer snapshot. Keeping several complete
 generations allows recovery when power loss interrupts the newest write. Every
 validation also enforces
@@ -353,7 +434,7 @@ mount paths into a project-specific unit, so the repository does not need to
 live under `/opt`:
 
 ```bash
-sudo python3 character-training/service.py install \
+sudo python3 lora-training/service.py install \
   --config /data/krea2-training/my-character/training.toml \
   --user "$(id -un)" \
   --python /usr/bin/python3 \
@@ -361,7 +442,7 @@ sudo python3 character-training/service.py install \
 ```
 
 This creates and enables
-`character-training-my-character.service`. The workspace, model directory,
+`lora-training-my-character.service`. The workspace, model directory,
 trainer checkout, configuration, caches, and output must be on storage that
 survives replacement or reboot of the GPU machine. The generated unit waits
 for those mounts and networking, retries a failed process after five minutes,
@@ -371,17 +452,17 @@ but the previous complete optimizer/RNG/EMA state remains resumable.
 Inspect the service and follow its journal:
 
 ```bash
-sudo python3 character-training/service.py status \
+sudo python3 lora-training/service.py status \
   --config /data/krea2-training/my-character/training.toml
 
-sudo python3 character-training/service.py logs \
+sudo python3 lora-training/service.py logs \
   --config /data/krea2-training/my-character/training.toml
 ```
 
 Request a graceful persistent pause:
 
 ```bash
-sudo python3 character-training/service.py pause \
+sudo python3 lora-training/service.py pause \
   --config /data/krea2-training/my-character/training.toml
 ```
 
@@ -392,7 +473,7 @@ pause without killing the trainer. After the unit becomes inactive, resume and
 re-enable boot recovery with:
 
 ```bash
-sudo python3 character-training/service.py resume \
+sudo python3 lora-training/service.py resume \
   --config /data/krea2-training/my-character/training.toml
 ```
 
@@ -401,28 +482,28 @@ the service will skip any partial backup and resume the newest complete one.
 Remove the unit only when the run and its service are no longer needed:
 
 ```bash
-sudo python3 character-training/service.py uninstall \
+sudo python3 lora-training/service.py uninstall \
   --config /data/krea2-training/my-character/training.toml
 ```
 
 For diagnostics without systemd, the exact service entry point is:
 
 ```bash
-python3 character-training/pipeline.py service \
+python3 lora-training/pipeline.py service \
   --config /data/krea2-training/my-character/training.toml
 ```
 
 Show dataset, GPU, journal, state, and artifact status:
 
 ```bash
-python3 character-training/pipeline.py status \
+python3 lora-training/pipeline.py status \
   --config /data/krea2-training/my-character/training.toml
 ```
 
 Re-run only final compatibility verification:
 
 ```bash
-python3 character-training/pipeline.py verify \
+python3 lora-training/pipeline.py verify \
   --config /data/krea2-training/my-character/training.toml
 ```
 
