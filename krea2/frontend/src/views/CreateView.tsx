@@ -89,7 +89,6 @@ import {
   MAX_VISUAL_RELAY_PREFIX_LENGTH,
   MIN_COMPOSER_STEPS,
   OUTPUT_FORMATS,
-  STYLE_REFERENCE_MODEL,
   VISUAL_RELAY_MODES,
   SCHEDULERS,
   SAMPLERS,
@@ -729,11 +728,8 @@ function CreateViewComponent({
         styleReferenceRestoreRef.current = {
           performanceMode: values.performanceMode,
           variationMode: values.variationMode,
-          model: values.model,
           steps: values.steps,
           cfg: values.cfg,
-          sampler: values.sampler,
-          scheduler: values.scheduler,
           negativeGuidanceStrength: values.negativeGuidanceStrength,
           anatomyReview: values.anatomyReview,
           visualRelayMode: values.visualRelayMode,
@@ -749,11 +745,8 @@ function CreateViewComponent({
           values: {
             performanceMode: "standard",
             variationMode: "stable",
-            model: STYLE_REFERENCE_MODEL,
             steps: "8",
             cfg: "1",
-            sampler: "euler",
-            scheduler: "simple",
             negativeGuidanceStrength: "0",
             anatomyReview: false,
             visualRelayMode: "off",
@@ -3449,7 +3442,6 @@ function CreateViewComponent({
                       <Select
                         id="model"
                         compact
-                        disabled={styleReferenceEnabled}
                         invalid={Boolean(displayedError("model"))}
                         describedBy={controlDescription(
                           "model",
@@ -3528,7 +3520,7 @@ function CreateViewComponent({
                           <div className="style-reference field--wide">
                             <p className="field__hint">
                               {c(
-                                "Style Reference automatically uses the compatible Krea 2 Turbo model and fixed quality kernel. Other LoRAs and image guidance are paused.",
+                                "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. Other LoRAs and image guidance are paused.",
                               )}
                             </p>
                             {styleReferences.length > 0 && (
@@ -3980,7 +3972,10 @@ function CreateViewComponent({
                       inputMode="decimal"
                       min="0.01"
                       step="0.1"
-                      disabled={semanticSampling !== null}
+                      disabled={
+                        semanticSampling !== null ||
+                        styleReferenceEnabled
+                      }
                       value={values.cfg}
                       onChange={(event) => setField("cfg", event.target.value)}
                       onBlur={() => touch("cfg")}
@@ -4008,7 +4003,10 @@ function CreateViewComponent({
                     min={minimumSteps}
                     max={MAX_COMPOSER_STEPS}
                     step={1}
-                    disabled={semanticSampling !== null}
+                    disabled={
+                      semanticSampling !== null ||
+                      styleReferenceEnabled
+                    }
                     value={stepsValue}
                     onChange={(event) => setField("steps", event.target.value)}
                     aria-invalid={Boolean(displayedError("steps"))}

@@ -438,10 +438,10 @@ describe("studio shell", () => {
         params: {
           performance_mode: "standard",
           variation_mode: "stable",
-          model: "krea2_turbo_bf16.safetensors",
+          model: "base.safetensors",
           steps: 8,
           cfg: 1,
-          sampler: "euler",
+          sampler: "er_sde",
           scheduler: "simple",
           loras: [],
         },

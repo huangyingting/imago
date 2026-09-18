@@ -11,7 +11,6 @@ import {
   MAX_LORA_STRENGTH,
   MAX_PROMPT_LENGTH,
   MAX_UINT64,
-  STYLE_REFERENCE_MODEL,
   jobResubmission,
   validateGenerationForm,
   validateGenerationSettings,
@@ -695,10 +694,7 @@ describe("validateGenerationForm", () => {
       {
         ...COMPLETE_FORM,
         prompt: "A new composition in this visual language",
-        model: STYLE_REFERENCE_MODEL,
         steps: "8",
-        sampler: "euler",
-        scheduler: "simple",
         loras: [],
       },
       "en-US",
@@ -713,6 +709,13 @@ describe("validateGenerationForm", () => {
     expect(result.payload?.style_reference).toEqual({
       images: references.map((reference) => reference.id),
     });
+    expect(result.payload?.params).toMatchObject({
+      model: "base.safetensors",
+      sampler: "er_sde",
+      scheduler: "simple",
+      steps: 8,
+      cfg: 1,
+    });
     expect(result.payload).not.toHaveProperty("identity");
     expect(result.payload).not.toHaveProperty("control");
   });
@@ -722,7 +725,7 @@ describe("validateGenerationForm", () => {
       {
         ...COMPLETE_FORM,
         prompt: "Styled portrait",
-        model: STYLE_REFERENCE_MODEL,
+        steps: "9",
         loras: [{ name: "creative.safetensors", strength: 1, triggers: [] }],
       },
       "en-US",
@@ -738,7 +741,7 @@ describe("validateGenerationForm", () => {
 
     expect(result.payload).toBeNull();
     expect(result.errors.loras).toContain("other LoRAs");
-    expect(result.errors.steps).toContain("fixed 8-step");
+    expect(result.errors.steps).toContain("exactly 8");
   });
 
   it("rejects duplicate Style Reference IDs restored outside the uploader", () => {
@@ -750,10 +753,7 @@ describe("validateGenerationForm", () => {
       {
         ...COMPLETE_FORM,
         prompt: "Styled portrait",
-        model: STYLE_REFERENCE_MODEL,
         steps: "8",
-        sampler: "euler",
-        scheduler: "simple",
         loras: [],
       },
       "en-US",
@@ -774,11 +774,8 @@ describe("validateGenerationForm", () => {
       {
         ...COMPLETE_FORM,
         prompt: "Styled portrait",
-        model: STYLE_REFERENCE_MODEL,
         steps: "8",
         cfg: "1",
-        sampler: "euler",
-        scheduler: "simple",
         loras: [],
       },
       "en-US",
