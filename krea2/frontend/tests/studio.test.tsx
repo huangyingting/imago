@@ -341,6 +341,49 @@ describe("studio shell", () => {
           ".style-reference__list .structure-control__card",
         ),
       ).toHaveLength(2);
+      const firstPreview =
+        harness.container.querySelector<HTMLImageElement>(
+          ".style-reference__list img",
+        )!;
+      await harness.act(() => {
+        firstPreview.dispatchEvent(new Event("error"));
+      });
+      expect(firstPreview.src.endsWith(
+        `/v1/identity-references/${ids[0]}`,
+      )).toBe(true);
+      expect(harness.container.textContent).not.toContain(
+        "Reference unavailable · replace or remove",
+      );
+      await harness.act(() => {
+        firstPreview.dispatchEvent(new Event("error"));
+      });
+      expect(harness.container.textContent).toContain(
+        "Reference unavailable · replace or remove",
+      );
+      const unavailablePrompt =
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!;
+      await harness.act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )?.set?.call(unavailablePrompt, "Styled scene");
+        unavailablePrompt.dispatchEvent(
+          new Event("input", { bubbles: true }),
+        );
+      });
+      await harness.act(async () => {
+        harness.container
+          .querySelector<HTMLButtonElement>(".button--generate")
+          ?.click();
+        await Promise.resolve();
+      });
+      expect(submit).not.toHaveBeenCalled();
+      await harness.act(() => {
+        firstPreview.dispatchEvent(new Event("load"));
+      });
+      expect(harness.container.textContent).not.toContain(
+        "Reference unavailable · replace or remove",
+      );
       const replacement = harness.container.querySelector<HTMLInputElement>(
         ".style-reference__list .structure-control__card input[type=file]",
       )!;
@@ -587,6 +630,90 @@ describe("studio shell", () => {
       harness.container.querySelector("input#structure-reference"),
     ).not.toBeNull();
     expect(guidanceSwitch.checked).toBe(true);
+    harness.unmount();
+  });
+
+  it("restores uploaded visual guidance after Style Reference is disabled", async () => {
+    const referenceId = "d".repeat(32);
+    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
+      recipeId: "default",
+      values: {
+        model: "base.safetensors",
+        visualRelayMode: "off",
+        structureControlType: "depth",
+        structureControlMode: "fast",
+        structureControlStrength: "1",
+      },
+      structureControl: {
+        reference: {
+          id: referenceId,
+          url: `/v1/identity-references/${referenceId}`,
+          thumbnail_url:
+            `/v1/identity-references/${referenceId}/thumbnail`,
+          width: 1200,
+          height: 800,
+        },
+      },
+      styleReference: { enabled: false, references: [] },
+      visualGuidance: {
+        source: "reference",
+        lastSource: "reference",
+        lastRelayMode: "fast",
+      },
+    }));
+    vi.mocked(api.defaults).mockResolvedValue({
+      ...DEFAULTS,
+      options: {
+        ...DEFAULTS.options,
+        models: [
+          ...DEFAULTS.options.models,
+          "krea2_turbo_bf16.safetensors",
+        ],
+        style_reference: {
+          available: true,
+          min_images: 1,
+          max_images: 2,
+          max_upload_bytes: 20 * 1024 * 1024,
+        },
+      },
+    });
+
+    const harness = await mount();
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#visual-guidance-enabled",
+      )?.checked,
+    ).toBe(true);
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(referenceId);
+
+    await harness.act(() =>
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-style-heading button")
+        ?.click()
+    );
+    const styleToggle = harness.container.querySelector<HTMLInputElement>(
+      "#style-reference-enabled",
+    )!;
+    await harness.act(() => styleToggle.click());
+    expect(
+      harness.container.querySelector("#visual-guidance-enabled"),
+    ).toBeNull();
+
+    await harness.act(() => styleToggle.click());
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#visual-guidance-enabled",
+      )?.checked,
+    ).toBe(true);
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(referenceId);
     harness.unmount();
   });
 

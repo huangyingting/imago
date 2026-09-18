@@ -46,12 +46,24 @@ def test_fit_area_pixels_matches_upstream_area_and_snap_protocol():
 
 
 def test_fit_area_pixels_does_not_resize_an_in_budget_image():
-    image = torch.rand(1, 800, 400, 4)
+    image = torch.rand(1, 801, 401, 4)
 
     fitted = style_reference.fit_area_pixels(image, 1024 * 1024, 16)
 
-    assert fitted.shape == (1, 800, 400, 3)
+    assert fitted.shape == (1, 801, 401, 3)
     assert fitted.data_ptr() == image.data_ptr()
+
+
+def test_fit_area_pixels_keeps_snap_rounding_within_the_area_budget():
+    image = torch.rand(1, 553, 1897, 3)
+
+    fitted = style_reference.fit_area_pixels(image, 1024 * 1024, 16)
+
+    assert fitted.shape[1] <= image.shape[1]
+    assert fitted.shape[2] <= image.shape[2]
+    assert fitted.shape[1] % 16 == 0
+    assert fitted.shape[2] % 16 == 0
+    assert fitted.shape[1] * fitted.shape[2] <= 1024 * 1024
 
 
 @pytest.mark.parametrize("count", [1, 2])

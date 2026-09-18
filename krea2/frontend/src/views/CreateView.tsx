@@ -395,8 +395,14 @@ function CreateViewComponent({
     useState(false);
   const [styleReferenceUploadError, setStyleReferenceUploadError] =
     useState<string | null>(null);
+  const [
+    unavailableStyleReferenceIds,
+    setUnavailableStyleReferenceIds,
+  ] = useState<ReadonlySet<string>>(() => new Set());
   const styleReferenceRestoreRef =
     useRef<Partial<GenerationFormValues> | null>(null);
+  const styleReferenceGuidanceRestoreRef =
+    useRef<VisualGuidanceSource | null>(null);
   const recipeDataReady = defaults !== null && recipesLoaded;
   const [descriptionDialog, setDescriptionDialog] = useState<
     ImageDescriptionSession & { open: boolean }
@@ -453,6 +459,7 @@ function CreateViewComponent({
         styleReferenceAvailable,
         styleReferenceEnabled,
         styleReferences,
+        unavailableStyleReferenceIds,
       }),
     [
       locale,
@@ -461,6 +468,7 @@ function CreateViewComponent({
       styleReferenceAvailable,
       styleReferenceEnabled,
       styleReferences,
+      unavailableStyleReferenceIds,
       queueEachLine,
       values,
     ],
@@ -735,6 +743,7 @@ function CreateViewComponent({
           tiledRedrawEnabled: values.tiledRedrawEnabled,
           colorMatchEnabled: values.colorMatchEnabled,
         };
+        styleReferenceGuidanceRestoreRef.current = visualGuidanceSource;
         dispatchForm({
           type: "patch-fields",
           values: {
@@ -760,18 +769,26 @@ function CreateViewComponent({
           },
         });
         setVisualGuidanceSource("off");
-      } else if (styleReferenceRestoreRef.current) {
-        dispatchForm({
-          type: "patch-fields",
-          values: styleReferenceRestoreRef.current,
-        });
+      } else {
+        if (styleReferenceRestoreRef.current) {
+          dispatchForm({
+            type: "patch-fields",
+            values: styleReferenceRestoreRef.current,
+          });
+        }
+        if (styleReferenceGuidanceRestoreRef.current !== null) {
+          setVisualGuidanceSource(
+            styleReferenceGuidanceRestoreRef.current,
+          );
+        }
         styleReferenceRestoreRef.current = null;
+        styleReferenceGuidanceRestoreRef.current = null;
       }
       setStyleReferenceEnabled(enabled);
       setStyleReferenceUploadError(null);
       setSubmitError(null);
     },
-    [c, styleReferenceAvailable, values],
+    [c, styleReferenceAvailable, values, visualGuidanceSource],
   );
 
   const uploadStyleReference = async (
@@ -853,6 +870,28 @@ function CreateViewComponent({
     setStyleReferenceUploadError(null);
     setSubmitError(null);
   };
+
+  const setStyleReferencePreviewAvailable = useCallback(
+    (referenceId: string, available: boolean) => {
+      setUnavailableStyleReferenceIds((current) => {
+        const unavailable = current.has(referenceId);
+        if (
+          (available && !unavailable) ||
+          (!available && unavailable)
+        ) {
+          return current;
+        }
+        const next = new Set(current);
+        if (available) {
+          next.delete(referenceId);
+        } else {
+          next.add(referenceId);
+        }
+        return next;
+      });
+    },
+    [],
+  );
 
   const swapStyleReferences = () => {
     setStyleReferences((current) =>
@@ -2028,6 +2067,7 @@ function CreateViewComponent({
       styleReferenceAvailable,
       styleReferenceEnabled,
       styleReferences,
+      unavailableStyleReferenceIds,
     });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);
@@ -3503,6 +3543,29 @@ function CreateViewComponent({
                                         reference.thumbnail_url ??
                                         reference.url
                                       }
+                                      onLoad={() =>
+                                        setStyleReferencePreviewAvailable(
+                                          reference.id,
+                                          true,
+                                        )
+                                      }
+                                      onError={(event) => {
+                                        if (
+                                          reference.thumbnail_url &&
+                                          event.currentTarget.dataset
+                                            .fallback !== "source"
+                                        ) {
+                                          event.currentTarget.dataset
+                                            .fallback = "source";
+                                          event.currentTarget.src =
+                                            reference.url;
+                                          return;
+                                        }
+                                        setStyleReferencePreviewAvailable(
+                                          reference.id,
+                                          false,
+                                        );
+                                      }}
                                       alt={c(
                                         "Style reference {number} preview",
                                         { number: index + 1 },
@@ -3515,8 +3578,14 @@ function CreateViewComponent({
                                         })}
                                       </strong>
                                       <span>
-                                        {reference.width &&
-                                        reference.height
+                                        {unavailableStyleReferenceIds.has(
+                                          reference.id,
+                                        )
+                                          ? c(
+                                              "Reference unavailable · replace or remove",
+                                            )
+                                          : reference.width &&
+                                              reference.height
                                           ? `${reference.width} × ${reference.height}`
                                           : c("Ready")}
                                       </span>

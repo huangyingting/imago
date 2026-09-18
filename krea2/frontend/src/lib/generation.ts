@@ -260,6 +260,7 @@ export interface GenerationValidationContext {
   styleReferenceAvailable?: boolean;
   styleReferenceEnabled?: boolean;
   styleReferences?: IdentityReference[];
+  unavailableStyleReferenceIds?: ReadonlySet<string>;
 }
 
 export interface GenerationSettingsValidation {
@@ -1508,6 +1509,10 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "请添加一张或两张风格参考图。",
   "Upload the Style Reference images again.":
     "请重新上传风格参考图。",
+  "A Style Reference image is no longer available; replace or remove it.":
+    "一张风格参考图已不可用；请替换或移除。",
+  "Style Reference images must be different.":
+    "两张风格参考图不能相同。",
   "Style Reference cannot be combined with another image-guidance mode.":
     "风格参考不能与其他图像引导模式同时使用。",
   "Style Reference uses Standard performance and Stable variation.":
@@ -2046,6 +2051,13 @@ export function validateGenerationForm(
       )
     ) {
       errors.styleReference = "Upload the Style Reference images again.";
+    } else if (
+      styleReferences.some((reference) =>
+        context.unavailableStyleReferenceIds?.has(reference.id)
+      )
+    ) {
+      errors.styleReference =
+        "A Style Reference image is no longer available; replace or remove it.";
     } else if (
       new Set(styleReferences.map((reference) => reference.id)).size !==
       styleReferences.length
