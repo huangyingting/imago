@@ -131,6 +131,14 @@ LORA_TRIGGER_POLICIES = {"optional", "required_one"}
 LORA_LOCALE = re.compile(r"^[a-z]{2}(?:-[A-Z]{2})?$")
 
 
+@dataclass(frozen=True)
+class LoraCatalogEntry:
+    """Trusted semantic properties resolved from one published collection."""
+
+    kind: str
+    style_reference_compatible: bool
+
+
 def _available_model_files(
     directory: str,
     suffixes: tuple[str, ...] = MODEL_SUFFIXES,
@@ -640,11 +648,11 @@ def available_lora_collections(
     return collections
 
 
-def lora_collection_kinds(
+def lora_catalog_entries(
     names: Iterable[str],
     model_root: str = DEFAULT_MODEL_ROOT,
-) -> dict[str, str]:
-    """Return validated kinds without scanning unrelated collections."""
+) -> dict[str, LoraCatalogEntry]:
+    """Return validated catalog entries without scanning unrelated folders."""
 
     lora_root = Path(normalize_model_root(model_root)) / "loras"
     requested_by_manifest: dict[Path, set[str]] = {}
@@ -663,7 +671,7 @@ def lora_collection_kinds(
             continue
         requested_by_manifest.setdefault(manifest, set()).add(raw_name)
 
-    result: dict[str, str] = {}
+    result: dict[str, LoraCatalogEntry] = {}
     for manifest, requested in requested_by_manifest.items():
         try:
             collection = _parse_lora_collection(manifest, lora_root)
@@ -675,8 +683,25 @@ def lora_collection_kinds(
             continue
         for item in collection["items"]:
             if item["path"] in requested:
-                result[item["path"]] = collection["kind"]
+                result[item["path"]] = LoraCatalogEntry(
+                    kind=collection["kind"],
+                    style_reference_compatible=(
+                        item["compatibility"].get("style_reference") is True
+                    ),
+                )
     return result
+
+
+def lora_collection_kinds(
+    names: Iterable[str],
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> dict[str, str]:
+    """Return validated semantic kinds for selected published LoRAs."""
+
+    return {
+        name: entry.kind
+        for name, entry in lora_catalog_entries(names, model_root).items()
+    }
 
 
 def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,

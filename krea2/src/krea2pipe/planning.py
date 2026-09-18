@@ -13,6 +13,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from .loaders import LoraCatalogEntry
+
 
 PLAN_SCHEMA = 1
 PERFORMANCE_MODES = frozenset({"standard", "fast"})
@@ -66,7 +68,7 @@ class SupportsPlanning(Protocol):
 
     def resolve_loras(self) -> list[tuple[str, float]]: ...
 
-    def resolve_lora_kinds(self) -> dict[str, str]: ...
+    def resolve_lora_catalog(self) -> dict[str, LoraCatalogEntry]: ...
 
 
 @dataclass(frozen=True)
@@ -451,17 +453,17 @@ def _conditioning(cfg: SupportsPlanning) -> tuple[str, str, tuple[str, ...]]:
 def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
     result = []
     edit_name = getattr(cfg, "edit_lora_name", None)
-    kinds = cfg.resolve_lora_kinds()
+    catalog = cfg.resolve_lora_catalog()
     for name, strength in cfg.resolve_loras():
-        role = (
-            "protocol"
-            if name == edit_name
-            else (
-                "character"
-                if kinds.get(name) == "character"
-                else "creative"
-            )
-        )
+        entry = catalog.get(name)
+        if name == edit_name:
+            role = "protocol"
+        elif entry is not None and entry.kind == "character":
+            role = "character"
+        elif entry is not None and entry.style_reference_compatible:
+            role = entry.kind
+        else:
+            role = "creative"
         result.append(
             AdapterPlan(
                 adapter_id=f"{role}.{name}",
@@ -485,11 +487,12 @@ def _denoise_program(
             item for item in selected if item.role == "character"
         )
         if len(character_adapters) > 1 or any(
-            item.role != "character" for item in selected
+            item.role not in {"character", "control", "style"}
+            for item in selected
         ):
             raise ValueError(
                 "Style Reference supports at most one catalogued character "
-                "LoRA and cannot be combined with other LoRAs"
+                "and only explicitly compatible LoRAs"
             )
         adapter = AdapterPlan(
             STYLE_REFERENCE_ADAPTER_ID,
@@ -508,7 +511,7 @@ def _denoise_program(
                 1.0,
                 (DenoisePhase(0, 8),),
             ),
-            (*character_adapters, adapter),
+            (*selected, adapter),
             (),
         )
     if cfg.performance_mode == "fast" and cfg.variation_mode == "explore":

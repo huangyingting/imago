@@ -2,6 +2,7 @@ from dataclasses import replace
 
 import pytest
 
+from krea2pipe.loaders import LoraCatalogEntry
 from krea2pipe.planning import (
     DISTILL_ADAPTER,
     SDA_ADAPTER,
@@ -119,8 +120,10 @@ def test_style_reference_plan_merges_one_catalogued_character_first(
     character = "characters/portrait__v1.0.0.safetensors"
     monkeypatch.setattr(
         WorkflowConfig,
-        "resolve_lora_kinds",
-        lambda _cfg: {character: "character"},
+        "resolve_lora_catalog",
+        lambda _cfg: {
+            character: LoraCatalogEntry("character", False),
+        },
     )
     cfg = WorkflowConfig(
         loras=[(character, 0.8)],
@@ -136,6 +139,37 @@ def test_style_reference_plan_merges_one_catalogued_character_first(
     ] == [
         (character, "character", 0.8),
         (STYLE_REFERENCE_ADAPTER, "protocol", 1.0),
+    ]
+
+
+def test_style_reference_plan_merges_explicitly_compatible_loras(
+    monkeypatch,
+):
+    control = "human-controls/loraholic-hair__v1.0.0.safetensors"
+    style = "styles/loraholic-candid__v0.1.0.safetensors"
+    monkeypatch.setattr(
+        WorkflowConfig,
+        "resolve_lora_catalog",
+        lambda _cfg: {
+            control: LoraCatalogEntry("control", True),
+            style: LoraCatalogEntry("style", True),
+        },
+    )
+    cfg = WorkflowConfig(
+        loras=[(control, 1.5), (style, 3.0)],
+        run_seedvr2=False,
+        run_blend=False,
+    ).with_style_references(("style.png",))
+
+    plan = resolve_execution_plan(cfg)
+
+    assert [
+        (adapter.model, adapter.role)
+        for adapter in plan.render.foundation.static_adapters
+    ] == [
+        (control, "control"),
+        (style, "style"),
+        (STYLE_REFERENCE_ADAPTER, "protocol"),
     ]
 
 
