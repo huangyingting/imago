@@ -128,8 +128,9 @@ The default contract:
 - writes `output/<job>-recommended.safetensors`,
   `evaluation/EVALUATION.md`, `evaluation/evaluation-report.json`, and
   `evaluation/checkpoint-comparison.jpg`;
-- removes the completed job's large optimizer backups and OneTrainer cache
-  after the recommendation and report are durably published;
+- removes the completed job's optimizer backups, OneTrainer cache, and
+  non-winning adapters after the recommendation and report are durably
+  published, leaving only `<job>-recommended.safetensors`;
 - removes temporary copies from the inference model directory and restores
   Krea2Pipe after success or a reported failure.
 
