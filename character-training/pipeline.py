@@ -13,6 +13,7 @@ import math
 import os
 import re
 import signal
+import shutil
 import struct
 import subprocess
 import sys
@@ -536,7 +537,10 @@ def load_config(path: Path) -> Config:
     )
     boolean(training, "adaptive_learning_rate", True)
     boolean(training, "auto_recaption", False)
+    boolean(training, "manage_inference_service", False)
     boolean(preview, "enabled", True)
+    if number(training, "minimum_free_disk_gib", 40) < 1:
+        raise PipelineError("[training].minimum_free_disk_gib must be at least 1")
 
     return Config(
         path=path,
@@ -690,6 +694,8 @@ keep_last_states = 2
 seed = 42
 compile_blocks = "auto"
 minimum_free_vram_gib = 48
+minimum_free_disk_gib = 40
+manage_inference_service = false
 
 [preview]
 enabled = true
@@ -709,6 +715,7 @@ root = {toml_string(workspace.parent / "tools" / "OneTrainer")}
 base_model = {toml_string(workspace.parent / "models" / "Krea-2-Raw")}
 epochs = 31
 backup_every_epochs = 1
+rolling_backup = true
 """
         if backend == "onetrainer"
         else ""
@@ -2022,7 +2029,7 @@ def bootstrap_onetrainer(config: Config, *, dry_run: bool) -> None:
         )
     if not config.onetrainer_python.is_file():
         run_command(
-            ["bash", "install.sh"],
+            ["bash", "./install.sh"],
             cwd=config.onetrainer_root,
             log_path=config.workspace / "logs" / "bootstrap-onetrainer.log",
             dry_run=dry_run,
@@ -2219,6 +2226,28 @@ def accelerator_report(config: Config, *, enforce_availability: bool) -> dict[st
         "errors": errors,
         "gpu": gpu,
         "production_service": service_state,
+    }
+
+
+def storage_report(config: Config) -> dict[str, Any]:
+    path = config.workspace
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    usage = shutil.disk_usage(path)
+    free_gib = usage.free / (1024**3)
+    minimum_free = number(config.training, "minimum_free_disk_gib", 40)
+    errors = []
+    if free_gib < minimum_free:
+        errors.append(
+            f"only {free_gib:.1f} GiB is free on the training filesystem at {path}; "
+            f"configured minimum is {minimum_free:.1f} GiB"
+        )
+    return {
+        "errors": errors,
+        "path": str(path),
+        "total_gib": usage.total / (1024**3),
+        "free_gib": free_gib,
+        "minimum_free_gib": minimum_free,
     }
 
 
@@ -2447,6 +2476,8 @@ def validate(
         enforce_availability=require_free_gpu,
     )
     errors.extend(accelerator["errors"])
+    storage = storage_report(config)
+    errors.extend(storage["errors"])
     return {
         "ok": not errors,
         "errors": errors,
@@ -2454,6 +2485,7 @@ def validate(
         "dataset": report,
         "gpu": accelerator["gpu"],
         "production_service": accelerator["production_service"],
+        "storage": storage,
     }
 
 
@@ -2759,6 +2791,7 @@ def write_onetrainer_configs(config: Config) -> dict[str, Any]:
     }
     epochs = integer(config.onetrainer, "epochs", 31)
     backup_every = integer(config.onetrainer, "backup_every_epochs", 1)
+    rolling_backup = boolean(config.onetrainer, "rolling_backup", True)
     if epochs < 1:
         raise PipelineError("[onetrainer].epochs must be positive")
     if backup_every < 1:
@@ -2820,7 +2853,7 @@ def write_onetrainer_configs(config: Config) -> dict[str, Any]:
         "backup_after": backup_every,
         "backup_after_unit": "EPOCH",
         "backup_before_save": True,
-        "rolling_backup": False,
+        "rolling_backup": rolling_backup,
         "save_every": 0,
         "save_every_unit": "NEVER",
         "sample_after": 0,

@@ -79,10 +79,28 @@ def render_unit(
     mounts = "\n".join(
         f"RequiresMountsFor={systemd_path(path)}" for path in mount_paths
     )
+    manage_inference = pipeline.boolean(
+        config.training,
+        "manage_inference_service",
+        False,
+    )
+    inference_directives = (
+        "Conflicts=krea2pipe.service\n"
+        if manage_inference
+        else ""
+    )
+    restore_command = (
+        "\nExecStopPost=+"
+        f"{systemd_quote(python)} {systemd_quote(Path(__file__).resolve())} "
+        f"restore-inference --config {systemd_quote(config.path)}"
+        if manage_inference
+        else ""
+    )
     return f"""[Unit]
 Description=Krea 2 character training ({config.name})
 Wants=network-online.target
 After=network-online.target
+{inference_directives}\
 {mounts}
 
 [Service]
@@ -97,6 +115,7 @@ KillMode=mixed
 TimeoutStopSec={1800 if config.backend == "onetrainer" else 300}
 SuccessExitStatus=130
 Environment=PYTHONUNBUFFERED=1
+{restore_command}
 
 [Install]
 WantedBy=multi-user.target
@@ -138,6 +157,12 @@ def install(
     systemctl("daemon-reload")
     systemctl("enable", service_name(config))
     if start:
+        if pipeline.boolean(
+            config.training,
+            "manage_inference_service",
+            False,
+        ):
+            systemctl("disable", "--now", "krea2pipe.service")
         systemctl("start", service_name(config))
     return unit_path
 
@@ -147,14 +172,35 @@ def pause(config: pipeline.Config) -> Path | str:
     systemctl("disable", service_name(config))
     if config.backend == "onetrainer":
         systemctl("stop", service_name(config))
+        restore_inference(config, require_complete=False)
         return "OneTrainer stopped after its SIGINT backup completed"
     return pipeline.request_pause(config)
 
 
 def resume(config: pipeline.Config) -> None:
     require_root()
+    if pipeline.boolean(config.training, "manage_inference_service", False):
+        systemctl("disable", "--now", "krea2pipe.service")
     systemctl("enable", service_name(config))
     systemctl("start", service_name(config))
+
+
+def restore_inference(
+    config: pipeline.Config,
+    *,
+    require_complete: bool = True,
+) -> bool:
+    require_root()
+    if not pipeline.boolean(
+        config.training,
+        "manage_inference_service",
+        False,
+    ):
+        return False
+    if require_complete and pipeline.completed_training_report(config) is None:
+        return False
+    systemctl("enable", "--now", "krea2pipe.service")
+    return True
 
 
 def uninstall(
@@ -171,6 +217,7 @@ def uninstall(
     except FileNotFoundError:
         pass
     systemctl("daemon-reload")
+    restore_inference(config, require_complete=False)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -178,7 +225,16 @@ def parser() -> argparse.ArgumentParser:
         description="Install and control resumable character-training services."
     )
     sub = result.add_subparsers(dest="command", required=True)
-    for command in ("render", "install", "pause", "resume", "status", "logs", "uninstall"):
+    for command in (
+        "render",
+        "install",
+        "pause",
+        "resume",
+        "status",
+        "logs",
+        "uninstall",
+        "restore-inference",
+    ):
         item = sub.add_parser(command)
         item.add_argument("--config", type=Path, required=True)
         if command in {"render", "install"}:
@@ -229,6 +285,8 @@ def main(argv: Iterable[str] | None = None) -> int:
             )
         elif args.command == "uninstall":
             uninstall(config)
+        elif args.command == "restore-inference":
+            restore_inference(config)
         return 0
     except pipeline.PipelineError as exc:
         print(f"error: {exc}", file=sys.stderr)

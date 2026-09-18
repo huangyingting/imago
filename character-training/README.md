@@ -43,6 +43,13 @@ only after its queue is safe, then run training. Publication remains a separate
 review decision because it requires licensing, trigger, sensitivity, and
 catalog metadata.
 
+For a dedicated training host, set
+`[training].manage_inference_service = true`. Installing or resuming the
+training unit then disables and stops `krea2pipe.service`, preventing both
+services from racing after a reboot. A verified training completion, explicit
+pause, or uninstall re-enables Krea2Pipe; failed training retries keep the GPU
+reserved for recovery.
+
 ## What is automated
 
 1. Pin and install Fizgig plus the selected trainer in isolated checkouts.
@@ -257,7 +264,7 @@ recipe:
 | Timestep distribution | `NEG_SQUARE` | Fork-specific GirlsLike setting |
 | Model / train dtype | INT_W8A8 / BF16 | H100-friendly memory profile |
 | Batch / accumulation | 1 / 1 | Fused backward requires accumulation 1 |
-| Backup | every epoch and before save | Recover after reboot or interruption |
+| Backup | every epoch and before save, rolling | Recover after reboot while bounding disk use |
 
 `generated/onetrainer-config.json` and
 `generated/onetrainer-concepts.json` are regenerated from `training.toml`.
@@ -322,6 +329,13 @@ orchestrator scans all backup directories, skips partial/corrupt newer ones,
 loads the optimizer with the pinned OneTrainer Python, checks the saved recipe
 and concepts, then explicitly passes the validated backup path. It never uses
 OneTrainer's unsafe name-only `continue_last_backup` selection.
+
+OneTrainer uses `rolling_backup = true`, so epoch backups replace the prior
+complete recovery generation instead of accumulating 31 optimizer snapshots.
+Every validation also enforces `[training].minimum_free_disk_gib` (40 GiB by
+default) on the workspace filesystem before GPU work starts. Put the workspace,
+model snapshot, cache, backup, and output on a persistent volume with enough
+headroom; do not place them on a small root filesystem.
 
 ## Run as a Linux service
 
