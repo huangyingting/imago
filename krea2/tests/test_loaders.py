@@ -110,7 +110,10 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
                         "min_strength": -4,
                         "max_strength": 6,
                         "step": 0.05,
-                        "compatibility": {"base_models": ["krea2"]},
+                        "compatibility": {
+                            "base_models": ["krea2"],
+                            "style_reference": True,
+                        },
                     }
                 ],
             }
@@ -204,7 +207,10 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
                         "original_filename": "girlslike_iu.safetensors",
                     },
                     "sensitive": False,
-                    "compatibility": {"base_models": ["krea2"]},
+                    "compatibility": {
+                        "base_models": ["krea2"],
+                        "style_reference": True,
+                    },
                 }
             ],
         }
@@ -214,6 +220,23 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
         [name, "characters/missing__v1.0.0.safetensors", "../outside"],
         str(tmp_path),
     ) == {name: "character"}
+    assert loaders.lora_catalog_entries([name], str(tmp_path)) == {
+        name: loaders.LoraCatalogEntry(
+            kind="character",
+            style_reference_compatible=True,
+        )
+    }
+    manifest = collection / loaders.LORA_COLLECTION_MANIFEST
+    manifest_data = json.loads(manifest.read_text())
+    manifest_data["compatibility"] = {"style_reference": True}
+    del manifest_data["items"][0]["compatibility"]["style_reference"]
+    manifest.write_text(json.dumps(manifest_data))
+    assert loaders.lora_catalog_entries([name], str(tmp_path)) == {
+        name: loaders.LoraCatalogEntry(
+            kind="character",
+            style_reference_compatible=False,
+        )
+    }
 
 
 @pytest.mark.parametrize(

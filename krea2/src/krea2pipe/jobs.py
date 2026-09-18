@@ -2187,7 +2187,22 @@ class SubmittedJobQueue:
                     if parameters.loras is not None
                     else []
                 )
-                explicit_lora_kinds = render_config.resolve_lora_kinds()
+                explicit_lora_catalog = (
+                    render_config.resolve_lora_catalog()
+                )
+                explicit_compatible_loras = {
+                    name
+                    for name, entry in explicit_lora_catalog.items()
+                    if (
+                        entry.kind == "character"
+                        or entry.style_reference_compatible
+                    )
+                }
+                explicit_character_count = sum(
+                    explicit_lora_catalog.get(name) is not None
+                    and explicit_lora_catalog[name].kind == "character"
+                    for name, _strength in explicit_loras
+                )
                 if (
                     parameters.performance_mode
                     not in {None, "standard"}
@@ -2204,9 +2219,9 @@ class SubmittedJobQueue:
                     or (
                         parameters.loras is not None
                         and (
-                            len(explicit_loras) > 1
+                            explicit_character_count > 1
                             or any(
-                                explicit_lora_kinds.get(name) != "character"
+                                name not in explicit_compatible_loras
                                 for name, _strength in explicit_loras
                             )
                         )
@@ -2215,8 +2230,8 @@ class SubmittedJobQueue:
                 ):
                     raise InvalidJobRequest(
                         "Style Reference requires Standard/Stable, at most "
-                        "one catalogued character LoRA, no other guidance "
-                        "modes, and no tiled redraw"
+                        "one catalogued character, only explicitly compatible "
+                        "LoRAs, no other guidance modes, and no tiled redraw"
                     )
                 render_config = style_reference.apply(
                     render_config,
