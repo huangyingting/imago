@@ -716,6 +716,7 @@ base_model = {toml_string(workspace.parent / "models" / "Krea-2-Raw")}
 epochs = 31
 backup_every_epochs = 1
 rolling_backup = true
+rolling_backup_count = 4
 """
         if backend == "onetrainer"
         else ""
@@ -2110,6 +2111,10 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
             cwd=config.onetrainer_root,
             log_path=None if dry_run else config.workspace / "logs" / "krea2-base.log",
             dry_run=dry_run,
+            env={
+                **os.environ,
+                "HF_HUB_DISABLE_XET": os.environ.get("HF_HUB_DISABLE_XET", "1"),
+            },
         )
     if not dry_run:
         errors = verify_models(config)
@@ -2792,10 +2797,13 @@ def write_onetrainer_configs(config: Config) -> dict[str, Any]:
     epochs = integer(config.onetrainer, "epochs", 31)
     backup_every = integer(config.onetrainer, "backup_every_epochs", 1)
     rolling_backup = boolean(config.onetrainer, "rolling_backup", True)
+    rolling_backup_count = integer(config.onetrainer, "rolling_backup_count", 4)
     if epochs < 1:
         raise PipelineError("[onetrainer].epochs must be positive")
     if backup_every < 1:
         raise PipelineError("[onetrainer].backup_every_epochs must be positive")
+    if rolling_backup_count < 2:
+        raise PipelineError("[onetrainer].rolling_backup_count must be at least 2")
     training = {
         "__version": 11,
         "training_method": "LORA",
@@ -2854,10 +2862,12 @@ def write_onetrainer_configs(config: Config) -> dict[str, Any]:
         "backup_after_unit": "EPOCH",
         "backup_before_save": True,
         "rolling_backup": rolling_backup,
+        "rolling_backup_count": rolling_backup_count,
         "save_every": 0,
         "save_every_unit": "NEVER",
         "sample_after": 0,
         "sample_after_unit": "NEVER",
+        "samples": [],
         "save_filename_prefix": f"{config.name}-",
     }
     atomic_json(config.onetrainer_concepts_path, [concept])
