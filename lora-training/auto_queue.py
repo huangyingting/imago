@@ -375,6 +375,15 @@ def completed_project_cleanup(project: pipeline.Config) -> dict[str, Any]:
                 removed.append(str(path))
         except OSError as exc:
             warnings.append(f"{path}: {exc}")
+    recommended = project.output / f"{project.name}-recommended.safetensors"
+    for path in sorted(project.output.glob("*.safetensors")):
+        if path == recommended:
+            continue
+        try:
+            path.unlink()
+            removed.append(str(path))
+        except OSError as exc:
+            warnings.append(f"{path}: {exc}")
     return {"removed": removed, "warnings": warnings, "completed_at": utc_now()}
 
 

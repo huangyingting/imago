@@ -223,11 +223,17 @@ class AutoQueueTests(unittest.TestCase):
         cache.mkdir(parents=True)
         (backup / "optimizer.pt").write_bytes(b"large")
         (cache / "latent.bin").write_bytes(b"large")
+        recommended = project.output / "cleanup-recommended.safetensors"
+        final = project.output / "cleanup.safetensors"
+        recommended.write_bytes(b"best")
+        final.write_bytes(b"last")
 
         result = auto_queue.completed_project_cleanup(project)
 
         self.assertFalse(backup.exists())
         self.assertFalse(cache.exists())
+        self.assertTrue(recommended.exists())
+        self.assertFalse(final.exists())
         self.assertEqual(result["warnings"], [])
 
 
