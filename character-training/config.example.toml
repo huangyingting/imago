@@ -90,6 +90,8 @@ keep_last_states = 2
 seed = 42
 compile_blocks = "auto"
 minimum_free_vram_gib = 48
+minimum_free_disk_gib = 40
+manage_inference_service = false
 
 [onetrainer]
 repository = "https://github.com/ifmylove2011/OneTrainer.git"
@@ -98,6 +100,7 @@ root = "/data/krea2-training/tools/OneTrainer"
 base_model = "/data/krea2-training/models/Krea-2-Raw"
 epochs = 31
 backup_every_epochs = 1
+rolling_backup = true
 
 [preview]
 enabled = true
