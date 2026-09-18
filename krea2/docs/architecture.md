@@ -222,7 +222,8 @@ Adapters occupy typed roles rather than one undifferentiated stack:
 
 | Role | Lifecycle | Example |
 | --- | --- | --- |
-| Creative | Static merge | User-selected style or character |
+| Creative | Static merge | User-selected style |
+| Character | Static merge | Manifest-catalogued character identity |
 | Protocol | Static merge | Four-step distillation or Ostris Style Reference |
 | Scheduled | Runtime-gated side adapter | SDA during steps `[0, 2)` |
 | Control | Capability-owned | Depth or identity protocol |
@@ -243,7 +244,7 @@ Conditioning ownership remains explicit:
 | Direct text | Prompt | Profile/default model and selected semantic axes | None beyond the selected plan |
 | Identity Edit | Subject plus optional scene | Identity protocol over a compatible non-tiled profile | Other reference protocols, tiled redraw |
 | Depth Control | One managed image | Fast or fidelity depth protocol | Other reference protocols, Visual Relay, guidance shaping, tiled redraw |
-| Style Reference | One or two ordered managed images | Selected Krea 2 checkpoint and sampling schedule, Ostris adapter, 8 steps, CFG 1 | Creative LoRAs, Fast/Explore, other references, guidance shaping, tiled redraw, ColorMatch |
+| Style Reference | One or two ordered managed images, optionally one catalogued character | Selected Krea 2 checkpoint and sampling schedule, character then Ostris static adapters, 8 steps, CFG 1 | Style/control/unregistered LoRAs, multiple characters, Fast/Explore, other references, guidance shaping, tiled redraw, ColorMatch |
 
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
@@ -271,9 +272,12 @@ Validation is split so inexpensive errors fail first:
 Disabled stages do not require their models. Identity Edit cannot be combined
 with tiled redraw. Style Reference availability requires the selected Krea 2
 checkpoint, Ostris protocol adapter, a Qwen checkpoint containing vision
-weights, and the image VAE. Its policy rejects incompatible modes before GPU
-work and preflight checks every resolved reference file. Exact width/height
-must be supplied together as multiples of eight.
+weights, and the image VAE. Character classification is owned by the validated
+server-side LoRA collection manifest rather than request data or path naming.
+When selected, the character adapter is also required during model preflight.
+The policy rejects incompatible modes before GPU work and preflight checks
+every resolved reference file. Exact width/height must be supplied together as
+multiples of eight.
 
 ## Queue and state architecture
 

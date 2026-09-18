@@ -720,6 +720,72 @@ describe("validateGenerationForm", () => {
     expect(result.payload).not.toHaveProperty("control");
   });
 
+  it("submits one catalogued character with Style Reference", () => {
+    const character =
+      "characters/portrait-character__v1.0.0.safetensors";
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A styled character portrait",
+        steps: "8",
+        loras: [{
+          name: character,
+          strength: 0.8,
+          triggers: ["portrait-character"],
+        }],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+        characterPaths: new Set([character]),
+      },
+    );
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params?.loras).toEqual([{
+      name: character,
+      strength: 0.8,
+      triggers: ["portrait-character"],
+    }]);
+  });
+
+  it("rejects two catalogued characters with Style Reference", () => {
+    const characters = [
+      "characters/alice__v1.0.0.safetensors",
+      "characters/bob__v1.0.0.safetensors",
+    ];
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        steps: "8",
+        loras: characters.map((name) => ({
+          name,
+          strength: 1,
+          triggers: [],
+        })),
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+        characterPaths: new Set(characters),
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.loras).toContain("extra characters");
+  });
+
   it("rejects incompatible Style Reference settings before submission", () => {
     const result = validateGenerationForm(
       {

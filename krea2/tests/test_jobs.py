@@ -2547,6 +2547,49 @@ def _write_trigger_collection(model_root, policy="required_one"):
     return "characters/portrait-character__v1.0.0.safetensors"
 
 
+def test_style_reference_snapshots_one_explicit_catalogued_character(
+    tmp_path,
+    monkeypatch,
+):
+    model_root = tmp_path / "models"
+    character = _write_trigger_collection(model_root)
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "a styled portrait",
+                "params": {
+                    "loras": [{
+                        "name": character,
+                        "strength": 0.8,
+                        "triggers": ["alice"],
+                    }],
+                },
+                "style_reference": {"images": ["a" * 32]},
+            },
+            base,
+            lambda _reference_id: "style.png",
+        )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        render = queue.get(submitted.job_id).render_config(base)
+
+    assert render.loras == [(character, 0.8)]
+    assert render.lora_trigger_buckets == (
+        LoraTriggerBucket(character, ("alice",)),
+    )
+
+
 def test_job_parameters_round_trip_a_lora_stack():
     original = JobParameters.from_json(
         {

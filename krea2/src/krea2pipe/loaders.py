@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -637,6 +638,45 @@ def available_lora_collections(
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             logger.error("invalid LoRA collection manifest %s: %s", manifest, exc)
     return collections
+
+
+def lora_collection_kinds(
+    names: Iterable[str],
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> dict[str, str]:
+    """Return validated kinds without scanning unrelated collections."""
+
+    lora_root = Path(normalize_model_root(model_root)) / "loras"
+    requested_by_manifest: dict[Path, set[str]] = {}
+    for raw_name in set(names):
+        relative = Path(raw_name)
+        if (
+            relative.is_absolute()
+            or len(relative.parts) != 2
+            or relative.as_posix() != raw_name
+            or relative.parts[0].startswith((".", "_"))
+        ):
+            continue
+        directory = lora_root / relative.parts[0]
+        manifest = directory / LORA_COLLECTION_MANIFEST
+        if directory.is_symlink() or not manifest.is_file():
+            continue
+        requested_by_manifest.setdefault(manifest, set()).add(raw_name)
+
+    result: dict[str, str] = {}
+    for manifest, requested in requested_by_manifest.items():
+        try:
+            collection = _parse_lora_collection(manifest, lora_root)
+            metadata = manifest.with_name(LORA_COLLECTION_METADATA)
+            if metadata.is_file():
+                _apply_lora_collection_metadata(metadata, collection)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            logger.error("invalid LoRA collection manifest %s: %s", manifest, exc)
+            continue
+        for item in collection["items"]:
+            if item["path"] in requested:
+                result[item["path"]] = collection["kind"]
+    return result
 
 
 def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,
