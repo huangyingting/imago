@@ -74,6 +74,31 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Pick a framing; the long side is always 2048.":
     "请选择画幅；长边固定为 2048。",
   "Structure reference": "结构参考图",
+  "Style reference": "风格参考",
+  "Style Reference is unavailable on this worker.":
+    "此工作节点暂不支持风格参考。",
+  "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.":
+    "使用一张或两张图片，将视觉语言、质感、色调和光线带入新的构图。",
+  "Style Reference automatically uses the compatible Krea 2 Turbo model and fixed quality kernel. Other LoRAs and image guidance are paused.":
+    "风格参考会自动使用兼容的 Krea 2 Turbo 模型和固定质量内核；其他 LoRA 与图像引导会暂停。",
+  "Style Reference accepts at most two images.":
+    "风格参考最多接受两张图片。",
+  "Choose a different second reference image.":
+    "请选择另一张不同的第二参考图。",
+  "Add one or two Style Reference images.":
+    "请添加一张或两张风格参考图。",
+  "Style reference {number} preview":
+    "风格参考图 {number} 预览",
+  "Reference {number}": "参考图 {number}",
+  Ready: "已就绪",
+  Replace: "替换",
+  "Remove style reference {number}":
+    "移除风格参考图 {number}",
+  "Choose reference": "选择参考图",
+  "Add second reference": "添加第二张参考图",
+  "Swap order": "交换顺序",
+  "{count} style reference": "{count} 张风格参考图",
+  "{count} style references": "{count} 张风格参考图",
   "Visual guidance": "视觉引导",
   "Enable visual guidance": "启用视觉引导",
   "Guidance source": "引导来源",

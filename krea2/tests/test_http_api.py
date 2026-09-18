@@ -27,7 +27,7 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 
 from krea2pipe import favorites as favorites_module
-from krea2pipe import http_api, metadata, visual_relay
+from krea2pipe import http_api, jobs as jobs_module, metadata, visual_relay
 from krea2pipe.cli import build_config_parser
 from krea2pipe.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -639,9 +639,24 @@ def test_http_api_rejects_a_truncated_put_body(tmp_path):
     assert payload["error"]["code"] == "invalid_request"
 
 
-def test_http_api_guards_identity_submission_through_queue_commit(
+@pytest.mark.parametrize(
+    "conditioning",
+    [
+        {"identity": {"subject": "0" * 32}},
+        {
+            "control": {
+                "image": "0" * 32,
+                "type": "depth",
+                "strength": 1,
+            },
+        },
+        {"style_reference": {"images": ["0" * 32]}},
+    ],
+)
+def test_http_api_guards_managed_reference_submission_through_queue_commit(
     tmp_path,
     monkeypatch,
+    conditioning,
 ):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
@@ -695,7 +710,7 @@ def test_http_api_guards_identity_submission_through_queue_commit(
                 data=json.dumps(
                     {
                         "prompt": "portrait",
-                        "identity": {"subject": "0" * 32},
+                        **conditioning,
                     }
                 ).encode(),
                 headers={"Content-Type": "application/json"},
@@ -2454,6 +2469,92 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         assert json.loads(body)["error"]["code"] == "invalid_job"
 
 
+def test_http_api_uploads_and_queues_ordered_style_references(
+    tmp_path,
+    monkeypatch,
+):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    catalog = ImageCatalog(tmp_path / "output", state)
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            submitted_jobs=jobs,
+            job_config=config,
+            identity_references=IdentityReferenceStore(
+                state,
+                jobs.active_reference_ids,
+            ),
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        reference_ids = []
+        for color in ("navy", "gold"):
+            upload = BytesIO()
+            Image.new("RGB", (800, 600), color).save(upload, format="PNG")
+            code, _content_type, body = _request(
+                base,
+                "/v1/identity-references",
+                method="POST",
+                data=upload.getvalue(),
+                headers={"Content-Type": "image/png"},
+            )
+            assert code == HTTPStatus.CREATED
+            reference_ids.append(
+                json.loads(body)["reference"]["id"]
+            )
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "A pavilion in this visual language",
+                    "style_reference": {"images": reference_ids},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        submitted = json.loads(body)["job"]
+        assert submitted["request"]["style_reference"] == {
+            "images": reference_ids,
+        }
+        assert jobs.active_reference_ids() == set(reference_ids)
+
+        render = jobs.get(submitted["id"]).render_config(config)
+        assert render.style_reference_ids == tuple(reference_ids)
+        assert render.style_reference_images == tuple(
+            str(
+                Path(state)
+                / "identity-references"
+                / f"{reference_id}.png"
+            )
+            for reference_id in reference_ids
+        )
+
+        claimed = jobs.claim_next()
+        assert claimed is not None
+        jobs.complete(claimed.job_id, ["style-reference.png"])
+        assert jobs.active_reference_ids() == set()
+
+
 def test_http_api_publishes_the_generation_defaults(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
@@ -3351,6 +3452,12 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     }
     assert options["identity_edit"]["available"] is True
     assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
+    assert options["style_reference"] == {
+        "available": False,
+        "min_images": 1,
+        "max_images": 2,
+        "max_upload_bytes": 20 * 1024 * 1024,
+    }
     assert options["structure_control"]["available"] is False
     assert options["structure_control"]["compatible_models"] == []
     assert [

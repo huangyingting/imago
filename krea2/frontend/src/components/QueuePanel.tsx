@@ -191,6 +191,16 @@ const JobRow = memo(function JobRow({
   const behavior = `${t(performance === "fast" ? "Fast" : "Standard")} · ${t(
     variation === "explore" ? "Explore" : "Stable",
   )}`;
+  const styleReferenceCount =
+    job.request.style_reference?.images.length ?? 0;
+  const styleReferenceLabel = styleReferenceCount
+    ? t(
+        styleReferenceCount === 1
+          ? "Style Reference · {count} reference"
+          : "Style Reference · {count} references",
+        { count: styleReferenceCount },
+      )
+    : null;
   const seed = effective?.seed;
   const model = effective?.model;
   const pipeline = enhancement
@@ -221,6 +231,7 @@ const JobRow = memo(function JobRow({
           strength: job.request.control.strength,
         })
       : null,
+    styleReferenceLabel,
     outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
     pipeline,
     steps ? t("{count} steps", { count: steps }) : null,
@@ -390,6 +401,12 @@ const JobRow = memo(function JobRow({
               <dt>{t("Pipeline")}</dt>
               <dd>{pipeline ?? t("Unavailable")}</dd>
             </div>
+            {styleReferenceCount > 0 && (
+              <div>
+                <dt>{t("Conditioning")}</dt>
+                <dd>{styleReferenceLabel}</dd>
+              </div>
+            )}
           </dl>
 
           <div className="job-row__facts">

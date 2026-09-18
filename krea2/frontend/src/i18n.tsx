@@ -371,6 +371,12 @@ const EN_US = {
   "Base only": "Base only",
   "Identity Edit": "Identity Edit",
   "Depth reference {strength}": "Depth reference {strength}",
+  "Conditioning": "Conditioning",
+  "Reference protocol": "Reference protocol",
+  "Style Reference · {count} reference":
+    "Style Reference · {count} reference",
+  "Style Reference · {count} references":
+    "Style Reference · {count} references",
   "{count} steps": "{count} steps",
   "seed {seed}": "seed {seed}",
   "{count} images": "{count} images",
@@ -1017,6 +1023,12 @@ const ZH_CN: Record<MessageKey, string> = {
   "Base only": "仅基础生成",
   "Identity Edit": "身份编辑",
   "Depth reference {strength}": "深度参考 {strength}",
+  "Conditioning": "条件控制",
+  "Reference protocol": "参考协议",
+  "Style Reference · {count} reference":
+    "风格参考 · {count} 张参考图",
+  "Style Reference · {count} references":
+    "风格参考 · {count} 张参考图",
   "{count} steps": "{count} 步",
   "seed {seed}": "种子 {seed}",
   "{count} images": "{count} 张图像",

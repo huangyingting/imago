@@ -2723,6 +2723,45 @@ textarea:focus-visible {
   height: 30px;
 }
 
+.style-reference {
+  display: grid;
+  gap: 9px;
+}
+
+.style-reference__list {
+  display: grid;
+  gap: 8px;
+}
+
+.style-reference__list .structure-control__card {
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  margin-bottom: 0;
+}
+
+.style-reference__actions,
+.style-reference__footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.style-reference__actions {
+  justify-content: flex-end;
+}
+
+.style-reference__actions label,
+.style-reference__footer label {
+  cursor: pointer;
+}
+
+.style-reference__footer {
+  flex-wrap: wrap;
+}
+
+.style-reference__footer .structure-control__uploading {
+  margin-top: 0;
+}
+
 .structure-control__file {
   width: 100%;
   color: var(--muted);

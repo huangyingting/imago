@@ -127,6 +127,97 @@ describe("Image detail dialog", () => {
     harness.unmount();
   });
 
+  it("shows Style Reference provenance and remixes only durable references", async () => {
+    const ids = ["a".repeat(32), "b".repeat(32)];
+    vi.mocked(api.generationData).mockResolvedValue({
+      ...metadata,
+      base: {
+        ...metadata.base as Record<string, unknown>,
+        style_reference: {
+          enabled: true,
+          protocol: "ostris-krea2-style-reference",
+          references: ids.map((id) => ({ id, sha256: `${id}-sha` })),
+        },
+      },
+    });
+    const remix = vi.fn();
+    let harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onRemix={remix}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(overlay().textContent).toContain(
+      "ConditioningStyle Reference · 2 references",
+    );
+    expect(overlay().textContent).toContain(
+      "Reference protocolostris-krea2-style-reference",
+    );
+    await harness.act(() => {
+      overlay()
+        .querySelector<HTMLButtonElement>('[aria-label="Remix in Studio"]')
+        ?.click();
+    });
+    expect(remix).toHaveBeenCalledWith(
+      expect.objectContaining({
+        styleReference: {
+          enabled: true,
+          references: ids.map((id) => ({
+            id,
+            url: `/v1/identity-references/${id}`,
+            thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+          })),
+        },
+      }),
+    );
+    harness.unmount();
+
+    remix.mockClear();
+    vi.mocked(api.generationData).mockResolvedValue({
+      ...metadata,
+      base: {
+        ...metadata.base as Record<string, unknown>,
+        style_reference: {
+          enabled: true,
+          protocol: "ostris-krea2-style-reference",
+          references: [{ name: "legacy-reference.png", sha256: "sha" }],
+        },
+      },
+    });
+    harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onRemix={remix}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(overlay().textContent).toContain(
+      "ConditioningStyle Reference · 1 reference",
+    );
+    await harness.act(() => {
+      overlay()
+        .querySelector<HTMLButtonElement>('[aria-label="Remix in Studio"]')
+        ?.click();
+    });
+    expect(remix).toHaveBeenCalledWith(
+      expect.not.objectContaining({ styleReference: expect.anything() }),
+    );
+    harness.unmount();
+  });
+
   it("keeps one prompt surface and switches between the two sources", async () => {
     vi.spyOn(api, "describeCatalogImage").mockResolvedValue({
       description: "A calm harbour at dawn.",
