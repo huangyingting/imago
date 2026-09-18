@@ -1457,7 +1457,7 @@ configuration matrices and LoRA strength sweeps. Studio reads
 have applied, so the form shows real numbers instead of "Default" placeholders.
 Recipe-aware discard actions restore the selected recipe, while temporary
 settings can be discarded back to the active default. The workspace
-organizes its right-side inspector as Image pipeline, Model, Sampling,
+organizes its right-side inspector as Render behavior, Image pipeline, Model, Sampling,
 Style, Image, Character, Human controls, Negative prompt, and Delivery &
 safety. Base steps and CFG are part of Sampling, while negative text and its
 negative-guidance strength and lead steps have their own section immediately
@@ -1466,7 +1466,18 @@ preset, calculated final size, conditional blend status, and Visual guidance.
 Visual guidance is shown only when the selected output processing does not use
 tiled redraw; choosing a tiled-redraw preset turns active guidance off before
 hiding its controls. Stage parameters, precision, memory, and fallback choices
-remain service-managed. The workspace
+remain service-managed. Render behavior exposes two product-level choices
+instead of another sampler
+matrix: **Performance** is Standard or Fast, and **Variation** is Stable or
+Explore. Fast selects a fixed four-step distilled Euler/simple kernel. Explore
+selects Standard performance, removes the inherited creative stack, and uses
+an eight-step Euler/simple program with SDA active only for the first two
+steps. Choosing Fast or Explore turns reference guidance off and disables the
+fixed sampling controls; both modes reject tiled redraw because it would add a
+second diffusion pass with a different schedule. Choosing a style or reference
+returns to a compatible Standard/Stable path. Drafts, recipes, queue reuse, metadata Remix, and recipe
+fingerprints preserve both semantic fields.
+The workspace
 retains unsaved prompt and configuration edits through navigation
 and reloads within the browser tab; this draft is kept in session storage,
 not on the server or shared across tabs. Edits stay local to the composer and
@@ -2116,6 +2127,8 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | Job parameter | Accepted value |
 | --- | --- |
 | `seed` | Base-generation unsigned 64-bit integer or `"random"` |
+| `performance_mode` | `standard` or `fast`; Fast is a fixed direct-text Euler/simple four-step distillation kernel |
+| `variation_mode` | `stable` or `explore`; Explore requires Standard, no creative LoRAs or references, and gates SDA to the first two of eight Euler/simple steps |
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
 | `model` | Existing model ID under `diffusion_models`, not a path |
@@ -2573,7 +2586,9 @@ intermediate contains two forms of metadata:
   prompt, `prompt.positive` records the effective trigger-prefixed prompt, each
   LoRA records its owned trigger bucket, plus model identifiers, resolved seeds, base dimensions,
   sampler and scheduler, tiled redraw, ColorMatch, SeedVR2, blend, dtype, batch index,
-  image stage, output dimensions, and software versions.
+  image stage, output dimensions, and software versions. Schema 11 also embeds
+  the complete immutable execution plan, capability revisions, adapter roles
+  and lifecycles, denoise phases, and canonical plan fingerprint.
 
 PNG stores these as `parameters` and `krea2pipe` text chunks. JPEG and WebP
 store the parameters in EXIF `UserComment` and the JSON manifest in EXIF

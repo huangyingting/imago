@@ -276,17 +276,18 @@ The playbook also installs:
   local modifications are never force-reset. When a repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-- One hundred thirty-nine pinned model and LoRA assets under
-  `/data/ComfyUI/models`. The 17 model assets include Moody Krea 2 Mix V5 and
+- One hundred forty-three pinned model and LoRA weights plus 15 versioned
+  catalog sidecars under `/data/ComfyUI/models`. The 17 model assets include
+  Moody Krea 2 Mix V5 and
   V7, Krea 2 Turbo BF16, the Qwen image VAE and text encoders, depth control
   and preprocessing assets, four image upscalers, and the three SeedVR2 files.
-  The 123 LoRAs include the internal identity-edit and style-reference
-  adapters plus complete versioned catalogs for 66 GirlsLike
-  characters, 27 human controls, seven image controls, ten independent
-  characters, and eleven styles. The style catalog retains the
-  permission-confirmed KreaKult V2 entry and the locally validated V0id
-  cinematic-mood adapter in addition to the VM02 inventory.
-  Together the binary assets require 132,740,755,672 bytes (about 123.6 GiB),
+  The 126 LoRAs include the internal identity-edit, style-reference,
+  four-step distillation, and SDA diversity adapters plus complete versioned
+  character, human-control, image-control, independent-character, and style
+  catalogs. The style catalog retains the permission-confirmed KreaKult V2
+  entry and the locally validated V0id cinematic-mood adapter in addition to
+  the VM02 inventory.
+  Together the binary assets require 134,333,887,232 bytes (about 125.1 GiB),
   excluding temporary and application files. Provisioning removes the
   superseded `loras/authorized-styles` collection only after the replacement
   weight, catalog, and compatible service are installed.
@@ -305,8 +306,8 @@ Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`.
 Existing final files are revalidated and retained until a verified replacement
-is ready, and secrets are suppressed from Ansible output. Fifty-five assets
-require Civitai authentication; the other 83 are public downloads pinned to
+is ready, and secrets are suppressed from Ansible output. Fifty-seven assets
+require Civitai authentication; the other 86 are public downloads pinned to
 immutable source revisions.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before

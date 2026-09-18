@@ -703,6 +703,42 @@ def test_job_rejects_non_boolean_tonal_balance_setting():
         JobParameters.from_json({"tonal_balance": 1})
 
 
+def test_job_parameters_preserve_semantic_generation_modes():
+    parameters = JobParameters.from_json(
+        {
+            "performance_mode": "fast",
+            "variation_mode": "stable",
+        }
+    )
+
+    rendered = parameters.apply_recipe(
+        WorkflowConfig(loras=[], run_seedvr2=False, run_blend=False),
+        "fast portrait",
+    )
+
+    assert rendered.performance_mode == "fast"
+    assert rendered.variation_mode == "stable"
+    assert parameters.as_json() == {
+        "performance_mode": "fast",
+        "variation_mode": "stable",
+    }
+    assert JobParameters.effective_json(rendered)["performance_mode"] == "fast"
+    assert JobParameters.effective_json(rendered)["steps"] == 4
+    assert JobParameters.effective_json(rendered)["sampler"] == "euler"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("performance_mode", "turbo"),
+        ("variation_mode", "random"),
+    ],
+)
+def test_job_rejects_unknown_semantic_generation_mode(name, value):
+    with pytest.raises(InvalidJobRequest, match=f"params.{name} must be one of"):
+        JobParameters.from_json({name: value})
+
+
 def test_job_parameters_apply_visual_relay_settings():
     parameters = JobParameters.from_json(
         {
@@ -2428,6 +2464,31 @@ def test_an_absent_lora_stack_inherits_the_service_adapters():
     assert cfg.resolve_loras() == base.resolve_loras()
 
 
+def test_explore_clears_only_an_inherited_lora_stack():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs")
+
+    cfg = JobParameters(variation_mode="explore").apply_recipe(
+        base,
+        "varied portrait",
+    )
+
+    assert cfg.variation_mode == "explore"
+    assert cfg.resolve_loras() == []
+
+
+def test_explore_rejects_an_explicit_lora_stack():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs", loras=[])
+
+    with pytest.raises(
+        InvalidJobRequest,
+        match="cannot be combined with creative",
+    ):
+        JobParameters(
+            variation_mode="explore",
+            loras=(JobLora("style.safetensors", 0.5, ()),),
+        ).apply_recipe(base, "varied portrait")
+
+
 def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
     model_root = tmp_path / "models"
     name = _write_trigger_collection(model_root)
@@ -2636,7 +2697,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 10
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 11
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

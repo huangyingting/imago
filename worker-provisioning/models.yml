@@ -295,6 +295,20 @@ comfyui_lora_assets:
     size_bytes: 457111760
     sha256: f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8
 
+  - name: "Krea 2 Turbo four-step distillation adapter v1.0"
+    source: huggingface
+    url: https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA/resolve/597eb1382f58a1fa38b5694ee19a364ee2690103/krea2_turbo_4step_rank_64_lora_comfyui.safetensors
+    destination: loras/_internal/krea2-turbo-distill-4step__v1.0.0.safetensors
+    size_bytes: 438140968
+    sha256: 7590b2d2772f45d7b1252124c63918b1b807e93fbf9eab20546fa7233b4dc482
+
+  - name: "Krea 2 Turbo SDA diversity adapter v1.0"
+    source: huggingface
+    url: https://huggingface.co/F16/krea2-turbo-sda/resolve/cb18dce26a4db307b7e4cf1cce3192e4de0d6160/krea2_turbo_sda_v1.0_diffusers.safetensors
+    destination: loras/_internal/krea2-turbo-sda__v1.0.0.safetensors
+    size_bytes: 469289928
+    sha256: 50002747327d3e315f34233df9b5a779bdee487bc06c4a3cdb7129d291046053
+
   - name: "GirlsLike Ai Mi character LoRA"
     source: huggingface
     url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_aimi.safetensors

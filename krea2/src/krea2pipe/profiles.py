@@ -74,6 +74,8 @@ _BASE_VALUES = {
     "aspect-ratio": "1:1",
     "megapixels": 4.0,
     "multiple-of": 32,
+    "performance-mode": "standard",
+    "variation-mode": "stable",
     "steps": 8,
     "cfg": 1.0,
     "sampler": "er_sde",

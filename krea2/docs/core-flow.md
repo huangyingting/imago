@@ -5,8 +5,9 @@
 
 ## End-to-end overview
 
-Krea2Pipe resolves one validated workflow configuration, selects an input mode,
-and serially turns each prompt into one or more saved images.
+Krea2Pipe resolves one validated workflow configuration into an immutable
+execution plan, selects an input mode, and serially turns each prompt into one
+or more saved images.
 
 ```mermaid
 flowchart TD
@@ -27,7 +28,7 @@ flowchart TD
     L --> O[Workflow]
     M --> O
     N --> O
-    O --> P[Save images]
+    O --> P[Save images and execution-plan provenance]
     P --> Q[Commit completion]
 ```
 
@@ -207,17 +208,21 @@ prompt was used.
 
 ## Workflow flow
 
-The workflow is stage-oriented rather than graph-oriented. Each stage receives
-explicit inputs and returns an image tensor.
+The workflow is stage-oriented rather than graph-oriented. Before any GPU
+operation, `GenerationIntent` is compiled into one immutable `ExecutionPlan`.
+Each stage receives explicit inputs from that plan and returns an image tensor;
+the executor does not reinterpret semantic modes.
 
 ```mermaid
-flowchart LR
-    P[Prompt and optional edit references] --> B[Base generation]
-    B --> U{run-tiled-redraw}
+flowchart TD
+    I[Generation intent] --> R[Policy resolver]
+    R --> P[Immutable execution plan]
+    P --> B[Conditioning and base generation]
+    B --> U{Tiled redraw in FinishPlan?}
     U -- yes --> UI[tiled redraw image]
-    U -- no --> R[Current image]
-    UI --> R
-    R --> C{run-color-match}
+    U -- no --> CUR[Current image]
+    UI --> CUR
+    CUR --> C{Color match in FinishPlan?}
     C -- yes --> CM[Color-matched image]
     C -- no --> V{run-seedvr2}
     CM --> V
@@ -230,6 +235,13 @@ flowchart LR
     F --> M[Manifest per batch and stage]
     M --> O[Atomic output]
 ```
+
+The denoise program owns one sampler, scheduler, CFG, step count, and contiguous
+half-open phases covering the complete schedule. Fast resolves to a four-step
+distillation program. Explore resolves to eight steps with SDA active in
+`[0, 2)` and inactive in `[2, 8)`; both phases use the same precomputed sigma
+schedule. Runtime adapter gates are shared device scalars and are reset before
+and after every sample, including exceptional exits.
 
 Color matching is designed to follow tiled redraw: it transfers color from the base
 reference to the current upscaled image. Final blend is executed only when
@@ -286,14 +298,14 @@ and base resolution so the operator receives actionable context.
 
 ```mermaid
 flowchart TD
-    A[WorkflowConfig model fields] --> B[Immutable model-cache key]
+    A[ExecutionPlan foundation] --> B[Immutable model-cache key]
     B --> C{Cache hit?}
     C -- yes --> D[Reuse resident bundle]
     C -- no --> E[Resolve checkpoint paths]
     E --> F[Classify BF16, FP8, or INT8]
     F --> G[Reserve conversion memory if needed]
     G --> H[Load DiT, text encoder, and VAE]
-    H --> I[Apply LoRAs]
+    H --> I[Apply static and runtime adapters by lifecycle]
     I --> J[Finalize packed linears]
     J --> K[Compile reusable blocks]
     K --> D

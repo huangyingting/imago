@@ -49,7 +49,14 @@ def load_lora_file(path: str) -> dict[str, torch.Tensor]:
 
 def _normalize_target(base: str, key_prefix: str) -> str:
     if base.startswith(key_prefix):
-        return base[len(key_prefix):]
+        normalized = base[len(key_prefix):]
+        return normalized.replace(
+            "txtfusion.layerwise.blocks.",
+            "txtfusion.layerwise_blocks.",
+        ).replace(
+            "txtfusion.refiner.blocks.",
+            "txtfusion.refiner_blocks.",
+        )
     exact = _DIFFUSERS_EXACT_TARGETS.get(base)
     if exact is not None:
         return exact
@@ -92,6 +99,8 @@ def apply_lora(
     key_prefix: str = "diffusion_model.",
     *,
     lora_name: str | None = None,
+    runtime_gate: torch.Tensor | None = None,
+    adapter_id: str | None = None,
 ) -> int:
     """Apply a LoRA and return the number of patched weights.
 
@@ -136,6 +145,8 @@ def apply_lora(
             )
         from .quantization import FLOAT8_DTYPES, add_low_rank_adapter
 
+        if runtime_gate is not None and is_lokr:
+            raise RuntimeError("runtime-gated LoKR adapters are not supported")
         if is_lokr and (
             weight.dtype in FLOAT8_DTYPES or weight.dtype == torch.int8
         ):
@@ -143,7 +154,39 @@ def apply_lora(
                 f"LoKR target {base!r} uses a packed weight; "
                 "select a BF16/FP16 diffusion model"
             )
-        if is_lora and weight.dtype in FLOAT8_DTYPES:
+        if runtime_gate is not None:
+            module = model.get_submodule(base)
+            if not isinstance(module, torch.nn.Linear):
+                raise RuntimeError(
+                    f"Runtime LoRA target {base!r} is not a linear layer"
+                )
+            expected = (weight.shape[0], weight.shape[1])
+            actual = (tensors["B"].shape[0], tensors["A"].shape[1])
+            if actual != expected or tensors["A"].shape[0] != tensors["B"].shape[1]:
+                raise ValueError(
+                    f"Runtime adapter target {base!r} produced shape "
+                    f"{actual} for weight {tuple(weight.shape)}"
+                )
+            dtype = (
+                weight.dtype
+                if weight.dtype in _MATMUL_DTYPES
+                else getattr(
+                    getattr(model, "_fp8_load_plan", None)
+                    or getattr(model, "_int8_load_plan", None),
+                    "dtype",
+                    torch.bfloat16,
+                )
+            )
+            add_low_rank_adapter(
+                module,
+                tensors["A"],
+                tensors["B"],
+                strength * alpha,
+                dtype,
+                adapter_id=adapter_id,
+                gate=runtime_gate,
+            )
+        elif is_lora and weight.dtype in FLOAT8_DTYPES:
             plan = getattr(model, "_fp8_load_plan", None)
             module = model.get_submodule(base)
             if plan is None or plan.backend not in {"native", "marlin"}:
@@ -231,5 +274,6 @@ def apply_lora(
             f"Enabled LoRA{name} patched zero model weights; "
             "verify that it is compatible with the configured DiT"
         )
-    logger.info("LoRA: merged %d weights at strength %.3f", patched, strength)
+    action = "attached" if runtime_gate is not None else "merged"
+    logger.info("LoRA: %s %d weights at strength %.3f", action, patched, strength)
     return patched

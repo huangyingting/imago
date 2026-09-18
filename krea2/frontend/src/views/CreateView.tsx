@@ -113,7 +113,9 @@ import type {
   Job,
   LoraCollectionItem,
   LoraSelection,
+  PerformanceMode,
   StructureControlMode,
+  VariationMode,
   VisualRelayMode,
   ServiceStatus,
   SizePresetOption,
@@ -293,6 +295,14 @@ function CreateViewComponent({
     initialOverrides,
     initialStudioFormState,
   );
+  const latestOverridesRef = useRef(overrides);
+  latestOverridesRef.current = overrides;
+  const standardSamplingRef = useRef({
+    steps: values.steps,
+    cfg: values.cfg,
+    sampler: values.sampler,
+    scheduler: values.scheduler,
+  });
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -322,7 +332,7 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["upscale"],
+          : ["intent", "upscale"],
       ),
   );
   const [attempted, setAttempted] = useState(false);
@@ -578,6 +588,24 @@ function CreateViewComponent({
     api
       .defaults(controller.signal)
       .then((response) => {
+        const hydratedDefaults = formFromDefaults(
+          INITIAL_GENERATION_FORM,
+          response,
+        );
+        const hydratedValues = {
+          ...hydratedDefaults,
+          ...latestOverridesRef.current,
+        };
+        standardSamplingRef.current = {
+          steps:
+            hydratedValues.performanceMode === "standard" &&
+              hydratedValues.variationMode === "stable"
+              ? hydratedValues.steps
+              : String(DEFAULT_COMPOSER_STEPS),
+          cfg: hydratedValues.cfg,
+          sampler: hydratedValues.sampler,
+          scheduler: hydratedValues.scheduler,
+        };
         setConfigurationError(null);
         setDefaults(response);
         setOptions(response.options);
@@ -589,7 +617,7 @@ function CreateViewComponent({
         }
         dispatchForm({
           type: "hydrate-defaults",
-          values: formFromDefaults(INITIAL_GENERATION_FORM, response),
+          values: hydratedDefaults,
           visualRelayPresets: response.options.visual_relay_presets,
         });
       })
@@ -648,6 +676,117 @@ function CreateViewComponent({
     [],
   );
 
+  const restoreStandardModes = useCallback(() => {
+    dispatchForm({
+      type: "patch-fields",
+      values: {
+        performanceMode: "standard",
+        variationMode: "stable",
+        ...standardSamplingRef.current,
+      },
+    });
+    setSubmitError(null);
+  }, []);
+
+  const selectPerformanceMode = useCallback(
+    (mode: PerformanceMode) => {
+      if (
+        mode === "fast" &&
+        values.performanceMode === "standard" &&
+        values.variationMode === "stable"
+      ) {
+        standardSamplingRef.current = {
+          steps: values.steps,
+          cfg: values.cfg,
+          sampler: values.sampler,
+          scheduler: values.scheduler,
+        };
+      }
+      dispatchForm({
+        type: "patch-fields",
+        values: mode === "fast"
+          ? {
+              performanceMode: "fast",
+              variationMode: "stable",
+              steps: "4",
+              cfg: "1",
+              sampler: "euler",
+              scheduler: "simple",
+              negativeGuidanceStrength: "0",
+              visualRelayMode: "off",
+            }
+          : {
+              performanceMode: "standard",
+              ...(values.performanceMode === "fast"
+                ? standardSamplingRef.current
+                : {}),
+            },
+      });
+      if (mode === "fast") {
+        setVisualGuidanceSource("off");
+      }
+      setSubmitError(null);
+    },
+    [
+      values.cfg,
+      values.performanceMode,
+      values.sampler,
+      values.scheduler,
+      values.steps,
+      values.variationMode,
+    ],
+  );
+
+  const selectVariationMode = useCallback(
+    (mode: VariationMode) => {
+      if (
+        mode === "explore" &&
+        values.performanceMode === "standard" &&
+        values.variationMode === "stable"
+      ) {
+        standardSamplingRef.current = {
+          steps: values.steps,
+          cfg: values.cfg,
+          sampler: values.sampler,
+          scheduler: values.scheduler,
+        };
+      }
+      dispatchForm({
+        type: "patch-fields",
+        values: mode === "explore"
+          ? {
+              performanceMode: "standard",
+              variationMode: "explore",
+              steps: "8",
+              cfg: "1",
+              sampler: "euler",
+              scheduler: "simple",
+              negativeGuidanceStrength: "0",
+              visualRelayMode: "off",
+              loras: [],
+            }
+          : {
+              variationMode: "stable",
+              ...(values.variationMode === "explore"
+                ? standardSamplingRef.current
+                : {}),
+            },
+      });
+      if (mode === "explore") {
+        setVisualGuidanceSource("off");
+      }
+      setSubmitError(null);
+    },
+    [
+      values.cfg,
+      values.performanceMode,
+      values.sampler,
+      values.scheduler,
+      values.steps,
+      values.variationMode,
+    ],
+  );
+
   useEffect(() => {
     if (values.visualRelayMode === "off") return;
     lastVisualRelayModeRef.current = values.visualRelayMode;
@@ -656,6 +795,21 @@ function CreateViewComponent({
       setVisualGuidanceSource("generated");
     }
   }, [values.visualRelayMode, visualGuidanceSource]);
+
+  useEffect(() => {
+    if (
+      visualGuidanceSource !== "off" &&
+      (values.performanceMode !== "standard" ||
+        values.variationMode !== "stable")
+    ) {
+      restoreStandardModes();
+    }
+  }, [
+    restoreStandardModes,
+    values.performanceMode,
+    values.variationMode,
+    visualGuidanceSource,
+  ]);
 
   useEffect(() => {
     if (!options || visualGuidanceSource === "off") return;
@@ -1111,7 +1265,19 @@ function CreateViewComponent({
   };
 
   const setLoras = (update: (stack: LoraSelection[]) => LoraSelection[]) => {
-    dispatchForm({ type: "update-loras", update });
+    const loras = update(values.loras);
+    dispatchForm({
+      type: "patch-fields",
+      values: {
+        loras,
+        ...(loras.length > 0 && values.variationMode === "explore"
+          ? {
+              variationMode: "stable" as const,
+              ...standardSamplingRef.current,
+            }
+          : {}),
+      },
+    });
     setSubmitError(null);
   };
 
@@ -1304,7 +1470,13 @@ function CreateViewComponent({
         ? { seed: restoredSeedRef.current }
         : {}),
     };
-    if (recipeValues.visualRelayMode !== "off") {
+    if (
+      recipeValues.performanceMode !== "standard" ||
+      recipeValues.variationMode !== "stable"
+    ) {
+      setVisualGuidanceSource("off");
+      setStructureReference(null);
+    } else if (recipeValues.visualRelayMode !== "off") {
       lastVisualRelayModeRef.current = recipeValues.visualRelayMode;
       lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");
@@ -1771,7 +1943,12 @@ function CreateViewComponent({
     : status && !status.ready && status.state !== "running"
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
-  const stepsValue = clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS);
+  const minimumSteps =
+    values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
+  const stepsValue =
+    values.performanceMode === "fast"
+      ? 4
+      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS);
   const stepsHint =
     stepsValue === DEFAULT_COMPOSER_STEPS
       ? c("8 is the tuned default for this pipeline.")
@@ -1876,6 +2053,24 @@ function CreateViewComponent({
         : c("Negative guidance off");
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
+  const semanticSampling =
+    values.performanceMode === "fast"
+      ? {
+          steps: 4,
+          label: c("Fast"),
+          hint: c(
+            "Fixed 4-step distilled rendering for lower latency.",
+          ),
+        }
+      : values.variationMode === "explore"
+        ? {
+            steps: 8,
+            label: c("Explore"),
+            hint: c(
+              "Uses the SDA adapter only during the first two steps to increase variation across seeds.",
+            ),
+          }
+        : null;
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return controlItems.length > 0;
@@ -2296,6 +2491,93 @@ function CreateViewComponent({
           </div>
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
+              <SettingsSection
+                id="settings-intent"
+                title={c("Render behavior")}
+                summary={`${c(
+                  values.performanceMode === "fast" ? "Fast" : "Standard",
+                )} · ${c(
+                  values.variationMode === "explore" ? "Explore" : "Stable",
+                )}`}
+                open={openSettings.has("intent")}
+                onToggle={() => toggleSettings("intent")}
+              >
+                <div className="advanced-grid">
+                  <Field
+                    id="performance-mode"
+                    label={c("Performance")}
+                    groupLabel
+                    error={displayedError("performanceMode")}
+                    hint={c(
+                      "Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.",
+                    )}
+                    className="field--wide"
+                  >
+                    <div
+                      id="performance-mode"
+                      className="segmented segmented--tight"
+                      role="group"
+                      aria-labelledby="performance-mode-label"
+                    >
+                      {(["standard", "fast"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`segmented__option ${
+                            values.performanceMode === mode ? "is-active" : ""
+                          }`}
+                          aria-pressed={values.performanceMode === mode}
+                          onClick={() => selectPerformanceMode(mode)}
+                        >
+                          {c(mode === "fast" ? "Fast" : "Standard")}
+                          <small>
+                            {c(mode === "fast" ? "4-step" : "Full quality")}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                  <Field
+                    id="variation-mode"
+                    label={c("Variation")}
+                    groupLabel
+                    error={displayedError("variationMode")}
+                    hint={c(
+                      "Stable preserves the selected style; Explore uses the base model and increases variation across seeds.",
+                    )}
+                    className="field--wide"
+                  >
+                    <div
+                      id="variation-mode"
+                      className="segmented segmented--tight"
+                      role="group"
+                      aria-labelledby="variation-mode-label"
+                    >
+                      {(["stable", "explore"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`segmented__option ${
+                            values.variationMode === mode ? "is-active" : ""
+                          }`}
+                          aria-pressed={values.variationMode === mode}
+                          onClick={() => selectVariationMode(mode)}
+                        >
+                          {c(mode === "explore" ? "Explore" : "Stable")}
+                          <small>
+                            {c(
+                              mode === "explore"
+                                ? "More variety"
+                                : "Repeatable style",
+                            )}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                </div>
+              </SettingsSection>
+
               <SettingsSection
                 id="settings-upscale"
                 title={c("Image pipeline")}
@@ -3160,15 +3442,28 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-sampling"
                 title={c("Sampling")}
-                summary={`${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}
+                summary={`${c("{count} steps", {
+                  count: semanticSampling?.steps ?? stepsValue,
+                })} · ${semanticSampling ? "euler / simple · CFG 1" : `${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}`}
                 open={openSettings.has("sampling")}
                 onToggle={() => toggleSettings("sampling")}
               >
+                {semanticSampling && (
+                  <p className="field__hint">
+                    {c("{mode} uses a fixed sampling program.", {
+                      mode: semanticSampling.label,
+                    })}{" "}
+                    {c(
+                      "Switch to Standard and Stable to edit these advanced controls.",
+                    )}
+                  </p>
+                )}
                 <div className="advanced-grid">
                   <Field id="sampler" label={c("Sampler")} inline>
                     <Select
                       id="sampler"
                       compact
+                      disabled={semanticSampling !== null}
                       value={values.sampler}
                       onChange={(value) =>
                         setField(
@@ -3187,6 +3482,7 @@ function CreateViewComponent({
                     <Select
                       id="scheduler"
                       compact
+                      disabled={semanticSampling !== null}
                       value={values.scheduler}
                       onChange={(value) =>
                         setField(
@@ -3213,6 +3509,7 @@ function CreateViewComponent({
                       inputMode="decimal"
                       min="0.01"
                       step="0.1"
+                      disabled={semanticSampling !== null}
                       value={values.cfg}
                       onChange={(event) => setField("cfg", event.target.value)}
                       onBlur={() => touch("cfg")}
@@ -3237,9 +3534,10 @@ function CreateViewComponent({
                     id="steps"
                     className="slider"
                     type="range"
-                    min={MIN_COMPOSER_STEPS}
+                    min={minimumSteps}
                     max={MAX_COMPOSER_STEPS}
                     step={1}
+                    disabled={semanticSampling !== null}
                     value={stepsValue}
                     onChange={(event) => setField("steps", event.target.value)}
                     aria-invalid={Boolean(displayedError("steps"))}
@@ -3250,7 +3548,7 @@ function CreateViewComponent({
                     )}
                   />
                   <div className="slider__scale" aria-hidden="true">
-                    <span>{MIN_COMPOSER_STEPS}</span>
+                    <span>{minimumSteps}</span>
                     <span>{c("Faster · Finer")}</span>
                     <span>{MAX_COMPOSER_STEPS}</span>
                   </div>

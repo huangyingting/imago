@@ -382,6 +382,89 @@ describe("Composer model selection", () => {
 });
 
 describe("Composer feature exposure", () => {
+  it("resolves Fast and Explore into compatible generation programs", async () => {
+    const harness = await mount();
+    const performanceButtons = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="performance-mode-label"] button',
+      ),
+    ];
+    const variationButtons = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="variation-mode-label"] button',
+      ),
+    ];
+    const fast = performanceButtons.find((button) =>
+      button.textContent?.startsWith("Fast")
+    );
+    const standard = performanceButtons.find((button) =>
+      button.textContent?.startsWith("Standard")
+    );
+    const explore = variationButtons.find((button) =>
+      button.textContent?.startsWith("Explore")
+    );
+    const stable = variationButtons.find((button) =>
+      button.textContent?.startsWith("Stable")
+    );
+
+    await harness.act(() => fast?.click());
+    expect(fast?.getAttribute("aria-pressed")).toBe("true");
+    expect(stable?.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
+    ).toBe(true);
+
+    await harness.act(() => explore?.click());
+    expect(standard?.getAttribute("aria-pressed")).toBe("true");
+    expect(explore?.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      harness.container.querySelector("#settings-style-heading")?.textContent,
+    ).toContain("Base model");
+
+    await harness.act(() => stable?.click());
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
+    ).toBe(false);
+    harness.unmount();
+  });
+
+  it("restores hydrated sampling when a Fast service default is disabled", async () => {
+    const harness = await mount({
+      ...DEFAULTS,
+      params: {
+        ...DEFAULTS.params,
+        performance_mode: "fast",
+        variation_mode: "stable",
+        steps: 4,
+        cfg: 1,
+        sampler: "euler",
+        scheduler: "simple",
+      },
+    });
+    const standard = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="performance-mode-label"] button',
+      ),
+    ].find((button) => button.textContent?.startsWith("Standard"));
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
+    ).toBe("4");
+
+    await harness.act(() => standard?.click());
+
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
+    ).toBe("8");
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#cfg")?.value,
+    ).toBe("1");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#sampler")
+        ?.textContent,
+    ).toContain("euler");
+    harness.unmount();
+  });
+
   it("places Visual guidance inside Image pipeline before Model", async () => {
     const harness = await mount();
     const sections = [
@@ -396,7 +479,8 @@ describe("Composer feature exposure", () => {
       )
       .map((section) => section.getAttribute("aria-labelledby"));
 
-    expect(sections.slice(0, 3)).toEqual([
+    expect(sections.slice(0, 4)).toEqual([
+      "settings-intent-heading",
       "settings-upscale-heading",
       "settings-model-heading",
       "settings-sampling-heading",
@@ -697,6 +781,7 @@ describe("Composer LoRA stack", () => {
         .map((section) => section.getAttribute("aria-labelledby"))
         .slice(0, 8),
     ).toEqual([
+      "settings-intent-heading",
       "settings-upscale-heading",
       "settings-model-heading",
       "settings-sampling-heading",
@@ -704,7 +789,6 @@ describe("Composer LoRA stack", () => {
       "settings-image-heading",
       "settings-character-heading",
       "settings-human-heading",
-      "settings-negative-heading",
     ]);
     await openMenu(harness, "character");
     expect(menuOptions()).toContain("IULeejieun");
@@ -2001,6 +2085,7 @@ describe("Composer rail density", () => {
           section.querySelector(".settings-section__title > span")?.textContent,
       );
     expect(sections).toEqual([
+      "Render behavior",
       "Image pipeline",
       "Model",
       "Sampling",

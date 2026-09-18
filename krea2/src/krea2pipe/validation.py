@@ -29,6 +29,7 @@ from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
+from .planning import resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 
@@ -641,6 +642,23 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tonal-balance-neutral-strength must be between 0 and 1"
         )
+    if cfg.performance_mode == "fast" or cfg.variation_mode == "explore":
+        if cfg.negative_guidance_strength:
+            raise ValueError(
+                "Fast performance and Explore variation do not support "
+                "negative guidance"
+            )
+        if cfg.seed_variance_strength:
+            raise ValueError(
+                "Fast performance and Explore variation do not support "
+                "seed variance"
+            )
+        if cfg.prompt_adherence_strength:
+            raise ValueError(
+                "Fast performance and Explore variation do not support "
+                "prompt-adherence shaping"
+            )
+    resolve_execution_plan(cfg)
 
 
 def _required_model(cfg: WorkflowConfig, kind: str, name: str, label: str) -> Path:
@@ -856,11 +874,17 @@ def structure_control_models_available(
 
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
+    plan = resolve_execution_plan(cfg)
+    foundation = plan.render.foundation
+    adapters = (
+        *foundation.static_adapters,
+        *foundation.runtime_adapters,
+    )
     relative_models = [
-        cfg.dit_model_name,
-        cfg.text_encoder_model_name,
-        cfg.vae_name,
-        *(name for name, strength in cfg.resolve_loras() if strength),
+        foundation.model,
+        foundation.text_encoder,
+        foundation.vae,
+        *(adapter.model for adapter in adapters if adapter.strength),
     ]
     if cfg.run_tiled_redraw:
         relative_models.append(cfg.upscale_model_name)
@@ -876,19 +900,24 @@ def validate_models(cfg: WorkflowConfig) -> None:
     _required_model(
         cfg,
         "diffusion_models",
-        cfg.dit_model_name,
+        foundation.model,
         "Krea 2 checkpoint",
     )
     text_encoder = _required_model(
         cfg,
         "text_encoders",
-        cfg.text_encoder_model_name,
+        foundation.text_encoder,
         "text encoder",
     )
-    _required_model(cfg, "vae", cfg.vae_name, "image VAE")
-    for name, strength in cfg.resolve_loras():
-        if strength:
-            _required_model(cfg, "loras", name, f"LoRA {name!r}")
+    _required_model(cfg, "vae", foundation.vae, "image VAE")
+    for adapter in adapters:
+        if adapter.strength:
+            _required_model(
+                cfg,
+                "loras",
+                adapter.model,
+                f"{adapter.role} adapter {adapter.model!r}",
+            )
     if cfg.edit_enabled:
         _required_input_file(cfg.edit_subject_image, "edit subject image")
         if cfg.edit_scene_image is not None:

@@ -2,6 +2,11 @@ import type { GenerationField } from "../../../lib/generation";
 
 export const STUDIO_SETTINGS_SECTIONS = [
   {
+    group: "intent",
+    id: "settings-intent",
+    fields: ["performanceMode", "variationMode"],
+  },
+  {
     group: "upscale",
     id: "settings-upscale",
     fields: [

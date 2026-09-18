@@ -34,7 +34,14 @@ def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tm
             second_inference.set()
         image = torch.full((1, 2, 2, 3), float(cfg.prompt == "second"))
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2)
-        return workflow._WorkflowOutput(result, cfg, {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(
+            result,
+            cfg,
+            workflow.resolve_execution_plan(cfg),
+            {},
+            None,
+            cfg.prompt,
+        )
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     original_convert = image_output.tensor_to_pil

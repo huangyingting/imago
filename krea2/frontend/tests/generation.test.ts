@@ -438,6 +438,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm({
       ...INITIAL_GENERATION_FORM,
       prompt: "A quiet mountain observatory at dusk",
+      performanceMode: "standard",
+      variationMode: "stable",
       width: "1344",
       height: "768",
       steps: "12",
@@ -459,6 +461,8 @@ describe("validateGenerationForm", () => {
     expect(result.payload).toEqual({
       prompt: "A quiet mountain observatory at dusk",
       params: {
+        performance_mode: "standard",
+        variation_mode: "stable",
         width: 1344,
         height: 768,
         steps: 12,
@@ -487,6 +491,61 @@ describe("validateGenerationForm", () => {
         format: "jpg",
       },
     });
+  });
+
+  it("submits Fast as a fixed four-step semantic kernel", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Portrait in soft window light",
+      performanceMode: "fast",
+      variationMode: "stable",
+      steps: "4",
+      cfg: "1",
+      sampler: "euler",
+      scheduler: "simple",
+      negativeGuidanceStrength: "0",
+      visualRelayMode: "off",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      performance_mode: "fast",
+      variation_mode: "stable",
+      steps: 4,
+      cfg: 1,
+      sampler: "euler",
+      scheduler: "simple",
+    });
+  });
+
+  it("rejects incompatible semantic mode combinations", () => {
+    const combined = validateGenerationForm({
+      ...COMPLETE_FORM,
+      performanceMode: "fast",
+      variationMode: "explore",
+      loras: [],
+    });
+    const styledExplore = validateGenerationForm({
+      ...COMPLETE_FORM,
+      performanceMode: "standard",
+      variationMode: "explore",
+      loras: [{ name: "style.safetensors", strength: 0.5, triggers: [] }],
+    });
+    const tiledFast = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Portrait in soft window light",
+      performanceMode: "fast",
+      variationMode: "stable",
+      steps: "4",
+      sampler: "euler",
+      tiledRedrawEnabled: true,
+    });
+
+    expect(combined.errors.performanceMode).toMatch(/cannot be combined/i);
+    expect(styledExplore.errors.loras).toMatch(/base model without LoRAs/i);
+    expect(tiledFast.errors.tiledRedrawEnabled).toMatch(
+      /do not support tiled redraw/i,
+    );
   });
 
   it("submits exact custom visual relay instructions", () => {
@@ -1133,6 +1192,8 @@ describe("validateGenerationSettings", () => {
     expect(result.settings).toEqual({
       params: {
         seed: "random",
+        performance_mode: "standard",
+        variation_mode: "stable",
         width: 2048,
         height: 2048,
         steps: 8,

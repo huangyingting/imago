@@ -93,6 +93,12 @@ function isDraft(value: unknown): value is GenerationDraft {
     return false;
   }
   return Object.entries(value.values).every(([field, entry]) => {
+    if (field === "performanceMode") {
+      return entry === "standard" || entry === "fast";
+    }
+    if (field === "variationMode") {
+      return entry === "stable" || entry === "explore";
+    }
     if (field === "structureControlType") {
       return entry === "depth";
     }
