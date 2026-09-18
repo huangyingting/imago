@@ -63,6 +63,7 @@ KillMode=control-group
 TimeoutStopSec=1800
 SuccessExitStatus=130 SIGINT
 Environment=PYTHONUNBUFFERED=1
+Environment={service.systemd_quote(f"KREA2_INSIGHTFACE_ROOT={config.training_root / 'models' / 'insightface'}")}
 NoNewPrivileges=false
 PrivateTmp=true
 ProtectSystem=strict
