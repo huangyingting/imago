@@ -716,7 +716,7 @@ base_model = {toml_string(workspace.parent / "models" / "Krea-2-Raw")}
 epochs = 31
 backup_every_epochs = 1
 rolling_backup = true
-rolling_backup_count = 4
+rolling_backup_count = 8
 """
         if backend == "onetrainer"
         else ""
@@ -2502,6 +2502,7 @@ def assert_valid(report: dict[str, Any]) -> None:
 
 
 def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
+    import_source_captions(config, dry_run=dry_run)
     found = images(config)
     selected = [
         image
@@ -2590,6 +2591,61 @@ def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
             }
         )
     return len(selected)
+
+
+def import_source_captions(config: Config, *, dry_run: bool) -> int:
+    if not boolean(config.preparation, "enabled", True):
+        return 0
+    report = load_preparation_report(
+        config.generated / "preparation-report.json"
+    )
+    if report is None or report.get("status") != "complete":
+        return 0
+    imported = 0
+    for item in report.get("selected", []):
+        if not isinstance(item, dict):
+            continue
+        source_value = item.get("source")
+        output_value = item.get("output")
+        if not isinstance(source_value, str) or not isinstance(output_value, str):
+            continue
+        source = Path(source_value).expanduser().resolve()
+        output = managed_image_path(config, output_value)
+        if output is None:
+            continue
+        destination = caption_path(output)
+        if destination.is_file() and destination.read_text(
+            encoding="utf-8"
+        ).strip():
+            continue
+        sidecar = source.with_suffix(".txt")
+        if not sidecar.is_file():
+            continue
+        raw = sidecar.read_text(encoding="utf-8").strip()
+        if not raw:
+            continue
+        lines = [
+            line.strip()
+            for line in raw.splitlines()
+            if line.strip()
+        ]
+        normalized = "\n".join(
+            line
+            if line.startswith(config.trigger)
+            else f"{config.trigger}, {line}"
+            for line in lines
+        )
+        if not normalized:
+            continue
+        if not dry_run:
+            atomic_write(destination, normalized + "\n")
+        imported += 1
+    if imported:
+        print(
+            f"Reused {imported} existing source captions; "
+            "only missing captions will be generated."
+        )
+    return imported
 
 
 def automatic_epochs(config: Config, image_count: int) -> int:
@@ -2797,7 +2853,7 @@ def write_onetrainer_configs(config: Config) -> dict[str, Any]:
     epochs = integer(config.onetrainer, "epochs", 31)
     backup_every = integer(config.onetrainer, "backup_every_epochs", 1)
     rolling_backup = boolean(config.onetrainer, "rolling_backup", True)
-    rolling_backup_count = integer(config.onetrainer, "rolling_backup_count", 4)
+    rolling_backup_count = integer(config.onetrainer, "rolling_backup_count", 8)
     if epochs < 1:
         raise PipelineError("[onetrainer].epochs must be positive")
     if backup_every < 1:
@@ -3058,18 +3114,18 @@ def onetrainer_meta_progress(path: Path) -> tuple[int, int, int] | None:
     return global_step, epoch, epoch_step
 
 
-def latest_onetrainer_backup(
+def valid_onetrainer_backups(
     config: Config,
     *,
     validate_optimizer: bool = True,
-) -> Path | None:
+) -> list[tuple[tuple[int, int, int], Path]]:
     expected = write_onetrainer_configs(config)
     backup_root = config.onetrainer_workspace / "backup"
     if not backup_root.is_dir():
-        return None
+        return []
     paths = [path for path in backup_root.iterdir() if path.is_dir()]
     if not paths:
-        return None
+        return []
     contract_path = config.onetrainer_workspace / "pipeline-contract.json"
     try:
         saved_contract = json.loads(contract_path.read_text(encoding="utf-8"))
@@ -3096,6 +3152,7 @@ def latest_onetrainer_backup(
         key=lambda item: item[0],
         reverse=True,
     )
+    valid: list[tuple[tuple[int, int, int], Path]] = []
     for _, path in ranked:
         progress = onetrainer_backup_progress(
             config,
@@ -3104,8 +3161,20 @@ def latest_onetrainer_backup(
             validate_optimizer=validate_optimizer,
         )
         if progress is not None:
-            return path
-    return None
+            valid.append((progress, path))
+    return valid
+
+
+def latest_onetrainer_backup(
+    config: Config,
+    *,
+    validate_optimizer: bool = True,
+) -> Path | None:
+    backups = valid_onetrainer_backups(
+        config,
+        validate_optimizer=validate_optimizer,
+    )
+    return backups[0][1] if backups else None
 
 
 def onetrainer_training_command(

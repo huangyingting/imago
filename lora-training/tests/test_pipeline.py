@@ -132,7 +132,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(generated["timestep_distribution"], "NEG_SQUARE")
         self.assertFalse(generated["continue_last_backup"])
         self.assertTrue(generated["rolling_backup"])
-        self.assertEqual(generated["rolling_backup_count"], 4)
+        self.assertEqual(generated["rolling_backup_count"], 8)
         self.assertEqual(generated["samples"], [])
         self.assertEqual(concepts[0]["text"]["prompt_source"], "sample")
         self.assertEqual(concepts[0]["path"], str(config.images))
@@ -159,6 +159,77 @@ class PipelineTests(unittest.TestCase):
             )
         self.assertFalse(report["ok"])
         self.assertIn("configured minimum is 40.0 GiB", "\n".join(report["errors"]))
+
+    def test_existing_source_caption_is_reused_without_qwen(self):
+        source = self.config.source_images / "portrait.jpg"
+        source.write_bytes(b"source")
+        source.with_suffix(".txt").write_text(
+            "close-up portrait, blonde hair, window light\n",
+            encoding="utf-8",
+        )
+        output = self.config.images / (
+            "prep-portrait-0123456789abcdef-0123456789ab.jpg"
+        )
+        output.write_bytes(b"prepared")
+        pipeline.atomic_json(
+            self.config.generated / "preparation-report.json",
+            {
+                "status": "complete",
+                "selected": [
+                    {
+                        "source": str(source),
+                        "output": str(output),
+                    }
+                ],
+            },
+        )
+
+        imported = pipeline.import_source_captions(
+            self.config,
+            dry_run=False,
+        )
+
+        self.assertEqual(imported, 1)
+        self.assertEqual(
+            output.with_suffix(".txt").read_text(encoding="utf-8"),
+            "ohwx_alice, close-up portrait, blonde hair, window light\n",
+        )
+
+    def test_existing_prepared_caption_is_never_overwritten(self):
+        source = self.config.source_images / "portrait.jpg"
+        source.write_bytes(b"source")
+        source.with_suffix(".txt").write_text("new source caption\n")
+        output = self.config.images / (
+            "prep-portrait-0123456789abcdef-0123456789ab.jpg"
+        )
+        output.write_bytes(b"prepared")
+        output.with_suffix(".txt").write_text(
+            "ohwx_alice, reviewed manual caption\n",
+            encoding="utf-8",
+        )
+        pipeline.atomic_json(
+            self.config.generated / "preparation-report.json",
+            {
+                "status": "complete",
+                "selected": [
+                    {
+                        "source": str(source),
+                        "output": str(output),
+                    }
+                ],
+            },
+        )
+
+        imported = pipeline.import_source_captions(
+            self.config,
+            dry_run=False,
+        )
+
+        self.assertEqual(imported, 0)
+        self.assertEqual(
+            output.with_suffix(".txt").read_text(encoding="utf-8"),
+            "ohwx_alice, reviewed manual caption\n",
+        )
 
     def test_onetrainer_command_explicitly_selects_validated_backup(self):
         config = self.make_onetrainer_config()
