@@ -421,13 +421,28 @@ function CreateViewComponent({
   const styleReferenceCapability = options?.style_reference;
   const styleReferenceAvailable =
     styleReferenceCapability?.available === true;
-  const styleReferenceCharacterPaths = useMemo(
-    () =>
-      new Set(
-        (options?.lora_collections ?? [])
-          .filter(({ kind }) => kind === "character")
-          .flatMap(({ items }) => items.map(({ path }) => path)),
-      ),
+  const {
+    styleReferenceCharacterPaths,
+    styleReferenceCompatiblePaths,
+  } = useMemo(
+    () => {
+      const characterPaths = new Set<string>();
+      const compatiblePaths = new Set<string>();
+      for (const collection of options?.lora_collections ?? []) {
+        for (const item of collection.items) {
+          if (collection.kind === "character") {
+            characterPaths.add(item.path);
+            compatiblePaths.add(item.path);
+          } else if (item.compatibility.style_reference === true) {
+            compatiblePaths.add(item.path);
+          }
+        }
+      }
+      return {
+        styleReferenceCharacterPaths: characterPaths,
+        styleReferenceCompatiblePaths: compatiblePaths,
+      };
+    },
     [options?.lora_collections],
   );
   const structureControlModes = useMemo(() => {
@@ -469,6 +484,7 @@ function CreateViewComponent({
         styleReferences,
         unavailableStyleReferenceIds,
         characterPaths: styleReferenceCharacterPaths,
+        styleReferenceCompatiblePaths,
       }),
     [
       locale,
@@ -477,6 +493,7 @@ function CreateViewComponent({
       styleReferenceAvailable,
       styleReferenceEnabled,
       styleReferenceCharacterPaths,
+      styleReferenceCompatiblePaths,
       styleReferences,
       unavailableStyleReferenceIds,
       queueEachLine,
@@ -762,7 +779,7 @@ function CreateViewComponent({
             anatomyReview: false,
             visualRelayMode: "off",
             loras: values.loras.filter(({ name }) =>
-              styleReferenceCharacterPaths.has(name)
+              styleReferenceCompatiblePaths.has(name)
             ),
             enhancementPreset: values.tiledRedrawEnabled
               ? "custom"
@@ -797,7 +814,7 @@ function CreateViewComponent({
     [
       c,
       styleReferenceAvailable,
-      styleReferenceCharacterPaths,
+      styleReferenceCompatiblePaths,
       values,
       visualGuidanceSource,
     ],
@@ -1544,7 +1561,32 @@ function CreateViewComponent({
       stylePaths.has(entry.name) ||
       (!characterPaths.has(entry.name) && !controlPaths.has(entry.name)),
   );
-  const unusedStyles = styleItems.filter(
+  const activeStyleItems = styleReferenceEnabled
+    ? styleItems.filter((item) =>
+      styleReferenceCompatiblePaths.has(item.path)
+    )
+    : styleItems;
+  const activeControlGroups = styleReferenceEnabled
+    ? controlGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) =>
+          styleReferenceCompatiblePaths.has(item.path)
+        ),
+      }))
+      .filter((group) => group.items.length > 0)
+    : controlGroups;
+  const activeImageControlGroups = styleReferenceEnabled
+    ? imageControlGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) =>
+          styleReferenceCompatiblePaths.has(item.path)
+        ),
+      }))
+      .filter((group) => group.items.length > 0)
+    : imageControlGroups;
+  const unusedStyles = activeStyleItems.filter(
     (item) => !stack.some((entry) => entry.name === item.path),
   );
   const triggerBuckets = loraTriggerBuckets(stack, semanticItemsByPath);
@@ -2081,6 +2123,7 @@ function CreateViewComponent({
       styleReferences,
       unavailableStyleReferenceIds,
       characterPaths: styleReferenceCharacterPaths,
+      styleReferenceCompatiblePaths,
     });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);
@@ -2336,8 +2379,8 @@ function CreateViewComponent({
         : null;
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
     if (group === "character") return characterItems.length > 0;
-    if (group === "human") return controlItems.length > 0;
-    if (group === "image") return imageControlItems.length > 0;
+    if (group === "human") return activeControlGroups.length > 0;
+    if (group === "image") return activeImageControlGroups.length > 0;
     return true;
   });
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
@@ -3542,7 +3585,7 @@ function CreateViewComponent({
                           <div className="style-reference field--wide">
                             <p className="field__hint">
                               {c(
-                                "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character LoRA can remain active; strong identity LoRAs may soften the transferred style.",
+                                "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
                               )}
                             </p>
                             {styleReferences.length > 0 && (
@@ -3699,7 +3742,11 @@ function CreateViewComponent({
                         )}
                       </>
                     )}
-                    {!styleReferenceEnabled && (
+                    {(
+                      !styleReferenceEnabled ||
+                      activeStyleItems.length > 0 ||
+                      styleStack.length > 0
+                    ) && (
                     <Field
                       id="style-stack"
                       label={c("Style stack")}
@@ -3886,7 +3933,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {!styleReferenceEnabled && controlItems.length > 0 && (
+              {activeControlGroups.length > 0 && (
                 <SettingsSection
                   id="settings-human"
                   title={c("Human controls")}
@@ -3896,7 +3943,7 @@ function CreateViewComponent({
                 >
                   <div className="semantic-controls">
                     <SemanticControlGroupList
-                      groups={controlGroups}
+                      groups={activeControlGroups}
                       idPrefix="human-control"
                       stack={stack}
                       onStrengthChange={setSemanticStrength}
@@ -3905,7 +3952,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {!styleReferenceEnabled && imageControlItems.length > 0 && (
+              {activeImageControlGroups.length > 0 && (
                 <SettingsSection
                   id="settings-image"
                   title={c("Image")}
@@ -3915,7 +3962,7 @@ function CreateViewComponent({
                 >
                   <div className="semantic-controls">
                     <SemanticControlGroupList
-                      groups={imageControlGroups}
+                      groups={activeImageControlGroups}
                       idPrefix="image-control"
                       stack={stack}
                       onStrengthChange={setSemanticStrength}

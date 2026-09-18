@@ -167,7 +167,8 @@
       "compatibility": {
         "base_models": [
           "krea2"
-        ]
+        ],
+        "style_reference": true
       }
     },
     {
@@ -185,7 +186,8 @@
       "compatibility": {
         "base_models": [
           "krea2"
-        ]
+        ],
+        "style_reference": true
       }
     },
     {

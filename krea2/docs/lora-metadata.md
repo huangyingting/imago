@@ -29,6 +29,13 @@ the full range and colors the recommended segment green and the outer segments
 amber. An active uncommon control remains visible even after **Show all** is
 turned off.
 
+Each item may declare `"compatibility": {"style_reference": true}` after that
+specific weight has passed the Style Reference target/shape and H100
+composition checks. Only the literal boolean `true` opts a non-character LoRA
+into Style Reference; collection-level, missing, invalid, client-supplied,
+publisher-derived, or path-derived values never do. Catalogued character
+collections remain covered by their separate one-character policy.
+
 ```json
 {
   "schema": 1,
