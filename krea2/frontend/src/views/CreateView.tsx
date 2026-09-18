@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Check,
   CircleAlert,
   Dices,
@@ -88,6 +89,7 @@ import {
   MAX_VISUAL_RELAY_PREFIX_LENGTH,
   MIN_COMPOSER_STEPS,
   OUTPUT_FORMATS,
+  STYLE_REFERENCE_MODEL,
   VISUAL_RELAY_MODES,
   SCHEDULERS,
   SAMPLERS,
@@ -379,6 +381,22 @@ function CreateViewComponent({
   const [structureUploadBusy, setStructureUploadBusy] = useState(false);
   const [structureUploadError, setStructureUploadError] =
     useState<string | null>(null);
+  const initialStyleReference =
+    initialRemix?.styleReference ??
+    initialDraft?.styleReference ??
+    { enabled: false, references: [] };
+  const [styleReferenceEnabled, setStyleReferenceEnabled] = useState(
+    initialStyleReference.enabled,
+  );
+  const [styleReferences, setStyleReferences] = useState<IdentityReference[]>(
+    initialStyleReference.references,
+  );
+  const [styleReferenceUploadBusy, setStyleReferenceUploadBusy] =
+    useState(false);
+  const [styleReferenceUploadError, setStyleReferenceUploadError] =
+    useState<string | null>(null);
+  const styleReferenceRestoreRef =
+    useRef<Partial<GenerationFormValues> | null>(null);
   const recipeDataReady = defaults !== null && recipesLoaded;
   const [descriptionDialog, setDescriptionDialog] = useState<
     ImageDescriptionSession & { open: boolean }
@@ -395,6 +413,9 @@ function CreateViewComponent({
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
   const structureControlCapability = options?.structure_control;
+  const styleReferenceCapability = options?.style_reference;
+  const styleReferenceAvailable =
+    styleReferenceCapability?.available === true;
   const structureControlModes = useMemo(() => {
     if (!structureControlCapability?.available) return [];
     const modes = structureControlCapability.modes ?? [{
@@ -429,11 +450,17 @@ function CreateViewComponent({
         identityEnabled: false,
         structureControlAvailable,
         structureControlReference: activeStructureReference,
+        styleReferenceAvailable,
+        styleReferenceEnabled,
+        styleReferences,
       }),
     [
       locale,
       structureControlAvailable,
       activeStructureReference,
+      styleReferenceAvailable,
+      styleReferenceEnabled,
+      styleReferences,
       queueEachLine,
       values,
     ],
@@ -535,6 +562,10 @@ function CreateViewComponent({
       structureControl: {
         reference: structureReference,
       },
+      styleReference: {
+        enabled: styleReferenceEnabled,
+        references: styleReferences,
+      },
       visualGuidance: {
         source: visualGuidanceSource,
         lastSource: lastVisualGuidanceSourceRef.current,
@@ -545,6 +576,8 @@ function CreateViewComponent({
     overrides,
     selectedRecipeId,
     structureReference,
+    styleReferenceEnabled,
+    styleReferences,
     visualGuidanceSource,
     onDraftChange,
   ]);
@@ -675,6 +708,158 @@ function CreateViewComponent({
     },
     [],
   );
+
+  const setStyleReferenceMode = useCallback(
+    (enabled: boolean) => {
+      if (enabled) {
+        if (!styleReferenceAvailable) {
+          setStyleReferenceUploadError(
+            c("Style Reference is unavailable on this worker."),
+          );
+          return;
+        }
+        styleReferenceRestoreRef.current = {
+          performanceMode: values.performanceMode,
+          variationMode: values.variationMode,
+          model: values.model,
+          steps: values.steps,
+          cfg: values.cfg,
+          sampler: values.sampler,
+          scheduler: values.scheduler,
+          negativeGuidanceStrength: values.negativeGuidanceStrength,
+          anatomyReview: values.anatomyReview,
+          visualRelayMode: values.visualRelayMode,
+          loras: values.loras,
+          enhancementPreset: values.enhancementPreset,
+          enhancementRevision: values.enhancementRevision,
+          tiledRedrawEnabled: values.tiledRedrawEnabled,
+          colorMatchEnabled: values.colorMatchEnabled,
+        };
+        dispatchForm({
+          type: "patch-fields",
+          values: {
+            performanceMode: "standard",
+            variationMode: "stable",
+            model: STYLE_REFERENCE_MODEL,
+            steps: "8",
+            cfg: "1",
+            sampler: "euler",
+            scheduler: "simple",
+            negativeGuidanceStrength: "0",
+            anatomyReview: false,
+            visualRelayMode: "off",
+            loras: [],
+            enhancementPreset: values.tiledRedrawEnabled
+              ? "custom"
+              : values.enhancementPreset,
+            enhancementRevision: values.tiledRedrawEnabled
+              ? ""
+              : values.enhancementRevision,
+            tiledRedrawEnabled: false,
+            colorMatchEnabled: false,
+          },
+        });
+        setVisualGuidanceSource("off");
+      } else if (styleReferenceRestoreRef.current) {
+        dispatchForm({
+          type: "patch-fields",
+          values: styleReferenceRestoreRef.current,
+        });
+        styleReferenceRestoreRef.current = null;
+      }
+      setStyleReferenceEnabled(enabled);
+      setStyleReferenceUploadError(null);
+      setSubmitError(null);
+    },
+    [c, styleReferenceAvailable, values],
+  );
+
+  const uploadStyleReference = async (
+    event: ChangeEvent<HTMLInputElement>,
+    replaceIndex?: number,
+  ) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!styleReferenceCapability?.available) {
+      setStyleReferenceUploadError(
+        c("Style Reference is unavailable on this worker."),
+      );
+      return;
+    }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setStyleReferenceUploadError(
+        c("Choose a PNG, JPEG, or WebP image."),
+      );
+      return;
+    }
+    if (file.size > styleReferenceCapability.max_upload_bytes) {
+      setStyleReferenceUploadError(
+        c("Image must be at most {size}.", {
+          size: formatBytes(styleReferenceCapability.max_upload_bytes),
+        }),
+      );
+      return;
+    }
+    if (replaceIndex === undefined && styleReferences.length >= 2) {
+      setStyleReferenceUploadError(
+        c("Style Reference accepts at most two images."),
+      );
+      return;
+    }
+    setStyleReferenceUploadBusy(true);
+    setStyleReferenceUploadError(null);
+    try {
+      const response = await api.uploadStyleReference(file);
+      if (
+        styleReferences.some(
+          (reference, index) =>
+            index !== replaceIndex &&
+            reference.id === response.reference.id,
+        )
+      ) {
+        setStyleReferenceUploadError(
+          c("Choose a different second reference image."),
+        );
+        return;
+      }
+      setStyleReferences((current) => {
+        if (replaceIndex === undefined) {
+          return [...current, response.reference].slice(0, 2);
+        }
+        return current.map((reference, index) =>
+          index === replaceIndex ? response.reference : reference
+        );
+      });
+      if (!styleReferenceEnabled) {
+        setStyleReferenceMode(true);
+      }
+      setTouched((current) => {
+        const next = new Set(current);
+        next.delete("styleReference");
+        return next;
+      });
+    } catch (error) {
+      setStyleReferenceUploadError(errorMessage(error));
+    } finally {
+      setStyleReferenceUploadBusy(false);
+    }
+  };
+
+  const removeStyleReference = (index: number) => {
+    setStyleReferences((current) =>
+      current.filter((_reference, candidate) => candidate !== index)
+    );
+    setStyleReferenceUploadError(null);
+    setSubmitError(null);
+  };
+
+  const swapStyleReferences = () => {
+    setStyleReferences((current) =>
+      current.length === 2 ? [current[1], current[0]] : current
+    );
+    setSubmitError(null);
+  };
 
   const restoreStandardModes = useCallback(() => {
     dispatchForm({
@@ -1804,7 +1989,19 @@ function CreateViewComponent({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (structureUploadBusy) {
+    if (structureUploadBusy || styleReferenceUploadBusy) {
+      return;
+    }
+    if (styleReferenceEnabled && styleReferences.length === 0) {
+      setStyleReferenceUploadError(
+        c("Add one or two Style Reference images."),
+      );
+      setOpenSettings((current) => new Set(current).add("style"));
+      window.requestAnimationFrame(() => {
+        formRef.current
+          ?.querySelector<HTMLInputElement>("#style-reference-add")
+          ?.focus();
+      });
       return;
     }
     if (
@@ -1828,6 +2025,9 @@ function CreateViewComponent({
       identityEnabled: false,
       structureControlAvailable,
       structureControlReference: activeStructureReference,
+      styleReferenceAvailable,
+      styleReferenceEnabled,
+      styleReferences,
     });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);
@@ -1930,6 +2130,8 @@ function CreateViewComponent({
     displayedError("height");
   const structureError =
     structureUploadError ?? displayedError("structureControl");
+  const styleReferenceError =
+    styleReferenceUploadError ?? displayedError("styleReference");
   const basePromptError = displayedError("prompt");
   const promptError =
     basePromptError && queueEachLine && promptQueue.invalidLine !== null
@@ -2037,8 +2239,14 @@ function CreateViewComponent({
             : "{count} controls",
           { count: activeImageControlCount },
         );
-  const styleSummary =
-    styleStack.length === 0
+  const styleSummary = styleReferenceEnabled
+    ? c(
+        styleReferences.length === 1
+          ? "{count} style reference"
+          : "{count} style references",
+        { count: styleReferences.length },
+      )
+    : styleStack.length === 0
       ? c("Base model")
       : c(styleStack.length === 1 ? "{count} style" : "{count} styles", {
           count: styleStack.length,
@@ -2105,7 +2313,9 @@ function CreateViewComponent({
     structureControlSourceAvailable ||
     generatedVisualRelayModes.length > 0;
   const visualGuidanceEligible =
-    visualGuidanceSupported && !values.tiledRedrawEnabled;
+    visualGuidanceSupported &&
+    !values.tiledRedrawEnabled &&
+    !styleReferenceEnabled;
   const imagePipelineSummary = `${
     selectedSize?.ratio ?? c("Custom")
   } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
@@ -2137,7 +2347,11 @@ function CreateViewComponent({
               defaultRecipeId,
               recipeDirty,
               hasUnsavedRecipeChanges,
-              busy: recipeBusy || structureUploadBusy,
+              busy:
+                recipeBusy ||
+                structureUploadBusy ||
+                styleReferenceUploadBusy ||
+                styleReferenceEnabled,
               ready: recipeDataReady,
               menuOpen: recipeMenuOpen,
             }}
@@ -2434,9 +2648,14 @@ function CreateViewComponent({
                   disabled={
                     submitting ||
                     structureUploadBusy ||
+                    styleReferenceUploadBusy ||
                     defaults === null
                   }
-                  aria-busy={submitting || structureUploadBusy}
+                  aria-busy={
+                    submitting ||
+                    structureUploadBusy ||
+                    styleReferenceUploadBusy
+                  }
                 >
                   {submitting ? (
                     <LoaderCircle
@@ -2527,6 +2746,7 @@ function CreateViewComponent({
                             values.performanceMode === mode ? "is-active" : ""
                           }`}
                           aria-pressed={values.performanceMode === mode}
+                          disabled={styleReferenceEnabled}
                           onClick={() => selectPerformanceMode(mode)}
                         >
                           {c(mode === "fast" ? "Fast" : "Standard")}
@@ -2561,6 +2781,7 @@ function CreateViewComponent({
                             values.variationMode === mode ? "is-active" : ""
                           }`}
                           aria-pressed={values.variationMode === mode}
+                          disabled={styleReferenceEnabled}
                           onClick={() => selectVariationMode(mode)}
                         >
                           {c(mode === "explore" ? "Explore" : "Stable")}
@@ -2628,6 +2849,7 @@ function CreateViewComponent({
                     <Select
                       id="pipeline-preset"
                       compact
+                      disabled={styleReferenceEnabled}
                       value={values.enhancementPreset}
                       invalid={Boolean(
                         displayedError("tiledRedrawEnabled"),
@@ -3187,6 +3409,7 @@ function CreateViewComponent({
                       <Select
                         id="model"
                         compact
+                        disabled={styleReferenceEnabled}
                         invalid={Boolean(displayedError("model"))}
                         describedBy={controlDescription(
                           "model",
@@ -3216,6 +3439,184 @@ function CreateViewComponent({
                   onToggle={() => toggleSettings("style")}
                 >
                   <div className="advanced-grid">
+                    {(styleReferenceAvailable || styleReferenceEnabled) && (
+                      <>
+                        <Field
+                          id="style-reference-enabled"
+                          label={c("Style reference")}
+                          inline
+                          error={styleReferenceError}
+                          hint={c(
+                            "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.",
+                          )}
+                          className="field--wide"
+                        >
+                          <label
+                            className="field__switch"
+                            htmlFor="style-reference-enabled"
+                          >
+                            <input
+                              id="style-reference-enabled"
+                              type="checkbox"
+                              checked={styleReferenceEnabled}
+                              disabled={
+                                styleReferenceUploadBusy ||
+                                (
+                                  !styleReferenceAvailable &&
+                                  !styleReferenceEnabled
+                                )
+                              }
+                              onChange={(event) =>
+                                setStyleReferenceMode(
+                                  event.currentTarget.checked,
+                                )
+                              }
+                              aria-describedby={controlDescription(
+                                "style-reference-enabled",
+                                styleReferenceError,
+                                c(
+                                  "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.",
+                                ),
+                              )}
+                            />
+                            <span>
+                              {c(styleReferenceEnabled ? "On" : "Off")}
+                            </span>
+                          </label>
+                        </Field>
+                        {styleReferenceEnabled && (
+                          <div className="style-reference field--wide">
+                            <p className="field__hint">
+                              {c(
+                                "Style Reference automatically uses the compatible Krea 2 Turbo model and fixed quality kernel. Other LoRAs and image guidance are paused.",
+                              )}
+                            </p>
+                            {styleReferences.length > 0 && (
+                              <div className="style-reference__list">
+                                {styleReferences.map((reference, index) => (
+                                  <div
+                                    className="structure-control__card"
+                                    key={`${reference.id}-${index}`}
+                                  >
+                                    <img
+                                      src={
+                                        reference.thumbnail_url ??
+                                        reference.url
+                                      }
+                                      alt={c(
+                                        "Style reference {number} preview",
+                                        { number: index + 1 },
+                                      )}
+                                    />
+                                    <div className="structure-control__details">
+                                      <strong>
+                                        {c("Reference {number}", {
+                                          number: index + 1,
+                                        })}
+                                      </strong>
+                                      <span>
+                                        {reference.width &&
+                                        reference.height
+                                          ? `${reference.width} × ${reference.height}`
+                                          : c("Ready")}
+                                      </span>
+                                    </div>
+                                    <div className="style-reference__actions">
+                                      <label className="button button--secondary button--small">
+                                        {c("Replace")}
+                                        <input
+                                          className="sr-only"
+                                          type="file"
+                                          accept="image/png,image/jpeg,image/webp"
+                                          disabled={styleReferenceUploadBusy}
+                                          onChange={(event) =>
+                                            void uploadStyleReference(
+                                              event,
+                                              index,
+                                            )
+                                          }
+                                        />
+                                      </label>
+                                      <button
+                                        type="button"
+                                        className="icon-button"
+                                        onClick={() =>
+                                          removeStyleReference(index)
+                                        }
+                                        disabled={styleReferenceUploadBusy}
+                                        aria-label={c(
+                                          "Remove style reference {number}",
+                                          { number: index + 1 },
+                                        )}
+                                        title={c(
+                                          "Remove style reference {number}",
+                                          { number: index + 1 },
+                                        )}
+                                      >
+                                        <X aria-hidden="true" size={15} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div className="style-reference__footer">
+                              {styleReferences.length < 2 && (
+                                <label className="button button--secondary button--small">
+                                  <ImagePlus size={14} aria-hidden="true" />
+                                  {c(
+                                    styleReferences.length === 0
+                                      ? "Choose reference"
+                                      : "Add second reference",
+                                  )}
+                                  <input
+                                    id="style-reference-add"
+                                    className="sr-only"
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    disabled={styleReferenceUploadBusy}
+                                    aria-invalid={Boolean(
+                                      styleReferenceError,
+                                    )}
+                                    onChange={(event) =>
+                                      void uploadStyleReference(event)
+                                    }
+                                  />
+                                </label>
+                              )}
+                              {styleReferences.length === 2 && (
+                                <button
+                                  type="button"
+                                  className="button button--secondary button--small"
+                                  onClick={swapStyleReferences}
+                                  disabled={styleReferenceUploadBusy}
+                                >
+                                  <ArrowLeftRight
+                                    size={14}
+                                    aria-hidden="true"
+                                  />
+                                  {c("Swap order")}
+                                </button>
+                              )}
+                              {styleReferenceUploadBusy && (
+                                <span
+                                  className="structure-control__uploading"
+                                  role="status"
+                                >
+                                  <LoaderCircle
+                                    aria-hidden="true"
+                                    className="spin"
+                                    size={14}
+                                  />
+                                  {c("Uploading reference…")}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {!styleReferenceEnabled && (
                     <Field
                       id="style-stack"
                       label={c("Style stack")}
@@ -3360,6 +3761,7 @@ function CreateViewComponent({
                           )}
                       </div>
                     </Field>
+                    )}
                   </div>
                 </SettingsSection>
               {characterItems.length > 0 && (

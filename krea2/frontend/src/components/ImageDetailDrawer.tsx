@@ -179,6 +179,11 @@ function summarizeMetadata(
   const width = imageData?.width ?? base?.width ?? image.width;
   const height = imageData?.height ?? base?.height ?? image.height;
   const negative = describeNegativeUse(base, t);
+  const styleReference =
+    base && isRecord(base.style_reference) ? base.style_reference : null;
+  const styleReferenceCount = Array.isArray(styleReference?.references)
+    ? styleReference.references.length
+    : 0;
 
   return {
     positivePrompt: stringValue(prompt?.positive),
@@ -199,6 +204,28 @@ function summarizeMetadata(
             {
               label: t("Variation"),
               value: t(intent.variation === "explore" ? "Explore" : "Stable"),
+            },
+          ]
+        : []),
+      ...(styleReference?.enabled === true
+        ? [
+            {
+              label: t("Conditioning"),
+              value: t(
+                styleReferenceCount === 1
+                  ? "Style Reference · {count} reference"
+                  : "Style Reference · {count} references",
+                { count: styleReferenceCount },
+              ),
+            },
+            {
+              label: t("Reference protocol"),
+              value: displayValue(
+                styleReference.protocol,
+                locale,
+                t,
+              ),
+              wide: true,
             },
           ]
         : []),

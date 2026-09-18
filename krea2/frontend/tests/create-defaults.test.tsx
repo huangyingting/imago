@@ -194,6 +194,7 @@ describe("CreateView defaults", () => {
       identityEnabled: false,
       identity: { subject: null, scene: null },
       structureControl: { reference: null },
+      styleReference: { enabled: false, references: [] },
       visualGuidance: {
         source: "generated",
         lastSource: "generated",

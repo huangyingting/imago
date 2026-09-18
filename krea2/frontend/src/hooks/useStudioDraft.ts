@@ -72,6 +72,21 @@ function isDraft(value: unknown): value is GenerationDraft {
     return false;
   }
   if (
+    "styleReference" in value &&
+    (
+      typeof value.styleReference !== "object" ||
+      value.styleReference === null ||
+      !("enabled" in value.styleReference) ||
+      typeof value.styleReference.enabled !== "boolean" ||
+      !("references" in value.styleReference) ||
+      !Array.isArray(value.styleReference.references) ||
+      value.styleReference.references.length > 2 ||
+      !value.styleReference.references.every(isIdentityReference)
+    )
+  ) {
+    return false;
+  }
+  if (
     "visualGuidance" in value &&
     (
       typeof value.visualGuidance !== "object" ||

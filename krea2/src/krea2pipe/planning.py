@@ -22,6 +22,11 @@ DISTILL_ADAPTER = (
 )
 SDA_ADAPTER = "_internal/krea2-turbo-sda__v1.0.0.safetensors"
 SDA_ADAPTER_ID = "diversity.sda"
+STYLE_REFERENCE_MODEL = "krea2_turbo_bf16.safetensors"
+STYLE_REFERENCE_ADAPTER = (
+    "_internal/ostris-krea2-style-reference__v1.0.0.safetensors"
+)
+STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
 
 
 class SupportsPlanning(Protocol):
@@ -46,6 +51,8 @@ class SupportsPlanning(Protocol):
     visual_relay_mode: str
     edit_enabled: bool
     structure_control_enabled: bool
+    style_reference_enabled: bool
+    style_reference_images: tuple[str, ...]
     run_tiled_redraw: bool
     run_color_match: bool
     run_seedvr2: bool
@@ -113,6 +120,17 @@ CAPABILITIES = {
             "Uploaded structural control",
         ),
         CapabilityContract(
+            "conditioning.style-reference",
+            1,
+            "conditioning",
+            "Ostris clean-latent style-reference conditioning",
+            allows_creative_adapters=False,
+            required_assets=(
+                STYLE_REFERENCE_MODEL,
+                STYLE_REFERENCE_ADAPTER,
+            ),
+        ),
+        CapabilityContract(
             "render.visual-relay",
             1,
             "render",
@@ -146,6 +164,18 @@ CAPABILITIES = {
             exact_steps=8,
             allows_creative_adapters=False,
             required_assets=(SDA_ADAPTER,),
+        ),
+        CapabilityContract(
+            "denoise.style-reference-8",
+            1,
+            "denoise",
+            "Eight-step Ostris Style Reference Euler/simple denoising",
+            allowed_conditioning=("style-reference",),
+            exact_sampler="euler",
+            exact_scheduler="simple",
+            exact_steps=8,
+            allows_creative_adapters=False,
+            required_assets=(STYLE_REFERENCE_ADAPTER,),
         ),
         CapabilityContract(
             "review.anatomy",
@@ -406,6 +436,12 @@ class ExecutionPlan:
 
 
 def _conditioning(cfg: SupportsPlanning) -> tuple[str, str, tuple[str, ...]]:
+    if cfg.style_reference_enabled:
+        roles = tuple(
+            f"style-reference-{index}"
+            for index in range(1, len(cfg.style_reference_images) + 1)
+        )
+        return "single-pass", "style-reference", roles
     if cfg.visual_relay_mode != "off":
         return "visual-relay", "relay", ("generated-source",)
     if cfg.structure_control_enabled:
@@ -439,6 +475,31 @@ def _denoise_program(
     conditioning: str,
     creative: tuple[AdapterPlan, ...],
 ) -> tuple[DenoiseProgram, tuple[AdapterPlan, ...], tuple[AdapterPlan, ...]]:
+    if conditioning == "style-reference":
+        if creative:
+            raise ValueError(
+                "Style Reference cannot be combined with other LoRAs"
+            )
+        adapter = AdapterPlan(
+            STYLE_REFERENCE_ADAPTER_ID,
+            STYLE_REFERENCE_ADAPTER,
+            1.0,
+            "protocol",
+            "static-merge",
+        )
+        return (
+            DenoiseProgram(
+                "style-reference-8",
+                1,
+                "euler",
+                "simple",
+                8,
+                1.0,
+                (DenoisePhase(0, 8),),
+            ),
+            (adapter,),
+            (),
+        )
     if cfg.performance_mode == "fast" and cfg.variation_mode == "explore":
         raise ValueError("Explore variation requires Standard performance")
     if cfg.performance_mode == "fast":
@@ -651,6 +712,11 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         else ()
     )
     capability_ids.extend(f"review.{gate.gate_id}" for gate in reviews)
+    foundation_model = (
+        STYLE_REFERENCE_MODEL
+        if conditioning == "style-reference"
+        else cfg.dit_model_name
+    )
     plan = ExecutionPlan(
         intent=GenerationIntent(
             width,
@@ -664,7 +730,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         render=RenderPlan(
             strategy,
             FoundationPlan(
-                model=cfg.dit_model_name,
+                model=foundation_model,
                 text_encoder=cfg.text_encoder_model_name,
                 vae=cfg.vae_name,
                 dtype=str(cfg.dtype).removeprefix("torch."),

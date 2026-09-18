@@ -124,6 +124,138 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
     assert f"prompt: {effective}" in progress
 
 
+def test_workflow_routes_style_references_through_the_ostris_protocol(
+    monkeypatch,
+):
+    calls = []
+
+    class Pipeline:
+        def encode_style_references(
+            self,
+            prompt,
+            references,
+            *,
+            reference_keys,
+        ):
+            calls.append(
+                ("encode", prompt, len(references), reference_keys)
+            )
+            return torch.zeros(1)
+
+        def prepare_style_reference_sources(
+            self,
+            references,
+            *,
+            reference_keys,
+        ):
+            calls.append(
+                ("prepare", len(references), reference_keys)
+            )
+            return [torch.zeros(1) for _reference in references]
+
+        @staticmethod
+        def empty_latent(width, height, batch_size):
+            return torch.zeros(batch_size, 16, height // 8, width // 8)
+
+        def sample_style_reference(
+            self,
+            _cond,
+            sources,
+            _latent,
+            seed,
+            steps,
+            sampler,
+            scheduler,
+            *,
+            source_cache_key,
+        ):
+            calls.append(
+                (
+                    "sample",
+                    len(sources),
+                    seed,
+                    steps,
+                    sampler,
+                    scheduler,
+                    source_cache_key,
+                )
+            )
+            return torch.zeros(1, 16, 4, 4)
+
+        @staticmethod
+        def vae_decode(_samples):
+            return torch.zeros(1, 32, 32, 3)
+
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg, _plan=None: Pipeline(),
+    )
+    cfg = workflow.WorkflowConfig(
+        prompt="editorial color and texture",
+        width=32,
+        height=32,
+        loras=[],
+        seed=42,
+        save=False,
+        run_seedvr2=False,
+        run_blend=False,
+        device="cpu",
+        dtype=torch.float32,
+    ).with_style_references(
+        ("first.png", "second.png"),
+        ("first-id", "second-id"),
+    )
+    loaded = (
+        workflow.LoadedInput(
+            torch.zeros(1, 8, 8, 3),
+            {"name": "first.png", "sha256": "hash-one"},
+        ),
+        workflow.LoadedInput(
+            torch.zeros(1, 8, 8, 3),
+            {"name": "second.png", "sha256": "hash-two"},
+        ),
+    )
+
+    output = workflow._run_workflow(
+        cfg,
+        inputs=(None, None, None, loaded),
+    )
+
+    assert calls == [
+        (
+            "encode",
+            "editorial color and texture",
+            2,
+            ("hash-one", "hash-two"),
+        ),
+        ("prepare", 2, ("hash-one", "hash-two")),
+        (
+            "sample",
+            2,
+            42,
+            8,
+            "euler",
+            "simple",
+            ("hash-one", "hash-two"),
+        ),
+    ]
+    assert output.plan.render.conditioning.protocol == "style-reference"
+    assert output.reference_ids == {
+        "style-reference-1": {
+            "id": "first-id",
+            "name": "first.png",
+            "sha256": "hash-one",
+        },
+        "style-reference-2": {
+            "id": "second-id",
+            "name": "second.png",
+            "sha256": "hash-two",
+        },
+    }
+
+
 def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
     calls = []
 

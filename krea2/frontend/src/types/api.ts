@@ -211,6 +211,10 @@ export interface ImageControlReference {
   strength: number;
 }
 
+export interface StyleReferenceRequest {
+  images: string[];
+}
+
 export interface JobSubmission {
   prompt: string;
   params?: JobSubmitParams;
@@ -220,6 +224,7 @@ export interface JobSubmission {
     scene?: string;
   };
   control?: ImageControlReference;
+  style_reference?: StyleReferenceRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -240,6 +245,7 @@ export interface JobRequest {
     scene?: string;
   };
   control?: ImageControlReference;
+  style_reference?: StyleReferenceRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -323,6 +329,12 @@ export interface ComposerOptions {
   identity_edit: {
     available: boolean;
     sizes: SizePresetOption[];
+    max_upload_bytes: number;
+  };
+  style_reference?: {
+    available: boolean;
+    min_images: number;
+    max_images: number;
     max_upload_bytes: number;
   };
   structure_control?: {

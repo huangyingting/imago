@@ -260,7 +260,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `vae/qwen_image_vae.safetensors` | VAE |
 | `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
 | `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
-| `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Experimental internal style-reference adapter |
+| `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Internal Ostris Style Reference protocol adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
@@ -917,50 +917,51 @@ loaded lazily only when edit mode is enabled, so text-to-image startup and VRAM
 behavior are unchanged. Attribution and the retained Apache-2.0 license are
 listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-### Experimental style reference
+### Style Reference
 
-The Python pipeline includes the native conditioning protocol used by Ostris
-Krea 2 style-reference LoRAs. Unlike Identity Edit, this mode transfers visual
-style rather than preserving a person or scene: Qwen3-VL sees `Picture N:`
-references, and the DiT appends their clean VAE tokens after the noisy target.
-Reference tokens use independent RoPE frames and remain conditioned at
-timestep zero.
+Style Reference transfers the visual language of one or two uploaded images
+without treating either image as an identity or depth input. Studio exposes it
+inline in the Style section, preserves image order, and automatically selects
+the validated execution contract: Krea 2 Turbo BF16, the internal Ostris
+protocol adapter at strength 1, Euler/simple, eight steps, CFG 1, Standard
+performance, Stable variation, batch size 1, no creative LoRAs, and no KV
+cache. The user does not need to reproduce those kernel details manually.
 
-Use this only with an edit-trained style-reference adapter and Krea 2 Turbo.
-The bundled public adapter accepts one or two references, has no trigger word,
-and was validated with Euler/simple, eight steps, CFG 1, and no other LoRAs.
-KV caching must remain off because this adapter was not trained with isolated
-reference attention. The implementation caps the Qwen view at `384 × 384`
-total pixels and the VAE view at one megapixel, without upscaling either.
-It is intentionally a low-level Python API while broader reference styles and
-source-content leakage are evaluated; it does not alter Identity Edit.
+Upload each image through `POST /v1/identity-references`, then submit its opaque
+managed id in order:
 
-```python
-from PIL import Image
-
-from krea2pipe.image_ops import pil_to_tensor
-from krea2pipe.pipeline import Krea2Models, Krea2Pipeline
-
-reference = pil_to_tensor(Image.open("style.jpg").convert("RGB"))
-pipe = Krea2Pipeline(
-    Krea2Models(
-        dit_model_name="krea2_turbo_bf16.safetensors",
-        loras=((
-            "_internal/ostris-krea2-style-reference__v1.0.0.safetensors",
-            1.0,
-        ),),
-    )
-)
-conditioning = pipe.encode_style_references("A glass observatory at dusk", [reference])
-sources = pipe.prepare_style_reference_sources([reference])
-latent = pipe.sample_style_reference(
-    conditioning,
-    sources,
-    pipe.empty_latent(1024, 1024),
-    seed=7,
-)
-image = pipe.vae_decode(latent)
+```json
+{
+  "prompt": "A glass observatory at dusk",
+  "style_reference": {
+    "images": [
+      "32-character-first-reference-id",
+      "32-character-optional-second-id"
+    ]
+  }
+}
 ```
+
+The request is mutually exclusive with Identity Edit and Structure Control.
+Fast, Explore, Visual Relay, negative guidance, seed variance, prompt-adherence
+shaping, anatomy review, tiled redraw, ColorMatch, and other LoRAs are also
+excluded. SeedVR2, Blend, final cleanup, and tonal balance remain available.
+Queue snapshots retain the ordered managed ids across restarts and protect
+active reference files from pruning. Generation metadata records each id,
+prepared filename, SHA-256 digest, protocol, adapter identity, and immutable
+execution-plan fingerprint; Gallery can therefore show provenance and restore
+available references for remixing.
+
+References are transient job inputs, not recipe-owned settings. Studio disables
+recipe management while the mode is active, stores the current references in
+the tab draft, and excludes them from saved recipes. Compare and MCP remain
+direct-text-only and do not expose Style Reference.
+
+Internally Qwen3-VL sees labeled `Picture N:` inputs, while the DiT appends
+their clean VAE tokens after the noisy target. Reference tokens use independent
+RoPE frames, remain conditioned at timestep zero, and are removed from the
+denoiser output. The Qwen view is capped at `384 × 384` total pixels and the
+VAE view at one megapixel; neither path upscales a small source.
 
 ### Where the time went
 
@@ -1725,6 +1726,15 @@ remain available. Retry preserves the original
 reference ids; recipes intentionally store creative settings rather than
 personal reference images.
 
+Style Reference is a separate inline workflow in Studio's **Style** section.
+It accepts one required and one optional managed image, shows upload progress,
+dimensions, replacement and removal actions, and lets two inputs be reordered.
+Enabling it normalizes incompatible inherited settings to the fixed Turbo
+execution contract before submission. Disabling it restores the prior
+compatible form settings during the mounted session; after a reload the draft
+still restores the references and validated Style Reference settings. Concrete
+images never enter recipes.
+
 Studio groups generated-reference Visual Relay and uploaded references under
 **Visual guidance** inside **Image pipeline**, next to **Output processing**,
 because both affect the same image path. Guidance appears only for compatible
@@ -2199,7 +2209,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
+| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity, Style Reference, and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
 | `GET /v1/recipes` | List prompt-free recipes plus the active `default_recipe_id` and immutable `original_recipe_id` under the state directory |
 | `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
@@ -2211,7 +2221,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
-| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` ids or one `control` (`image`, `type: "depth"`, `strength`), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
+| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, one mutually exclusive managed conditioning request (`identity`, depth `control`, or one/two ordered `style_reference.images` ids), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |
@@ -2219,7 +2229,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=job&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `job` or `source`, and `favorite=true` narrows to saved images |
 | `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
 | `POST /v1/images/describe` | Describe one raw PNG, JPEG, or WebP upload with resident Qwen3-VL-4B; returns an editable generation prompt and image dimensions |
-| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP managed input for Identity Edit or structure control; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
+| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP managed input for Identity Edit, Style Reference, or structure control; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
 | `GET /v1/identity-references` | Return up to 24 most recently uploaded prepared references |
 | `GET /v1/identity-references/{id}` | Return one prepared local managed reference by opaque id |
 | `GET /v1/identity-references/{id}/thumbnail` | Return a cached 128 px WebP picker thumbnail for one prepared reference |
@@ -2252,12 +2262,23 @@ IDENTITY_ID="$(
     http://127.0.0.1:8787/v1/identity-references |
   python -c 'import json,sys; print(json.load(sys.stdin)["reference"]["id"])'
 )"
+STYLE_ID="$(
+  curl -sS -H 'Content-Type: image/png' --data-binary @style.png \
+    http://127.0.0.1:8787/v1/identity-references |
+  python -c 'import json,sys; print(json.load(sys.stdin)["reference"]["id"])'
+)"
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
   --data "{
     \"prompt\":\"Create a photo of this person at a night market\",
     \"identity\":{\"subject\":\"$IDENTITY_ID\"},
     \"params\":{\"width\":1408,\"height\":1408}
+  }"
+curl -X POST http://127.0.0.1:8787/v1/jobs \
+  -H 'Content-Type: application/json' \
+  --data "{
+    \"prompt\":\"A glass observatory at dusk\",
+    \"style_reference\":{\"images\":[\"$STYLE_ID\"]}
   }"
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
@@ -2325,10 +2346,10 @@ Consecutive `status` frames are coalesced so a slow reader receives the latest
 state rather than a backlog, and the server accepts at most 8 concurrent
 streams, answering further attempts with HTTP 503 `too_many_streams`.
 Job states are `queued`, `running`, `succeeded`, and `failed`. Job requests
-must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`, and
-`output`, and use a non-empty prompt of at most 32,768 characters. Submission
-can temporarily return HTTP 503 while a deployment health check is in
-progress.
+must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`,
+`enhancement`, one of `identity`, `control`, or `style_reference`, and `output`,
+and use a non-empty prompt of at most 32,768 characters. Submission can
+temporarily return HTTP 503 while a deployment health check is in progress.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
 `output-dir`, `job-output-dir`, and `idle-output-dir`, so manual additions and

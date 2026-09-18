@@ -5,6 +5,8 @@ import pytest
 from krea2pipe.planning import (
     DISTILL_ADAPTER,
     SDA_ADAPTER,
+    STYLE_REFERENCE_ADAPTER,
+    STYLE_REFERENCE_MODEL,
     DenoisePhase,
     ExecutionPlan,
     resolve_execution_plan,
@@ -76,6 +78,37 @@ def test_explore_plan_uses_one_schedule_and_a_two_step_runtime_adapter():
         adapter.model for adapter in plan.render.foundation.runtime_adapters
     ] == [SDA_ADAPTER]
     assert plan.render.foundation.static_adapters == ()
+
+
+def test_style_reference_plan_pins_the_validated_protocol_kernel():
+    cfg = WorkflowConfig(
+        loras=[],
+        run_seedvr2=False,
+        run_blend=False,
+    ).with_style_references(("style-one.png", "style-two.png"))
+
+    plan = resolve_execution_plan(cfg)
+
+    assert plan.intent.reference_roles == (
+        "style-reference-1",
+        "style-reference-2",
+    )
+    assert plan.render.strategy == "single-pass"
+    assert plan.render.conditioning.protocol == "style-reference"
+    assert plan.render.foundation.model == STYLE_REFERENCE_MODEL
+    assert [
+        adapter.model for adapter in plan.render.foundation.static_adapters
+    ] == [STYLE_REFERENCE_ADAPTER]
+    assert plan.render.foundation.runtime_adapters == ()
+    assert plan.render.denoise.program_id == "style-reference-8"
+    assert plan.render.denoise.sampler == "euler"
+    assert plan.render.denoise.scheduler == "simple"
+    assert plan.render.denoise.steps == 8
+    assert plan.render.denoise.cfg == 1.0
+    assert plan.capability_ids[:2] == (
+        "conditioning.style-reference",
+        "denoise.style-reference-8",
+    )
 
 
 @pytest.mark.parametrize(

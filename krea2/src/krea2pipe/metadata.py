@@ -14,6 +14,7 @@ from PIL import Image
 
 from . import __version__, enhancers, visual_relay
 from .anatomy_review import AnatomyVerdict
+from .planning import STYLE_REFERENCE_ADAPTER
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
@@ -21,9 +22,9 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION}
+    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
 
@@ -227,6 +228,37 @@ def build_generation_manifest(
                     if cfg.edit_subject_boost_mask is not None
                     else None
                 ),
+            },
+            "style_reference": {
+                "enabled": cfg.style_reference_enabled,
+                "protocol": (
+                    "ostris-krea2-style-reference"
+                    if cfg.style_reference_enabled
+                    else None
+                ),
+                "adapter": (
+                    {
+                        "name": _model_id(STYLE_REFERENCE_ADAPTER),
+                        "strength": 1.0,
+                    }
+                    if cfg.style_reference_enabled
+                    else None
+                ),
+                "references": [
+                    (
+                        dict(
+                            edit_reference_ids[
+                                f"style-reference-{index}"
+                            ]
+                        )
+                        if edit_reference_ids is not None
+                        else input_id(image)
+                    )
+                    for index, image in enumerate(
+                        cfg.style_reference_images,
+                        start=1,
+                    )
+                ],
             },
             "visual_relay": {
                 "enabled": cfg.visual_relay_mode != "off",

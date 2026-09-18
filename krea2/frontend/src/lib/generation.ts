@@ -27,6 +27,7 @@ export const MAX_STRUCTURE_CONTROL_STRENGTH = 2;
 export const MAX_STEPS = 100;
 export const MAX_UINT64 = 18_446_744_073_709_551_615n;
 export const MAX_VISUAL_RELAY_PREFIX_LENGTH = 4_096;
+export const STYLE_REFERENCE_MODEL = "krea2_turbo_bf16.safetensors";
 export const DEFAULT_VISUAL_RELAY_SOURCE_PREFIX =
   "Flat 2D editorial satirical caricature, bold contours, deliberately " +
   "distorted faces and bodies, muted print colors, minimal shading.";
@@ -216,7 +217,8 @@ export type GenerationField =
   | keyof GenerationFormValues
   | "dimensions"
   | "identity"
-  | "structureControl";
+  | "structureControl"
+  | "styleReference";
 export type VisualGuidanceSource = "off" | "generated" | "reference";
 export type ActiveVisualGuidanceSource = Exclude<
   VisualGuidanceSource,
@@ -232,6 +234,10 @@ export interface GenerationDraft {
   };
   structureControl?: {
     reference: IdentityReference | null;
+  };
+  styleReference?: {
+    enabled: boolean;
+    references: IdentityReference[];
   };
   visualGuidance?: {
     source: VisualGuidanceSource;
@@ -251,6 +257,9 @@ export interface GenerationValidationContext {
   identityEnabled?: boolean;
   structureControlAvailable?: boolean;
   structureControlReference?: IdentityReference | null;
+  styleReferenceAvailable?: boolean;
+  styleReferenceEnabled?: boolean;
+  styleReferences?: IdentityReference[];
 }
 
 export interface GenerationSettingsValidation {
@@ -267,6 +276,10 @@ export interface GenerationRemix {
   };
   structureControl?: {
     reference: IdentityReference;
+  };
+  styleReference?: {
+    enabled: boolean;
+    references: IdentityReference[];
   };
 }
 
@@ -456,6 +469,17 @@ function compatibleModel(value: unknown): string | null {
     !model.includes("\\")
     ? model
     : null;
+}
+
+function managedReferenceFromId(value: unknown): IdentityReference | null {
+  if (typeof value !== "string" || !/^[0-9a-f]{32}$/.test(value)) {
+    return null;
+  }
+  return {
+    id: value,
+    url: `/v1/identity-references/${value}`,
+    thumbnail_url: `/v1/identity-references/${value}/thumbnail`,
+  };
 }
 
 function compatibleLoras(value: unknown): LoraSelection[] | null {
@@ -777,9 +801,34 @@ export function generationRemixFromMetadata(
     values.negativeGuidanceSteps = String(guidanceSteps);
   }
 
+  const styleReferenceData = isRecord(base?.style_reference)
+    ? base.style_reference
+    : null;
+  const styleReferenceRecords = Array.isArray(
+    styleReferenceData?.references,
+  )
+    ? styleReferenceData.references
+        .map((entry) =>
+          isRecord(entry) ? managedReferenceFromId(entry.id) : null,
+        )
+        .filter(
+          (entry): entry is IdentityReference => entry !== null,
+        )
+    : [];
+
   return {
     source,
     values: normalizeImportedVisualRelayCompatibility(values),
+    ...(styleReferenceData?.enabled === true &&
+    styleReferenceRecords.length >= 1 &&
+    styleReferenceRecords.length <= 2
+      ? {
+          styleReference: {
+            enabled: true,
+            references: styleReferenceRecords,
+          },
+        }
+      : {}),
   };
 }
 
@@ -801,6 +850,11 @@ export function jobResubmission(job: Job): JobSubmission | null {
   }
   if (job.request.control) {
     submission.control = { ...job.request.control };
+  }
+  if (job.request.style_reference) {
+    submission.style_reference = {
+      images: [...job.request.style_reference.images],
+    };
   }
   const requested = job.request.params;
   if (requested) {
@@ -989,6 +1043,11 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   const identity = job.request.identity;
   const control = job.request.control;
+  const styleReferences = job.request.style_reference?.images
+    .map(managedReferenceFromId)
+    .filter(
+      (reference): reference is IdentityReference => reference !== null,
+    ) ?? [];
   if (
     control?.type === "depth" &&
     (control.mode === undefined ||
@@ -1029,6 +1088,13 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
           },
         }
       : undefined,
+    styleReference:
+      styleReferences.length >= 1 && styleReferences.length <= 2
+        ? {
+            enabled: true,
+            references: styleReferences,
+          }
+        : undefined,
   };
 }
 
@@ -1436,6 +1502,30 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "结构控制不能与身份编辑同时使用。",
   "Structure-controlled target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.":
     "结构控制目标不能超过 4,300,000 像素；如需更大输出，请使用 SeedVR2。",
+  "Style Reference is unavailable on this worker.":
+    "此工作节点暂不支持风格参考。",
+  "Add one or two Style Reference images.":
+    "请添加一张或两张风格参考图。",
+  "Upload the Style Reference images again.":
+    "请重新上传风格参考图。",
+  "Style Reference cannot be combined with another image-guidance mode.":
+    "风格参考不能与其他图像引导模式同时使用。",
+  "Style Reference uses Standard performance and Stable variation.":
+    "风格参考使用标准性能与稳定变化。",
+  "Style Reference uses the Krea 2 Turbo model.":
+    "风格参考使用 Krea 2 Turbo 模型。",
+  "Style Reference uses its fixed 8-step Euler kernel.":
+    "风格参考使用固定的 8 步 Euler 内核。",
+  "Style Reference requires CFG 1.":
+    "风格参考要求 CFG 为 1。",
+  "Style Reference cannot be combined with other LoRAs.":
+    "风格参考不能与其他 LoRA 同时使用。",
+  "Style Reference does not support negative guidance.":
+    "风格参考不支持负向引导。",
+  "Style Reference does not support anatomy review.":
+    "风格参考不支持人体结构审查。",
+  "Style Reference does not support tiled redraw.":
+    "风格参考不支持分块重绘。",
   "Enter a prompt to generate an image.": "请输入用于生成图像的提示词。",
   [`Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`]:
     `提示词最多可包含 ${MAX_PROMPT_LENGTH.toLocaleString()} 个字符。`,
@@ -1939,6 +2029,76 @@ export function validateGenerationForm(
   if (loras !== null) {
     params.loras = loras;
   }
+  const styleReferenceEnabled = context.styleReferenceEnabled === true;
+  const styleReferences = context.styleReferences ?? [];
+  if (styleReferenceEnabled) {
+    if (!context.styleReferenceAvailable) {
+      errors.styleReference =
+        "Style Reference is unavailable on this worker.";
+    } else if (
+      styleReferences.length < 1 ||
+      styleReferences.length > 2
+    ) {
+      errors.styleReference = "Add one or two Style Reference images.";
+    } else if (
+      styleReferences.some(
+        (reference) => !/^[0-9a-f]{32}$/.test(reference.id),
+      )
+    ) {
+      errors.styleReference = "Upload the Style Reference images again.";
+    } else if (
+      new Set(styleReferences.map((reference) => reference.id)).size !==
+      styleReferences.length
+    ) {
+      errors.styleReference =
+        "Style Reference images must be different.";
+    }
+    if (
+      context.identityEnabled ||
+      control !== undefined ||
+      visualRelayMode !== "off"
+    ) {
+      errors.styleReference =
+        "Style Reference cannot be combined with another image-guidance mode.";
+    }
+    if (
+      values.performanceMode !== "standard" ||
+      values.variationMode !== "stable"
+    ) {
+      errors.performanceMode =
+        "Style Reference uses Standard performance and Stable variation.";
+    }
+    if (values.model !== STYLE_REFERENCE_MODEL) {
+      errors.model = "Style Reference uses the Krea 2 Turbo model.";
+    }
+    if (
+      values.steps !== "8" ||
+      values.sampler !== "euler" ||
+      values.scheduler !== "simple"
+    ) {
+      errors.steps =
+        "Style Reference uses its fixed 8-step Euler kernel.";
+    }
+    if (cfg !== 1) {
+      errors.cfg = "Style Reference requires CFG 1.";
+    }
+    if (loras !== null && loras.length > 0) {
+      errors.loras =
+        "Style Reference cannot be combined with other LoRAs.";
+    }
+    if (guidanceStrength !== null && guidanceStrength > 0) {
+      errors.negativeGuidanceStrength =
+        "Style Reference does not support negative guidance.";
+    }
+    if (values.anatomyReview) {
+      errors.anatomyReview =
+        "Style Reference does not support anatomy review.";
+    }
+    if (values.tiledRedrawEnabled) {
+      errors.tiledRedrawEnabled =
+        "Style Reference does not support tiled redraw.";
+    }
+  }
   if (
     values.variationMode === "explore" &&
     loras !== null &&
@@ -1988,6 +2148,13 @@ export function validateGenerationForm(
       prompt,
       params,
       ...(control ? { control } : {}),
+      ...(styleReferenceEnabled
+        ? {
+            style_reference: {
+              images: styleReferences.map((reference) => reference.id),
+            },
+          }
+        : {}),
       enhancement: enhancement!,
       output: {
         subdir: subdir ?? "",
