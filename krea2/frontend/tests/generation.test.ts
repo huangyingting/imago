@@ -768,6 +768,35 @@ describe("validateGenerationForm", () => {
     expect(result.errors.styleReference).toContain("must be different");
   });
 
+  it("rejects a Style Reference whose managed preview is unavailable", () => {
+    const id = "a".repeat(32);
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        model: STYLE_REFERENCE_MODEL,
+        steps: "8",
+        cfg: "1",
+        sampler: "euler",
+        scheduler: "simple",
+        loras: [],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id,
+          url: `/v1/identity-references/${id}`,
+        }],
+        unavailableStyleReferenceIds: new Set([id]),
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.styleReference).toContain("no longer available");
+  });
+
   it("rejects visual relay modes outside the contract", () => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM,

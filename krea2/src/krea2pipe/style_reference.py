@@ -36,9 +36,25 @@ def fit_area_pixels(
 
     samples = image[..., :3].movedim(-1, 1)
     height, width = samples.shape[-2:]
+    if width * height <= max_pixels:
+        return image[..., :3]
+    if min(width, height) < snap or max_pixels < snap * snap:
+        snap = 1
     scale = min(1.0, math.sqrt(max_pixels / (width * height)))
     resized_width = max(round(width * scale / snap) * snap, snap)
     resized_height = max(round(height * scale / snap) * snap, snap)
+    resized_width = min(resized_width, (width // snap) * snap)
+    resized_height = min(resized_height, (height // snap) * snap)
+    while resized_width * resized_height > max_pixels:
+        if (
+            resized_width > snap
+            and resized_width / width >= resized_height / height
+        ):
+            resized_width -= snap
+        elif resized_height > snap:
+            resized_height -= snap
+        else:
+            resized_width -= snap
     if (resized_height, resized_width) == (height, width):
         return image[..., :3]
     return F.interpolate(

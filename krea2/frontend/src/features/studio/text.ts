@@ -148,6 +148,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Generated reference · {mode}": "系统生成参考图 · {mode}",
   "Two-stage · {mode}": "二阶段 · {mode}",
   "Reference image · choose an image": "参考图 · 请选择图片",
+  "Reference unavailable · replace or remove":
+    "参考图不可用 · 请替换或移除",
   "Off · generate directly": "关闭 · 直接生成",
   unknown: "未知",
   "Structure reference is unavailable on this worker.":

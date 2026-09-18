@@ -551,6 +551,18 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         reference_count = len(cfg.style_reference_images)
         if not 1 <= reference_count <= 2:
             raise ValueError("Style Reference requires one or two images")
+        if cfg.dit_model_name != STYLE_REFERENCE_MODEL:
+            raise ValueError(
+                "Style Reference requires the Krea 2 Turbo model"
+            )
+        if cfg.steps != 8:
+            raise ValueError("Style Reference requires exactly 8 steps")
+        if cfg.cfg != 1.0:
+            raise ValueError("Style Reference requires CFG 1")
+        if cfg.sampler_name != "euler":
+            raise ValueError("Style Reference requires the Euler sampler")
+        if cfg.scheduler != "simple":
+            raise ValueError("Style Reference requires the simple scheduler")
         if cfg.edit_enabled:
             raise ValueError(
                 "Style Reference cannot be combined with Identity Edit"

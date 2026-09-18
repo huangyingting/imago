@@ -563,7 +563,9 @@ Text and target tokens use RoPE frame zero. Each reference starts its own
 height/width grid at zero and uses frame one or two. Only the target span is
 returned to the sampler. The reference images are independently area-fitted:
 Qwen3-VL receives at most `384 * 384` pixels, while the clean VAE view receives
-at most `1024 * 1024` pixels with dimensions snapped to multiples of 16.
+at most `1024 * 1024` pixels. Sources already within a budget retain their
+native size; downscaled VAE views are snapped down to multiples of 16 without
+exceeding either the source dimensions or the pixel budget.
 
 The fused text context, projected clean-reference tokens, and RoPE frequencies
 are prepared once and reused across denoising steps. Normal joint attention is
