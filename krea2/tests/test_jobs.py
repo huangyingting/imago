@@ -597,6 +597,7 @@ def test_submitted_job_snapshots_style_references(
         height=1_024,
         loras=[("inherited-style.safetensors", 0.5)],
         sampler_name="er_sde",
+        scheduler="beta",
     )
     monkeypatch.setattr(
         jobs_module,
@@ -639,10 +640,10 @@ def test_submitted_job_snapshots_style_references(
         reference.reference_id for reference in references
     )
     assert render.style_reference_enabled is True
-    assert render.dit_model_name == "krea2_turbo_bf16.safetensors"
+    assert render.dit_model_name == "moodyKrea2Mix_v50BF16.safetensors"
     assert render.loras == []
-    assert render.sampler_name == "euler"
-    assert render.scheduler == "simple"
+    assert render.sampler_name == "er_sde"
+    assert render.scheduler == "beta"
     assert render.steps == 8
     assert render.cfg == 1
 
