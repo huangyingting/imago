@@ -2488,6 +2488,8 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
+        assert payload["params"]["performance_mode"] == "standard"
+        assert payload["params"]["variation_mode"] == "stable"
         assert payload["params"]["sampler"] == "er_sde"
         assert payload["params"]["visual_relay_mode"] == "off"
         assert (
