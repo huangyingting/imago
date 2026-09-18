@@ -79,8 +79,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "此工作节点暂不支持风格参考。",
   "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.":
     "使用一张或两张图片，将视觉语言、质感、色调和光线带入新的构图。",
-  "Style Reference automatically uses the compatible Krea 2 Turbo model and fixed quality kernel. Other LoRAs and image guidance are paused.":
-    "风格参考会自动使用兼容的 Krea 2 Turbo 模型和固定质量内核；其他 LoRA 与图像引导会暂停。",
+  "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. Other LoRAs and image guidance are paused.":
+    "风格参考会保留当前模型、采样器与调度器，并使用 8 步和 CFG 1；其他 LoRA 与图像引导会暂停。",
   "Style Reference accepts at most two images.":
     "风格参考最多接受两张图片。",
   "Choose a different second reference image.":

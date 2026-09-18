@@ -12,7 +12,6 @@ from safetensors.torch import save_file
 
 from krea2pipe import validation, workflow
 from krea2pipe.cli import _configure_logging
-from krea2pipe.planning import STYLE_REFERENCE_MODEL
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -350,11 +349,8 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
         ),
         ({"performance_mode": "fast"}, "Standard performance"),
         ({"variation_mode": "explore"}, "Stable variation"),
-        ({"dit_model_name": "other.safetensors"}, "Krea 2 Turbo model"),
         ({"steps": 9}, "exactly 8 steps"),
         ({"cfg": 2.0}, "CFG 1"),
-        ({"sampler_name": "er_sde"}, "Euler sampler"),
-        ({"scheduler": "beta"}, "simple scheduler"),
         ({"batch_size": 2}, "batch-size=1"),
         ({"loras": [("creative.safetensors", 1.0)]}, "other LoRAs"),
         ({"visual_relay_mode": "fast"}, "visual relay"),
@@ -379,11 +375,8 @@ def test_style_reference_rejects_unsupported_combinations(
 ):
     values = {
         "style_reference_images": ("style.png",),
-        "dit_model_name": STYLE_REFERENCE_MODEL,
         "steps": 8,
         "cfg": 1.0,
-        "sampler_name": "euler",
-        "scheduler": "simple",
         "loras": [],
         "run_seedvr2": False,
         "run_blend": False,
@@ -399,6 +392,9 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
         loras=[("creative.safetensors", 0.8)],
         performance_mode="fast",
         variation_mode="stable",
+        dit_model_name="moodyKrea2Mix_v50BF16.safetensors",
+        sampler_name="er_sde",
+        scheduler="beta",
         run_tiled_redraw=True,
         run_color_match=True,
         anatomy_review=True,
@@ -409,8 +405,9 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
     assert cfg.loras == []
     assert cfg.performance_mode == "standard"
     assert cfg.variation_mode == "stable"
-    assert cfg.sampler_name == "euler"
-    assert cfg.scheduler == "simple"
+    assert cfg.dit_model_name == "moodyKrea2Mix_v50BF16.safetensors"
+    assert cfg.sampler_name == "er_sde"
+    assert cfg.scheduler == "beta"
     assert cfg.steps == 8
     assert cfg.run_tiled_redraw is False
     assert cfg.run_color_match is False

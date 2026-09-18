@@ -31,7 +31,6 @@ from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .planning import (
     STYLE_REFERENCE_ADAPTER,
-    STYLE_REFERENCE_MODEL,
     resolve_execution_plan,
 )
 from .profiles import CONFIG_SCHEMA
@@ -551,18 +550,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         reference_count = len(cfg.style_reference_images)
         if not 1 <= reference_count <= 2:
             raise ValueError("Style Reference requires one or two images")
-        if cfg.dit_model_name != STYLE_REFERENCE_MODEL:
-            raise ValueError(
-                "Style Reference requires the Krea 2 Turbo model"
-            )
         if cfg.steps != 8:
             raise ValueError("Style Reference requires exactly 8 steps")
         if cfg.cfg != 1.0:
             raise ValueError("Style Reference requires CFG 1")
-        if cfg.sampler_name != "euler":
-            raise ValueError("Style Reference requires the Euler sampler")
-        if cfg.scheduler != "simple":
-            raise ValueError("Style Reference requires the simple scheduler")
         if cfg.edit_enabled:
             raise ValueError(
                 "Style Reference cannot be combined with Identity Edit"
@@ -962,8 +953,8 @@ def validate_style_reference_models(cfg: WorkflowConfig) -> None:
     _required_model(
         cfg,
         "diffusion_models",
-        STYLE_REFERENCE_MODEL,
-        "Krea 2 Turbo Style Reference checkpoint",
+        cfg.dit_model_name,
+        "Style Reference checkpoint",
     )
     _required_model(
         cfg,

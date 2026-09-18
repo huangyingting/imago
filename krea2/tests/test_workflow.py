@@ -236,7 +236,7 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
             2,
             42,
             8,
-            "euler",
+            "er_sde",
             "simple",
             ("hash-one", "hash-two"),
         ),

@@ -243,7 +243,7 @@ Conditioning ownership remains explicit:
 | Direct text | Prompt | Profile/default model and selected semantic axes | None beyond the selected plan |
 | Identity Edit | Subject plus optional scene | Identity protocol over a compatible non-tiled profile | Other reference protocols, tiled redraw |
 | Depth Control | One managed image | Fast or fidelity depth protocol | Other reference protocols, Visual Relay, guidance shaping, tiled redraw |
-| Style Reference | One or two ordered managed images | Turbo BF16, Ostris adapter, Euler/simple, 8 steps, CFG 1 | Creative LoRAs, Fast/Explore, other references, guidance shaping, tiled redraw, ColorMatch |
+| Style Reference | One or two ordered managed images | Selected Krea 2 checkpoint and sampling schedule, Ostris adapter, 8 steps, CFG 1 | Creative LoRAs, Fast/Explore, other references, guidance shaping, tiled redraw, ColorMatch |
 
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
@@ -269,7 +269,7 @@ Validation is split so inexpensive errors fail first:
 | Output | writable state/source-output/job-output/idle-output/probe-output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
-with tiled redraw. Style Reference availability requires the exact Turbo BF16
+with tiled redraw. Style Reference availability requires the selected Krea 2
 checkpoint, Ostris protocol adapter, a Qwen checkpoint containing vision
 weights, and the image VAE. Its policy rejects incompatible modes before GPU
 work and preflight checks every resolved reference file. Exact width/height
