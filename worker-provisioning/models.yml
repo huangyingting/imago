@@ -181,6 +181,16 @@ comfyui_lora_assets:
     sha256: 690e5c961f30924cb3ef2224259caa9ee7aa6c0b57185141bb7085e53f979158
     authentication: civitai
 
+  - name: RedBook Portrait V2 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3327891
+    file_id: 3213802
+    url: https://civitai.com/api/download/models/3327891?fileId=3213802
+    destination: loras/styles/redbook-portrait__v2.0.0.safetensors
+    size_bytes: 228616016
+    sha256: cccfba787875ba22abaf9e5bb21d1fcfd2c4fa9b494a120251eb9913a2ac3003
+    authentication: civitai
+
   - name: KreaKult V2 Krea 2 style LoRA
     source: civitai
     model_version_id: 3298760
