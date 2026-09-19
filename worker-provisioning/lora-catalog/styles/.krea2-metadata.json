@@ -39,6 +39,27 @@
       }
     },
     {
+      "id": "mjcn-style",
+      "trigger_words": [
+        "MJCN_Style"
+      ],
+      "guidance": "Use MJCN_Style at strength 0.8; 0.6 to 1.0 is the locally verified range. It works for portraits, modern fashion, gardens, and landscapes. Strength 1.2 can introduce glowing translucent fabric, glossy materials, and composition or clothing drift.",
+      "source": {
+        "url": "https://civitai.com/models/2948991?modelVersionId=3339723",
+        "sha256": "40edae3e5d23bd5a7cca38bfcf6780105b768580dbe3fde8babad9831e032f0e",
+        "original_filename": "MJCN_Style_000009500.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Midjourney 中式美学",
+          "description": "面向中式人物、山水与海报构图的电影感视觉风格。",
+          "category": "插画",
+          "guidance": "使用触发词 MJCN_Style，默认强度 0.8；本地验证范围为 0.6 至 1.0。适用于人物、现代时尚、园林和山水；强度 1.2 可能产生发光透明织物、材质油亮及构图或服装漂移。"
+        }
+      }
+    },
+    {
       "id": "commercial-photography",
       "trigger_words": [
         "Styles of commercial advertising photography"

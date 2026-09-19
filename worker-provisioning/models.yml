@@ -161,6 +161,16 @@ comfyui_lora_assets:
     sha256: d2b95713c94abc438a41720533db3682b7270c89ff07964c5827ba118da80de0
     authentication: civitai
 
+  - name: Midjourney Chinese Aesthetics Krea 2 LoRA
+    source: civitai
+    model_version_id: 3339723
+    file_id: 3226331
+    url: https://civitai.com/api/download/models/3339723?fileId=3226331
+    destination: loras/styles/mjcn-style__v1.0.0.safetensors
+    size_bytes: 228587720
+    sha256: 40edae3e5d23bd5a7cca38bfcf6780105b768580dbe3fde8babad9831e032f0e
+    authentication: civitai
+
   - name: KreaKult V2 Krea 2 style LoRA
     source: civitai
     model_version_id: 3298760

@@ -751,6 +751,7 @@ class RaidContractTests(unittest.TestCase):
             "loras/_internal/krea2-turbo-sda__v1.0.0.safetensors",
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
             "loras/styles/v0id-krea2__v1.0.0.safetensors",
+            "loras/styles/mjcn-style__v1.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
             "loras/styles/kreapinup__v1.0.0.safetensors",
             "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
@@ -778,6 +779,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
         self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
         self.assertIn("models/3069190?fileId=2947960", MODEL_MANIFEST)
+        self.assertIn("models/3339723?fileId=3226331", MODEL_MANIFEST)
         self.assertIn("models/3298760?fileId=3183633", MODEL_MANIFEST)
         self.assertIn("models/3274012?fileId=3157953", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
@@ -788,6 +790,11 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("size_bytes: 457112216", MODEL_MANIFEST)
         self.assertIn(
             "d2b95713c94abc438a41720533db3682b7270c89ff07964c5827ba118da80de0",
+            MODEL_MANIFEST,
+        )
+        self.assertIn("size_bytes: 228587720", MODEL_MANIFEST)
+        self.assertIn(
+            "40edae3e5d23bd5a7cca38bfcf6780105b768580dbe3fde8babad9831e032f0e",
             MODEL_MANIFEST,
         )
         self.assertIn("models/3207721?fileId=3089269", MODEL_MANIFEST)
@@ -810,8 +817,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 143)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 143)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 144)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 144)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -945,7 +952,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 10,
-                "styles": 12,
+                "styles": 13,
             },
         )
         for directory, collection in collections.items():
@@ -985,7 +992,19 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 12)
+        self.assertEqual(len(collection["items"]), 13)
+        mjcn = next(
+            item for item in collection["items"] if item["id"] == "mjcn-style"
+        )
+        self.assertFalse(mjcn["sensitive"])
+        self.assertEqual(mjcn["default_strength"], 0.8)
+        self.assertEqual(mjcn["recommended_min_strength"], 0.6)
+        self.assertEqual(mjcn["recommended_max_strength"], 1)
+        mjcn_source = next(
+            item for item in metadata["items"] if item["id"] == "mjcn-style"
+        )
+        self.assertEqual(mjcn_source["trigger_policy"], "required_one")
+        self.assertEqual(mjcn_source["trigger_words"], ["MJCN_Style"])
         item = next(
             item for item in collection["items"] if item["id"] == "kreakult"
         )

@@ -45,6 +45,26 @@
       }
     },
     {
+      "id": "mjcn-style",
+      "label": "Midjourney Chinese Aesthetics",
+      "path": "mjcn-style__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic Chinese portrait, landscape, and poster aesthetics.",
+      "category": "Illustration",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 0.6,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
       "id": "commercial-photography",
       "label": "Commercial Photography",
       "path": "krea2-commercial-photography__v1.0.0.safetensors",
