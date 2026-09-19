@@ -60,6 +60,27 @@
       }
     },
     {
+      "id": "cinematic-photography",
+      "trigger_words": [
+        "c1n3m4t1c"
+      ],
+      "guidance": "Use c1n3m4t1c at strength 0.8; 0.6 to 0.8 is the locally verified range. V3 was selected over V2 for more natural skin and shadows, better subject and multi-person stability, and stronger prompt adherence. V2 remains more dramatic for rain and storms but more readily overrides clothing and materials.",
+      "source": {
+        "url": "https://civitai.com/models/2760307?modelVersionId=3226673",
+        "sha256": "690e5c961f30924cb3ef2224259caa9ee7aa6c0b57185141bb7085e53f979158",
+        "original_filename": "Cinematic_Krea2_3_c1-st6000.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "电影摄影",
+          "description": "面向 Krea 2 的自然电影摄影与光影风格。",
+          "category": "摄影",
+          "guidance": "使用触发词 c1n3m4t1c，默认强度 0.8；本地验证范围为 0.6 至 0.8。v3 相比 v2 具有更自然的肤质和暗部、更稳定的主体及多人表现，以及更好的提示词遵循。v2 的雨夜和风暴效果更强烈，但更容易覆盖服装和材质。"
+        }
+      }
+    },
+    {
       "id": "commercial-photography",
       "trigger_words": [
         "Styles of commercial advertising photography"

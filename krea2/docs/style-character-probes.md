@@ -32,6 +32,7 @@ justify their degradation; it does not mean the file failed to load.
 | Style | Conservative tested value |
 | --- | ---: |
 | Atmospheric photography | +0.5 |
+| Cinematic photography V3 | +0.8 |
 | Commercial photography | +0.6 |
 | Midjourney Chinese Aesthetics | +0.8 |
 | Detailer | -1 |
