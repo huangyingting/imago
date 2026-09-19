@@ -81,6 +81,24 @@
       }
     },
     {
+      "id": "redbook-portrait",
+      "trigger_words": [],
+      "guidance": "Use strength 0.5 with no trigger; 0.5 to 0.75 is the locally verified range. It adds warm daylight, shallow depth of field, polished hair and skin, and aspirational lifestyle styling. Strength 1.0 can homogenize and over-youthen faces, reduce group naturalness, and override conservative clothing with lower necklines.",
+      "source": {
+        "url": "https://civitai.com/models/2933016?modelVersionId=3327891",
+        "sha256": "cccfba787875ba22abaf9e5bb21d1fcfd2c4fa9b494a120251eb9913a2ac3003",
+        "original_filename": "小红书经典款.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "小红书氛围感人像",
+          "description": "具有暖色、精致生活方式质感的小红书风格人像摄影。",
+          "category": "摄影",
+          "guidance": "无需触发词，默认强度 0.5；本地验证范围为 0.5 至 0.75。它会增强暖色日光、浅景深、精致发型与肤质以及生活方式摄影感。强度 1.0 可能使面孔趋同和过度年轻化、降低多人自然感，并将保守服装改为较低领口。"
+        }
+      }
+    },
+    {
       "id": "commercial-photography",
       "trigger_words": [
         "Styles of commercial advertising photography"
