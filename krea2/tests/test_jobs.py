@@ -1513,6 +1513,54 @@ def test_idle_scheduler_preserves_cancel_backoff_across_restart(
         assert restarted_again.submit_next(base, queue)
 
 
+def test_idle_scheduler_adopts_recovered_job_before_render(
+    tmp_path,
+    monkeypatch,
+):
+    class Generator:
+        random = SimpleNamespace(getrandbits=lambda _bits: 123)
+
+        @staticmethod
+        def generate(_count):
+            yield "idle prompt"
+
+    clock = [1_000.0]
+    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
+    monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
+    state = tmp_path / "state"
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+
+    with IdleJobQueue(state) as queue:
+        scheduler = cli.IdleJobScheduler(7, state, tmp_path / "idle-output")
+        assert scheduler.submit_next(base, queue)
+        recovered = queue.list_recent(limit=1)[0][0]
+        (state / cli.IDLE_STATE_FILE).write_text(
+            json.dumps(
+                {
+                    "schema": 2,
+                    "queue_database": IDLE_JOB_QUEUE_DATABASE_NAME,
+                    "last_job_id": "f" * 32,
+                    "last_job_sequence": recovered.sequence + 1,
+                    "terminal_job_id": None,
+                    "consecutive_failures": 0,
+                    "next_eligible_at": 0,
+                }
+            )
+        )
+
+        restarted = cli.IdleJobScheduler(7, state, tmp_path / "idle-output")
+        restarted.adopt_existing(queue)
+        claimed = queue.claim_next()
+        assert claimed is not None
+        queue.complete(claimed.job_id, ["recovered.png"])
+
+        assert restarted.submit_next(base, queue)
+
+
 def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
     tmp_path,
     monkeypatch,
