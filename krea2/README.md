@@ -1876,9 +1876,10 @@ row appears in the same **Image pipeline** section; presets without that
 stage omit the row entirely.
 There are no manual width and height fields; a remix carrying a size this
 deployment no longer offers gets its own **Custom** entry rather than leaving
-the control looking unset. **Steps** is a
-slider over the 6-12 band this pipeline is tuned for, defaulting to 8. There is
-no seed field at all, because a fresh random seed is what an interactive
+the control looking unset. Standard **Steps** use a slider over the 6-12 band
+this pipeline is tuned for, defaulting to 8; Fast stores its fixed four-step
+distilled contract in recipes. There is no seed field at all, because a fresh
+random seed is what an interactive
 composer almost always wants; a remix that carries an exact seed says so in a
 small status strip with a **Randomize** action, so reproducibility stays
 available without occupying the rail. Independently collapsible, framed sections separate **Image pipeline**,

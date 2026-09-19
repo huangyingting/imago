@@ -29,6 +29,7 @@ from .workflow import (
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
+FAST_RECIPE_STEPS = 4
 MIN_RECIPE_STEPS = 6
 MAX_RECIPE_STEPS = 12
 RECIPE_STORE_VERSION = 1
@@ -130,14 +131,22 @@ def normalize_settings(
         parsed = JobParameters.from_json(checked)
     except InvalidJobRequest as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
-    if (
-        not allow_runtime_steps
-        and not MIN_RECIPE_STEPS <= parsed.steps <= MAX_RECIPE_STEPS
-    ):
-        raise InvalidRecipeRequest(
-            f"params.steps must be between {MIN_RECIPE_STEPS} and "
-            f"{MAX_RECIPE_STEPS}"
-        )
+    if not allow_runtime_steps:
+        if (
+            parsed.performance_mode == "fast"
+            and parsed.steps != FAST_RECIPE_STEPS
+        ):
+            raise InvalidRecipeRequest(
+                "params.steps must be 4 when performance_mode is fast"
+            )
+        if (
+            parsed.performance_mode != "fast"
+            and not MIN_RECIPE_STEPS <= parsed.steps <= MAX_RECIPE_STEPS
+        ):
+            raise InvalidRecipeRequest(
+                f"params.steps must be between {MIN_RECIPE_STEPS} and "
+                f"{MAX_RECIPE_STEPS}"
+            )
     if parsed.cfg is None or parsed.cfg <= 0:
         raise InvalidRecipeRequest("params.cfg must be greater than zero")
     if parsed.sampler not in SAMPLERS:
