@@ -2748,6 +2748,27 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
         assert updated["params"]["steps"] == 11
         assert updated["params"]["loras"] == updated_payload["params"]["loras"]
 
+        fast_payload = _recipe_payload("Portrait · Fast")
+        fast_payload["params"].update({
+            "performance_mode": "fast",
+            "steps": 4,
+            "cfg": 1,
+            "sampler": "euler",
+            "scheduler": "simple",
+            "anatomy_review": False,
+        })
+        code, _content_type, body = _request(
+            base,
+            f"/v1/recipes/{recipe_id}",
+            method="PUT",
+            data=json.dumps(fast_payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        updated = json.loads(body)["recipe"]
+        assert updated["params"]["performance_mode"] == "fast"
+        assert updated["params"]["steps"] == 4
+
         code, _content_type, _body = _request(
             base,
             f"/v1/recipes/{recipe_id}",
@@ -2867,6 +2888,36 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
         )
         assert code == HTTPStatus.BAD_REQUEST
         assert "between 6 and 12" in json.loads(body)["error"]["message"]
+
+        invalid = _recipe_payload("Too few Standard steps")
+        invalid["params"]["steps"] = 4
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "between 6 and 12" in json.loads(body)["error"]["message"]
+
+        invalid = _recipe_payload("Wrong Fast steps")
+        invalid["params"].update({
+            "performance_mode": "fast",
+            "steps": 6,
+        })
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert (
+            json.loads(body)["error"]["message"]
+            == "params.steps must be 4 when performance_mode is fast"
+        )
 
         invalid = _recipe_payload("Unknown sampler")
         invalid["params"]["sampler"] = "not-a-sampler"
