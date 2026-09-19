@@ -33,6 +33,7 @@ justify their degradation; it does not mean the file failed to load.
 | --- | ---: |
 | Atmospheric photography | +0.5 |
 | Commercial photography | +0.6 |
+| Midjourney Chinese Aesthetics | +0.8 |
 | Detailer | -1 |
 | Illustrator V2 | +0.5 |
 | Mystic XXX V3 | +0.5 |
