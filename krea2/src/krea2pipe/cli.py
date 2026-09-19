@@ -285,10 +285,12 @@ class IdleJobScheduler:
             mode=0o600,
         )
 
-    def _adopt_existing(
+    def adopt_existing(
         self,
         idle_queue: jobs.IdleJobQueue,
     ) -> None:
+        """Reconcile persisted scheduler state with the durable idle queue."""
+
         if self._adopted_existing:
             return
         self._adopted_existing = True
@@ -377,7 +379,7 @@ class IdleJobScheduler:
         """Atomically append one random prompt if the idle lane is empty."""
 
         now = time.time()
-        self._adopt_existing(idle_queue)
+        self.adopt_existing(idle_queue)
         if now < self._next_eligible_at:
             return False
         if not self._last_job_finished(idle_queue, now):
@@ -2546,6 +2548,7 @@ def main(argv: list[str] | None = None) -> int:
                         recovered_idle,
                     )
                 if idle_scheduler is not None:
+                    idle_scheduler.adopt_existing(idle_queue)
                     _update_idle_status(idle_queue, runtime)
                 stack.enter_context(
                     HttpApiServer(
