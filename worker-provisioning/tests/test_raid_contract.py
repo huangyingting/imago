@@ -753,6 +753,7 @@ class RaidContractTests(unittest.TestCase):
             "loras/styles/v0id-krea2__v1.0.0.safetensors",
             "loras/styles/mjcn-style__v1.0.0.safetensors",
             "loras/styles/cinematic-photography__v3.0.0.safetensors",
+            "loras/styles/redbook-portrait__v2.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
             "loras/styles/kreapinup__v1.0.0.safetensors",
             "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
@@ -782,6 +783,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3069190?fileId=2947960", MODEL_MANIFEST)
         self.assertIn("models/3339723?fileId=3226331", MODEL_MANIFEST)
         self.assertIn("models/3226673?fileId=3108840", MODEL_MANIFEST)
+        self.assertIn("models/3327891?fileId=3213802", MODEL_MANIFEST)
         self.assertIn("models/3298760?fileId=3183633", MODEL_MANIFEST)
         self.assertIn("models/3274012?fileId=3157953", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
@@ -804,6 +806,11 @@ class RaidContractTests(unittest.TestCase):
             "690e5c961f30924cb3ef2224259caa9ee7aa6c0b57185141bb7085e53f979158",
             MODEL_MANIFEST,
         )
+        self.assertIn("size_bytes: 228616016", MODEL_MANIFEST)
+        self.assertIn(
+            "cccfba787875ba22abaf9e5bb21d1fcfd2c4fa9b494a120251eb9913a2ac3003",
+            MODEL_MANIFEST,
+        )
         self.assertIn("models/3207721?fileId=3089269", MODEL_MANIFEST)
         self.assertIn("models/3204122?fileId=3085557", MODEL_MANIFEST)
         self.assertIn("models/3087625?fileId=2967472", MODEL_MANIFEST)
@@ -824,8 +831,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 145)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 145)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 146)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 146)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -959,7 +966,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 10,
-                "styles": 14,
+                "styles": 15,
             },
         )
         for directory, collection in collections.items():
@@ -999,7 +1006,23 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 14)
+        self.assertEqual(len(collection["items"]), 15)
+        redbook = next(
+            item
+            for item in collection["items"]
+            if item["id"] == "redbook-portrait"
+        )
+        self.assertFalse(redbook["sensitive"])
+        self.assertEqual(redbook["default_strength"], 0.5)
+        self.assertEqual(redbook["recommended_min_strength"], 0.5)
+        self.assertEqual(redbook["recommended_max_strength"], 0.75)
+        redbook_source = next(
+            item
+            for item in metadata["items"]
+            if item["id"] == "redbook-portrait"
+        )
+        self.assertNotIn("trigger_policy", redbook_source)
+        self.assertEqual(redbook_source["trigger_words"], [])
         cinematic = next(
             item
             for item in collection["items"]
