@@ -174,7 +174,7 @@ class AutoQueueTests(unittest.TestCase):
         )
         self.assertEqual(
             (project.images / "one.txt").read_text(),
-            "visible description\n",
+            f"ct_{fingerprint[:10]}, visible description\n",
         )
 
     @mock.patch.object(auto_queue, "chown_tree")
