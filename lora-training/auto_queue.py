@@ -355,7 +355,13 @@ def copy_sources(
     }
 
 
-def configure_project(config_path: Path, backups: int, epochs: int) -> None:
+def configure_project(
+    config_path: Path,
+    backups: int,
+    epochs: int,
+    *,
+    manually_curated: bool,
+) -> None:
     source = config_path.read_text(encoding="utf-8")
     source = source.replace(
         "rolling_backup_count = 8",
@@ -366,7 +372,23 @@ def configure_project(config_path: Path, backups: int, epochs: int) -> None:
         "manage_inference_service = false",
         "manage_inference_service = false",
     )
+    if manually_curated:
+        source = source.replace(
+            "[preparation]\nenabled = true",
+            "[preparation]\nenabled = false",
+        )
     pipeline.atomic_write(config_path, source)
+
+
+def copy_curated_dataset(workspace: Path) -> None:
+    raw = workspace / "raw"
+    images = workspace / "images"
+    for source in image_paths(raw):
+        relative = source.relative_to(raw)
+        destination = images / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        shutil.copy2(source.with_suffix(".txt"), destination.with_suffix(".txt"))
 
 
 def completed_project_cleanup(project: pipeline.Config) -> dict[str, Any]:
@@ -458,7 +480,18 @@ def prepare_project(
                 f"source folder changed while it was being imported: "
                 f"{candidate['folder']}"
             )
-        configure_project(config_path, config.rolling_backup_count, config.epochs)
+        manually_curated = (
+            caption_stats["source_images"] > 0
+            and caption_stats["existing_captions"] == caption_stats["source_images"]
+        )
+        configure_project(
+            config_path,
+            config.rolling_backup_count,
+            config.epochs,
+            manually_curated=manually_curated,
+        )
+        if manually_curated:
+            copy_curated_dataset(workspace)
         pipeline.atomic_json(
             import_marker,
             {
