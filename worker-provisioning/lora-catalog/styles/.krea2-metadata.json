@@ -81,6 +81,24 @@
       }
     },
     {
+      "id": "dunhuang-murals",
+      "trigger_words": [],
+      "guidance": "Use strength 0.68 with no trigger; 0.38 to 1.0 is the locally verified range. Use 0.38 for subtle face cleanup and realism, 0.68 for balanced Dunhuang color, ribbons, depth, and prompt adherence, or 1.0 for a stronger flat mural treatment. Avoid 1.2, which began opening explicitly closed clothing. The creator describes this model as for learning and testing only; do not use it for other purposes.",
+      "source": {
+        "url": "https://civitai.com/models/626922?modelVersionId=3325741",
+        "sha256": "4c36afa1f03ada0052ca4c6920242c83e36f3b965b86116a941677aca547e3a3",
+        "original_filename": "888_DunHuang_Murals_Style_krea2.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "敦煌壁画",
+          "description": "呈现敦煌壁画色彩、飘带、云气与传统中国人物造型的风格适配器。",
+          "category": "插画",
+          "guidance": "无需触发词，默认强度 0.68；本地验证范围为 0.38 至 1.0。0.38 适合轻度优化面孔并保留写实感，0.68 能平衡敦煌色彩、飘带、空间层次与提示词遵循，1.0 可获得更强的平面壁画效果。避免使用 1.2，该强度开始打开明确要求闭合的服装。作者说明本模型仅供学习和测试，请勿用于其他用途。"
+        }
+      }
+    },
+    {
       "id": "cinematic-photography",
       "trigger_words": [
         "c1n3m4t1c"

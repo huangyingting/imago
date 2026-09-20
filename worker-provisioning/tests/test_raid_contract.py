@@ -831,8 +831,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 157)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 157)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 158)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 158)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -977,7 +977,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 19,
-                "styles": 16,
+                "styles": 17,
             },
         )
         for directory, collection in collections.items():
@@ -1017,7 +1017,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 16)
+        self.assertEqual(len(collection["items"]), 17)
         redbook = next(
             item
             for item in collection["items"]
@@ -1077,6 +1077,23 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("forbids derivatives", frosted_source["guidance"])
         self.assertIn(
             frosted_source["source"]["sha256"],
+            MODEL_MANIFEST,
+        )
+        dunhuang = next(
+            item for item in collection["items"] if item["id"] == "dunhuang-murals"
+        )
+        self.assertFalse(dunhuang["sensitive"])
+        self.assertEqual(dunhuang["default_strength"], 0.68)
+        self.assertEqual(dunhuang["recommended_min_strength"], 0.38)
+        self.assertEqual(dunhuang["recommended_max_strength"], 1)
+        dunhuang_source = next(
+            item for item in metadata["items"] if item["id"] == "dunhuang-murals"
+        )
+        self.assertEqual(dunhuang_source["trigger_words"], [])
+        self.assertNotIn("trigger_policy", dunhuang_source)
+        self.assertIn("learning and testing only", dunhuang_source["guidance"])
+        self.assertIn(
+            dunhuang_source["source"]["sha256"],
             MODEL_MANIFEST,
         )
         item = next(
@@ -1185,7 +1202,7 @@ class RaidContractTests(unittest.TestCase):
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 13),
+            "styles": ("styles", 14),
         }
 
         for path in LORA_EVALUATION_PATHS:
