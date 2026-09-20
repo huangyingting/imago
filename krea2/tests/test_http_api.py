@@ -3058,20 +3058,24 @@ def test_recipe_store_rejects_missing_configured_original(tmp_path):
 
 def test_recipe_store_reopens_owned_trigger_buckets(tmp_path):
     payload = _recipe_payload()
-    payload["params"]["loras"][0]["triggers"] = [
-        "fine grain",
-        "editorial",
-    ]
+    payload["params"]["loras"][0].update(
+        {
+            "triggers": [],
+            "trigger_disabled": True,
+        }
+    )
     state = tmp_path / "state"
 
     created = RecipeStore(state).create(payload)
     reopened = RecipeStore(state).list()
 
     assert reopened[1] == created
-    assert reopened[1].as_json()["params"]["loras"][0]["triggers"] == [
-        "fine grain",
-        "editorial",
-    ]
+    assert reopened[1].as_json()["params"]["loras"][0] == {
+        "name": payload["params"]["loras"][0]["name"],
+        "strength": payload["params"]["loras"][0]["strength"],
+        "triggers": [],
+        "trigger_disabled": True,
+    }
 
 
 def test_recipe_store_requires_version_and_stable_metadata(

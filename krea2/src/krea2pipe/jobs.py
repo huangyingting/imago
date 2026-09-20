@@ -194,13 +194,17 @@ class JobLora:
     name: str
     strength: float
     triggers: tuple[str, ...]
+    trigger_disabled: bool = False
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "name": self.name,
             "strength": self.strength,
             "triggers": list(self.triggers),
         }
+        if self.trigger_disabled:
+            payload["trigger_disabled"] = True
+        return payload
 
 
 def _loras(value: object) -> tuple[JobLora, ...]:
@@ -217,7 +221,12 @@ def _loras(value: object) -> tuple[JobLora, ...]:
             raise InvalidJobRequest(
                 f"params.loras[{index}] must be a JSON object"
             )
-        unknown = set(item) - {"name", "strength", "triggers"}
+        unknown = set(item) - {
+            "name",
+            "strength",
+            "triggers",
+            "trigger_disabled",
+        }
         if unknown:
             raise InvalidJobRequest(
                 f"unknown params.loras[{index}] field: {sorted(unknown)[0]}"
@@ -268,7 +277,19 @@ def _loras(value: object) -> tuple[JobLora, ...]:
                 )
             seen_triggers.add(trigger)
             triggers.append(trigger)
-        stack.append(JobLora(name, strength, tuple(triggers)))
+        trigger_disabled = item.get("trigger_disabled", False)
+        if not isinstance(trigger_disabled, bool):
+            raise InvalidJobRequest(
+                f"params.loras[{index}].trigger_disabled must be a boolean"
+            )
+        if trigger_disabled and triggers:
+            raise InvalidJobRequest(
+                f"params.loras[{index}] cannot disable automatic triggers "
+                "and select a trigger"
+            )
+        stack.append(
+            JobLora(name, strength, tuple(triggers), trigger_disabled)
+        )
     return tuple(stack)
 
 
@@ -318,13 +339,13 @@ def validate_lora_trigger_policy(
         if name in allowed_missing:
             if policy != "required_one" or triggers:
                 raise InvalidJobRequest(
-                    "comparison trigger-policy exemption must identify a "
+                    "trigger-policy omission must identify a "
                     "required LoRA without an automatic trigger"
                 )
             allowed_missing.remove(name)
     if allowed_missing:
         raise InvalidJobRequest(
-            "comparison trigger-policy exemption references an inactive LoRA"
+            "trigger-policy omission references an inactive LoRA"
         )
 
 
@@ -2262,7 +2283,14 @@ class SubmittedJobQueue:
                 enhancement = JobEnhancement.from_config(render_config)
             validate_lora_trigger_policy(
                 render_config,
-                allow_missing_required=raw_trigger_omissions,
+                allow_missing_required={
+                    *raw_trigger_omissions,
+                    *(
+                        entry.name
+                        for entry in parameters.loras or ()
+                        if entry.trigger_disabled
+                    ),
+                },
             )
             try:
                 render_config.resolve_effective_prompt()

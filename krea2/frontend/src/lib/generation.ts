@@ -495,7 +495,10 @@ function compatibleLoras(value: unknown): LoraSelection[] | null {
         typeof entry.name === "string" &&
         typeof entry.strength === "number" &&
         Array.isArray(entry.triggers) &&
-        entry.triggers.every((trigger) => typeof trigger === "string"),
+        entry.triggers.every((trigger) => typeof trigger === "string") &&
+        (entry.trigger_disabled === undefined ||
+          typeof entry.trigger_disabled === "boolean") &&
+        !(entry.trigger_disabled && entry.triggers.length > 0),
     )
   ) {
     return null;
@@ -1213,6 +1216,18 @@ function validateLoras(
         `${MAX_LORA_STRENGTH}.`;
       return null;
     }
+    if (
+      entry.trigger_disabled !== undefined &&
+      typeof entry.trigger_disabled !== "boolean"
+    ) {
+      errors.loras = "LoRA trigger_disabled must be a boolean.";
+      return null;
+    }
+    if (entry.trigger_disabled && entry.triggers.length > 0) {
+      errors.loras =
+        `${name} cannot disable automatic triggers and select a trigger.`;
+      return null;
+    }
     const triggers = new Set<string>();
     for (const trigger of entry.triggers) {
       const normalized = trigger.trim();
@@ -1231,6 +1246,7 @@ function validateLoras(
     name: entry.name.trim(),
     strength: entry.strength,
     triggers: entry.triggers.map((trigger) => trigger.trim()),
+    ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
   }));
 }
 

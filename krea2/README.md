@@ -1533,9 +1533,11 @@ are green and unlocked outer segments are amber. Active uncommon controls
 remain visible. All visual styles, including entries marked sensitive in
 metadata, share the same Style picker. Each enabled LoRA owns an ordered
 trigger bucket shown above the prompt: required alternatives select exactly
-one, optional triggers are explicit toggles, and removing a LoRA removes only
-its bucket. The user's prompt is never rewritten; validated buckets are
-prepended only when the render is encoded.
+one by default, but their removable tag can intentionally disable the
+automatic trigger without disabling the LoRA. Optional triggers are explicit
+toggles, and removing a LoRA removes only its bucket. The user's prompt is
+never rewritten; validated buckets are prepended only when the render is
+encoded.
 Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
@@ -2177,7 +2179,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
 | `model` | Existing model ID under `diffusion_models`, not a path |
-| `loras` | Ordered array of at most 16 `{"name", "strength", "triggers"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger; `optional` accepts an explicit subset. An empty array disables every inherited adapter. |
+| `loras` | Ordered array of at most 16 `{"name", "strength", "triggers", "trigger_disabled"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger unless the object explicitly supplies `triggers: []` with `trigger_disabled: true`; `optional` accepts an explicit subset. A top-level empty array disables every inherited adapter. |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
