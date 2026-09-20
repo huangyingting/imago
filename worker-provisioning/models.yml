@@ -189,6 +189,16 @@ comfyui_lora_assets:
     sha256: e68e00032c0ef9ca888416616e1d6eae15f6ebcbbd51cb6b394d4ed4a0f8714f
     authentication: civitai
 
+  - name: Dunhuang Murals V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3325741
+    file_id: 3211497
+    url: https://civitai.com/api/download/models/3325741?fileId=3211497
+    destination: loras/styles/dunhuang-murals__v1.0.0.safetensors
+    size_bytes: 228588968
+    sha256: 4c36afa1f03ada0052ca4c6920242c83e36f3b965b86116a941677aca547e3a3
+    authentication: civitai
+
   - name: Cinematic Photography V3 Krea 2 LoRA
     source: civitai
     model_version_id: 3226673

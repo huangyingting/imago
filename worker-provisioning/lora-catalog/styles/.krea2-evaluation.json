@@ -27,6 +27,13 @@
       }
     },
     {
+      "id": "dunhuang-murals",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.dunhuang-murals"
+    },
+    {
       "id": "commercial-photography",
       "profile": "style.cinematic@1",
       "trigger_strategy": "selected-one",
