@@ -64,6 +64,7 @@ export function formFromDefaults(
       params.performance_mode === "fast" ? 4 : clampSteps(params.steps),
     ),
     model: params.model,
+    decodeVae: params.decode_vae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -109,6 +110,7 @@ export function formFromRecipe(
   current: GenerationFormValues,
   recipe: Recipe,
   presets?: ComposerOptions["visual_relay_presets"],
+  defaultDecodeVae?: string,
 ): GenerationFormValues {
   const params = recipe.params;
   const sourcePrefix =
@@ -126,6 +128,7 @@ export function formFromRecipe(
     ),
     seed: String(params.seed),
     model: params.model,
+    decodeVae: params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,

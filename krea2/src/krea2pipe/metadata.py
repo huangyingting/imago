@@ -110,6 +110,9 @@ def build_generation_manifest(
             "diffusion": _model_id(cfg.dit_model_name),
             "text_encoder": _model_id(cfg.text_encoder_model_name),
             "vae": _model_id(cfg.vae_name),
+            "decode_vae": _model_id(
+                cfg.decode_vae_name or cfg.vae_name
+            ),
             "loras": [
                 {
                     "name": _model_id(name),

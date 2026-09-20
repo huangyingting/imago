@@ -28,6 +28,7 @@ class Krea2Models:
     dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
     text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
+    decode_vae_name: str = "qwen_image_vae.safetensors"
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
     runtime_loras: tuple[tuple[str, str, float], ...] = field(
         default_factory=tuple
@@ -52,6 +53,15 @@ class Krea2Models:
     @property
     def vae_key(self) -> tuple:
         return (self.model_root, self.vae_name, self.device, self.dtype)
+
+    @property
+    def decode_vae_key(self) -> tuple:
+        return (
+            self.model_root,
+            self.decode_vae_name,
+            self.device,
+            self.dtype,
+        )
 
     @property
     def dit_key(self) -> tuple:
@@ -101,6 +111,13 @@ class SharedModels:
                 return True
             return False
 
+    def discard_kind(self, kind: str) -> bool:
+        with self._lock:
+            if self._models.pop(kind, None) is None:
+                return False
+            gc.collect()
+            return True
+
     def clear(self) -> None:
         with self._lock:
             self._models.clear()
@@ -123,6 +140,7 @@ class Krea2Pipeline:
         self._runtime_adapter_gates: dict[str, Tensor] = {}
         self._dit_lock = threading.Lock()
         self._vae: WanVAE | None = None
+        self._decode_vae: WanVAE | None = None
         self._text_encoder = None
         self._shared_models = shared_models
         self._sampler_cache_lock = threading.Lock()
@@ -221,6 +239,32 @@ class Krea2Pipeline:
             return self._shared_models.get("vae", self.config.vae_key, load)
         self._vae = load()
         return self._vae
+
+    @property
+    def decode_vae(self) -> WanVAE:
+        if self.config.decode_vae_name == self.config.vae_name:
+            if self._shared_models is not None:
+                self._shared_models.discard_kind("decode_vae")
+            return self.vae
+        if self._decode_vae is not None:
+            return self._decode_vae
+
+        def load():
+            return loaders.load_vae(
+                self.config.decode_vae_name,
+                self.device,
+                self.dtype,
+                self.config.model_root,
+            )
+
+        if self._shared_models is not None:
+            return self._shared_models.get(
+                "decode_vae",
+                self.config.decode_vae_key,
+                load,
+            )
+        self._decode_vae = load()
+        return self._decode_vae
 
     @property
     def text_encoder(self):
@@ -492,7 +536,7 @@ class Krea2Pipeline:
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
-        pixels = self.vae.decode(z)
+        pixels = self.decode_vae.decode(z)
         pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
         return pixels.squeeze(2).movedim(1, -1).cpu()
 

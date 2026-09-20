@@ -31,6 +31,7 @@ export interface StudioGenerationSpec {
   };
   render: {
     model: string;
+    decodeVae?: string;
     seed: string;
     sampling: {
       steps: string;
@@ -127,6 +128,7 @@ export function generationSpecFromForm(
     },
     render: {
       model: values.model,
+      decodeVae: values.decodeVae,
       seed: values.seed,
       sampling: {
         steps: values.steps,
@@ -203,6 +205,7 @@ export function generationFormFromSpec(
     width: spec.canvas.width,
     height: spec.canvas.height,
     model: spec.render.model,
+    decodeVae: spec.render.decodeVae ?? "",
     seed: spec.render.seed,
     performanceMode: spec.mode.performance,
     variationMode: spec.mode.variation,
@@ -316,6 +319,9 @@ export function jobSubmissionFromGenerationSpec(
       height: Number(spec.canvas.height),
       steps: Number(spec.render.sampling.steps),
       model: spec.render.model.trim(),
+      ...(spec.render.decodeVae?.trim()
+        ? { decode_vae: spec.render.decodeVae.trim() }
+        : {}),
       negative_prompt: spec.prompt.negative.trim(),
       negative_guidance_strength:
         Number(spec.conditioning.negativeGuidance.strength),
@@ -358,6 +364,9 @@ export function recipeSettingsFromGenerationSpec(
       steps:
         submission.params?.steps ?? Number(spec.render.sampling.steps),
       model: submission.params?.model ?? spec.render.model,
+      ...(submission.params?.decode_vae
+        ? { decode_vae: submission.params.decode_vae }
+        : {}),
       negative_prompt:
         submission.params?.negative_prompt ?? spec.prompt.negative,
       negative_guidance_strength:
@@ -400,6 +409,9 @@ export function generationSpecFromJobSubmission(
     if (params.height !== undefined) values.height = String(params.height);
     if (params.steps !== undefined) values.steps = String(params.steps);
     if (params.model !== undefined) values.model = params.model;
+    if (params.decode_vae !== undefined) {
+      values.decodeVae = params.decode_vae;
+    }
     if (params.negative_prompt !== undefined) {
       values.negativePrompt = params.negative_prompt;
     }

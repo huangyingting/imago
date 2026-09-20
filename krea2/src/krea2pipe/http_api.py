@@ -220,6 +220,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "diffusion_models",
         cfg.model_root,
     )
+    decode_vaes = available_models("vae", cfg.model_root)
     structure_control_models_by_mode = {
         mode: [
             model
@@ -246,6 +247,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     return {
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
+        "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
         "identity_edit": {
             "available": identity_edit_models_available(cfg),
@@ -1085,6 +1087,7 @@ class ImageCatalog:
                 "diffusion",
                 "text_encoder",
                 "vae",
+                "decode_vae",
                 "tiled_redraw_upscaler",
                 "blend_upscaler",
                 "blend_refiner",
@@ -2138,6 +2141,7 @@ class HttpApiServer:
             "height",
             "steps",
             "dit_model_name",
+            "decode_vae_name",
             "negative_prompt",
             "negative_guidance_strength",
             "negative_guidance_steps",
@@ -2203,6 +2207,10 @@ class HttpApiServer:
         params.setdefault(
             "variation_mode",
             self.job_config.variation_mode,
+        )
+        params.setdefault(
+            "decode_vae",
+            self.job_config.decode_vae_name or self.job_config.vae_name,
         )
         params.setdefault(
             "visual_relay_mode",

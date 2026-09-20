@@ -61,6 +61,10 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
+  decode_vaes: [
+    "qwen_image_vae.safetensors",
+    "Wan2.1_VAE.pth",
+  ],
   lora_collections: [{
     schema: 1,
     id: "styles",
@@ -227,6 +231,7 @@ const DEFAULTS: GenerationDefaults = {
     height: 2048,
     steps: 8,
     model: "krea2-flux.safetensors",
+    decode_vae: "qwen_image_vae.safetensors",
     negative_prompt: "blurry",
     negative_guidance_strength: 0,
     negative_guidance_steps: 5,
@@ -1847,6 +1852,27 @@ describe("Configuration sections", () => {
     ).toBe(true);
     expect(harness.container.querySelector("#settings-upscale-heading")?.textContent)
       .toContain("1:1 · SeedVR2 + Blend · 4096 × 4096");
+    harness.unmount();
+  });
+
+  it("selects a decode-only VAE and submits it with the job", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-model-heading")
+        ?.click();
+    });
+    await openMenu(harness, "decode-vae");
+    await chooseOption(harness, "Wan2.1_VAE");
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model: "krea2-flux.safetensors",
+      decode_vae: "Wan2.1_VAE.pth",
+    });
     harness.unmount();
   });
 

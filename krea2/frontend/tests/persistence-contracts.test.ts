@@ -9,7 +9,7 @@ import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
 describe("persistence contracts", () => {
   it("keeps the Studio draft key and legacy stored envelope", () => {
     expect(STUDIO_DRAFT_KEY).toBe("krea2-studio-draft-v7");
-    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(54);
+    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(55);
     expect(INITIAL_GENERATION_FORM).not.toHaveProperty("version");
     const draft = {
       recipeId: "portrait",
