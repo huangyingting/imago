@@ -380,7 +380,7 @@ def configure_project(
     pipeline.atomic_write(config_path, source)
 
 
-def copy_curated_dataset(workspace: Path) -> None:
+def copy_curated_dataset(workspace: Path, trigger: str) -> None:
     raw = workspace / "raw"
     images = workspace / "images"
     for source in image_paths(raw):
@@ -388,7 +388,11 @@ def copy_curated_dataset(workspace: Path) -> None:
         destination = images / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-        shutil.copy2(source.with_suffix(".txt"), destination.with_suffix(".txt"))
+        caption = source.with_suffix(".txt").read_text(encoding="utf-8").strip()
+        pipeline.atomic_write(
+            destination.with_suffix(".txt"),
+            f"{trigger}, {caption}\n",
+        )
 
 
 def completed_project_cleanup(project: pipeline.Config) -> dict[str, Any]:
@@ -491,7 +495,7 @@ def prepare_project(
             manually_curated=manually_curated,
         )
         if manually_curated:
-            copy_curated_dataset(workspace)
+            copy_curated_dataset(workspace, trigger)
         pipeline.atomic_json(
             import_marker,
             {
