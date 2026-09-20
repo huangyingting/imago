@@ -841,8 +841,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 163)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 163)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 171)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 171)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -987,7 +987,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 19,
-                "styles": 22,
+                "styles": 30,
             },
         )
         for directory, collection in collections.items():
@@ -1027,7 +1027,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 22)
+        self.assertEqual(len(collection["items"]), 30)
         redbook = next(
             item
             for item in collection["items"]
@@ -1206,13 +1206,64 @@ class RaidContractTests(unittest.TestCase):
             "style.v0id-cinematic-mood",
         )
 
+    def test_style_catalog_publishes_evaluated_candidate_batch(self):
+        collection = json.loads(
+            STYLE_COLLECTION_PATH.read_text(encoding="utf-8")
+        )
+        metadata = json.loads(
+            STYLE_METADATA_PATH.read_text(encoding="utf-8")
+        )
+        evaluation = json.loads(
+            (
+                ROOT
+                / "lora-catalog"
+                / "styles"
+                / ".krea2-evaluation.json"
+            ).read_text(encoding="utf-8")
+        )
+        items = {item["id"]: item for item in collection["items"]}
+        sources = {item["id"]: item for item in metadata["items"]}
+        contracts = {item["id"]: item for item in evaluation["items"]}
+        expected = {
+            "krea2-midjourney": (0.7, []),
+            "yfg-fwshn": (0.7, ["YFG-Fwshn"]),
+            "cyberpunk-krea2": (0.7, []),
+            "gemlight-beyond-the-veil": (0.7, ["m1V8"]),
+            "gemlight-aurelia-mirage": (0.8, ["m1V8"]),
+            "gemlight-emerald-reverie": (0.8, ["m1V8"]),
+            "gemlight-opaldream": (0.8, []),
+            "kreafactory": (0.75, ["Bradhamel art style"]),
+        }
+
+        for item_id, (default_strength, trigger_words) in expected.items():
+            self.assertEqual(items[item_id]["default_strength"], default_strength)
+            self.assertFalse(items[item_id]["sensitive"])
+            self.assertEqual(sources[item_id]["trigger_words"], trigger_words)
+            self.assertIn(sources[item_id]["source"]["sha256"], MODEL_MANIFEST)
+            self.assertEqual(contracts[item_id]["effect_mode"], "style-transfer")
+            self.assertEqual(
+                contracts[item_id]["strength_protocol"],
+                "off-default",
+            )
+            if trigger_words:
+                self.assertEqual(
+                    sources[item_id]["trigger_policy"],
+                    "required_one",
+                )
+                self.assertEqual(
+                    contracts[item_id]["trigger_strategy"],
+                    "selected-one",
+                )
+            else:
+                self.assertNotIn("trigger_policy", sources[item_id])
+
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {
             "characters": ("girlslike", 0),
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 19),
+            "styles": ("styles", 27),
         }
 
         for path in LORA_EVALUATION_PATHS:
