@@ -150,6 +150,34 @@ class AutoQueueTests(unittest.TestCase):
         self.assertEqual(marker["fingerprint"], candidate["fingerprint"])
 
     @mock.patch.object(auto_queue, "chown_tree")
+    def test_fully_captioned_project_preserves_curated_images(self, _chown):
+        folder = self.root / "drop"
+        folder.mkdir()
+        (folder / "one.jpg").write_bytes(b"curated image")
+        (folder / "one.txt").write_text("visible description\n")
+        fingerprint = auto_queue.folder_fingerprint(folder)
+        candidate = {
+            "id": "drop-0123456789ab",
+            "folder": folder,
+            "fingerprint": fingerprint,
+            "snapshot": auto_queue.folder_snapshot(folder),
+            "images": [folder / "one.jpg"],
+        }
+
+        project, captions = auto_queue.prepare_project(self.config, candidate)
+
+        self.assertFalse(project.preparation["enabled"])
+        self.assertEqual(captions["existing_captions"], 1)
+        self.assertEqual(
+            (project.images / "one.jpg").read_bytes(),
+            b"curated image",
+        )
+        self.assertEqual(
+            (project.images / "one.txt").read_text(),
+            "visible description\n",
+        )
+
+    @mock.patch.object(auto_queue, "chown_tree")
     def test_incomplete_import_is_rebuilt_before_reuse(self, _chown):
         folder = self.root / "drop"
         folder.mkdir()
