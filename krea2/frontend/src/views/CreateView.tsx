@@ -1591,10 +1591,22 @@ function CreateViewComponent({
   );
   const triggerBuckets = loraTriggerBuckets(stack, semanticItemsByPath);
 
-  const setLoraTriggers = (path: string, triggers: string[]) => {
+  const setLoraTriggers = (
+    path: string,
+    triggers: string[],
+    triggerDisabled = false,
+  ) => {
     setLoras((current) =>
       current.map((entry) =>
-        entry.name === path ? { ...entry, triggers } : entry,
+        entry.name === path
+          ? {
+              ...entry,
+              triggers,
+              ...(triggerDisabled
+                ? { trigger_disabled: true }
+                : { trigger_disabled: undefined }),
+            }
+          : entry,
       ),
     );
   };
@@ -2523,6 +2535,28 @@ function CreateViewComponent({
                       available.includes(trigger),
                     );
                     if (item.trigger_policy === "required_one") {
+                      if (entry.trigger_disabled) {
+                        return [
+                          <Tooltip
+                            label={item.label}
+                            placement="top"
+                            key={entry.name}
+                          >
+                            <button
+                              type="button"
+                              className="prompt-trigger-restore"
+                              aria-label={c("Add trigger for {label}", {
+                                label: item.label,
+                              })}
+                              onClick={() =>
+                                setLoraTriggers(entry.name, [available[0]])
+                              }
+                            >
+                              {c("Add trigger")}
+                            </button>
+                          </Tooltip>,
+                        ];
+                      }
                       return [
                         available.length === 1 ? (
                           <Tooltip
@@ -2530,12 +2564,19 @@ function CreateViewComponent({
                             placement="top"
                             key={entry.name}
                           >
-                            <span
+                            <button
+                              type="button"
                               className="prompt-trigger-tag"
-                              tabIndex={0}
+                              aria-label={c("Remove trigger {trigger}", {
+                                trigger: available[0],
+                              })}
+                              onClick={() =>
+                                setLoraTriggers(entry.name, [], true)
+                              }
                             >
                               {available[0]}
-                            </span>
+                              <X size={12} aria-hidden="true" />
+                            </button>
                           </Tooltip>
                         ) : (
                           <Tooltip
@@ -2543,24 +2584,38 @@ function CreateViewComponent({
                             placement="top"
                             key={entry.name}
                           >
-                            <div className="prompt-trigger-select">
-                              <Select
-                                id={`prompt-trigger-${item.id}`}
-                                compact
-                                ariaLabel={c("Prompt concept for {label}", {
+                            <div className="prompt-trigger-required">
+                              <div className="prompt-trigger-select">
+                                <Select
+                                  id={`prompt-trigger-${item.id}`}
+                                  compact
+                                  ariaLabel={c("Prompt concept for {label}", {
+                                    label: item.label,
+                                  })}
+                                  value={active[0] ?? ""}
+                                  placeholder={c("Required trigger")}
+                                  onChange={(trigger) =>
+                                    setLoraTriggers(entry.name, [trigger])
+                                  }
+                                  options={available.map((trigger) => ({
+                                    value: trigger,
+                                    label: trigger.split(",", 1)[0],
+                                    hint: trigger,
+                                  }))}
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                className="prompt-trigger-remove"
+                                aria-label={c("Remove trigger for {label}", {
                                   label: item.label,
                                 })}
-                                value={active[0] ?? ""}
-                                placeholder={c("Required trigger")}
-                                onChange={(trigger) =>
-                                  setLoraTriggers(entry.name, [trigger])
+                                onClick={() =>
+                                  setLoraTriggers(entry.name, [], true)
                                 }
-                                options={available.map((trigger) => ({
-                                  value: trigger,
-                                  label: trigger.split(",", 1)[0],
-                                  hint: trigger,
-                                }))}
-                              />
+                              >
+                                <X size={12} aria-hidden="true" />
+                              </button>
                             </div>
                           </Tooltip>
                         ),

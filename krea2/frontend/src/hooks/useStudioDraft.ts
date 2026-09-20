@@ -128,7 +128,10 @@ function isDraft(value: unknown): value is GenerationDraft {
           "strength" in lora && typeof lora.strength === "number" &&
           Number.isFinite(lora.strength) &&
           "triggers" in lora && Array.isArray(lora.triggers) &&
-          lora.triggers.every((trigger: unknown) => typeof trigger === "string"),
+          lora.triggers.every((trigger: unknown) => typeof trigger === "string") &&
+          (!("trigger_disabled" in lora) ||
+            (typeof lora.trigger_disabled === "boolean" &&
+              !(lora.trigger_disabled && lora.triggers.length > 0))),
         )
       );
     }

@@ -57,6 +57,7 @@ export interface LoraSelection {
   name: string;
   strength: number;
   triggers: string[];
+  trigger_disabled?: boolean;
 }
 
 export interface ComposerChoiceOption<T extends string = string> {

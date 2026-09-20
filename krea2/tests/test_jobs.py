@@ -2707,7 +2707,12 @@ def test_job_parameters_round_trip_a_lora_stack():
     original = JobParameters.from_json(
         {
             "loras": [
-                {"name": "a.safetensors", "strength": 1.0, "triggers": []}
+                {
+                    "name": "a.safetensors",
+                    "strength": 1.0,
+                    "triggers": [],
+                    "trigger_disabled": True,
+                }
             ]
         }
     )
@@ -2869,6 +2874,42 @@ def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
             },
             base,
         )
+        disabled = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {
+                            "name": name,
+                            "strength": 1,
+                            "triggers": [],
+                            "trigger_disabled": True,
+                        }
+                    ]
+                },
+            },
+            base,
+        )
+        with pytest.raises(
+            InvalidJobRequest,
+            match="cannot disable automatic triggers and select a trigger",
+        ):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {
+                                "name": name,
+                                "strength": 1,
+                                "triggers": ["alicia"],
+                                "trigger_disabled": True,
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
         with pytest.raises(InvalidJobRequest, match="unknown request field"):
             queue.submit(
                 {
@@ -2901,6 +2942,10 @@ def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
     assert accepted.parameters.loras == (
         JobLora(name, 1.0, ("alicia",)),
     )
+    assert disabled.parameters.loras == (
+        JobLora(name, 1.0, (), True),
+    )
+    assert disabled.parameters.as_json()["loras"][0]["trigger_disabled"] is True
     assert comparison_job.parameters.loras == (
         JobLora(name, 1.0, ()),
     )

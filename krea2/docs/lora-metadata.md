@@ -81,7 +81,7 @@ collections remain covered by their separate one-character policy.
 | `translations` | Optional locale map. Collection translations may localize `label`, `category`, `description`, and inherited `guidance`; item translations may additionally localize slider endpoint labels. |
 | `items` | Must contain exactly one entry for every enabled manifest item. |
 | `id` | Must match the corresponding manifest item id. |
-| `trigger_policy` | Optional `required_one` or `optional`. `required_one` requires exactly one selected literal in that LoRA's trigger bucket; `optional` permits an explicit ordered subset. |
+| `trigger_policy` | Optional `required_one` or `optional`. `required_one` selects exactly one literal by default; Studio can persist an intentional empty bucket with `trigger_disabled: true` while keeping the LoRA active. `optional` permits an explicit ordered subset. |
 | `trigger_words` | Optional ordered array. Use `[]` when the exact release explicitly has no trigger. Do not invent one. |
 | `guidance` | Optional concise numerical effect suitable for a Studio tooltip, including negative/positive direction and zero behavior where applicable. Longer provenance, conflict, and audit notes belong in Markdown documentation. |
 | `source.url` | HTTPS URL for the exact upstream release or file. |
