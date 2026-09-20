@@ -851,6 +851,30 @@ def test_job_can_enable_neutral_tonal_balancing():
     assert parameters.as_json()["tonal_balance"] is True
 
 
+def test_job_can_select_a_decode_only_vae(tmp_path):
+    model_root = tmp_path / "models"
+    decoder = model_root / "vae" / "Wan2.1_VAE.pth"
+    decoder.parent.mkdir(parents=True)
+    decoder.touch()
+    parameters = JobParameters.from_json(
+        {"decode_vae": "Wan2.1_VAE.pth"}
+    )
+
+    rendered = parameters.apply_recipe(
+        WorkflowConfig(model_root=str(model_root)),
+        "sharper decode",
+        validate_model=True,
+    )
+
+    assert rendered.vae_name == "qwen_image_vae.safetensors"
+    assert rendered.decode_vae_name == "Wan2.1_VAE.pth"
+    assert parameters.as_json() == {"decode_vae": "Wan2.1_VAE.pth"}
+    assert (
+        JobParameters.effective_json(rendered)["decode_vae"]
+        == "Wan2.1_VAE.pth"
+    )
+
+
 def test_job_rejects_non_boolean_tonal_balance_setting():
     with pytest.raises(
         InvalidJobRequest,

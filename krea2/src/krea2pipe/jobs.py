@@ -80,6 +80,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "height",
         "steps",
         "model",
+        "decode_vae",
         "negative_prompt",
         "negative_guidance_strength",
         "negative_guidance_steps",
@@ -950,6 +951,7 @@ class JobParameters:
     height: int | None = None
     steps: int | None = None
     model: str | None = None
+    decode_vae: str | None = None
     negative_prompt: str | None = None
     negative_guidance_strength: float | None = None
     negative_guidance_steps: int | None = None
@@ -1041,6 +1043,11 @@ class JobParameters:
             normalized["steps"] = steps
         if "model" in value:
             normalized["model"] = _model_id(value["model"])
+        if "decode_vae" in value:
+            normalized["decode_vae"] = _model_id(
+                value["decode_vae"],
+                "params.decode_vae",
+            )
         if "negative_prompt" in value:
             negative = _text(
                 value["negative_prompt"],
@@ -1207,6 +1214,8 @@ class JobParameters:
             updates["final_cleanup_strength"] = self.final_cleanup_strength
         if self.model is not None:
             updates["dit_model_name"] = self.model
+        if self.decode_vae is not None:
+            updates["decode_vae_name"] = self.decode_vae
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
@@ -1234,6 +1243,16 @@ class JobParameters:
                     self.model,
                     cfg.model_root,
                     "Krea 2 checkpoint",
+                )
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
+        if validate_model and self.decode_vae is not None:
+            try:
+                loaders.require_model(
+                    "vae",
+                    self.decode_vae,
+                    cfg.model_root,
+                    "decode VAE",
                 )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
@@ -1280,6 +1299,9 @@ class JobParameters:
                 if model.is_absolute()
                 else plan.render.foundation.model
             ),
+            "decode_vae": Path(
+                plan.render.foundation.decode_vae
+            ).expanduser().name,
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,
             "negative_guidance_steps": cfg.negative_guidance_steps,

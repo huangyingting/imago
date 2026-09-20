@@ -10,6 +10,7 @@ import {
   recipeSettingsFromGenerationSpec,
   STUDIO_GENERATION_SPEC_VERSION,
 } from "../src/features/studio/domain/generationSpec";
+import { formFromRecipe } from "../src/features/studio/domain/hydration";
 import {
   MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
@@ -18,6 +19,7 @@ import {
   INITIAL_GENERATION_FORM,
   type GenerationFormValues,
 } from "../src/lib/generation";
+import type { Recipe } from "../src/types/api";
 
 const FORM: GenerationFormValues = {
   ...INITIAL_GENERATION_FORM,
@@ -26,6 +28,7 @@ const FORM: GenerationFormValues = {
   width: "1376",
   height: "2048",
   model: "portrait.safetensors",
+  decodeVae: "Wan2.1_VAE.pth",
   seed: "18446744073709551615",
   steps: "10",
   cfg: "1",
@@ -127,6 +130,39 @@ describe("StudioGenerationSpec", () => {
       enabled: false,
       strength: "0.4",
     });
+  });
+
+  it("uses the service decode VAE for legacy recipes", () => {
+    const settings = recipeSettingsFromGenerationSpec(
+      generationSpecFromForm(FORM),
+    );
+    delete settings.params.decode_vae;
+    const recipe: Recipe = {
+      id: "legacy",
+      name: "Legacy",
+      description: "",
+      ...settings,
+      params: {
+        ...settings.params,
+        seed: String(settings.params.seed),
+      },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+
+    const restored = formFromRecipe(
+      {
+        ...FORM,
+        prompt: "keep this prompt",
+        decodeVae: "stale-decoder.pth",
+      },
+      recipe,
+      undefined,
+      "qwen_image_vae.safetensors",
+    );
+
+    expect(restored.prompt).toBe("keep this prompt");
+    expect(restored.decodeVae).toBe("qwen_image_vae.safetensors");
   });
 });
 

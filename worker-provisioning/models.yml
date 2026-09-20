@@ -34,6 +34,14 @@ comfyui_model_assets:
     size_bytes: 253806246
     sha256: a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f
 
+  - name: Wan2.1 VAE
+    source: huggingface
+    url: >-
+      https://huggingface.co/Wan-AI/Wan2.1-T2V-14B/resolve/a064a6c71f5be440641209c07bf2a5ce7a2ff5e4/Wan2.1_VAE.pth
+    destination: vae/Wan2.1_VAE.pth
+    size_bytes: 507609880
+    sha256: 38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981
+
   - name: Qwen3-VL 4B BF16 text encoder
     source: huggingface
     url: >-

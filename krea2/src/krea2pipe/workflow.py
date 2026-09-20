@@ -134,6 +134,7 @@ class WorkflowConfig:
     dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
     text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
+    decode_vae_name: str | None = None
     loras: list[tuple[str, float]] = field(
         default_factory=lambda: [
             (
@@ -706,6 +707,7 @@ def _model_config(
         dit_model_name=foundation.model,
         text_encoder_model_name=foundation.text_encoder,
         vae_name=foundation.vae,
+        decode_vae_name=foundation.decode_vae,
         loras=tuple(
             (adapter.model, adapter.strength)
             for adapter in foundation.static_adapters

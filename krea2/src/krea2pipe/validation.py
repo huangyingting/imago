@@ -112,6 +112,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("SeedVR2 VAE", cfg.seedvr2.vae_model),
     ):
         _string(value, option)
+    if cfg.decode_vae_name is not None:
+        _string(cfg.decode_vae_name, "decode-vae")
     if cfg.blend_refiner_model_name is not None:
         _string(cfg.blend_refiner_model_name, "blend-refiner-model")
     _string(cfg.subdir, "subdir", allow_empty=True)
@@ -996,6 +998,12 @@ def validate_style_reference_models(cfg: WorkflowConfig) -> None:
     )
     _validate_edit_vision_weights(text_encoder)
     _required_model(cfg, "vae", cfg.vae_name, "image VAE")
+    _required_model(
+        cfg,
+        "vae",
+        cfg.decode_vae_name or cfg.vae_name,
+        "decode VAE",
+    )
 
 
 def style_reference_models_available(cfg: WorkflowConfig) -> bool:
@@ -1052,6 +1060,7 @@ def validate_models(cfg: WorkflowConfig) -> None:
         "text encoder",
     )
     _required_model(cfg, "vae", foundation.vae, "image VAE")
+    _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
     for adapter in adapters:
         if adapter.strength:
             _required_model(

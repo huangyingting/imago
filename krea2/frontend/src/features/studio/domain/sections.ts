@@ -42,7 +42,11 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "visualRelayTargetPrefix",
     ],
   },
-  { group: "model", id: "settings-model", fields: ["model"] },
+  {
+    group: "model",
+    id: "settings-model",
+    fields: ["model", "decodeVae"],
+  },
   {
     group: "sampling",
     id: "settings-sampling",

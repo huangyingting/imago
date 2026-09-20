@@ -175,6 +175,10 @@ def normalize_settings(
             )
     normalized = parsed.as_json()
     inherited = base_config or WorkflowConfig()
+    if parsed.decode_vae is None:
+        decode_vae = inherited.decode_vae_name or inherited.vae_name
+        parsed = replace(parsed, decode_vae=decode_vae)
+        normalized["decode_vae"] = decode_vae
     inherited_values = {
         name: getattr(inherited, name)
         for name in (
@@ -392,7 +396,14 @@ class RecipeStore:
                 f"invalid recipe store {self.path}: recipes must be an array"
             )
         loaded: dict[str, Recipe] = {}
+        migrated_decode_vae = False
         for record in records:
+            if (
+                isinstance(record, dict)
+                and isinstance(record.get("params"), dict)
+                and "decode_vae" not in record["params"]
+            ):
+                migrated_decode_vae = True
             try:
                 recipe = self._normalize(
                     record,
@@ -461,6 +472,8 @@ class RecipeStore:
             )
         self.default_recipe_id = stored_default_id
         self._recipes = loaded
+        if migrated_decode_vae:
+            self._write_locked(loaded)
         self._loaded = True
 
     @staticmethod
