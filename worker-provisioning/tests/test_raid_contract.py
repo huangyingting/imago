@@ -831,8 +831,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 146)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 146)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 156)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 156)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -881,6 +881,15 @@ class RaidContractTests(unittest.TestCase):
             "ricks-versatile-beauty",
             "nari",
             "jungnago",
+            "elaine-zhongchuxi",
+            "irene-yun0608",
+            "seo-jayeong",
+            "wen-shinn",
+            "haein-lin06",
+            "itsjust-stila",
+            "ivylee1912",
+            "junjihyun85",
+            "ms-kuan",
         }
 
         self.assertEqual(collection["id"], "independent-characters")
@@ -922,6 +931,8 @@ class RaidContractTests(unittest.TestCase):
             {
                 "xiao-xi-hangzhou-morning",
                 "yanxi-chinese-glamour",
+                "haein-lin06",
+                "itsjust-stila",
             },
         )
         self.assertIn("comfyui_lora_catalog_files is sequence", MODEL_TASKS)
@@ -965,7 +976,7 @@ class RaidContractTests(unittest.TestCase):
                 "characters": 66,
                 "human-controls": 27,
                 "image-controls": 7,
-                "independent-characters": 10,
+                "independent-characters": 19,
                 "styles": 15,
             },
         )
@@ -1218,6 +1229,16 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("civitai_token_file = $civitaiTokenWsl", DEPLOY)
         self.assertNotIn("civitai_token =", DEPLOY)
         self.assertIn("model_downloads_enabled = -not $SkipModelDownloads", DEPLOY)
+
+    def test_deployment_stages_huggingface_token_outside_inventory(self):
+        self.assertIn("[System.Security.SecureString]$HuggingFaceToken", DEPLOY)
+        self.assertIn(
+            "huggingface_token_file = $huggingFaceTokenWsl",
+            DEPLOY,
+        )
+        self.assertNotIn("huggingface_token =", DEPLOY)
+        self.assertIn("authentication: huggingface", MODEL_MANIFEST)
+        self.assertIn("huggingface_token_file", MODEL_TASKS)
 
     def test_caddy_build_is_pinned_verified_and_installed_with_go(self):
         self.assertIn("caddy_version: v2.11.4", PLAYBOOK)
