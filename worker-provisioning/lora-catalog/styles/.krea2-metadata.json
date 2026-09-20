@@ -99,6 +99,96 @@
       }
     },
     {
+      "id": "ray-surreal",
+      "trigger_words": [],
+      "guidance": "Use strength 0.75 with no trigger; 0.5 to 0.75 is the locally verified range. It adds coherent floating architecture, orbiting objects, dream logic, and luminous glass rendering. Credit Ray3780 and preserve the source license for redistribution or hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2802215?modelVersionId=3275031",
+        "sha256": "6e5e74983f68c1548c0f9ecffb88ccde552f8073b0a487098e5363cefb6c82bd",
+        "original_filename": "kera2-Surreal v1.2end.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Ray 超现实",
+          "description": "营造漂浮建筑、梦境逻辑、环绕物体与发光玻璃质感。",
+          "category": "插画",
+          "guidance": "无需触发词，默认强度 0.75；本地验证范围为 0.5 至 0.75。可增强漂浮建筑、环绕物体、梦境逻辑与发光玻璃表现。转载或托管使用时须注明作者 Ray3780 并保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "ray-niji",
+      "trigger_words": [],
+      "guidance": "Use strength 0.75 with no trigger; 0.5 to 0.75 is the locally verified range. It produces a strong semi-realistic animated style and dynamic action staging. Group scenes can clone faces. Credit Ray3780 and preserve the source license for redistribution or hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2802215?modelVersionId=3262829",
+        "sha256": "df471c8445024269fb4d832228de1e4e0c13cb5d81d599bd0d4ab1a726dd6818",
+        "original_filename": "krea2-nijityle v1.1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Ray Niji",
+          "description": "半写实动画插画风格，强化动作场面的表现力。",
+          "category": "插画",
+          "guidance": "无需触发词，默认强度 0.75；本地验证范围为 0.5 至 0.75。可获得鲜明的半写实动画风格和动态动作设计；多人场景可能出现面孔重复。转载或托管使用时须注明作者 Ray3780 并保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "ray-lotus-blossoms",
+      "trigger_words": [],
+      "guidance": "Use strength 0.4 with no trigger; 0.15 to 0.4 is the locally verified range. It preserved dynamic poses and improved clothing and limb coherence in paired tests while adding East Asian portrait styling. Credit Ray3780 and preserve the source license for redistribution or hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2802215?modelVersionId=3218117",
+        "sha256": "4f6073b1fa4a9e714a18367b9729c438754e9ffafec0c637638e38b64b839edb",
+        "original_filename": "krea2-Lotus Blossoms v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Ray 莲花",
+          "description": "强化东亚人物风格，并改善姿势、服装和肢体连贯性。",
+          "category": "摄影",
+          "guidance": "无需触发词，默认强度 0.4；本地验证范围为 0.15 至 0.4。配对测试中可保留动态姿势并改善服装和肢体连贯性，同时加入东亚人物风格。转载或托管使用时须注明作者 Ray3780 并保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "ray-cinematic-film",
+      "trigger_words": [],
+      "guidance": "Use strength 0.75 with no trigger; 0.5 to 0.75 is the locally verified range. It adds a restrained Kodak Vision3-inspired grade, practical-light depth, and cinematic composition. Credit Ray3780 and preserve the source license for redistribution or hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2802215?modelVersionId=3166887",
+        "sha256": "b6b46c41c0d6ecdc0fe0c6de8238149ad1cec0b30308eb4d4c4a2b9be656153e",
+        "original_filename": "krea2-cinematic film v1end.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Ray 电影胶片",
+          "description": "克制的电影胶片色彩、实景光层次与电影化构图。",
+          "category": "摄影",
+          "guidance": "无需触发词，默认强度 0.75；本地验证范围为 0.5 至 0.75。可加入克制的 Kodak Vision3 风格色调、实景光层次与电影化构图。转载或托管使用时须注明作者 Ray3780 并保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "ray-fujifilm",
+      "trigger_words": [],
+      "guidance": "Use strength 0.75 with no trigger; 0.5 to 0.75 is the locally verified range. It adds a consistent warm Japanese film palette and grain. Some identity and neckline drift was observed, so keep strength at or below 0.75 for people. Credit Ray3780 and preserve the source license for redistribution or hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2802215?modelVersionId=3159194",
+        "sha256": "6d33becc7887cf2ca73a2a009c18e8a30934000236157147a9fe9c29811a3aed",
+        "original_filename": "krea2-Fujifilm v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Ray 富士胶片",
+          "description": "温暖的日系胶片色彩、颗粒感、真实感与风格化表现。",
+          "category": "摄影",
+          "guidance": "无需触发词，默认强度 0.75；本地验证范围为 0.5 至 0.75。可形成稳定的暖色日系胶片色彩和颗粒；测试中观察到一定身份和领口漂移，人物场景建议不超过 0.75。转载或托管使用时须注明作者 Ray3780 并保留原许可。"
+        }
+      }
+    },
+    {
       "id": "cinematic-photography",
       "trigger_words": [
         "c1n3m4t1c"

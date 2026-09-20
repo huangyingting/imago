@@ -112,8 +112,8 @@ Every asset requires:
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-The pinned inventory contains 18 model assets and 140 LoRAs. Together they
-require 136,754,155,664 bytes (about 127.4 GiB), excluding `.part` files, Git
+The pinned inventory contains 18 model assets and 145 LoRAs. Together they
+require 137,927,671,376 bytes (about 128.5 GiB), excluding `.part` files, Git
 checkouts, virtual environments, caches, and application output. This includes
 all non-placeholder model and LoRA binaries observed on AIMY plus KreaKult V2
 and V0id, which are published into the styles collection.

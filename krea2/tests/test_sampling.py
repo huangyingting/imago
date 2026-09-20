@@ -527,6 +527,42 @@ def test_apply_lora_accepts_diffusers_transformer_keys():
     assert torch.allclose(model.first.weight, before + up @ down, atol=1e-6)
 
 
+def test_apply_lora_accepts_legacy_comfy_unet_keys():
+    model = torch.nn.Module()
+    model.txtfusion = torch.nn.Module()
+    model.txtfusion.layerwise_blocks = torch.nn.ModuleList([
+        torch.nn.Module()
+    ])
+    block = model.txtfusion.layerwise_blocks[0]
+    block.attn = torch.nn.Module()
+    block.attn.wq = torch.nn.Linear(4, 6, bias=False)
+    before = block.attn.wq.weight.detach().clone()
+    down = torch.randn(2, 4)
+    up = torch.randn(6, 2)
+
+    patched = lora.apply_lora(
+        model,
+        {
+            (
+                "lora_unet_txtfusion_layerwise_blocks_0_attn_wq."
+                "lora_down.weight"
+            ): down,
+            (
+                "lora_unet_txtfusion_layerwise_blocks_0_attn_wq."
+                "lora_up.weight"
+            ): up,
+        },
+        strength=1.0,
+    )
+
+    assert patched == 1
+    assert torch.allclose(
+        block.attn.wq.weight,
+        before + up @ down,
+        atol=1e-6,
+    )
+
+
 def test_runtime_lora_uses_a_shared_gate_without_mutating_the_weight():
     model = torch.nn.Module()
     model.layer = torch.nn.Linear(3, 2, bias=False)

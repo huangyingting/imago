@@ -199,6 +199,56 @@ comfyui_lora_assets:
     sha256: 4c36afa1f03ada0052ca4c6920242c83e36f3b965b86116a941677aca547e3a3
     authentication: civitai
 
+  - name: Ray Surreal Style Krea 2 LoRA
+    source: civitai
+    model_version_id: 3275031
+    file_id: 3159041
+    url: https://civitai.com/api/download/models/3275031?fileId=3159041
+    destination: loras/styles/ray-surreal__v1.2.0.safetensors
+    size_bytes: 234702984
+    sha256: 6e5e74983f68c1548c0f9ecffb88ccde552f8073b0a487098e5363cefb6c82bd
+    authentication: civitai
+
+  - name: Ray Niji Style Krea 2 LoRA
+    source: civitai
+    model_version_id: 3262829
+    file_id: 3146277
+    url: https://civitai.com/api/download/models/3262829?fileId=3146277
+    destination: loras/styles/ray-niji__v1.1.0.safetensors
+    size_bytes: 234702984
+    sha256: df471c8445024269fb4d832228de1e4e0c13cb5d81d599bd0d4ab1a726dd6818
+    authentication: civitai
+
+  - name: Ray Lotus Blossoms Krea 2 LoRA
+    source: civitai
+    model_version_id: 3218117
+    file_id: 3099944
+    url: https://civitai.com/api/download/models/3218117?fileId=3099944
+    destination: loras/styles/ray-lotus-blossoms__v1.0.0.safetensors
+    size_bytes: 234702984
+    sha256: 4f6073b1fa4a9e714a18367b9729c438754e9ffafec0c637638e38b64b839edb
+    authentication: civitai
+
+  - name: Ray Cinematic Film Krea 2 LoRA
+    source: civitai
+    model_version_id: 3166887
+    file_id: 3047319
+    url: https://civitai.com/api/download/models/3166887?fileId=3047319
+    destination: loras/styles/ray-cinematic-film__v1.0.0.safetensors
+    size_bytes: 234703776
+    sha256: b6b46c41c0d6ecdc0fe0c6de8238149ad1cec0b30308eb4d4c4a2b9be656153e
+    authentication: civitai
+
+  - name: Ray Fujifilm Style Krea 2 LoRA
+    source: civitai
+    model_version_id: 3159194
+    file_id: 3039784
+    url: https://civitai.com/api/download/models/3159194?fileId=3039784
+    destination: loras/styles/ray-fujifilm__v1.0.0.safetensors
+    size_bytes: 234702984
+    sha256: 6d33becc7887cf2ca73a2a009c18e8a30934000236157147a9fe9c29811a3aed
+    authentication: civitai
+
   - name: Cinematic Photography V3 Krea 2 LoRA
     source: civitai
     model_version_id: 3226673
