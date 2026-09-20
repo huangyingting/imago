@@ -3018,6 +3018,29 @@ def test_recipe_store_bootstraps_one_stable_original(tmp_path):
     assert resolved.steps == config.steps
 
 
+def test_recipe_store_migrates_decode_vae_from_existing_config(tmp_path):
+    state = tmp_path / "state"
+    config = WorkflowConfig(decode_vae_name="Wan2.1_VAE.pth")
+    store = RecipeStore(state, initial_config=config)
+    store.initialize(config)
+    path = state / "recipes.json"
+    payload = json.loads(path.read_text())
+    for recipe in payload["recipes"]:
+        recipe["params"].pop("decode_vae")
+    path.write_text(json.dumps(payload))
+
+    reopened = RecipeStore(state, initial_config=config)
+    reopened.initialize(config)
+
+    assert reopened.get_default().settings["params"]["decode_vae"] == (
+        "Wan2.1_VAE.pth"
+    )
+    persisted = json.loads(path.read_text())
+    assert {
+        recipe["params"]["decode_vae"] for recipe in persisted["recipes"]
+    } == {"Wan2.1_VAE.pth"}
+
+
 def test_recipe_store_rejects_missing_configured_original(tmp_path):
     state = tmp_path / "state"
     first = RecipeStore(state)
@@ -3385,6 +3408,9 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     (model_root / "loras").mkdir(parents=True)
     for name in ("beta.safetensors", "alpha.safetensors", "notes.txt"):
         (model_root / "diffusion_models" / name).write_bytes(b"")
+    (model_root / "vae").mkdir()
+    for name in ("qwen.safetensors", "Wan2.1_VAE.pth", "notes.txt"):
+        (model_root / "vae" / name).write_bytes(b"")
     for name in ("grain.safetensors", "put_loras_here"):
         (model_root / "loras" / name).write_bytes(b"")
     girlslike = model_root / "loras" / "characters"
@@ -3464,6 +3490,14 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     options = json.loads(body)["options"]
     # Only real weight files are offered, in a stable order.
     assert options["models"] == ["alpha.safetensors", "beta.safetensors"]
+    assert options["decode_vaes"] == [
+        "qwen.safetensors",
+        "Wan2.1_VAE.pth",
+    ]
+    defaults = json.loads(body)
+    assert defaults["params"]["decode_vae"] == (
+        "qwen_image_vae.safetensors"
+    )
     assert "loras" not in options
     assert options["lora_collections"] == [
         {

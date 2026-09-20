@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 import torch
+from safetensors.torch import save_file
 
 from krea2pipe import loaders
 
@@ -56,6 +57,17 @@ def test_queued_lora_path_alias_resolves_to_its_current_location(old, new):
 def test_model_root_must_be_absolute():
     with pytest.raises(ValueError, match="must be an absolute path"):
         loaders.resolve_model("vae", "image.safetensors", "relative/models")
+
+
+def test_load_state_dict_accepts_weights_only_pth(tmp_path):
+    path = tmp_path / "vae.pth"
+    expected = {"decoder.weight": torch.arange(4).reshape(2, 2)}
+    torch.save(expected, path)
+
+    loaded = loaders.load_state_dict(str(path))
+
+    assert loaded.keys() == expected.keys()
+    assert torch.equal(loaded["decoder.weight"], expected["decoder.weight"])
 
 
 def test_available_models_recursively_returns_relative_posix_ids(tmp_path):

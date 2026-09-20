@@ -97,6 +97,7 @@ export interface GenerationFormValues {
   steps: string;
   seed: string;
   model: string;
+  decodeVae?: string;
   negativePrompt: string;
   cfg: string;
   sampler: "" | Sampler;
@@ -298,6 +299,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   steps: String(DEFAULT_COMPOSER_STEPS),
   seed: "random",
   model: "",
+  decodeVae: "",
   negativePrompt: "",
   cfg: "",
   sampler: "",
@@ -628,6 +630,10 @@ export function generationRemixFromMetadata(
   const model = compatibleModel(models?.diffusion);
   if (model !== null) {
     values.model = model;
+  }
+  const decodeVae = compatibleModel(models?.decode_vae);
+  if (decodeVae !== null) {
+    values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(models?.loras);
   if (loras !== null) {
@@ -1029,6 +1035,12 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const model = compatibleModel(requested?.model ?? effective?.model);
   if (model !== null) {
     values.model = model;
+  }
+  const decodeVae = compatibleModel(
+    requested?.decode_vae ?? effective?.decode_vae,
+  );
+  if (decodeVae !== null) {
+    values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);
   if (loras !== null) {
@@ -1790,6 +1802,20 @@ export function validateGenerationForm(
       params.model = model;
     }
   }
+  const decodeVae = values.decodeVae?.trim() ?? "";
+  if (decodeVae) {
+    if (
+      decodeVae.length > 255 ||
+      decodeVae === "." ||
+      decodeVae === ".." ||
+      decodeVae.includes("/") ||
+      decodeVae.includes("\\")
+    ) {
+      errors.decodeVae = "Use a checkpoint ID or filename, not a path.";
+    } else {
+      params.decode_vae = decodeVae;
+    }
+  }
 
   const negativePrompt = values.negativePrompt.trim();
   if (negativePrompt.length > MAX_PROMPT_LENGTH) {
@@ -2239,6 +2265,9 @@ export function validateGenerationSettings(
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),
         model: values.model.trim(),
+        ...(values.decodeVae?.trim()
+          ? { decode_vae: values.decodeVae.trim() }
+          : {}),
         negative_prompt: values.negativePrompt.trim(),
         negative_guidance_strength:
           params.negative_guidance_strength ??

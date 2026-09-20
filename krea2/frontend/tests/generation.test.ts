@@ -22,6 +22,7 @@ const COMPLETE_FORM = {
   height: "2048",
   seed: "random",
   model: "base.safetensors",
+  decodeVae: "Wan2.1_VAE.pth",
   cfg: "1",
   sampler: "er_sde" as const,
   scheduler: "simple" as const,
@@ -106,6 +107,32 @@ describe("expectedOutputSize", () => {
 });
 
 describe("validateGenerationForm", () => {
+  it("submits a decode-only VAE independently of the diffusion model", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      model: "base.safetensors",
+      decodeVae: "Wan2.1_VAE.pth",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      model: "base.safetensors",
+      decode_vae: "Wan2.1_VAE.pth",
+    });
+  });
+
+  it("rejects a decode VAE path", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      decodeVae: "../Wan2.1_VAE.pth",
+    });
+
+    expect(result.errors.decodeVae).toContain("not a path");
+    expect(result.payload).toBeNull();
+  });
+
   it("returns localized validation messages without changing English defaults", () => {
     const chinese = validateGenerationForm(
       {

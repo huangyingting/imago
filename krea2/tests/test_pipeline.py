@@ -6,6 +6,7 @@ from krea2pipe.pipeline import (
     Krea2Models,
     Krea2Pipeline,
     RuntimeAdapterWindow,
+    SharedModels,
 )
 
 
@@ -192,6 +193,45 @@ def test_qwen_vae_preserves_independent_image_batch():
     assert latent.shape == (4, 16, 2, 3)
     assert vae.decoded_shape == (4, 16, 1, 2, 3)
     assert decoded.shape == (4, 16, 24, 3)
+
+
+def test_decode_vae_can_differ_from_encoding_vae():
+    pipeline = Krea2Pipeline(
+        Krea2Models(
+            vae_name="encoder.safetensors",
+            decode_vae_name="decoder.pth",
+            device="cpu",
+            dtype=torch.float32,
+        )
+    )
+    encoder = RecordingVAE()
+    decoder = RecordingVAE()
+    pipeline._vae = encoder
+    pipeline._decode_vae = decoder
+
+    latent = pipeline.vae_encode(torch.rand(1, 16, 24, 3))
+    decoded = pipeline.vae_decode(latent)
+
+    assert encoder.encoded_shape == (1, 3, 1, 16, 24)
+    assert encoder.decoded_shape is None
+    assert decoder.encoded_shape is None
+    assert decoder.decoded_shape == (1, 16, 1, 2, 3)
+    assert decoded.shape == (1, 16, 24, 3)
+
+
+def test_matching_decode_vae_releases_stale_shared_decoder():
+    shared = SharedModels()
+    stale_key = ("models", "old-decoder.pth", "cpu", torch.float32)
+    shared.get("decode_vae", stale_key, object)
+    pipeline = Krea2Pipeline(
+        Krea2Models(device="cpu", dtype=torch.float32),
+        shared_models=shared,
+    )
+    encoder = RecordingVAE()
+    pipeline._vae = encoder
+
+    assert pipeline.decode_vae is encoder
+    assert not shared.discard("decode_vae", stale_key)
 
 
 def test_text_encoder_receives_quantization_backends(monkeypatch):

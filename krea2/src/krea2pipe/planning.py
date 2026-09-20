@@ -38,6 +38,7 @@ class SupportsPlanning(Protocol):
     dit_model_name: str
     text_encoder_model_name: str
     vae_name: str
+    decode_vae_name: str | None
     dtype: Any
     fp8_backend: str
     int8_backend: str
@@ -303,6 +304,7 @@ class FoundationPlan:
     model: str
     text_encoder: str
     vae: str
+    decode_vae: str
     dtype: str
     fp8_backend: str
     int8_backend: str
@@ -314,6 +316,7 @@ class FoundationPlan:
             "model": self.model,
             "text_encoder": self.text_encoder,
             "vae": self.vae,
+            "decode_vae": self.decode_vae,
             "dtype": self.dtype,
             "fp8_backend": self.fp8_backend,
             "int8_backend": self.int8_backend,
@@ -742,6 +745,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
                 model=cfg.dit_model_name,
                 text_encoder=cfg.text_encoder_model_name,
                 vae=cfg.vae_name,
+                decode_vae=cfg.decode_vae_name or cfg.vae_name,
                 dtype=str(cfg.dtype).removeprefix("torch."),
                 fp8_backend=cfg.fp8_backend,
                 int8_backend=cfg.int8_backend,

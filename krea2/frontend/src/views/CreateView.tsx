@@ -1730,6 +1730,9 @@ function CreateViewComponent({
   const applyRecipe = (recipeId: string, restoreFocus = false) => {
     const recipe = recipes.find((item) => item.id === recipeId);
     if (!recipe) return;
+    const defaultDecodeVae = defaults
+      ? formFromDefaults(INITIAL_GENERATION_FORM, defaults).decodeVae
+      : undefined;
     recipeSelectionEstablishedRef.current = true;
     setSelectedRecipeId(recipeId);
     setConfirmingRecipeAction(null);
@@ -1742,6 +1745,7 @@ function CreateViewComponent({
         latestValuesRef.current,
         recipe,
         visualRelayPresets,
+        defaultDecodeVae,
       ),
       ...(recipe.id === originalRecipeId &&
       restoredSeedRef.current !== null
@@ -2289,6 +2293,8 @@ function CreateViewComponent({
   // The seed is no longer an input: new work is always random, and only a
   // remix can pin one, which is worth saying out loud.
   const modelChoices = options?.models ?? [];
+  const decodeVaeChoices = options?.decode_vaes ??
+    (values.decodeVae ? [values.decodeVae] : []);
   const modelHint = options
     ? c(
         modelChoices.length === 1
@@ -2893,6 +2899,45 @@ function CreateViewComponent({
                         </button>
                       ))}
                     </div>
+                  </Field>
+                  <Field
+                    id="decode-vae"
+                    label={c("Decode VAE")}
+                    inline
+                    error={displayedError("decodeVae")}
+                    hint={c(
+                      "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.",
+                    )}
+                    className="field--wide"
+                  >
+                    {options ? (
+                      <Select
+                        id="decode-vae"
+                        compact
+                        invalid={Boolean(displayedError("decodeVae"))}
+                        describedBy={controlDescription(
+                          "decode-vae",
+                          displayedError("decodeVae"),
+                          c(
+                            "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.",
+                          ),
+                        )}
+                        value={values.decodeVae ?? ""}
+                        onChange={(value) => setField("decodeVae", value)}
+                        options={decodeVaeChoices.map((name) => ({
+                          value: name,
+                          label:
+                            name === "qwen_image_vae.safetensors"
+                              ? c("Qwen Image VAE (recommended)")
+                              : name.replace(/\.[^.]+$/, ""),
+                          hint: /\.[^.]+$/.exec(name)?.[0],
+                        }))}
+                      />
+                    ) : (
+                      <p className="field__hint">
+                        {c("Loading decode VAEs…")}
+                      </p>
+                    )}
                   </Field>
                 </div>
               </SettingsSection>

@@ -258,6 +258,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | Optional scaled-E4M3 Qwen3-VL-4B encoder |
 | `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
+| `vae/Wan2.1_VAE.pth` | Optional Wan2.1 final-image decode VAE |
 | `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
 | `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
 | `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Internal Ostris Style Reference protocol adapter |
@@ -1456,6 +1457,7 @@ catalog root, so probe images never appear in Gallery or the labelling API.
 | `service-mode` | `false` | Run the API alongside source/theme processing. The deployment installer changes this to `true`. CLI `--prompt` and `--reset-status` never start the API. |
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
+| `decode-vae` | `"qwen_image_vae.safetensors"` | VAE used for final pixel decoding. Studio and submitted jobs may select another compatible checkpoint without changing the Qwen VAE used for image/reference encoding. |
 | `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
 | `idle-output-dir` | `"idle-output"` | Separate catalogued root for lowest-priority generated idle images. |
 | `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `recipes.json`. |

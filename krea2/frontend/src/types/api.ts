@@ -185,6 +185,7 @@ export interface JobSubmitParams {
   height?: number;
   steps?: number;
   model?: string;
+  decode_vae?: string;
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
@@ -261,6 +262,7 @@ export interface EffectiveJob {
     height: number;
     steps: number;
     model: string;
+    decode_vae?: string;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -320,6 +322,7 @@ export interface SizePresetOption {
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
+  decode_vaes?: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];
   visual_relay_presets?: {
@@ -403,6 +406,7 @@ export interface GenerationDefaults {
     height: number;
     steps: number;
     model: string;
+    decode_vae?: string;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -436,6 +440,7 @@ export interface RecipeSettings {
     height: number;
     steps: number;
     model: string;
+    decode_vae?: string;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;

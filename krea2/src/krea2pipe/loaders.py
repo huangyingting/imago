@@ -721,7 +721,16 @@ def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,
 def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Tensor]:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"checkpoint not found: {path}")
-    sd = load_file(path, device="cpu")
+    if Path(path).suffix.lower() == ".pth":
+        loaded = torch.load(path, map_location="cpu", weights_only=True)
+        if not isinstance(loaded, dict) or not all(
+            isinstance(key, str) and isinstance(value, torch.Tensor)
+            for key, value in loaded.items()
+        ):
+            raise ValueError(f"checkpoint is not a tensor state dict: {path}")
+        sd = loaded
+    else:
+        sd = load_file(path, device="cpu")
     if prefix:
         prefixed = {
             k[len(prefix):]: v

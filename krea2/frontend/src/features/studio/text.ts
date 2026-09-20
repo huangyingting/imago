@@ -163,6 +163,11 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "{count} base models are available on this machine.":
     "本机可用 {count} 个基础模型。",
   "Choose a base model": "请选择基础模型",
+  "Decode VAE": "解码 VAE",
+  "Qwen Image VAE (recommended)": "Qwen Image VAE（推荐）",
+  "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.":
+    "仅控制最终像素解码；图像与参考图编码仍固定使用 Qwen Image VAE。",
+  "Loading decode VAEs…": "正在加载解码 VAE…",
   "Filename or model ID only; paths are not accepted.":
     "只能使用文件名或模型 ID，不接受路径。",
   "Adapter stack full at {count}.": "适配器堆栈已达到 {count} 个上限。",
