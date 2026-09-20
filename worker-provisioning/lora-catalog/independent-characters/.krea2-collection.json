@@ -177,6 +177,179 @@
         ]
       },
       "category": "Independent"
+    },
+    {
+      "id": "elaine-zhongchuxi",
+      "label": "Elaine: Zhong Chuxi",
+      "path": "elaine-zhongchuxi__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Probe-verified Elaine character LoKR; epoch 36/1080 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "irene-yun0608",
+      "label": "Irene Yun0608",
+      "path": "irene-yun0608__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Probe-verified Irene character LoKR; epoch 30/900 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "seo-jayeong",
+      "label": "Seo Jayeong",
+      "path": "seo-jayeong__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Probe-verified Seo Jayeong character LoKR; epoch 36/1080 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "wen-shinn",
+      "label": "Wen Shinn",
+      "path": "wen-shinn__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Probe-verified Wen Shinn character LoKR; epoch 30/900 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "haein-lin06",
+      "label": "Haein Lin06",
+      "path": "haein-lin06__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Checkpoint-evaluated Haein character LoKR; epoch 29/870 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent",
+      "sensitive": true
+    },
+    {
+      "id": "itsjust-stila",
+      "label": "Itsjust Stila",
+      "path": "itsjust-stila__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Checkpoint-evaluated Stila character LoKR; epoch 35/1050 steps.",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 0.6,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent",
+      "sensitive": true
+    },
+    {
+      "id": "ivylee1912",
+      "label": "Ivy Lee 1912",
+      "path": "ivylee1912__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Checkpoint-evaluated Ivy character LoKR; epoch 33/990 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "junjihyun85",
+      "label": "Jun Ji-hyun",
+      "path": "junjihyun85__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Checkpoint-evaluated Jun Ji-hyun character LoKR; epoch 36/1080 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
+    },
+    {
+      "id": "ms-kuan",
+      "label": "Ms Kuan",
+      "path": "ms-kuan__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Checkpoint-evaluated Ms Kuan character LoKR; epoch 34/1020 steps.",
+      "default_strength": 1.2,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      },
+      "category": "Independent"
     }
   ],
   "category": "Characters"

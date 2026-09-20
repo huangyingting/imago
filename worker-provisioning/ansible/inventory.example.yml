@@ -20,6 +20,9 @@ all:
           # Store the Civitai API token outside Git with chmod 0600. This path
           # is on the Ansible controller, not the worker VM.
           civitai_token_file: ~/.config/krea2/civitai-token
+          # Private Hugging Face model repositories use a read token stored
+          # only on the Ansible controller.
+          huggingface_token_file: ~/.config/krea2/huggingface-token
           # Set false only when intentionally provisioning without model assets.
           model_downloads_enabled: true
           # Remove this setting when using a regular SSH key without a

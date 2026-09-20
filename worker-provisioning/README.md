@@ -78,6 +78,7 @@ Deploy from PowerShell, choosing the region and VM size:
 
 ```powershell
 $civitaiToken = Read-Host 'Civitai API token' -AsSecureString
+$huggingFaceToken = Read-Host 'Hugging Face read token' -AsSecureString
 
 .\worker-provisioning\infra\deploy.ps1 `
   -SubscriptionId '<subscription-id>' `
@@ -87,7 +88,8 @@ $civitaiToken = Read-Host 'Civitai API token' -AsSecureString
   -VmSize 'Standard_NC24ads_A100_v4' `
   -SshPublicKeyFile "$HOME\.ssh\id_ed25519.pub" `
   -SshSourceAddressPrefix '<your-public-ip>/32' `
-  -CivitaiToken $civitaiToken
+  -CivitaiToken $civitaiToken `
+  -HuggingFaceToken $huggingFaceToken
 ```
 
 Spot capacity and the selected VM size must be available in the chosen region.
