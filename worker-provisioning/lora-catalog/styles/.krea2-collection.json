@@ -65,6 +65,26 @@
       }
     },
     {
+      "id": "frosted-gothic",
+      "label": "Frosted Gothic",
+      "path": "frosted-gothic__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cold frost, Gothic architecture, dark fabric, and wintry atmosphere.",
+      "category": "Effects",
+      "default_strength": 0.2,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.2,
+      "recommended_max_strength": 0.4,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
       "id": "cinematic-photography",
       "label": "Cinematic Photography",
       "path": "cinematic-photography__v3.0.0.safetensors",
