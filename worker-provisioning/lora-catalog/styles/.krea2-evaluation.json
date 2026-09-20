@@ -34,6 +34,41 @@
       "target_axis": "style.dunhuang-murals"
     },
     {
+      "id": "ray-surreal",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-surreal"
+    },
+    {
+      "id": "ray-niji",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-niji"
+    },
+    {
+      "id": "ray-lotus-blossoms",
+      "profile": "style.cinematic@1",
+      "effect_mode": "amplify",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-lotus-blossoms"
+    },
+    {
+      "id": "ray-cinematic-film",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-cinematic-film"
+    },
+    {
+      "id": "ray-fujifilm",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-fujifilm"
+    },
+    {
       "id": "commercial-photography",
       "profile": "style.cinematic@1",
       "trigger_strategy": "selected-one",

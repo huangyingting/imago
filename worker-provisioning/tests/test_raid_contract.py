@@ -752,6 +752,11 @@ class RaidContractTests(unittest.TestCase):
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
             "loras/styles/v0id-krea2__v1.0.0.safetensors",
             "loras/styles/mjcn-style__v1.0.0.safetensors",
+            "loras/styles/ray-surreal__v1.2.0.safetensors",
+            "loras/styles/ray-niji__v1.1.0.safetensors",
+            "loras/styles/ray-lotus-blossoms__v1.0.0.safetensors",
+            "loras/styles/ray-cinematic-film__v1.0.0.safetensors",
+            "loras/styles/ray-fujifilm__v1.0.0.safetensors",
             "loras/styles/cinematic-photography__v3.0.0.safetensors",
             "loras/styles/redbook-portrait__v2.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
@@ -784,6 +789,11 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3339723?fileId=3226331", MODEL_MANIFEST)
         self.assertIn("models/3226673?fileId=3108840", MODEL_MANIFEST)
         self.assertIn("models/3327891?fileId=3213802", MODEL_MANIFEST)
+        self.assertIn("models/3275031?fileId=3159041", MODEL_MANIFEST)
+        self.assertIn("models/3262829?fileId=3146277", MODEL_MANIFEST)
+        self.assertIn("models/3218117?fileId=3099944", MODEL_MANIFEST)
+        self.assertIn("models/3166887?fileId=3047319", MODEL_MANIFEST)
+        self.assertIn("models/3159194?fileId=3039784", MODEL_MANIFEST)
         self.assertIn("models/3298760?fileId=3183633", MODEL_MANIFEST)
         self.assertIn("models/3274012?fileId=3157953", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
@@ -831,8 +841,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 158)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 158)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 163)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 163)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -977,7 +987,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 19,
-                "styles": 17,
+                "styles": 22,
             },
         )
         for directory, collection in collections.items():
@@ -1017,7 +1027,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 17)
+        self.assertEqual(len(collection["items"]), 22)
         redbook = next(
             item
             for item in collection["items"]
@@ -1202,7 +1212,7 @@ class RaidContractTests(unittest.TestCase):
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 14),
+            "styles": ("styles", 19),
         }
 
         for path in LORA_EVALUATION_PATHS:

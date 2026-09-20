@@ -1,11 +1,11 @@
 """LoRA and LoKR loading for compute-dtype, FP8, and INT8 inference weights.
 
-Krea 2 LoRAs use either native keys
-(``diffusion_model.<module>.lora_A/lora_B.weight``) or the official diffusers
-module names (``transformer.<module>.lora_A/lora_B.weight``). Both layouts are
-normalized to the local DiT before application. Their on-disk floating dtype
-is retained when the target device supports it. Without an ``alpha`` tensor,
-the update is::
+Krea 2 LoRAs use native keys
+(``diffusion_model.<module>.lora_A/lora_B.weight``), official diffusers module
+names (``transformer.<module>.lora_A/lora_B.weight``), or legacy
+``lora_unet_<module_with_underscores>`` keys. All layouts are normalized to the
+local DiT before application. Their on-disk floating dtype is retained when
+the target device supports it. Without an ``alpha`` tensor, the update is::
 
     W += strength * (B @ A)
 
@@ -110,6 +110,11 @@ def apply_lora(
         return 0
 
     params = dict(model.named_parameters())
+    legacy_targets: dict[str, str] = {}
+    for name in params:
+        if name.endswith(".weight"):
+            base = name.removesuffix(".weight")
+            legacy_targets[f"lora_unet_{base.replace('.', '_')}"] = base
     patched = 0
     unmatched: list[str] = []
 
@@ -120,9 +125,10 @@ def apply_lora(
                              (".lokr_w1", "W1"), (".lokr_w2", "W2"),
                              (".alpha", "alpha")):
             if key.endswith(suffix):
-                base = _normalize_target(
-                    key[: -len(suffix)],
-                    key_prefix,
+                source = key[: -len(suffix)]
+                base = legacy_targets.get(
+                    source,
+                    _normalize_target(source, key_prefix),
                 )
                 pairs.setdefault(base, {})[slot] = value
                 break
