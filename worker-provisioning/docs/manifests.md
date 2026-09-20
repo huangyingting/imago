@@ -107,13 +107,13 @@ Every asset requires:
   slash, and hyphen;
 - positive exact byte count;
 - lowercase 64-character SHA-256; and
-- authentication either absent/empty or `civitai`.
+- authentication either absent/empty, `civitai`, or `huggingface`.
 
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-The pinned inventory contains 17 model assets and 122 LoRAs. Together they
-require 132,740,755,672 bytes (about 123.6 GiB), excluding `.part` files, Git
+The pinned inventory contains 18 model assets and 138 LoRAs. Together they
+require 136,296,977,720 bytes (about 126.9 GiB), excluding `.part` files, Git
 checkouts, virtual environments, caches, and application output. This includes
 all non-placeholder model and LoRA binaries observed on VM02 plus KreaKult V2
 and V0id, which are published into the styles collection.
@@ -128,12 +128,14 @@ points at incomplete first-deploy downloads.
 
 ### Authentication contract
 
-If any entry uses `authentication: civitai`, the controller must provide
-`civitai_token_file`. It must be a non-empty regular file with mode 0400 or
-0600.
+Authenticated entries require a matching controller-side token file:
+`civitai_token_file` for `authentication: civitai`, or
+`huggingface_token_file` for `authentication: huggingface`. Each must be a
+non-empty regular file with mode 0400 or 0600.
 
-The deployment wrapper creates this file in an ephemeral WSL directory from a
-PowerShell `SecureString`. The token value is not copied into inventory or URL.
+The deployment wrapper creates these files in an ephemeral WSL directory from
+PowerShell `SecureString` values. Token values are not copied into inventory or
+URLs.
 For each authenticated asset, Ansible writes a mode-0600 temporary header file
 on the worker with `no_log: true` and removes it in an `always` block.
 

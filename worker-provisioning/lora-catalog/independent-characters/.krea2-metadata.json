@@ -207,6 +207,195 @@
           "guidance": "使用强度 1.0，无需触发词；本地测试显示身份自然稳定，服装和全身构图遵循度较高。"
         }
       }
+    },
+    {
+      "id": "elaine-zhongchuxi",
+      "trigger_words": [
+        "ct_0cf402e36e"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_0cf402e36e at strength 1.2. Epoch 36/1080 steps scored 0.643874 with 4/4 face coverage. Identity is stable with a youthful editorial prior; explicit coats and settings work, though necklines may remain more open than requested.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/elaine-zhongchuxi/elaine-zhongchuxi-lokr.safetensors",
+        "sha256": "114f33c93afe5f295a0cabb3c7d8a171b56d8244d9d44fe62ec647f39321756b",
+        "original_filename": "elaine-zhongchuxi-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Elaine：钟楚曦",
+          "description": "本地训练并完成 checkpoint 对比评估的 Elaine 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_0cf402e36e，推荐强度 1.2；epoch 36/1080 步的身份评分为 0.643874，4/4 检出人脸。身份稳定，带年轻时尚风格；明确的外套和场景有效，但领口可能比要求更开放。"
+        }
+      }
+    },
+    {
+      "id": "irene-yun0608",
+      "trigger_words": [
+        "ct_7822f2d335"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_7822f2d335 at strength 1.2. Epoch 30/900 steps scored 0.615905 with 4/4 face coverage. Identity is stable with a youthful beauty prior; explicit conservative clothing and settings override the learned styling well.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/irene-yun0608/irene-yun0608-lokr.safetensors",
+        "sha256": "06f9e0c597041cb72e1b111c29dba2acb8ec49599b65a4f156246e29fcad6cfd",
+        "original_filename": "irene-yun0608-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Irene Yun0608",
+          "description": "本地训练并完成 checkpoint 对比评估的 Irene 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_7822f2d335，推荐强度 1.2；epoch 30/900 步的身份评分为 0.615905，4/4 检出人脸。身份稳定，带年轻美妆风格；明确指定保守服装和场景时遵循度良好。"
+        }
+      }
+    },
+    {
+      "id": "seo-jayeong",
+      "trigger_words": [
+        "ct_8172358bff"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_8172358bff at strength 1.2. Epoch 36/1080 steps scored 0.629925 with 4/4 face coverage. Identity is stable with a polished editorial prior; settings follow well, while necklines may remain more open than requested.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/seo-jayeong/seo-jayeong-lokr.safetensors",
+        "sha256": "5277dc1662a28f67c0e50fc85b6c323cceaa388d81872f3d99bb96fbb0608ebc",
+        "original_filename": "seo-jayeong-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Seo Jayeong",
+          "description": "本地训练并完成 checkpoint 对比评估的 Seo Jayeong 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_8172358bff，推荐强度 1.2；epoch 36/1080 步的身份评分为 0.629925，4/4 检出人脸。身份稳定，带精致时尚风格；场景遵循良好，但领口可能比要求更开放。"
+        }
+      }
+    },
+    {
+      "id": "wen-shinn",
+      "trigger_words": [
+        "ct_56d408d1b1"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_56d408d1b1 at strength 1.2. Epoch 30/900 steps scored 0.665174 with mean similarity 0.648299, minimum similarity 0.540072, and 4/4 face coverage. Identity is stable with a youthful beauty prior; explicit settings and outerwear work, though necklines may remain more open than requested.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/wen-shinn/wen-shinn-lokr.safetensors",
+        "sha256": "648cd503a79b4b2d7c518cab516fd7b13d6ec7e1f0cf17f0b330cecca84ab247",
+        "original_filename": "wen-shinn-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Wen Shinn",
+          "description": "本地训练并完成 checkpoint 对比评估的 Wen Shinn 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_56d408d1b1，推荐强度 1.2；epoch 30/900 步的身份评分为 0.665174，平均相似度 0.648299，最低相似度 0.540072，4/4 检出人脸。身份稳定，带年轻美妆风格；明确的场景和外套有效，但领口可能比要求更开放。"
+        }
+      }
+    },
+    {
+      "id": "haein-lin06",
+      "trigger_words": [
+        "ct_a8fb4c1b85"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_a8fb4c1b85 at strength 1.0-1.2. Epoch 29/870 steps scored 0.703534. The selected checkpoint has a strong identity but showed occasional nudity in fixed evaluation; specify conservative clothing explicitly when needed.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/haein-lin06/haein-lin06-lokr.safetensors",
+        "sha256": "6a287230bc4170849ddf0b859dfdb03c226050a635d3f9933c36a1e22ab57dd6",
+        "original_filename": "haein-lin06-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Haein Lin06",
+          "description": "本地训练并完成 checkpoint 对比评估的 Haein 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_a8fb4c1b85，推荐强度 1.0–1.2；epoch 29/870 步评分为 0.703534。身份特征较强，但固定评估中偶尔出现裸露；需要时请明确指定保守服装。"
+        }
+      }
+    },
+    {
+      "id": "itsjust-stila",
+      "trigger_words": [
+        "ct_6901755091"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_6901755091 at strength 0.6-1.0. Epoch 35/1050 steps scored 0.499182. This adapter has a strong revealing-clothing and nudity bias; use conservative clothing terms and a lower strength when that bias is unwanted.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/itsjust-stila/itsjust-stila-lokr.safetensors",
+        "sha256": "96e5da88339de32ff3462d7a85bbfc0addb2816ab419c8a8d012c46c50c5562e",
+        "original_filename": "itsjust-stila-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Itsjust Stila",
+          "description": "本地训练并完成 checkpoint 对比评估的 Stila 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_6901755091，推荐强度 0.6–1.0；epoch 35/1050 步评分为 0.499182。该适配器有明显的暴露服装和裸露偏向；不需要此风格时请降低强度并明确指定保守服装。"
+        }
+      }
+    },
+    {
+      "id": "ivylee1912",
+      "trigger_words": [
+        "ct_e044c68b7b"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_e044c68b7b at strength 1.0-1.2. Epoch 33/990 steps scored 0.648488 in the fixed checkpoint comparison.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/ivylee1912/ivylee1912-lokr.safetensors",
+        "sha256": "2f0fa1a66b432ccf659f89570a8d8f4afa7764b09a181859777055e393ad597a",
+        "original_filename": "ivylee1912-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Ivy Lee 1912",
+          "description": "本地训练并完成 checkpoint 对比评估的 Ivy 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_e044c68b7b，推荐强度 1.0–1.2；epoch 33/990 步在固定 checkpoint 对比中评分为 0.648488。"
+        }
+      }
+    },
+    {
+      "id": "junjihyun85",
+      "trigger_words": [
+        "ct_bff513441f"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_bff513441f at strength 1.0-1.2. Epoch 36/1080 steps scored 0.605333 in the fixed checkpoint comparison.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/junjihyun85/junjihyun85-lokr.safetensors",
+        "sha256": "80fd8827e911778434299c3c94827f9b0a385715abaf9fd949147e705def8ef0",
+        "original_filename": "junjihyun85-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "全智贤",
+          "description": "本地训练并完成 checkpoint 对比评估的全智贤角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_bff513441f，推荐强度 1.0–1.2；epoch 36/1080 步在固定 checkpoint 对比中评分为 0.605333。"
+        }
+      }
+    },
+    {
+      "id": "ms-kuan",
+      "trigger_words": [
+        "ct_8992356c26"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use trigger ct_8992356c26 at strength 1.0-1.2. Epoch 34/1020 steps scored 0.643752 in the fixed checkpoint comparison.",
+      "source": {
+        "url": "https://huggingface.co/huangyingting/krea2-character-lokrs/blob/4c4363efcae431c7c5f372f32a07c5f36603ca55/ms-kuan/ms-kuan-lokr.safetensors",
+        "sha256": "b13956cea46bb1756336b9c188b5dc72d683a12ef48ed4db0189a895a1715d08",
+        "original_filename": "ms-kuan-lokr.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Ms Kuan",
+          "description": "本地训练并完成 checkpoint 对比评估的 Ms Kuan 角色适配器。",
+          "category": "独立角色",
+          "guidance": "使用触发词 ct_8992356c26，推荐强度 1.0–1.2；epoch 34/1020 步在固定 checkpoint 对比中评分为 0.643752。"
+        }
+      }
     }
   ],
   "translations": {

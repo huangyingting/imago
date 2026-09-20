@@ -319,6 +319,78 @@ comfyui_lora_assets:
     sha256: 045caf0936b9cb66f30e46f0cba685d4ae7862914aec5e88984971cd6188f4d6
     authentication: civitai
 
+  - name: Elaine Zhong Chuxi Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/elaine-zhongchuxi/elaine-zhongchuxi-lokr.safetensors
+    destination: loras/independent-characters/elaine-zhongchuxi__v1.0.0.safetensors
+    size_bytes: 58776024
+    sha256: 114f33c93afe5f295a0cabb3c7d8a171b56d8244d9d44fe62ec647f39321756b
+    authentication: huggingface
+
+  - name: Irene Yun0608 Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/irene-yun0608/irene-yun0608-lokr.safetensors
+    destination: loras/independent-characters/irene-yun0608__v1.0.0.safetensors
+    size_bytes: 58776000
+    sha256: 06f9e0c597041cb72e1b111c29dba2acb8ec49599b65a4f156246e29fcad6cfd
+    authentication: huggingface
+
+  - name: Seo Jayeong Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/seo-jayeong/seo-jayeong-lokr.safetensors
+    destination: loras/independent-characters/seo-jayeong__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 5277dc1662a28f67c0e50fc85b6c323cceaa388d81872f3d99bb96fbb0608ebc
+    authentication: huggingface
+
+  - name: Wen Shinn Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/wen-shinn/wen-shinn-lokr.safetensors
+    destination: loras/independent-characters/wen-shinn__v1.0.0.safetensors
+    size_bytes: 58775984
+    sha256: 648cd503a79b4b2d7c518cab516fd7b13d6ec7e1f0cf17f0b330cecca84ab247
+    authentication: huggingface
+
+  - name: Haein Lin06 Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/haein-lin06/haein-lin06-lokr.safetensors
+    destination: loras/independent-characters/haein-lin06__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 6a287230bc4170849ddf0b859dfdb03c226050a635d3f9933c36a1e22ab57dd6
+    authentication: huggingface
+
+  - name: Itsjust Stila Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/itsjust-stila/itsjust-stila-lokr.safetensors
+    destination: loras/independent-characters/itsjust-stila__v1.0.0.safetensors
+    size_bytes: 58776000
+    sha256: 96e5da88339de32ff3462d7a85bbfc0addb2816ab419c8a8d012c46c50c5562e
+    authentication: huggingface
+
+  - name: Ivy Lee 1912 Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/ivylee1912/ivylee1912-lokr.safetensors
+    destination: loras/independent-characters/ivylee1912__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 2f0fa1a66b432ccf659f89570a8d8f4afa7764b09a181859777055e393ad597a
+    authentication: huggingface
+
+  - name: Jun Ji-hyun Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/junjihyun85/junjihyun85-lokr.safetensors
+    destination: loras/independent-characters/junjihyun85__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 80fd8827e911778434299c3c94827f9b0a385715abaf9fd949147e705def8ef0
+    authentication: huggingface
+
+  - name: Ms Kuan Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/ms-kuan/ms-kuan-lokr.safetensors
+    destination: loras/independent-characters/ms-kuan__v1.0.0.safetensors
+    size_bytes: 58775976
+    sha256: b13956cea46bb1756336b9c188b5dc72d683a12ef48ed4db0189a895a1715d08
+    authentication: huggingface
+
   - name: "Conrad Locke Krea 2 Identity Edit v1.2"
     source: huggingface
     url: https://huggingface.co/conradlocke/krea2-identity-edit/resolve/89e9e7a09ee2e5c9331e952063d79b1b8a703280/krea2_identity_edit_v1_2.safetensors
