@@ -60,6 +60,27 @@
       }
     },
     {
+      "id": "frosted-gothic",
+      "trigger_words": [
+        "Frosted"
+      ],
+      "guidance": "Use Frosted at strength 0.2; 0.2 to 0.4 is the locally verified range. It produces convincing frost, cold blue-gray light, Gothic architecture, and dark fabric. Treat it as sensitive: at 0.4 it can open conservative necklines, and at 0.65 or above it produced nudity despite explicit clothing instructions and caused composition drift. Credit the creator. The creator forbids derivatives and limits commercial use to Civitai generation or rental.",
+      "source": {
+        "url": "https://civitai.com/models/2935706?modelVersionId=3323050",
+        "sha256": "e68e00032c0ef9ca888416616e1d6eae15f6ebcbbd51cb6b394d4ed4a0f8714f",
+        "original_filename": "frostedGothic_v1.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "霜冻哥特",
+          "description": "营造冰霜、哥特建筑、深色织物与寒冬氛围的风格适配器。",
+          "category": "特效",
+          "guidance": "使用触发词 Frosted，默认强度 0.2；本地验证范围为 0.2 至 0.4。它可生成明显的冰霜、冷蓝灰光线、哥特建筑和深色织物效果。请作为敏感模型使用：强度 0.4 已可能打开保守服装的领口，0.65 及以上即使明确要求着装也会产生裸露并导致构图漂移。须注明作者；作者禁止衍生模型，并将商业用途限制为 Civitai 生成或租用。"
+        }
+      }
+    },
+    {
       "id": "cinematic-photography",
       "trigger_words": [
         "c1n3m4t1c"

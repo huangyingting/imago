@@ -179,6 +179,16 @@ comfyui_lora_assets:
     sha256: 40edae3e5d23bd5a7cca38bfcf6780105b768580dbe3fde8babad9831e032f0e
     authentication: civitai
 
+  - name: Frosted Gothic V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3323050
+    file_id: 3228062
+    url: https://civitai.com/api/download/models/3323050?fileId=3228062
+    destination: loras/styles/frosted-gothic__v1.0.0.safetensors
+    size_bytes: 228588976
+    sha256: e68e00032c0ef9ca888416616e1d6eae15f6ebcbbd51cb6b394d4ed4a0f8714f
+    authentication: civitai
+
   - name: Cinematic Photography V3 Krea 2 LoRA
     source: civitai
     model_version_id: 3226673

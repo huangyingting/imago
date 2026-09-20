@@ -831,8 +831,8 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 156)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 156)
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 157)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 157)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -977,7 +977,7 @@ class RaidContractTests(unittest.TestCase):
                 "human-controls": 27,
                 "image-controls": 7,
                 "independent-characters": 19,
-                "styles": 15,
+                "styles": 16,
             },
         )
         for directory, collection in collections.items():
@@ -1017,7 +1017,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 15)
+        self.assertEqual(len(collection["items"]), 16)
         redbook = next(
             item
             for item in collection["items"]
@@ -1062,6 +1062,23 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertEqual(mjcn_source["trigger_policy"], "required_one")
         self.assertEqual(mjcn_source["trigger_words"], ["MJCN_Style"])
+        frosted = next(
+            item for item in collection["items"] if item["id"] == "frosted-gothic"
+        )
+        self.assertTrue(frosted["sensitive"])
+        self.assertEqual(frosted["default_strength"], 0.2)
+        self.assertEqual(frosted["recommended_min_strength"], 0.2)
+        self.assertEqual(frosted["recommended_max_strength"], 0.4)
+        frosted_source = next(
+            item for item in metadata["items"] if item["id"] == "frosted-gothic"
+        )
+        self.assertEqual(frosted_source["trigger_policy"], "required_one")
+        self.assertEqual(frosted_source["trigger_words"], ["Frosted"])
+        self.assertIn("forbids derivatives", frosted_source["guidance"])
+        self.assertIn(
+            frosted_source["source"]["sha256"],
+            MODEL_MANIFEST,
+        )
         item = next(
             item for item in collection["items"] if item["id"] == "kreakult"
         )
@@ -1168,7 +1185,7 @@ class RaidContractTests(unittest.TestCase):
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 12),
+            "styles": ("styles", 13),
         }
 
         for path in LORA_EVALUATION_PATHS:
