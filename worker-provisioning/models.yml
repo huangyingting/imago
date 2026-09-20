@@ -249,6 +249,86 @@ comfyui_lora_assets:
     sha256: 6d33becc7887cf2ca73a2a009c18e8a30934000236157147a9fe9c29811a3aed
     authentication: civitai
 
+  - name: KREA 2 Midjourney Style LoRA
+    source: civitai
+    model_version_id: 3095398
+    file_id: 2974963
+    url: https://civitai.com/api/download/models/3095398?fileId=2974963
+    destination: loras/styles/krea2-midjourney__v1.0.0.safetensors
+    size_bytes: 228587776
+    sha256: ad4a9f0b4d61ba77c5783b51fe3a2b637f8245144c1ce5e6a3fcd8225fd7df8a
+    authentication: civitai
+
+  - name: YFG Fwshn Krea 2 LoRA
+    source: civitai
+    model_version_id: 3102659
+    file_id: 2982477
+    url: https://civitai.com/api/download/models/3102659?fileId=2982477
+    destination: loras/styles/yfg-fwshn__v1.0.0.safetensors
+    size_bytes: 228587792
+    sha256: a334140de12169adf0101bda3d084c0cf56cabd1e92389f0f746b5c7b984264c
+    authentication: civitai
+
+  - name: Cyberpunk Realism Krea 2 LoRA
+    source: civitai
+    model_version_id: 3082737
+    file_id: 2962113
+    url: https://civitai.com/api/download/models/3082737?fileId=2962113
+    destination: loras/styles/cyberpunk-krea2__v1.0.0.safetensors
+    size_bytes: 228587728
+    sha256: 140f7d4f37c1f1dde2801fd6e8a483affdfbab5f5f1424b308340f48f96ac03b
+    authentication: civitai
+
+  - name: Gemlight Beyond the Veil Krea 2 LoRA
+    source: civitai
+    model_version_id: 3148897
+    file_id: 3029472
+    url: https://civitai.com/api/download/models/3148897?fileId=3029472
+    destination: loras/styles/gemlight-beyond-the-veil__v2.0.0.safetensors
+    size_bytes: 703132234
+    sha256: 73a14f6305b3135aee5046dcce6bb7b390ed623de9c3e7d31b1a63c1b0edd1cd
+    authentication: civitai
+
+  - name: Gemlight Aurelia Mirage Krea 2 LoRA
+    source: civitai
+    model_version_id: 3117746
+    file_id: 2998001
+    url: https://civitai.com/api/download/models/3117746?fileId=2998001
+    destination: loras/styles/gemlight-aurelia-mirage__v1.0.0.safetensors
+    size_bytes: 469313138
+    sha256: a8649c9a42c04765d12440d8df64d5541a81dd781fb25bfdac37ee8ac1ef70fb
+    authentication: civitai
+
+  - name: Gemlight Emerald Reverie Krea 2 LoRA
+    source: civitai
+    model_version_id: 3089657
+    file_id: 2969284
+    url: https://civitai.com/api/download/models/3089657?fileId=2969284
+    destination: loras/styles/gemlight-emerald-reverie__v1.0.0.safetensors
+    size_bytes: 352007618
+    sha256: 9a13209804bbc4f2eab0047aa32d45f00c72cdd2dd4ad42eca2941f006fe0d86
+    authentication: civitai
+
+  - name: Gemlight Opaldream Krea 2 LoRA
+    source: civitai
+    model_version_id: 3086671
+    file_id: 2966133
+    url: https://civitai.com/api/download/models/3086671?fileId=2966133
+    destination: loras/styles/gemlight-opaldream__v1.0.0.safetensors
+    size_bytes: 469315776
+    sha256: 903a1eea9181bc765149ecda51f95aba72bf530fd4754ed1ee5ba00e46d6d940
+    authentication: civitai
+
+  - name: KreaFactory V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3112670
+    file_id: 2992773
+    url: https://civitai.com/api/download/models/3112670?fileId=2992773
+    destination: loras/styles/kreafactory__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: 1bdd05ebd6d566d3cb138f7383daed445731af7b834116faa044f8d53189270b
+    authentication: civitai
+
   - name: Cinematic Photography V3 Krea 2 LoRA
     source: civitai
     model_version_id: 3226673
