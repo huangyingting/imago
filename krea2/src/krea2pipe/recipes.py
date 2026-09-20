@@ -651,7 +651,14 @@ class RecipeStore:
             resolved,
             validate_resources=validate_resources,
         )
-        validate_lora_trigger_policy(resolved)
+        validate_lora_trigger_policy(
+            resolved,
+            allow_missing_required={
+                lora.name
+                for lora in params.loras or ()
+                if lora.trigger_disabled
+            },
+        )
         return resolved
 
     def resolve_default(

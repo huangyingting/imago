@@ -217,6 +217,41 @@ describe("validateGenerationForm", () => {
     expect(result.payload).toBeNull();
   });
 
+  it("preserves an explicit automatic-trigger override", () => {
+    const disabled = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras: [{
+        name: "styles/concept.safetensors",
+        strength: 1,
+        triggers: [],
+        trigger_disabled: true,
+      }],
+    });
+    const contradictory = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras: [{
+        name: "styles/concept.safetensors",
+        strength: 1,
+        triggers: ["concept"],
+        trigger_disabled: true,
+      }],
+    });
+
+    expect(disabled.errors).toEqual({});
+    expect(disabled.payload?.params?.loras).toEqual([{
+      name: "styles/concept.safetensors",
+      strength: 1,
+      triggers: [],
+      trigger_disabled: true,
+    }]);
+    expect(contradictory.errors.loras).toContain(
+      "cannot disable automatic triggers",
+    );
+    expect(contradictory.payload).toBeNull();
+  });
+
   it("accepts 16 LoRAs and rejects a seventeenth", () => {
     const stack = Array.from({ length: MAX_LORAS }, (_, index) => ({
       name: `${index}.safetensors`,

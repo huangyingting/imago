@@ -1646,6 +1646,49 @@ textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.prompt-trigger-tag {
+  gap: 4px;
+  cursor: pointer;
+}
+
+.prompt-trigger-required {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.prompt-trigger-remove,
+.prompt-trigger-restore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 25px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--amber) 30%, var(--line));
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.prompt-trigger-remove {
+  width: 25px;
+  padding: 0;
+}
+
+.prompt-trigger-restore {
+  padding: 3px 8px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+.prompt-trigger-tag:hover,
+.prompt-trigger-remove:hover,
+.prompt-trigger-restore:hover {
+  color: var(--accent-ink);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
 .prompt-trigger-select {
   flex: 0 1 auto;
   min-width: 0;

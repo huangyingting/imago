@@ -1246,6 +1246,21 @@ describe("Composer LoRA stack", () => {
     await chooseOption(harness, "windowspy");
     expect(triggerTags?.textContent).toContain("windowspy");
     expect(triggerTags?.textContent).not.toContain("downblouse");
+    await harness.act(() => {
+      triggerTags
+        ?.querySelector<HTMLButtonElement>(".prompt-trigger-remove")
+        ?.click();
+    });
+    expect(triggerTags?.textContent).toContain("添加触发词");
+    expect(triggerTags?.textContent).not.toContain("windowspy");
+    await harness.act(() => {
+      triggerTags
+        ?.querySelector<HTMLButtonElement>(".prompt-trigger-restore")
+        ?.click();
+    });
+    expect(triggerTags?.textContent).toContain("downblouse");
+    await openMenu(harness, "prompt-trigger-voyespy");
+    await chooseOption(harness, "windowspy");
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.prompt).toBe("a quiet street");
@@ -1258,7 +1273,7 @@ describe("Composer LoRA stack", () => {
     harness.unmount();
   });
 
-  it("never inspects or mutates user-authored text while using trigger buckets", async () => {
+  it("removes and restores a required trigger without changing the LoRA or prompt", async () => {
     const path = "characters/girlslike-iu__v1.0.0.safetensors";
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -1307,6 +1322,12 @@ describe("Composer LoRA stack", () => {
         setNativeValue(prompt, "fooLeejieunbar, leejieun, a quiet street");
       }
       harness.container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Remove trigger Leejieun"]',
+        )
+        ?.click();
+      await Promise.resolve();
+      harness.container
         .querySelector<HTMLButtonElement>(".button--generate")
         ?.click();
       await Promise.resolve();
@@ -1316,8 +1337,21 @@ describe("Composer LoRA stack", () => {
       "fooLeejieunbar, leejieun, a quiet street",
     );
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
-      { name: path, strength: 1, triggers: ["Leejieun"] },
+      {
+        name: path,
+        strength: 1,
+        triggers: [],
+        trigger_disabled: true,
+      },
     ]);
+    expect(
+      harness.container.querySelector(".prompt-trigger-tag"),
+    ).toBeNull();
+    const restore = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-label="Add trigger for IU"]',
+    );
+    expect(restore?.textContent).toBe("Add trigger");
+    await harness.act(() => restore?.click());
     expect(
       harness.container.querySelector(".prompt-trigger-tag")?.textContent,
     ).toBe("Leejieun");
