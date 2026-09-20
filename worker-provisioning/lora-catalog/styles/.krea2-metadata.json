@@ -189,6 +189,165 @@
       }
     },
     {
+      "id": "krea2-midjourney",
+      "trigger_words": [],
+      "guidance": "Use strength 0.7 with no trigger; 0.4 to 0.8 is the locally verified range. It adds cinematic realism and detail, but can replace explicitly mechanical materials with fur, so reduce or disable it when material fidelity matters.",
+      "source": {
+        "url": "https://civitai.com/models/2751419?modelVersionId=3095398",
+        "sha256": "ad4a9f0b4d61ba77c5783b51fe3a2b637f8245144c1ce5e6a3fcd8225fd7df8a",
+        "original_filename": "KREA_MIDJ_1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "KREA 2 Midjourney",
+          "description": "增强 Midjourney 风格的电影感、写实光影与细节。",
+          "category": "摄影",
+          "guidance": "无需触发词，默认强度 0.7；本地验证范围为 0.4 至 0.8。可增强电影感写实与细节，但可能把明确要求的机械材质替换为毛发；材质准确性重要时请降低强度或关闭。"
+        }
+      }
+    },
+    {
+      "id": "yfg-fwshn",
+      "trigger_words": [
+        "YFG-Fwshn"
+      ],
+      "guidance": "Use YFG-Fwshn at strength 0.7; 0.4 to 0.9 is the locally verified range. The trigger can be removed while keeping the LoRA active. At 0.7 and above, empty environments may gain distant human silhouettes.",
+      "source": {
+        "url": "https://civitai.com/models/1123717?modelVersionId=3102659",
+        "sha256": "a334140de12169adf0101bda3d084c0cf56cabd1e92389f0f746b5c7b984264c",
+        "original_filename": "YFG-Fwshn-Krea2_1.8k-v2.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "YFG 幻想融合",
+          "description": "具有明亮色彩与梦境环境表现的绘画幻想风格。",
+          "category": "插画",
+          "guidance": "使用触发词 YFG-Fwshn，默认强度 0.7；本地验证范围为 0.4 至 0.9。保持 LoRA 启用时可移除触发词。强度 0.7 及以上可能在空场景中加入远处人物轮廓。"
+        }
+      }
+    },
+    {
+      "id": "cyberpunk-krea2",
+      "trigger_words": [],
+      "guidance": "Use strength 0.7 with no trigger; 0.4 to 0.8 is the locally verified range. It is strongest on non-human industrial environments. Strength 1.0 can overemphasize orange-teal grading and reduce prompt-specific structure.",
+      "source": {
+        "url": "https://civitai.com/models/2628831?modelVersionId=3082737",
+        "sha256": "140f7d4f37c1f1dde2801fd6e8a483affdfbab5f5f1424b308340f48f96ac03b",
+        "original_filename": "CYPERPUNK_KREA_2.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "赛博朋克写实",
+          "description": "强化赛博朋克工业环境、电影夜景光线与湿润表面细节。",
+          "category": "摄影",
+          "guidance": "无需触发词，默认强度 0.7；本地验证范围为 0.4 至 0.8。最适合无人物的工业环境；强度 1.0 可能过度强化橙青配色并削弱提示词中的具体结构。"
+        }
+      }
+    },
+    {
+      "id": "gemlight-beyond-the-veil",
+      "trigger_words": [
+        "m1V8"
+      ],
+      "guidance": "Use m1V8 at strength 0.7; 0.5 to 0.9 is the locally verified range. The trigger can be removed while keeping the LoRA active. It creates aggressive organic-surreal architecture but may add a distant person to an empty scene. Preserve the source license for hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2744307?modelVersionId=3148897",
+        "sha256": "73a14f6305b3135aee5046dcce6bb7b390ed623de9c3e7d31b1a63c1b0edd1cd",
+        "original_filename": "aumirageV2.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Gemlight 帷幕彼端",
+          "description": "强调有机超现实建筑、反射空间与电影幻想氛围。",
+          "category": "插画",
+          "guidance": "使用触发词 m1V8，默认强度 0.7；本地验证范围为 0.5 至 0.9。保持 LoRA 启用时可移除触发词。它会产生强烈的有机超现实建筑，但可能在空场景中加入远处人物。托管使用须保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "gemlight-aurelia-mirage",
+      "trigger_words": [
+        "m1V8"
+      ],
+      "guidance": "Use m1V8 at strength 0.8; 0.5 to 0.9 is the locally verified range. The trigger can be removed while keeping the LoRA active. Monumental glass forms can dominate composition and small human silhouettes may appear. Preserve the source license for hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2744307?modelVersionId=3117746",
+        "sha256": "a8649c9a42c04765d12440d8df64d5541a81dd781fb25bfdac37ee8ac1ef70fb",
+        "original_filename": "aureliaMirage.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Gemlight 奥蕾莉亚幻境",
+          "description": "以巨型玻璃结构和反射环境表现奢华电影式超现实风格。",
+          "category": "插画",
+          "guidance": "使用触发词 m1V8，默认强度 0.8；本地验证范围为 0.5 至 0.9。保持 LoRA 启用时可移除触发词。巨型玻璃结构可能主导构图，也可能出现微小人物轮廓。托管使用须保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "gemlight-emerald-reverie",
+      "trigger_words": [
+        "m1V8"
+      ],
+      "guidance": "Use m1V8 at strength 0.8; 0.5 to 0.9 is the locally verified range. The trigger can be removed while keeping the LoRA active. This was the most controlled Gemlight variant in paired tests, with restrained portrait changes and good prompt retention. Preserve the source license for hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2744307?modelVersionId=3089657",
+        "sha256": "9a13209804bbc4f2eab0047aa32d45f00c72cdd2dd4ad42eca2941f006fe0d86",
+        "original_filename": "emerald.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "Gemlight 翡翠遐想",
+          "description": "以圆形建筑、丰富纵深和精致光线呈现克制的电影幻想风格。",
+          "category": "插画",
+          "guidance": "使用触发词 m1V8，默认强度 0.8；本地验证范围为 0.5 至 0.9。保持 LoRA 启用时可移除触发词。配对测试中它是控制最稳定的 Gemlight 版本，人物变化克制且提示词保持良好。托管使用须保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "gemlight-opaldream",
+      "trigger_words": [],
+      "guidance": "Use strength 0.8 with no required trigger; 0.5 to 0.9 is the locally verified range. It creates coherent teal-and-brass organic interiors, but portrait composition and identity can shift more than Emerald Reverie. Preserve the source license for hosted use.",
+      "source": {
+        "url": "https://civitai.com/models/2744307?modelVersionId=3086671",
+        "sha256": "903a1eea9181bc765149ecda51f95aba72bf530fd4754ed1ee5ba00e46d6d940",
+        "original_filename": "opalDream.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Gemlight 欧泊梦境",
+          "description": "呈现青绿色与黄铜质感的有机空间、反射水面和电影纵深。",
+          "category": "插画",
+          "guidance": "无需必选触发词，默认强度 0.8；本地验证范围为 0.5 至 0.9。它能生成连贯的青绿与黄铜有机空间，但人物构图和身份变化可能比翡翠遐想更明显。托管使用须保留原许可。"
+        }
+      }
+    },
+    {
+      "id": "kreafactory",
+      "trigger_words": [
+        "Bradhamel art style"
+      ],
+      "guidance": "Use Bradhamel art style at strength 0.75; 0.5 to 0.9 is the locally verified range with 8 steps and er_sde / simple. The trigger can be removed while keeping the LoRA active. It preserves non-human subjects while adding indigo paper and gold geometry.",
+      "source": {
+        "url": "https://civitai.com/models/2765417?modelVersionId=3112670",
+        "sha256": "1bdd05ebd6d566d3cb138f7383daed445731af7b834116faa044f8d53189270b",
+        "original_filename": "KreaFactory_v1_E10.safetensors"
+      },
+      "trigger_policy": "required_one",
+      "translations": {
+        "zh-CN": {
+          "label": "KreaFactory",
+          "description": "以靛蓝纸张、金色几何与精致绘画质感塑造插画风格。",
+          "category": "插画",
+          "guidance": "使用触发词 Bradhamel art style，默认强度 0.75；本地验证范围为 0.5 至 0.9，建议 8 步和 er_sde / simple。保持 LoRA 启用时可移除触发词。它能保留非人物主体并加入靛蓝纸张与金色几何效果。"
+        }
+      }
+    },
+    {
       "id": "cinematic-photography",
       "trigger_words": [
         "c1n3m4t1c"

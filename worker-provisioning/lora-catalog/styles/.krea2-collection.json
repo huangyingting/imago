@@ -205,6 +205,166 @@
       }
     },
     {
+      "id": "krea2-midjourney",
+      "label": "KREA 2 Midjourney",
+      "path": "krea2-midjourney__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic Midjourney-inspired realism, lighting, and detail.",
+      "category": "Photography",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.4,
+      "recommended_max_strength": 0.8,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "yfg-fwshn",
+      "label": "YFG Fwshn",
+      "path": "yfg-fwshn__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Painterly fantasy atmosphere with luminous color and dreamlike environmental styling.",
+      "category": "Illustration",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.4,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "cyberpunk-krea2",
+      "label": "Cyberpunk Realism",
+      "path": "cyberpunk-krea2__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cyberpunk industrial environments with cinematic night lighting and wet-surface detail.",
+      "category": "Photography",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.4,
+      "recommended_max_strength": 0.8,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "gemlight-beyond-the-veil",
+      "label": "Gemlight Beyond the Veil",
+      "path": "gemlight-beyond-the-veil__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Organic-surreal architecture, reflective interiors, and cinematic fantasy atmosphere.",
+      "category": "Illustration",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "gemlight-aurelia-mirage",
+      "label": "Gemlight Aurelia Mirage",
+      "path": "gemlight-aurelia-mirage__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Luxury cinematic surrealism with monumental glass forms and reflective environments.",
+      "category": "Illustration",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "gemlight-emerald-reverie",
+      "label": "Gemlight Emerald Reverie",
+      "path": "gemlight-emerald-reverie__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Restrained cinematic fantasy with circular architecture, rich depth, and refined lighting.",
+      "category": "Illustration",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "gemlight-opaldream",
+      "label": "Gemlight Opaldream",
+      "path": "gemlight-opaldream__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Dreamlike teal-and-brass interiors with organic forms, reflective water, and cinematic depth.",
+      "category": "Illustration",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "kreafactory",
+      "label": "KreaFactory",
+      "path": "kreafactory__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Indigo paper, gold geometry, and refined painterly illustration.",
+      "category": "Illustration",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
       "id": "cinematic-photography",
       "label": "Cinematic Photography",
       "path": "cinematic-photography__v3.0.0.safetensors",
