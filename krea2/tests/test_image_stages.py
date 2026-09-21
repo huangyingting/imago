@@ -349,7 +349,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 10
+        assert restored["schema_version"] == 12
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "balanced",
@@ -451,6 +451,59 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
             "triggers": [],
         }
     ]
+
+
+def test_generation_manifest_records_style_reference_provenance(tmp_path):
+    from krea2pipe.workflow import WorkflowConfig
+
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    first.write_bytes(b"first-reference")
+    second.write_bytes(b"second-reference")
+    cfg = WorkflowConfig(
+        prompt="editorial portrait",
+        loras=[],
+    ).with_style_references(
+        (first, second),
+        ("first-id", "second-id"),
+    )
+    reference_ids = {
+        "style-reference-1": {
+            "id": "first-id",
+            "name": "first.png",
+            "sha256": "first-hash",
+        },
+        "style-reference-2": {
+            "id": "second-id",
+            "name": "second.png",
+            "sha256": "second-hash",
+        },
+    }
+
+    manifest = metadata.build_generation_manifest(
+        cfg,
+        cfg.prompt,
+        1_024,
+        1_024,
+        edit_reference_ids=reference_ids,
+    )
+
+    assert manifest["base"]["style_reference"] == {
+        "enabled": True,
+        "protocol": "ostris-krea2-style-reference",
+        "adapter": {
+            "name": (
+                "_internal/"
+                "ostris-krea2-style-reference__v1.0.0.safetensors"
+            ),
+            "strength": 1.0,
+        },
+        "references": [
+            reference_ids["style-reference-1"],
+            reference_ids["style-reference-2"],
+        ],
+    }
+    assert str(tmp_path) not in metadata.encode_manifest(manifest)
 
 
 def test_generation_manifest_records_raw_and_effective_lora_prompts():

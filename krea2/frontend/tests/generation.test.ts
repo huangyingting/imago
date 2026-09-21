@@ -22,6 +22,7 @@ const COMPLETE_FORM = {
   height: "2048",
   seed: "random",
   model: "base.safetensors",
+  decodeVae: "Wan2.1_VAE.pth",
   cfg: "1",
   sampler: "er_sde" as const,
   scheduler: "simple" as const,
@@ -106,6 +107,32 @@ describe("expectedOutputSize", () => {
 });
 
 describe("validateGenerationForm", () => {
+  it("submits a decode-only VAE independently of the diffusion model", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      model: "base.safetensors",
+      decodeVae: "Wan2.1_VAE.pth",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      model: "base.safetensors",
+      decode_vae: "Wan2.1_VAE.pth",
+    });
+  });
+
+  it("rejects a decode VAE path", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      decodeVae: "../Wan2.1_VAE.pth",
+    });
+
+    expect(result.errors.decodeVae).toContain("not a path");
+    expect(result.payload).toBeNull();
+  });
+
   it("returns localized validation messages without changing English defaults", () => {
     const chinese = validateGenerationForm(
       {
@@ -188,6 +215,41 @@ describe("validateGenerationForm", () => {
       _label === "empty" ? "valid" : "duplicate",
     );
     expect(result.payload).toBeNull();
+  });
+
+  it("preserves an explicit automatic-trigger override", () => {
+    const disabled = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras: [{
+        name: "styles/concept.safetensors",
+        strength: 1,
+        triggers: [],
+        trigger_disabled: true,
+      }],
+    });
+    const contradictory = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      loras: [{
+        name: "styles/concept.safetensors",
+        strength: 1,
+        triggers: ["concept"],
+        trigger_disabled: true,
+      }],
+    });
+
+    expect(disabled.errors).toEqual({});
+    expect(disabled.payload?.params?.loras).toEqual([{
+      name: "styles/concept.safetensors",
+      strength: 1,
+      triggers: [],
+      trigger_disabled: true,
+    }]);
+    expect(contradictory.errors.loras).toContain(
+      "cannot disable automatic triggers",
+    );
+    expect(contradictory.payload).toBeNull();
   });
 
   it("accepts 16 LoRAs and rejects a seventeenth", () => {
@@ -438,6 +500,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm({
       ...INITIAL_GENERATION_FORM,
       prompt: "A quiet mountain observatory at dusk",
+      performanceMode: "standard",
+      variationMode: "stable",
       width: "1344",
       height: "768",
       steps: "12",
@@ -459,6 +523,8 @@ describe("validateGenerationForm", () => {
     expect(result.payload).toEqual({
       prompt: "A quiet mountain observatory at dusk",
       params: {
+        performance_mode: "standard",
+        variation_mode: "stable",
         width: 1344,
         height: 768,
         steps: 12,
@@ -487,6 +553,61 @@ describe("validateGenerationForm", () => {
         format: "jpg",
       },
     });
+  });
+
+  it("submits Fast as a fixed four-step semantic kernel", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Portrait in soft window light",
+      performanceMode: "fast",
+      variationMode: "stable",
+      steps: "4",
+      cfg: "1",
+      sampler: "euler",
+      scheduler: "simple",
+      negativeGuidanceStrength: "0",
+      visualRelayMode: "off",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      performance_mode: "fast",
+      variation_mode: "stable",
+      steps: 4,
+      cfg: 1,
+      sampler: "euler",
+      scheduler: "simple",
+    });
+  });
+
+  it("rejects incompatible semantic mode combinations", () => {
+    const combined = validateGenerationForm({
+      ...COMPLETE_FORM,
+      performanceMode: "fast",
+      variationMode: "explore",
+      loras: [],
+    });
+    const styledExplore = validateGenerationForm({
+      ...COMPLETE_FORM,
+      performanceMode: "standard",
+      variationMode: "explore",
+      loras: [{ name: "style.safetensors", strength: 0.5, triggers: [] }],
+    });
+    const tiledFast = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Portrait in soft window light",
+      performanceMode: "fast",
+      variationMode: "stable",
+      steps: "4",
+      sampler: "euler",
+      tiledRedrawEnabled: true,
+    });
+
+    expect(combined.errors.performanceMode).toMatch(/cannot be combined/i);
+    expect(styledExplore.errors.loras).toMatch(/base model without LoRAs/i);
+    expect(tiledFast.errors.tiledRedrawEnabled).toMatch(
+      /do not support tiled redraw/i,
+    );
   });
 
   it("submits exact custom visual relay instructions", () => {
@@ -624,6 +745,221 @@ describe("validateGenerationForm", () => {
 
     expect(result.errors.negativePrompt).toMatch(/negative prompt/i);
     expect(result.settings).toBeNull();
+  });
+
+  it("submits one or two Style Reference images as a separate protocol", () => {
+    const references = ["a".repeat(32), "b".repeat(32)].map((id) => ({
+      id,
+      url: `/v1/identity-references/${id}`,
+    }));
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A new composition in this visual language",
+        steps: "8",
+        loras: [],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: references,
+      },
+    );
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.style_reference).toEqual({
+      images: references.map((reference) => reference.id),
+    });
+    expect(result.payload?.params).toMatchObject({
+      model: "base.safetensors",
+      sampler: "er_sde",
+      scheduler: "simple",
+      steps: 8,
+      cfg: 1,
+    });
+    expect(result.payload).not.toHaveProperty("identity");
+    expect(result.payload).not.toHaveProperty("control");
+  });
+
+  it("submits one catalogued character with Style Reference", () => {
+    const character =
+      "characters/portrait-character__v1.0.0.safetensors";
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A styled character portrait",
+        steps: "8",
+        loras: [{
+          name: character,
+          strength: 0.8,
+          triggers: ["portrait-character"],
+        }],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+        characterPaths: new Set([character]),
+        styleReferenceCompatiblePaths: new Set([character]),
+      },
+    );
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params?.loras).toEqual([{
+      name: character,
+      strength: 0.8,
+      triggers: ["portrait-character"],
+    }]);
+  });
+
+  it("rejects two catalogued characters with Style Reference", () => {
+    const characters = [
+      "characters/alice__v1.0.0.safetensors",
+      "characters/bob__v1.0.0.safetensors",
+    ];
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        steps: "8",
+        loras: characters.map((name) => ({
+          name,
+          strength: 1,
+          triggers: [],
+        })),
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+        characterPaths: new Set(characters),
+        styleReferenceCompatiblePaths: new Set(characters),
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.loras).toContain("one character");
+  });
+
+  it("submits a catalog-approved Loraholic stack with Style Reference", () => {
+    const character =
+      "characters/portrait-character__v1.0.0.safetensors";
+    const approved = [
+      character,
+      "human-controls/loraholic-hair-length__v1.0.0.safetensors",
+      "image-controls/loraholic-brightness__v1.0.0.safetensors",
+      "styles/loraholic-candid__v0.1.0.safetensors",
+    ];
+    const loras = approved.map((name, index) => ({
+      name,
+      strength: index === 3 ? 3 : 1,
+      triggers: index === 0 ? ["portrait-character"] : [],
+    }));
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "A candid styled portrait",
+        steps: "8",
+        loras,
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+        characterPaths: new Set([character]),
+        styleReferenceCompatiblePaths: new Set(approved),
+      },
+    );
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params?.loras).toEqual(loras);
+  });
+
+  it("rejects incompatible Style Reference settings before submission", () => {
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        steps: "9",
+        loras: [{ name: "creative.safetensors", strength: 1, triggers: [] }],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id: "a".repeat(32),
+          url: `/v1/identity-references/${"a".repeat(32)}`,
+        }],
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.loras).toContain("explicitly marked compatible");
+    expect(result.errors.steps).toContain("exactly 8");
+  });
+
+  it("rejects duplicate Style Reference IDs restored outside the uploader", () => {
+    const reference = {
+      id: "a".repeat(32),
+      url: `/v1/identity-references/${"a".repeat(32)}`,
+    };
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        steps: "8",
+        loras: [],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [reference, { ...reference }],
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.styleReference).toContain("must be different");
+  });
+
+  it("rejects a Style Reference whose managed preview is unavailable", () => {
+    const id = "a".repeat(32);
+    const result = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        prompt: "Styled portrait",
+        steps: "8",
+        cfg: "1",
+        loras: [],
+      },
+      "en-US",
+      {
+        styleReferenceAvailable: true,
+        styleReferenceEnabled: true,
+        styleReferences: [{
+          id,
+          url: `/v1/identity-references/${id}`,
+        }],
+        unavailableStyleReferenceIds: new Set([id]),
+      },
+    );
+
+    expect(result.payload).toBeNull();
+    expect(result.errors.styleReference).toContain("no longer available");
   });
 
   it("rejects visual relay modes outside the contract", () => {
@@ -919,6 +1255,32 @@ describe("generationRemixFromMetadata", () => {
       generationRemixFromMetadata({ prompt: { negative: "blur" } }, "x.jpg"),
     ).toBeNull();
   });
+
+  it("restores durable Style Reference IDs from image metadata", () => {
+    const ids = ["a".repeat(32), "b".repeat(32)];
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: { positive: "A new composition" },
+        base: {
+          style_reference: {
+            enabled: true,
+            protocol: "ostris-krea2-style-reference",
+            references: ids.map((id) => ({ id, sha256: `${id}-sha` })),
+          },
+        },
+      },
+      "style-reference.webp",
+    );
+
+    expect(remix?.styleReference).toEqual({
+      enabled: true,
+      references: ids.map((id) => ({
+        id,
+        url: `/v1/identity-references/${id}`,
+        thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+      })),
+    });
+  });
 });
 
 describe("generationRemixFromJob", () => {
@@ -1112,6 +1474,37 @@ describe("generationRemixFromJob", () => {
       job.request.control,
     );
   });
+
+  it("restores and retries Style Reference IDs in order", () => {
+    const ids = ["a".repeat(32), "b".repeat(32)];
+    const job: Job = {
+      id: "style-reference",
+      state: "failed",
+      request: {
+        prompt: "A new composition",
+        style_reference: { images: ids },
+      },
+      attempts: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      result: null,
+      error: "worker restarted",
+      url: "/v1/jobs/style-reference",
+    };
+
+    expect(jobResubmission(job)?.style_reference).toEqual({
+      images: ids,
+    });
+    expect(generationRemixFromJob(job)?.styleReference).toEqual({
+      enabled: true,
+      references: ids.map((id) => ({
+        id,
+        url: `/v1/identity-references/${id}`,
+        thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
+      })),
+    });
+  });
 });
 
 describe("validateGenerationSettings", () => {
@@ -1133,6 +1526,8 @@ describe("validateGenerationSettings", () => {
     expect(result.settings).toEqual({
       params: {
         seed: "random",
+        performance_mode: "standard",
+        variation_mode: "stable",
         width: 2048,
         height: 2048,
         steps: 8,

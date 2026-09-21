@@ -157,8 +157,8 @@ the persisted filesystem UUID.
 
 ### Repositories and assets
 
-Confirm ComfyUI and Krea2 source `HEAD` match `origin/HEAD`. Inspect custom-node
-origins and run:
+Confirm ComfyUI and custom-node `HEAD` values match their configured revisions,
+and Krea2 source `HEAD` matches `origin/HEAD`. Then run:
 
 ```bash
 /data/ComfyUI/.venv/bin/python -m pip check
@@ -257,7 +257,7 @@ verify on a disposable worker, and recalculate storage requirements.
 | `nvidia-smi` fails after reboot | Driver/GPU/kernel issue | Inspect kernel modules and package logs; do not continue to app tasks |
 | RAID refuses a member | Existing/mixed/unknown data detected | Inspect disks; never add force/wipe flags to bypass the guard |
 | `/data` not mounted or wrong UUID | Storage contract broken | Repair/assemble array and mount before any application rerun |
-| Git checkout not at `origin/HEAD` | Local change or non-fast-forward drift | Inspect and resolve explicitly; do not force-reset through Ansible |
+| Git checkout does not match its configured revision or `origin/HEAD` | Local change or divergent state | Inspect and resolve explicitly; do not force-reset through Ansible |
 | `pip check` fails | Shared custom-node dependency conflict | Reconcile node requirements or manifest; do not start service as “fixed” |
 | Model checksum fails | Corrupt/mutable/wrong artifact | Verify source; retain/resume partial or update reviewed manifest |
 | Civitai token file rejected | Missing, empty, or unsafe permissions | Create protected 0400/0600 controller file or restage securely |

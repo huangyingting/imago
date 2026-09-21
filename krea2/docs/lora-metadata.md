@@ -29,6 +29,13 @@ the full range and colors the recommended segment green and the outer segments
 amber. An active uncommon control remains visible even after **Show all** is
 turned off.
 
+Each item may declare `"compatibility": {"style_reference": true}` after that
+specific weight has passed the Style Reference target/shape and H100
+composition checks. Only the literal boolean `true` opts a non-character LoRA
+into Style Reference; collection-level, missing, invalid, client-supplied,
+publisher-derived, or path-derived values never do. Catalogued character
+collections remain covered by their separate one-character policy.
+
 ```json
 {
   "schema": 1,
@@ -74,7 +81,7 @@ turned off.
 | `translations` | Optional locale map. Collection translations may localize `label`, `category`, `description`, and inherited `guidance`; item translations may additionally localize slider endpoint labels. |
 | `items` | Must contain exactly one entry for every enabled manifest item. |
 | `id` | Must match the corresponding manifest item id. |
-| `trigger_policy` | Optional `required_one` or `optional`. `required_one` requires exactly one selected literal in that LoRA's trigger bucket; `optional` permits an explicit ordered subset. |
+| `trigger_policy` | Optional `required_one` or `optional`. `required_one` selects exactly one literal by default; Studio can persist an intentional empty bucket with `trigger_disabled: true` while keeping the LoRA active. `optional` permits an explicit ordered subset. |
 | `trigger_words` | Optional ordered array. Use `[]` when the exact release explicitly has no trigger. Do not invent one. |
 | `guidance` | Optional concise numerical effect suitable for a Studio tooltip, including negative/positive direction and zero behavior where applicable. Longer provenance, conflict, and audit notes belong in Markdown documentation. |
 | `source.url` | HTTPS URL for the exact upstream release or file. |

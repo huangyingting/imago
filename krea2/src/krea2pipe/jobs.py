@@ -24,6 +24,11 @@ from safetensors import SafetensorError
 from . import loaders, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
+from .planning import (
+    PERFORMANCE_MODES,
+    VARIATION_MODES,
+    resolve_execution_plan,
+)
 from .profiles import (
     DEFAULT_ENHANCEMENT_PRESET,
     enhancement_preset_names,
@@ -37,6 +42,7 @@ from .validation import (
     validate_enhancement_models,
     validate_identity_edit_models,
     validate_settings,
+    validate_style_reference_models,
     validate_structure_control_models,
     validate_visual_relay_models,
 )
@@ -64,14 +70,17 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 10
+JOB_REQUEST_SCHEMA_VERSION = 12
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
+        "performance_mode",
+        "variation_mode",
         "width",
         "height",
         "steps",
         "model",
+        "decode_vae",
         "negative_prompt",
         "negative_guidance_strength",
         "negative_guidance_steps",
@@ -93,6 +102,12 @@ _DTYPES = {
     "float16": torch.float16,
     "float32": torch.float32,
 }
+
+
+def _uses_legacy_snapshot_semantics(
+    schema_version: int | None,
+) -> bool:
+    return schema_version not in {11, JOB_REQUEST_SCHEMA_VERSION}
 
 
 class InvalidJobRequest(ValueError):
@@ -179,13 +194,17 @@ class JobLora:
     name: str
     strength: float
     triggers: tuple[str, ...]
+    trigger_disabled: bool = False
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "name": self.name,
             "strength": self.strength,
             "triggers": list(self.triggers),
         }
+        if self.trigger_disabled:
+            payload["trigger_disabled"] = True
+        return payload
 
 
 def _loras(value: object) -> tuple[JobLora, ...]:
@@ -202,7 +221,12 @@ def _loras(value: object) -> tuple[JobLora, ...]:
             raise InvalidJobRequest(
                 f"params.loras[{index}] must be a JSON object"
             )
-        unknown = set(item) - {"name", "strength", "triggers"}
+        unknown = set(item) - {
+            "name",
+            "strength",
+            "triggers",
+            "trigger_disabled",
+        }
         if unknown:
             raise InvalidJobRequest(
                 f"unknown params.loras[{index}] field: {sorted(unknown)[0]}"
@@ -253,7 +277,19 @@ def _loras(value: object) -> tuple[JobLora, ...]:
                 )
             seen_triggers.add(trigger)
             triggers.append(trigger)
-        stack.append(JobLora(name, strength, tuple(triggers)))
+        trigger_disabled = item.get("trigger_disabled", False)
+        if not isinstance(trigger_disabled, bool):
+            raise InvalidJobRequest(
+                f"params.loras[{index}].trigger_disabled must be a boolean"
+            )
+        if trigger_disabled and triggers:
+            raise InvalidJobRequest(
+                f"params.loras[{index}] cannot disable automatic triggers "
+                "and select a trigger"
+            )
+        stack.append(
+            JobLora(name, strength, tuple(triggers), trigger_disabled)
+        )
     return tuple(stack)
 
 
@@ -303,13 +339,13 @@ def validate_lora_trigger_policy(
         if name in allowed_missing:
             if policy != "required_one" or triggers:
                 raise InvalidJobRequest(
-                    "comparison trigger-policy exemption must identify a "
+                    "trigger-policy omission must identify a "
                     "required LoRA without an automatic trigger"
                 )
             allowed_missing.remove(name)
     if allowed_missing:
         raise InvalidJobRequest(
-            "comparison trigger-policy exemption references an inactive LoRA"
+            "trigger-policy omission references an inactive LoRA"
         )
 
 
@@ -930,10 +966,13 @@ class JobParameters:
     """Allowlisted per-job generation overrides."""
 
     seed: int | None = None
+    performance_mode: str | None = None
+    variation_mode: str | None = None
     width: int | None = None
     height: int | None = None
     steps: int | None = None
     model: str | None = None
+    decode_vae: str | None = None
     negative_prompt: str | None = None
     negative_guidance_strength: float | None = None
     negative_guidance_steps: int | None = None
@@ -974,6 +1013,19 @@ class JobParameters:
                         "or 'random'"
                     )
                 normalized["seed"] = seed
+        for name, choices in (
+            ("performance_mode", PERFORMANCE_MODES),
+            ("variation_mode", VARIATION_MODES),
+        ):
+            if name not in value:
+                continue
+            selected = _text(value[name], f"params.{name}")
+            if selected not in choices:
+                allowed = ", ".join(sorted(choices))
+                raise InvalidJobRequest(
+                    f"params.{name} must be one of: {allowed}"
+                )
+            normalized[name] = selected
 
         for name in ("width", "height"):
             if name in value:
@@ -1012,6 +1064,11 @@ class JobParameters:
             normalized["steps"] = steps
         if "model" in value:
             normalized["model"] = _model_id(value["model"])
+        if "decode_vae" in value:
+            normalized["decode_vae"] = _model_id(
+                value["decode_vae"],
+                "params.decode_vae",
+            )
         if "negative_prompt" in value:
             negative = _text(
                 value["negative_prompt"],
@@ -1152,6 +1209,8 @@ class JobParameters:
         }
         for name in (
             "seed",
+            "performance_mode",
+            "variation_mode",
             "width",
             "height",
             "steps",
@@ -1176,6 +1235,8 @@ class JobParameters:
             updates["final_cleanup_strength"] = self.final_cleanup_strength
         if self.model is not None:
             updates["dit_model_name"] = self.model
+        if self.decode_vae is not None:
+            updates["decode_vae_name"] = self.decode_vae
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
@@ -1188,6 +1249,9 @@ class JobParameters:
                 LoraTriggerBucket(entry.name, entry.triggers)
                 for entry in self.loras
             )
+        elif self.variation_mode == "explore":
+            updates["loras"] = []
+            updates["lora_trigger_buckets"] = ()
         cfg = replace(base, **updates)
         try:
             validate_settings(cfg)
@@ -1203,6 +1267,34 @@ class JobParameters:
                 )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
+        if validate_model and self.decode_vae is not None:
+            try:
+                loaders.require_model(
+                    "vae",
+                    self.decode_vae,
+                    cfg.model_root,
+                    "decode VAE",
+                )
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
+        if validate_model and (
+            cfg.performance_mode == "fast"
+            or cfg.variation_mode == "explore"
+        ):
+            try:
+                foundation = resolve_execution_plan(cfg).render.foundation
+                for adapter in (
+                    *foundation.static_adapters,
+                    *foundation.runtime_adapters,
+                ):
+                    loaders.require_model(
+                        "loras",
+                        adapter.model,
+                        cfg.model_root,
+                        f"{adapter.role} adapter",
+                    )
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
         if validate_model and cfg.visual_relay_mode != "off":
             try:
                 validate_visual_relay_models(cfg)
@@ -1213,21 +1305,30 @@ class JobParameters:
     @staticmethod
     def effective_json(cfg: WorkflowConfig) -> dict[str, Any]:
         width, height = cfg.resolve_size()
-        model = Path(cfg.dit_model_name).expanduser()
+        plan = resolve_execution_plan(cfg)
+        denoise = plan.render.denoise
+        model = Path(plan.render.foundation.model).expanduser()
         return {
             "seed": cfg.seed,
+            "performance_mode": plan.intent.performance,
+            "variation_mode": plan.intent.variation,
             "width": width,
             "height": height,
-            "steps": cfg.steps,
+            "steps": denoise.steps,
             "model": (
-                model.name if model.is_absolute() else cfg.dit_model_name
+                model.name
+                if model.is_absolute()
+                else plan.render.foundation.model
             ),
+            "decode_vae": Path(
+                plan.render.foundation.decode_vae
+            ).expanduser().name,
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,
             "negative_guidance_steps": cfg.negative_guidance_steps,
-            "cfg": cfg.cfg,
-            "sampler": cfg.sampler_name,
-            "scheduler": cfg.scheduler,
+            "cfg": denoise.cfg,
+            "sampler": denoise.sampler,
+            "scheduler": denoise.scheduler,
             "anatomy_review": cfg.anatomy_review,
             "visual_relay_mode": cfg.visual_relay_mode,
             "visual_relay_source_prefix": cfg.visual_relay_source_prefix,
@@ -1399,6 +1500,72 @@ class JobIdentityReferences:
         return identity_cfg
 
 
+@dataclass(frozen=True)
+class JobStyleReferences:
+    """One or two uploaded images used for Style Reference conditioning."""
+
+    images: tuple[str, ...]
+
+    @classmethod
+    def from_json(cls, value: object) -> JobStyleReferences | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise InvalidJobRequest(
+                "style_reference must be a JSON object"
+            )
+        unknown = set(value) - {"images"}
+        if unknown:
+            raise InvalidJobRequest(
+                "unknown style_reference field: "
+                f"{sorted(unknown)[0]}"
+            )
+        raw_images = value.get("images")
+        if not isinstance(raw_images, list):
+            raise InvalidJobRequest(
+                "style_reference.images must be an array"
+            )
+        images = tuple(
+            _text(image, f"style_reference.images[{index}]")
+            for index, image in enumerate(raw_images)
+        )
+        if not 1 <= len(images) <= 2:
+            raise InvalidJobRequest(
+                "style_reference.images must contain one or two IDs"
+            )
+        if len(set(images)) != len(images):
+            raise InvalidJobRequest(
+                "style_reference.images must contain unique IDs"
+            )
+        return cls(images)
+
+    def as_json(self) -> dict[str, list[str]]:
+        return {"images": list(self.images)}
+
+    def apply(
+        self,
+        cfg: WorkflowConfig,
+        resolve: Callable[[str], os.PathLike],
+    ) -> WorkflowConfig:
+        try:
+            images = tuple(resolve(image) for image in self.images)
+        except (InvalidIdentityReference, OSError, ValueError) as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        style_cfg = cfg.with_style_references(images, self.images)
+        try:
+            validate_settings(style_cfg)
+            validate_style_reference_models(style_cfg)
+        except (
+            FileNotFoundError,
+            PermissionError,
+            OSError,
+            SafetensorError,
+            ValueError,
+        ) as exc:
+            raise InvalidJobRequest(str(exc)) from exc
+        return style_cfg
+
+
 def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
     snapshot = asdict(cfg)
     for field_name in (
@@ -1441,6 +1608,12 @@ def _restore_config(
             values["loras"] = [
                 tuple(item) for item in values["loras"]
             ]
+        for tuple_field in (
+            "style_reference_images",
+            "style_reference_ids",
+        ):
+            if tuple_field in values:
+                values[tuple_field] = tuple(values[tuple_field])
         raw_buckets = values.get("lora_trigger_buckets", [])
         if not isinstance(raw_buckets, (list, tuple)):
             raise ValueError("LoRA trigger buckets must be an array")
@@ -1500,6 +1673,7 @@ class SubmittedJob:
     enhancement: JobEnhancement | None
     identity: JobIdentityReferences | None
     control: JobImageControl | None
+    style_reference: JobStyleReferences | None
     output_subdir: str
     output_format: str | None
     config_snapshot: dict[str, Any] | None
@@ -1532,6 +1706,8 @@ class SubmittedJob:
             request["identity"] = self.identity.as_json()
         if self.control is not None:
             request["control"] = self.control.as_json()
+        if self.style_reference is not None:
+            request["style_reference"] = self.style_reference.as_json()
         if self.output_subdir or self.output_format:
             request["output"] = {"subdir": self.output_subdir}
             if self.output_format:
@@ -1555,8 +1731,9 @@ class SubmittedJob:
         if self.config_snapshot is not None:
             cfg = _restore_config(
                 self.config_snapshot,
-                legacy=self.request_schema_version
-                != JOB_REQUEST_SCHEMA_VERSION,
+                legacy=_uses_legacy_snapshot_semantics(
+                    self.request_schema_version
+                ),
             )
             base_width, base_height = cfg.resolve_size()
             output_width, output_height = expected_output_dimensions(
@@ -1585,8 +1762,9 @@ class SubmittedJob:
         if self.config_snapshot is not None:
             snapshot = _restore_config(
                 self.config_snapshot,
-                legacy=self.request_schema_version
-                != JOB_REQUEST_SCHEMA_VERSION,
+                legacy=_uses_legacy_snapshot_semantics(
+                    self.request_schema_version
+                ),
             )
             return replace(
                 snapshot,
@@ -1619,7 +1797,9 @@ class SubmittedJob:
                 run_final_cleanup=False,
                 run_tonal_balance=False,
             )
-            if self.request_schema_version != JOB_REQUEST_SCHEMA_VERSION
+            if _uses_legacy_snapshot_semantics(
+                self.request_schema_version
+            )
             else base
         )
         return self.parameters.apply(
@@ -1636,6 +1816,7 @@ class _PreparedSubmission:
     enhancement: JobEnhancement | None
     identity: JobIdentityReferences | None
     control: JobImageControl | None
+    style_reference: JobStyleReferences | None
     output_subdir: str
     output_format: str | None
     config_snapshot: dict[str, Any] | None
@@ -1853,6 +2034,15 @@ class SubmittedJobQueue:
                 reference_id = control.get("image")
                 if isinstance(reference_id, str):
                     reference_ids.add(reference_id)
+            style_reference = request.get("style_reference")
+            if isinstance(style_reference, dict):
+                images = style_reference.get("images")
+                if isinstance(images, list):
+                    reference_ids.update(
+                        image
+                        for image in images
+                        if isinstance(image, str)
+                    )
         return reference_ids
 
     def active_identity_reference_ids(self) -> set[str]:
@@ -1920,6 +2110,7 @@ class SubmittedJobQueue:
             "enhancement",
             "identity",
             "control",
+            "style_reference",
             "output",
         }
         if allow_comparison_trigger_omissions:
@@ -1948,6 +2139,16 @@ class SubmittedJobQueue:
         parameters = JobParameters.from_json(payload.get("params"))
         identity = JobIdentityReferences.from_json(payload.get("identity"))
         control = JobImageControl.from_json(payload.get("control"))
+        style_reference = JobStyleReferences.from_json(
+            payload.get("style_reference")
+        )
+        if sum(
+            item is not None
+            for item in (identity, control, style_reference)
+        ) > 1:
+            raise InvalidJobRequest(
+                "identity, control, and style_reference are mutually exclusive"
+            )
         raw_output = payload.get("output")
         if default_output is not None:
             inherited_subdir, inherited_format = default_output
@@ -1969,9 +2170,23 @@ class SubmittedJobQueue:
         config_snapshot = None
         enhancement = None
         if base_config is not None:
+            raw_enhancement = payload.get("enhancement")
             enhancement = JobEnhancement.from_json(
-                payload.get("enhancement"),
+                raw_enhancement,
                 base_config,
+            )
+            raw_tiled_redraw = (
+                raw_enhancement.get("tiled_redraw")
+                if isinstance(raw_enhancement, dict)
+                else None
+            )
+            explicitly_enables_tiled_redraw = (
+                isinstance(raw_tiled_redraw, dict)
+                and raw_tiled_redraw.get("enabled") is True
+            ) or (
+                isinstance(raw_enhancement, dict)
+                and raw_enhancement.get("preset") not in {None, "custom"}
+                and enhancement.tiled_redraw.enabled
             )
             render_config = parameters.apply(
                 base_config,
@@ -1986,10 +2201,6 @@ class SubmittedJobQueue:
             render_config = enhancement.apply(
                 render_config,
                 validate_resources=payload.get("enhancement") is not None,
-            )
-            validate_lora_trigger_policy(
-                render_config,
-                allow_missing_required=raw_trigger_omissions,
             )
             if identity is not None:
                 if identity_resolver is None:
@@ -2009,6 +2220,78 @@ class SubmittedJobQueue:
                     render_config,
                     identity_resolver,
                 )
+            if style_reference is not None:
+                if identity_resolver is None:
+                    raise InvalidJobRequest(
+                        "Style Reference is unavailable in this service"
+                    )
+                explicit_loras = (
+                    render_config.resolve_loras()
+                    if parameters.loras is not None
+                    else []
+                )
+                explicit_lora_catalog = (
+                    render_config.resolve_lora_catalog()
+                )
+                explicit_compatible_loras = {
+                    name
+                    for name, entry in explicit_lora_catalog.items()
+                    if (
+                        entry.kind == "character"
+                        or entry.style_reference_compatible
+                    )
+                }
+                explicit_character_count = sum(
+                    explicit_lora_catalog.get(name) is not None
+                    and explicit_lora_catalog[name].kind == "character"
+                    for name, _strength in explicit_loras
+                )
+                if (
+                    parameters.performance_mode
+                    not in {None, "standard"}
+                    or parameters.variation_mode
+                    not in {None, "stable"}
+                    or parameters.visual_relay_mode
+                    not in {None, "off"}
+                    or parameters.anatomy_review is True
+                    or (
+                        parameters.negative_guidance_strength
+                        is not None
+                        and parameters.negative_guidance_strength != 0
+                    )
+                    or (
+                        parameters.loras is not None
+                        and (
+                            explicit_character_count > 1
+                            or any(
+                                name not in explicit_compatible_loras
+                                for name, _strength in explicit_loras
+                            )
+                        )
+                    )
+                    or explicitly_enables_tiled_redraw
+                ):
+                    raise InvalidJobRequest(
+                        "Style Reference requires Standard/Stable, at most "
+                        "one catalogued character, only explicitly compatible "
+                        "LoRAs, no other guidance modes, and no tiled redraw"
+                    )
+                render_config = style_reference.apply(
+                    render_config,
+                    identity_resolver,
+                )
+                enhancement = JobEnhancement.from_config(render_config)
+            validate_lora_trigger_policy(
+                render_config,
+                allow_missing_required={
+                    *raw_trigger_omissions,
+                    *(
+                        entry.name
+                        for entry in parameters.loras or ()
+                        if entry.trigger_disabled
+                    ),
+                },
+            )
             try:
                 render_config.resolve_effective_prompt()
             except ValueError as exc:
@@ -2019,6 +2302,7 @@ class SubmittedJobQueue:
             or payload.get("enhancement") is not None
             or identity is not None
             or control is not None
+            or style_reference is not None
             or output_subdir
             or output_format is not None
         ):
@@ -2041,6 +2325,11 @@ class SubmittedJobQueue:
                 "control": (
                     control.as_json() if control is not None else None
                 ),
+                "style_reference": (
+                    style_reference.as_json()
+                    if style_reference is not None
+                    else None
+                ),
                 "output": {
                     "subdir": output_subdir,
                     "format": output_format,
@@ -2056,6 +2345,7 @@ class SubmittedJobQueue:
             enhancement=enhancement,
             identity=identity,
             control=control,
+            style_reference=style_reference,
             output_subdir=output_subdir,
             output_format=output_format,
             config_snapshot=config_snapshot,
@@ -2118,6 +2408,7 @@ class SubmittedJobQueue:
                         enhancement=item.enhancement,
                         identity=item.identity,
                         control=item.control,
+                        style_reference=item.style_reference,
                         output_subdir=item.output_subdir,
                         output_format=item.output_format,
                         config_snapshot=item.config_snapshot,
@@ -2575,6 +2866,8 @@ class SubmittedJobQueue:
             7,
             8,
             9,
+            10,
+            11,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
@@ -2602,7 +2895,9 @@ class SubmittedJobQueue:
             base = (
                 _restore_config(
                     config_snapshot,
-                    legacy=schema_version != JOB_REQUEST_SCHEMA_VERSION,
+                    legacy=_uses_legacy_snapshot_semantics(
+                        schema_version
+                    ),
                 )
                 if config_snapshot is not None
                 else WorkflowConfig()
@@ -2611,7 +2906,10 @@ class SubmittedJobQueue:
                 request.get("enhancement"),
                 base,
             )
-        elif config_snapshot is not None and schema_version == JOB_REQUEST_SCHEMA_VERSION:
+        elif (
+            config_snapshot is not None
+            and schema_version in {11, JOB_REQUEST_SCHEMA_VERSION}
+        ):
             enhancement = JobEnhancement.from_config(
                 _restore_config(config_snapshot)
             )
@@ -2619,6 +2917,9 @@ class SubmittedJobQueue:
             enhancement = None
         identity = JobIdentityReferences.from_json(request.get("identity"))
         control = JobImageControl.from_json(request.get("control"))
+        style_reference = JobStyleReferences.from_json(
+            request.get("style_reference")
+        )
         output_subdir, output_format = normalize_job_output(
             request.get("output"),
             allow_reserved_output=True,
@@ -2636,6 +2937,7 @@ class SubmittedJobQueue:
             enhancement=enhancement,
             identity=identity,
             control=control,
+            style_reference=style_reference,
             output_subdir=output_subdir,
             output_format=output_format,
             config_snapshot=config_snapshot,

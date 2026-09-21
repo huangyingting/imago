@@ -180,6 +180,27 @@ const JobRow = memo(function JobRow({
     baseHeight !== undefined &&
     (outputWidth !== baseWidth || outputHeight !== baseHeight);
   const steps = effective?.steps;
+  const performance =
+    effective?.performance_mode ??
+    job.request.params?.performance_mode ??
+    "standard";
+  const variation =
+    effective?.variation_mode ??
+    job.request.params?.variation_mode ??
+    "stable";
+  const behavior = `${t(performance === "fast" ? "Fast" : "Standard")} · ${t(
+    variation === "explore" ? "Explore" : "Stable",
+  )}`;
+  const styleReferenceCount =
+    job.request.style_reference?.images.length ?? 0;
+  const styleReferenceLabel = styleReferenceCount
+    ? t(
+        styleReferenceCount === 1
+          ? "Style Reference · {count} reference"
+          : "Style Reference · {count} references",
+        { count: styleReferenceCount },
+      )
+    : null;
   const seed = effective?.seed;
   const model = effective?.model;
   const pipeline = enhancement
@@ -203,12 +224,14 @@ const JobRow = memo(function JobRow({
           : t("queued");
 
   const detailFacts = [
+    behavior,
     job.request.identity ? t("Identity Edit") : null,
     job.request.control
       ? t("Depth reference {strength}", {
           strength: job.request.control.strength,
         })
       : null,
+    styleReferenceLabel,
     outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
     pipeline,
     steps ? t("{count} steps", { count: steps }) : null,
@@ -337,6 +360,10 @@ const JobRow = memo(function JobRow({
 
           <dl className="job-specs">
             <div>
+              <dt>{t("Render behavior")}</dt>
+              <dd>{behavior}</dd>
+            </div>
+            <div>
               <dt>{t("Output size")}</dt>
               <dd>
                 {outputWidth && outputHeight
@@ -374,6 +401,12 @@ const JobRow = memo(function JobRow({
               <dt>{t("Pipeline")}</dt>
               <dd>{pipeline ?? t("Unavailable")}</dd>
             </div>
+            {styleReferenceCount > 0 && (
+              <div>
+                <dt>{t("Conditioning")}</dt>
+                <dd>{styleReferenceLabel}</dd>
+              </div>
+            )}
           </dl>
 
           <div className="job-row__facts">

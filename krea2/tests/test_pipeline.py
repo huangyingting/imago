@@ -2,7 +2,12 @@ import pytest
 import torch
 
 from krea2pipe import lora, pipeline as pipeline_module
-from krea2pipe.pipeline import Krea2Models, Krea2Pipeline
+from krea2pipe.pipeline import (
+    Krea2Models,
+    Krea2Pipeline,
+    RuntimeAdapterWindow,
+    SharedModels,
+)
 
 
 class RecordingVAE:
@@ -85,6 +90,90 @@ def test_model_config_is_immutable_hashable_cache_identity():
     )
 
 
+def test_runtime_adapters_are_part_of_model_cache_identity():
+    configured = Krea2Models(
+        runtime_loras=[("diversity.sda", "sda.safetensors", 1.0)]
+    )
+
+    assert configured.runtime_loras == (
+        ("diversity.sda", "sda.safetensors", 1.0),
+    )
+    assert configured.dit_key != Krea2Models().dit_key
+
+
+def test_inherit_dit_transfers_runtime_adapter_gate_ownership():
+    models = Krea2Models(
+        runtime_loras=[
+            ("diversity.sda", "sda.safetensors", 1.0),
+        ],
+        device="cpu",
+        dtype=torch.float32,
+    )
+    previous = Krea2Pipeline(models)
+    current = Krea2Pipeline(models)
+    dit = TinyDiT()
+    gate = torch.tensor(0.0)
+    previous._dit = dit
+    previous._runtime_adapter_gates["diversity.sda"] = gate
+
+    current.inherit_dit(previous)
+
+    assert current._dit is dit
+    assert previous._dit is None
+    assert current._runtime_adapter_gates == {"diversity.sda": gate}
+    assert previous._runtime_adapter_gates == {}
+
+
+def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    gate = torch.tensor(0.0)
+    pipe._runtime_adapter_gates["diversity.sda"] = gate
+    observed = []
+
+    def make_denoiser(_latent):
+        def denoise(x, _sigma):
+            observed.append(float(gate))
+            return torch.zeros_like(x)
+
+        return denoise
+
+    def sample(
+        denoise_fn,
+        _noise,
+        latent_image,
+        sigmas,
+        _sampler_name,
+        _model_sampling,
+        **_kwargs,
+    ):
+        for sigma in sigmas[:-1]:
+            denoise_fn(latent_image, sigma.unsqueeze(0))
+        return latent_image
+
+    monkeypatch.setattr(pipeline_module.sampling, "sample", sample)
+    pipe._run_sample(
+        make_denoiser,
+        torch.zeros(1, 1, 2, 2),
+        seed=1,
+        steps=8,
+        sampler_name="euler",
+        scheduler="simple",
+        denoise=1.0,
+        start_step=None,
+        last_step=None,
+        force_full_denoise=True,
+        add_noise=True,
+        disable_pbar=True,
+        latent_is_empty=True,
+        runtime_adapter_windows=(
+            RuntimeAdapterWindow("diversity.sda", 0, 2),
+        ),
+    )
+
+    assert observed == [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert float(gate) == 0.0
+
+
 def lora_update(value):
     return {
         "diffusion_model.layer.lora_A.weight": torch.ones(1, 1),
@@ -104,6 +193,45 @@ def test_qwen_vae_preserves_independent_image_batch():
     assert latent.shape == (4, 16, 2, 3)
     assert vae.decoded_shape == (4, 16, 1, 2, 3)
     assert decoded.shape == (4, 16, 24, 3)
+
+
+def test_decode_vae_can_differ_from_encoding_vae():
+    pipeline = Krea2Pipeline(
+        Krea2Models(
+            vae_name="encoder.safetensors",
+            decode_vae_name="decoder.pth",
+            device="cpu",
+            dtype=torch.float32,
+        )
+    )
+    encoder = RecordingVAE()
+    decoder = RecordingVAE()
+    pipeline._vae = encoder
+    pipeline._decode_vae = decoder
+
+    latent = pipeline.vae_encode(torch.rand(1, 16, 24, 3))
+    decoded = pipeline.vae_decode(latent)
+
+    assert encoder.encoded_shape == (1, 3, 1, 16, 24)
+    assert encoder.decoded_shape is None
+    assert decoder.encoded_shape is None
+    assert decoder.decoded_shape == (1, 16, 1, 2, 3)
+    assert decoded.shape == (1, 16, 24, 3)
+
+
+def test_matching_decode_vae_releases_stale_shared_decoder():
+    shared = SharedModels()
+    stale_key = ("models", "old-decoder.pth", "cpu", torch.float32)
+    shared.get("decode_vae", stale_key, object)
+    pipeline = Krea2Pipeline(
+        Krea2Models(device="cpu", dtype=torch.float32),
+        shared_models=shared,
+    )
+    encoder = RecordingVAE()
+    pipeline._vae = encoder
+
+    assert pipeline.decode_vae is encoder
+    assert not shared.discard("decode_vae", stale_key)
 
 
 def test_text_encoder_receives_quantization_backends(monkeypatch):
@@ -183,6 +311,62 @@ def test_dit_publishes_only_after_all_loras_and_retries_cleanly(monkeypatch):
     assert dit.layer.weight.item() == 3.0
     assert len(models) == 2
     assert compiled == [True]
+
+
+def test_runtime_adapter_gates_retry_after_partial_dit_load(monkeypatch):
+    models = []
+    finalize_calls = 0
+
+    def load_dit(*_args):
+        model = TinyDiT()
+        models.append(model)
+        return model
+
+    def finalize(_dit):
+        nonlocal finalize_calls
+        finalize_calls += 1
+        if finalize_calls == 1:
+            raise RuntimeError("finalization failed")
+
+    monkeypatch.setattr(pipeline_module.loaders, "load_dit", load_dit)
+    monkeypatch.setattr(
+        pipeline_module.loaders,
+        "require_model",
+        lambda _kind, name, _root, _description: name,
+    )
+    monkeypatch.setattr(lora, "load_lora_file", lambda _path: {})
+    monkeypatch.setattr(lora, "apply_lora", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        pipeline_module.loaders,
+        "finalize_dit_quantization",
+        finalize,
+    )
+    monkeypatch.setattr(
+        pipeline_module.accel,
+        "compile_repeated_blocks",
+        lambda _blocks: None,
+    )
+    pipe = Krea2Pipeline(
+        Krea2Models(
+            runtime_loras=[
+                ("diversity.sda", "sda.safetensors", 1.0),
+            ],
+            device="cpu",
+            dtype=torch.float32,
+        )
+    )
+
+    with pytest.raises(RuntimeError, match="finalization failed"):
+        _ = pipe.dit
+
+    assert pipe._dit is None
+    assert pipe._runtime_adapter_gates == {}
+
+    dit = pipe.dit
+
+    assert dit is models[1]
+    assert pipe._dit is dit
+    assert set(pipe._runtime_adapter_gates) == {"diversity.sda"}
 
 
 def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
@@ -481,6 +665,41 @@ def test_grounded_conditioning_cache_uses_reference_hashes():
     assert third is not first
 
 
+def test_style_reference_conditioning_cache_uses_reference_hashes():
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+
+    class Encoder:
+        calls = 0
+
+        def encode_style_references(self, *_args, **_kwargs):
+            self.calls += 1
+            return torch.full((1, 2, 8), float(self.calls))
+
+    encoder = Encoder()
+    pipe._text_encoder = encoder
+    reference = torch.zeros(1, 16, 16, 3)
+
+    first = pipe.encode_style_references(
+        "prompt",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+    second = pipe.encode_style_references(
+        "prompt",
+        [reference.clone()],
+        reference_keys=("sha256-a",),
+    )
+    third = pipe.encode_style_references(
+        "different prompt",
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+
+    assert encoder.calls == 2
+    assert second is first
+    assert third is not first
+
+
 def test_weighted_negative_conditioning_cache_uses_prompt_text():
     pipe = Krea2Pipeline(
         Krea2Models(device="cpu", dtype=torch.float32)
@@ -580,6 +799,31 @@ def test_edit_source_cache_skips_repeated_vae_encoding(monkeypatch):
     assert second[0] is first[0]
 
 
+def test_style_reference_source_cache_skips_repeated_vae_encoding(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    calls = 0
+
+    def encode(image):
+        nonlocal calls
+        calls += 1
+        return torch.zeros(1, 16, image.shape[1] // 8, image.shape[2] // 8)
+
+    monkeypatch.setattr(pipe, "vae_encode", encode)
+    reference = torch.rand(1, 1600, 800, 3)
+    first = pipe.prepare_style_reference_sources(
+        [reference],
+        reference_keys=("sha256-a",),
+    )
+    second = pipe.prepare_style_reference_sources(
+        [reference.clone()],
+        reference_keys=("sha256-a",),
+    )
+
+    assert calls == 1
+    assert first[0].shape == (1, 16, 182, 90)
+    assert second[0] is first[0]
+
+
 def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     pipe._dit = object()
@@ -654,3 +898,80 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
         )
 
     assert projection_calls == 1
+
+
+def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe._dit = object()
+    projection_calls = 0
+
+    def project(*_args, **_kwargs):
+        nonlocal projection_calls
+        projection_calls += 1
+        return object()
+
+    def make_denoiser(*_args, **_kwargs):
+        return lambda x, _sigma: x
+
+    def run_sample(make_denoiser, latent, *_args):
+        make_denoiser(latent)
+        return latent
+
+    monkeypatch.setattr(pipeline_module.edit, "project_edit_sources", project)
+    monkeypatch.setattr(
+        pipe,
+        "_make_style_reference_denoiser",
+        make_denoiser,
+    )
+    monkeypatch.setattr(pipe, "_run_sample", run_sample)
+    latent = pipe.empty_latent(32, 32)
+
+    for scheduler in ("normal", "simple", "beta"):
+        pipe.sample_style_reference(
+            torch.zeros(1, 3, 8),
+            [torch.zeros_like(latent)],
+            latent,
+            seed=1,
+            steps=1,
+            sampler_name="euler",
+            scheduler=scheduler,
+            source_cache_key=(("sha256-a",), "area-fit"),
+        )
+
+    assert projection_calls == 1
+
+
+def test_txt2img_forwards_prompt_adherence_and_decodes(monkeypatch):
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    latent = object()
+    sampled = object()
+    decoded = object()
+    calls = []
+
+    monkeypatch.setattr(pipe, "empty_latent", lambda *_args: latent)
+
+    def sample(*args, **kwargs):
+        calls.append((args, kwargs))
+        return sampled
+
+    monkeypatch.setattr(pipe, "sample", sample)
+    monkeypatch.setattr(
+        pipe,
+        "vae_decode",
+        lambda value: decoded if value is sampled else None,
+    )
+
+    result = pipe.txt2img(
+        torch.zeros(1, 3, 8),
+        32,
+        48,
+        seed=1,
+        steps=2,
+        prompt_adherence_strength=0.4,
+        prompt_adherence_text_scale=1.2,
+    )
+
+    assert result is decoded
+    assert calls[0][1]["latent_is_empty"] is True
+    assert calls[0][1]["prompt_adherence_strength"] == 0.4
+    assert calls[0][1]["prompt_adherence_text_scale"] == 1.2

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import unittest
 
 
@@ -588,17 +589,20 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn('source "$NVM_DIR/nvm.sh"', SHELL_TASKS)
         self.assertNotIn("bash_completion", SHELL_TASKS)
 
-    def test_comfyui_tracks_remote_default_under_data_with_cuda_pytorch(self):
-        self.assertNotIn("comfyui_version:", PLAYBOOK)
+    def test_comfyui_is_pinned_under_data_with_cuda_pytorch(self):
         self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
         self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
-        self.assertNotIn('version: "{{ comfyui_version }}"', COMFYUI_TASKS)
+        self.assertIn(
+            "comfyui_revision: 1f641fd9337f0ec4d635a28415a8d25a8d15f753",
+            PLAYBOOK,
+        )
+        self.assertIn('version: "{{ comfyui_revision }}"', COMFYUI_TASKS)
         self.assertIn("update: true", COMFYUI_TASKS)
         self.assertIn("force: false", COMFYUI_TASKS)
-        self.assertIn("remote\n      - set-head\n      - origin", COMFYUI_TASKS)
-        self.assertIn("rev-parse\n      - origin/HEAD", COMFYUI_TASKS)
+        self.assertNotIn("origin/HEAD", COMFYUI_TASKS)
+        self.assertIn("^[0-9a-f]{40}$", COMFYUI_TASKS)
         self.assertIn("comfyui_local_revision.stdout", COMFYUI_TASKS)
-        self.assertIn("comfyui_remote_revision.stdout", COMFYUI_TASKS)
+        self.assertIn("== comfyui_revision", COMFYUI_TASKS)
         self.assertIn('virtualenv: "{{ comfyui_path }}/.venv"', COMFYUI_TASKS)
         self.assertIn('requirements: "{{ comfyui_path }}/requirements.txt"', COMFYUI_TASKS)
         self.assertIn('dest: "{{ comfyui_path }}/run.sh"', COMFYUI_TASKS)
@@ -662,7 +666,12 @@ class RaidContractTests(unittest.TestCase):
             self.assertIn(f"repository: https://github.com/{repository}", CUSTOM_NODE_MANIFEST)
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", CUSTOM_NODE_MANIFEST)
-        self.assertNotRegex(CUSTOM_NODE_MANIFEST, r"(?m)^    version:")
+        revisions = re.findall(
+            r"(?m)^    revision: ([0-9a-f]{40})$",
+            CUSTOM_NODE_MANIFEST,
+        )
+        self.assertEqual(len(revisions), 21)
+        self.assertEqual(len(set(revisions)), 21)
 
     def test_custom_nodes_are_cloned_recursively_and_verified(self):
         self.assertIn(
@@ -677,11 +686,13 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("retries: 3", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("until: custom_node_checkout is succeeded", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("remote\n      - get-url\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("remote\n      - set-head\n      - origin", CUSTOM_NODE_INSTALL_TASKS)
         self.assertIn("rev-parse\n      - HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertIn("rev-parse\n      - origin/HEAD", CUSTOM_NODE_INSTALL_TASKS)
-        self.assertNotIn("custom_node.version", CUSTOM_NODE_TASKS)
-        self.assertNotIn("custom_node.version", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertNotIn("origin/HEAD", CUSTOM_NODE_INSTALL_TASKS)
+        self.assertIn("custom_node.revision", CUSTOM_NODE_TASKS)
+        self.assertIn(
+            'version: "{{ custom_node.revision }}"',
+            CUSTOM_NODE_INSTALL_TASKS,
+        )
         self.assertIn(
             'become_user: "{{ worker_admin_user }}"', CUSTOM_NODE_INSTALL_TASKS
         )
@@ -736,8 +747,18 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/1xSkinContrast-SuperUltraCompact.pth",
             "upscale_models/4x-ClearRealityV1.pth",
             "loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+            "loras/_internal/krea2-turbo-distill-4step__v1.0.0.safetensors",
+            "loras/_internal/krea2-turbo-sda__v1.0.0.safetensors",
             "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
             "loras/styles/v0id-krea2__v1.0.0.safetensors",
+            "loras/styles/mjcn-style__v1.0.0.safetensors",
+            "loras/styles/ray-surreal__v1.2.0.safetensors",
+            "loras/styles/ray-niji__v1.1.0.safetensors",
+            "loras/styles/ray-lotus-blossoms__v1.0.0.safetensors",
+            "loras/styles/ray-cinematic-film__v1.0.0.safetensors",
+            "loras/styles/ray-fujifilm__v1.0.0.safetensors",
+            "loras/styles/cinematic-photography__v3.0.0.safetensors",
+            "loras/styles/redbook-portrait__v2.0.0.safetensors",
             "loras/styles/kreakult__v2.0.0.safetensors",
             "loras/styles/kreapinup__v1.0.0.safetensors",
             "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
@@ -765,6 +786,14 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
         self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
         self.assertIn("models/3069190?fileId=2947960", MODEL_MANIFEST)
+        self.assertIn("models/3339723?fileId=3226331", MODEL_MANIFEST)
+        self.assertIn("models/3226673?fileId=3108840", MODEL_MANIFEST)
+        self.assertIn("models/3327891?fileId=3213802", MODEL_MANIFEST)
+        self.assertIn("models/3275031?fileId=3159041", MODEL_MANIFEST)
+        self.assertIn("models/3262829?fileId=3146277", MODEL_MANIFEST)
+        self.assertIn("models/3218117?fileId=3099944", MODEL_MANIFEST)
+        self.assertIn("models/3166887?fileId=3047319", MODEL_MANIFEST)
+        self.assertIn("models/3159194?fileId=3039784", MODEL_MANIFEST)
         self.assertIn("models/3298760?fileId=3183633", MODEL_MANIFEST)
         self.assertIn("models/3274012?fileId=3157953", MODEL_MANIFEST)
         self.assertIn("size_bytes: 161062624", MODEL_MANIFEST)
@@ -777,6 +806,21 @@ class RaidContractTests(unittest.TestCase):
             "d2b95713c94abc438a41720533db3682b7270c89ff07964c5827ba118da80de0",
             MODEL_MANIFEST,
         )
+        self.assertIn("size_bytes: 228587720", MODEL_MANIFEST)
+        self.assertIn(
+            "40edae3e5d23bd5a7cca38bfcf6780105b768580dbe3fde8babad9831e032f0e",
+            MODEL_MANIFEST,
+        )
+        self.assertIn("size_bytes: 469292920", MODEL_MANIFEST)
+        self.assertIn(
+            "690e5c961f30924cb3ef2224259caa9ee7aa6c0b57185141bb7085e53f979158",
+            MODEL_MANIFEST,
+        )
+        self.assertIn("size_bytes: 228616016", MODEL_MANIFEST)
+        self.assertIn(
+            "cccfba787875ba22abaf9e5bb21d1fcfd2c4fa9b494a120251eb9913a2ac3003",
+            MODEL_MANIFEST,
+        )
         self.assertIn("models/3207721?fileId=3089269", MODEL_MANIFEST)
         self.assertIn("models/3204122?fileId=3085557", MODEL_MANIFEST)
         self.assertIn("models/3087625?fileId=2967472", MODEL_MANIFEST)
@@ -787,8 +831,18 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("models/3287460?fileId=3171840", MODEL_MANIFEST)
         self.assertIn("models/3205596?fileId=3087089", MODEL_MANIFEST)
         self.assertIn("models/3099949?fileId=2979656", MODEL_MANIFEST)
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 140)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 140)
+        self.assertIn(
+            "resolve/269e1e4266b89bbabdc64a4f8cebfa0b7254078a/"
+            "krea2_style_reference.safetensors",
+            MODEL_MANIFEST,
+        )
+        self.assertIn("size_bytes: 457111760", MODEL_MANIFEST)
+        self.assertIn(
+            "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
+            MODEL_MANIFEST,
+        )
+        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 171)
+        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 171)
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -837,6 +891,15 @@ class RaidContractTests(unittest.TestCase):
             "ricks-versatile-beauty",
             "nari",
             "jungnago",
+            "elaine-zhongchuxi",
+            "irene-yun0608",
+            "seo-jayeong",
+            "wen-shinn",
+            "haein-lin06",
+            "itsjust-stila",
+            "ivylee1912",
+            "junjihyun85",
+            "ms-kuan",
         }
 
         self.assertEqual(collection["id"], "independent-characters")
@@ -878,6 +941,8 @@ class RaidContractTests(unittest.TestCase):
             {
                 "xiao-xi-hangzhou-morning",
                 "yanxi-chinese-glamour",
+                "haein-lin06",
+                "itsjust-stila",
             },
         )
         self.assertIn("comfyui_lora_catalog_files is sequence", MODEL_TASKS)
@@ -921,8 +986,8 @@ class RaidContractTests(unittest.TestCase):
                 "characters": 66,
                 "human-controls": 27,
                 "image-controls": 7,
-                "independent-characters": 10,
-                "styles": 12,
+                "independent-characters": 19,
+                "styles": 30,
             },
         )
         for directory, collection in collections.items():
@@ -962,7 +1027,85 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 12)
+        self.assertEqual(len(collection["items"]), 30)
+        redbook = next(
+            item
+            for item in collection["items"]
+            if item["id"] == "redbook-portrait"
+        )
+        self.assertFalse(redbook["sensitive"])
+        self.assertEqual(redbook["default_strength"], 0.5)
+        self.assertEqual(redbook["recommended_min_strength"], 0.5)
+        self.assertEqual(redbook["recommended_max_strength"], 0.75)
+        redbook_source = next(
+            item
+            for item in metadata["items"]
+            if item["id"] == "redbook-portrait"
+        )
+        self.assertNotIn("trigger_policy", redbook_source)
+        self.assertEqual(redbook_source["trigger_words"], [])
+        cinematic = next(
+            item
+            for item in collection["items"]
+            if item["id"] == "cinematic-photography"
+        )
+        self.assertFalse(cinematic["sensitive"])
+        self.assertEqual(cinematic["default_strength"], 0.8)
+        self.assertEqual(cinematic["recommended_min_strength"], 0.6)
+        self.assertEqual(cinematic["recommended_max_strength"], 0.8)
+        cinematic_source = next(
+            item
+            for item in metadata["items"]
+            if item["id"] == "cinematic-photography"
+        )
+        self.assertEqual(cinematic_source["trigger_policy"], "required_one")
+        self.assertEqual(cinematic_source["trigger_words"], ["c1n3m4t1c"])
+        mjcn = next(
+            item for item in collection["items"] if item["id"] == "mjcn-style"
+        )
+        self.assertFalse(mjcn["sensitive"])
+        self.assertEqual(mjcn["default_strength"], 0.8)
+        self.assertEqual(mjcn["recommended_min_strength"], 0.6)
+        self.assertEqual(mjcn["recommended_max_strength"], 1)
+        mjcn_source = next(
+            item for item in metadata["items"] if item["id"] == "mjcn-style"
+        )
+        self.assertEqual(mjcn_source["trigger_policy"], "required_one")
+        self.assertEqual(mjcn_source["trigger_words"], ["MJCN_Style"])
+        frosted = next(
+            item for item in collection["items"] if item["id"] == "frosted-gothic"
+        )
+        self.assertTrue(frosted["sensitive"])
+        self.assertEqual(frosted["default_strength"], 0.2)
+        self.assertEqual(frosted["recommended_min_strength"], 0.2)
+        self.assertEqual(frosted["recommended_max_strength"], 0.4)
+        frosted_source = next(
+            item for item in metadata["items"] if item["id"] == "frosted-gothic"
+        )
+        self.assertEqual(frosted_source["trigger_policy"], "required_one")
+        self.assertEqual(frosted_source["trigger_words"], ["Frosted"])
+        self.assertIn("forbids derivatives", frosted_source["guidance"])
+        self.assertIn(
+            frosted_source["source"]["sha256"],
+            MODEL_MANIFEST,
+        )
+        dunhuang = next(
+            item for item in collection["items"] if item["id"] == "dunhuang-murals"
+        )
+        self.assertFalse(dunhuang["sensitive"])
+        self.assertEqual(dunhuang["default_strength"], 0.68)
+        self.assertEqual(dunhuang["recommended_min_strength"], 0.38)
+        self.assertEqual(dunhuang["recommended_max_strength"], 1)
+        dunhuang_source = next(
+            item for item in metadata["items"] if item["id"] == "dunhuang-murals"
+        )
+        self.assertEqual(dunhuang_source["trigger_words"], [])
+        self.assertNotIn("trigger_policy", dunhuang_source)
+        self.assertIn("learning and testing only", dunhuang_source["guidance"])
+        self.assertIn(
+            dunhuang_source["source"]["sha256"],
+            MODEL_MANIFEST,
+        )
         item = next(
             item for item in collection["items"] if item["id"] == "kreakult"
         )
@@ -1063,13 +1206,92 @@ class RaidContractTests(unittest.TestCase):
             "style.v0id-cinematic-mood",
         )
 
+    def test_style_catalog_publishes_evaluated_candidate_batch(self):
+        collection = json.loads(
+            STYLE_COLLECTION_PATH.read_text(encoding="utf-8")
+        )
+        metadata = json.loads(
+            STYLE_METADATA_PATH.read_text(encoding="utf-8")
+        )
+        evaluation = json.loads(
+            (
+                ROOT
+                / "lora-catalog"
+                / "styles"
+                / ".krea2-evaluation.json"
+            ).read_text(encoding="utf-8")
+        )
+        items = {item["id"]: item for item in collection["items"]}
+        sources = {item["id"]: item for item in metadata["items"]}
+        contracts = {item["id"]: item for item in evaluation["items"]}
+        expected = {
+            "krea2-midjourney": (0.7, []),
+            "yfg-fwshn": (0.7, ["YFG-Fwshn"]),
+            "cyberpunk-krea2": (0.7, []),
+            "gemlight-beyond-the-veil": (0.7, ["m1V8"]),
+            "gemlight-aurelia-mirage": (0.8, ["m1V8"]),
+            "gemlight-emerald-reverie": (0.8, ["m1V8"]),
+            "gemlight-opaldream": (0.8, []),
+            "kreafactory": (0.75, ["Bradhamel art style"]),
+        }
+
+        for item_id, (default_strength, trigger_words) in expected.items():
+            self.assertEqual(items[item_id]["default_strength"], default_strength)
+            self.assertFalse(items[item_id]["sensitive"])
+            self.assertEqual(sources[item_id]["trigger_words"], trigger_words)
+            self.assertIn(sources[item_id]["source"]["sha256"], MODEL_MANIFEST)
+            self.assertEqual(contracts[item_id]["effect_mode"], "style-transfer")
+            self.assertEqual(
+                contracts[item_id]["strength_protocol"],
+                "off-default",
+            )
+            if trigger_words:
+                self.assertEqual(
+                    sources[item_id]["trigger_policy"],
+                    "required_one",
+                )
+                self.assertEqual(
+                    contracts[item_id]["trigger_strategy"],
+                    "selected-one",
+                )
+            else:
+                self.assertNotIn("trigger_policy", sources[item_id])
+
+    def test_style_metadata_documents_specialty_aware_capabilities(self):
+        metadata = json.loads(
+            STYLE_METADATA_PATH.read_text(encoding="utf-8")
+        )
+        sources = {item["id"]: item for item in metadata["items"]}
+
+        self.assertEqual(len(sources), 30)
+        for source in sources.values():
+            self.assertTrue(source["guidance"])
+            self.assertTrue(
+                source["translations"]["zh-CN"]["guidance"]
+            )
+
+        expected_capabilities = {
+            "atmospheric-photography": "visible sun shafts",
+            "v0id": "lighting effect",
+            "krea2-midjourney": "aluminum robot",
+            "candid": "spontaneous action",
+            "kreakult": "non-human ruins",
+            "gemlight-beyond-the-veil": "black organic/root architecture",
+            "gemlight-aurelia-mirage": "monumental glass orbs",
+            "gemlight-emerald-reverie": "recommended Gemlight default",
+            "gemlight-opaldream": "bright aquatic opal",
+            "wetness": "bidirectional material control",
+        }
+        for item_id, capability in expected_capabilities.items():
+            self.assertIn(capability, sources[item_id]["guidance"])
+
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {
             "characters": ("girlslike", 0),
             "human-controls": ("human-controls", 27),
             "image-controls": ("image-controls", 7),
             "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 12),
+            "styles": ("styles", 27),
         }
 
         for path in LORA_EVALUATION_PATHS:
@@ -1130,6 +1352,16 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("civitai_token_file = $civitaiTokenWsl", DEPLOY)
         self.assertNotIn("civitai_token =", DEPLOY)
         self.assertIn("model_downloads_enabled = -not $SkipModelDownloads", DEPLOY)
+
+    def test_deployment_stages_huggingface_token_outside_inventory(self):
+        self.assertIn("[System.Security.SecureString]$HuggingFaceToken", DEPLOY)
+        self.assertIn(
+            "huggingface_token_file = $huggingFaceTokenWsl",
+            DEPLOY,
+        )
+        self.assertNotIn("huggingface_token =", DEPLOY)
+        self.assertIn("authentication: huggingface", MODEL_MANIFEST)
+        self.assertIn("huggingface_token_file", MODEL_TASKS)
 
     def test_caddy_build_is_pinned_verified_and_installed_with_go(self):
         self.assertIn("caddy_version: v2.11.4", PLAYBOOK)
@@ -1199,7 +1431,7 @@ class RaidContractTests(unittest.TestCase):
             COMFYUI_TASKS.index(
                 "Protect ComfyUI restart intent before runtime updates"
             ),
-            COMFYUI_TASKS.index("Update ComfyUI from its remote default branch"),
+            COMFYUI_TASKS.index("Check out the reviewed ComfyUI revision"),
         )
         self.assertLess(
             CUSTOM_NODE_TASKS.index(

@@ -30,6 +30,7 @@ from ..negative_prompt import (
     parse_weighted_negative_prompt,
 )
 from ..prompting import EXPANSION_SYSTEM_PROMPT
+from ..style_reference import VLM_MAX_PIXELS, fit_area_pixels
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
@@ -198,6 +199,17 @@ def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
         f"<|im_start|>user\n{vision}"
         "{}<|im_end|>\n<|im_start|>assistant\n"
     )
+
+
+def krea2_style_reference_template(image_count: int) -> str:
+    """Build the Ostris style-reference prompt inside Krea's T2I template."""
+    if not 1 <= image_count <= 2:
+        raise ValueError("style reference requires one or two images")
+    vision = "".join(
+        f"Picture {index}: {VISION_START}{IMAGE_PAD}{VISION_END}"
+        for index in range(1, image_count + 1)
+    )
+    return KREA2_TEMPLATE.format(vision + "{}")
 
 
 def image_analysis_template(image_count: int, system_prompt: str = "") -> str:
@@ -1056,6 +1068,36 @@ class Krea2TextEncoder(torch.nn.Module):
             template.format(prompt),
             images,
             grounding_px,
+            reference_keys=reference_keys,
+        )
+        try:
+            stacked = self._encode_multimodal_tokens(prepared)
+            return self._flatten_conditioning(
+                stacked,
+                self._template_end(prepared.tokens),
+            )
+        finally:
+            self.offload()
+
+    @torch.no_grad()
+    def encode_style_references(
+        self,
+        prompt: str,
+        images: Sequence[torch.Tensor],
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> torch.Tensor:
+        """Encode references with the protocol used by Ostris style LoRAs."""
+        if not 1 <= len(images) <= 2:
+            raise ValueError("style reference requires one or two images")
+        fitted = [
+            fit_area_pixels(image, VLM_MAX_PIXELS)
+            for image in images
+        ]
+        prepared = self._prepare_multimodal_prompt(
+            krea2_style_reference_template(len(fitted)).format(prompt),
+            fitted,
+            0,
             reference_keys=reference_keys,
         )
         try:

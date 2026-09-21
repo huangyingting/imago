@@ -55,11 +55,16 @@ export function formFromDefaults(
   return {
     ...current,
     prompt: defaults.prompt,
+    performanceMode: params.performance_mode ?? "standard",
+    variationMode: params.variation_mode ?? "stable",
     width: String(params.width),
     height: String(params.height),
     seed: String(params.seed),
-    steps: String(clampSteps(params.steps)),
+    steps: String(
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps),
+    ),
     model: params.model,
+    decodeVae: params.decode_vae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -105,6 +110,7 @@ export function formFromRecipe(
   current: GenerationFormValues,
   recipe: Recipe,
   presets?: ComposerOptions["visual_relay_presets"],
+  defaultDecodeVae?: string,
 ): GenerationFormValues {
   const params = recipe.params;
   const sourcePrefix =
@@ -113,11 +119,16 @@ export function formFromRecipe(
     params.visual_relay_target_prefix ?? current.visualRelayTargetPrefix;
   return {
     ...current,
+    performanceMode: params.performance_mode ?? "standard",
+    variationMode: params.variation_mode ?? "stable",
     width: String(params.width),
     height: String(params.height),
-    steps: String(clampSteps(params.steps)),
+    steps: String(
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps),
+    ),
     seed: String(params.seed),
     model: params.model,
+    decodeVae: params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,

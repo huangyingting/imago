@@ -12,6 +12,7 @@ from safetensors.torch import save_file
 
 from krea2pipe import validation, workflow
 from krea2pipe.cli import _configure_logging
+from krea2pipe.loaders import LoraCatalogEntry
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -338,6 +339,159 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
 
     with pytest.raises(ValueError, match="positive clean-reference boost"):
         validation.validate_settings(cfg)
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        (
+            {"style_reference_images": ("one.png", "two.png", "three.png")},
+            "one or two",
+        ),
+        ({"performance_mode": "fast"}, "Standard performance"),
+        ({"variation_mode": "explore"}, "Stable variation"),
+        ({"steps": 9}, "exactly 8 steps"),
+        ({"cfg": 2.0}, "CFG 1"),
+        ({"batch_size": 2}, "batch-size=1"),
+        (
+            {"loras": [("creative.safetensors", 1.0)]},
+            "explicitly compatible",
+        ),
+        ({"visual_relay_mode": "fast"}, "visual relay"),
+        ({"edit_subject_image": "subject.png"}, "Identity Edit"),
+        ({"structure_control_image": "depth.png"}, "structure control"),
+        (
+            {
+                "negative_guidance_strength": 0.2,
+                "negative_prompt": "blur",
+            },
+            "negative-conditioning",
+        ),
+        ({"seed_variance_strength": 0.2}, "seed variance"),
+        ({"prompt_adherence_strength": 0.2}, "prompt adherence"),
+        ({"anatomy_review": True}, "anatomy review"),
+        ({"run_tiled_redraw": True}, "tiled redraw"),
+    ],
+)
+def test_style_reference_rejects_unsupported_combinations(
+    updates,
+    message,
+):
+    values = {
+        "style_reference_images": ("style.png",),
+        "steps": 8,
+        "cfg": 1.0,
+        "loras": [],
+        "run_seedvr2": False,
+        "run_blend": False,
+        **updates,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        validation.validate_settings(WorkflowConfig(**values))
+
+
+def test_style_reference_accepts_one_catalogued_character(monkeypatch):
+    character = "characters/portrait__v1.0.0.safetensors"
+    monkeypatch.setattr(
+        WorkflowConfig,
+        "resolve_lora_catalog",
+        lambda _cfg: {
+            character: LoraCatalogEntry("character", False),
+        },
+    )
+    cfg = WorkflowConfig(
+        style_reference_images=("style.png",),
+        steps=8,
+        cfg=1.0,
+        loras=[(character, 0.8)],
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    validation.validate_settings(cfg)
+
+
+def test_style_reference_rejects_two_catalogued_characters(monkeypatch):
+    characters = (
+        "characters/alice__v1.0.0.safetensors",
+        "characters/bob__v1.0.0.safetensors",
+    )
+    monkeypatch.setattr(
+        WorkflowConfig,
+        "resolve_lora_catalog",
+        lambda _cfg: {
+            name: LoraCatalogEntry("character", False)
+            for name in characters
+        },
+    )
+    cfg = WorkflowConfig(
+        style_reference_images=("style.png",),
+        steps=8,
+        cfg=1.0,
+        loras=[(name, 0.8) for name in characters],
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    with pytest.raises(ValueError, match="at most one"):
+        validation.validate_settings(cfg)
+
+
+def test_style_reference_accepts_explicitly_compatible_loras(monkeypatch):
+    loras = (
+        "human-controls/loraholic-hair__v1.0.0.safetensors",
+        "image-controls/loraholic-brightness__v1.0.0.safetensors",
+        "styles/loraholic-candid__v0.1.0.safetensors",
+    )
+    monkeypatch.setattr(
+        WorkflowConfig,
+        "resolve_lora_catalog",
+        lambda _cfg: {
+            name: LoraCatalogEntry(
+                "style" if name.startswith("styles/") else "control",
+                True,
+            )
+            for name in loras
+        },
+    )
+    cfg = WorkflowConfig(
+        style_reference_images=("style.png",),
+        steps=8,
+        cfg=1.0,
+        loras=[(name, 1.0) for name in loras],
+        run_seedvr2=False,
+        run_blend=False,
+    )
+
+    validation.validate_settings(cfg)
+
+
+def test_style_reference_policy_normalizes_inherited_generation_settings():
+    cfg = WorkflowConfig(
+        loras=[("creative.safetensors", 0.8)],
+        performance_mode="fast",
+        variation_mode="stable",
+        dit_model_name="moodyKrea2Mix_v50BF16.safetensors",
+        sampler_name="er_sde",
+        scheduler="beta",
+        run_tiled_redraw=True,
+        run_color_match=True,
+        anatomy_review=True,
+    ).with_style_references(("style.png",))
+
+    validation.validate_settings(cfg)
+
+    assert cfg.loras == []
+    assert cfg.performance_mode == "standard"
+    assert cfg.variation_mode == "stable"
+    assert cfg.dit_model_name == "moodyKrea2Mix_v50BF16.safetensors"
+    assert cfg.sampler_name == "er_sde"
+    assert cfg.scheduler == "beta"
+    assert cfg.steps == 8
+    assert cfg.run_tiled_redraw is False
+    assert cfg.run_color_match is False
+    assert cfg.anatomy_review is False
 
 
 def test_structure_control_limits_direct_target_to_four_megapixels():

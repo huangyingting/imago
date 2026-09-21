@@ -13,7 +13,7 @@ from numbers import Real
 import torch
 from torch import Tensor
 
-from . import accel, edit, loaders, sampling
+from . import accel, edit, loaders, sampling, style_reference
 from .models import vae as vae_module
 from .models.dit import SingleStreamDiT
 from .models.vae import WanVAE
@@ -28,7 +28,11 @@ class Krea2Models:
     dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
     text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
+    decode_vae_name: str = "qwen_image_vae.safetensors"
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
+    runtime_loras: tuple[tuple[str, str, float], ...] = field(
+        default_factory=tuple
+    )
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
     fp8_backend: str = "auto"
@@ -37,6 +41,7 @@ class Krea2Models:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "loras", tuple(self.loras))
+        object.__setattr__(self, "runtime_loras", tuple(self.runtime_loras))
 
     @property
     def text_encoder_key(self) -> tuple:
@@ -50,12 +55,31 @@ class Krea2Models:
         return (self.model_root, self.vae_name, self.device, self.dtype)
 
     @property
+    def decode_vae_key(self) -> tuple:
+        return (
+            self.model_root,
+            self.decode_vae_name,
+            self.device,
+            self.dtype,
+        )
+
+    @property
     def dit_key(self) -> tuple:
         return (
             self.model_root, self.dit_model_name, self.loras, self.device,
+            self.runtime_loras,
             self.dtype, self.fp8_backend, self.int8_backend,
             self.compile_blocks,
         )
+
+
+@dataclass(frozen=True)
+class RuntimeAdapterWindow:
+    """Half-open active step range for one runtime-gated adapter."""
+
+    adapter_id: str
+    start_step: int
+    end_step: int
 
 
 class SharedModels:
@@ -87,6 +111,13 @@ class SharedModels:
                 return True
             return False
 
+    def discard_kind(self, kind: str) -> bool:
+        with self._lock:
+            if self._models.pop(kind, None) is None:
+                return False
+            gc.collect()
+            return True
+
     def clear(self) -> None:
         with self._lock:
             self._models.clear()
@@ -106,8 +137,10 @@ class Krea2Pipeline:
         self.dtype = self.config.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=1.15)
         self._dit: SingleStreamDiT | None = None
+        self._runtime_adapter_gates: dict[str, Tensor] = {}
         self._dit_lock = threading.Lock()
         self._vae: WanVAE | None = None
+        self._decode_vae: WanVAE | None = None
         self._text_encoder = None
         self._shared_models = shared_models
         self._sampler_cache_lock = threading.Lock()
@@ -132,6 +165,7 @@ class Krea2Pipeline:
         with self._dit_lock:
             if self._dit is not None:
                 return self._dit
+            self._runtime_adapter_gates.clear()
             dit = loaders.load_dit(
                 self.config.dit_model_name,
                 self.device,
@@ -152,6 +186,34 @@ class Krea2Pipeline:
                     strength,
                     lora_name=lora_name,
                 )
+            runtime_adapter_gates: dict[str, Tensor] = {}
+            for adapter_id, lora_name, strength in self.config.runtime_loras:
+                from .lora import apply_lora, load_lora_file
+
+                if adapter_id in runtime_adapter_gates:
+                    raise ValueError(
+                        f"runtime adapter ID {adapter_id!r} is duplicated"
+                    )
+                gate = torch.zeros(
+                    (),
+                    device=self.device,
+                    dtype=self.dtype,
+                )
+                path = loaders.require_model(
+                    "loras",
+                    lora_name,
+                    self.config.model_root,
+                    f"runtime LoRA {lora_name!r}",
+                )
+                apply_lora(
+                    dit,
+                    load_lora_file(path),
+                    strength,
+                    lora_name=lora_name,
+                    runtime_gate=gate,
+                    adapter_id=adapter_id,
+                )
+                runtime_adapter_gates[adapter_id] = gate
             loaders.finalize_dit_quantization(dit)
             # Compute-dtype weights benefit from one reusable compiled graph.
             # Packed backends already own the GEMM and currently graph-break.
@@ -161,6 +223,7 @@ class Krea2Pipeline:
                 or getattr(dit, "_uses_int8", False)
             ):
                 accel.compile_repeated_blocks(dit.blocks)
+            self._runtime_adapter_gates = runtime_adapter_gates
             self._dit = dit
             return dit
 
@@ -176,6 +239,32 @@ class Krea2Pipeline:
             return self._shared_models.get("vae", self.config.vae_key, load)
         self._vae = load()
         return self._vae
+
+    @property
+    def decode_vae(self) -> WanVAE:
+        if self.config.decode_vae_name == self.config.vae_name:
+            if self._shared_models is not None:
+                self._shared_models.discard_kind("decode_vae")
+            return self.vae
+        if self._decode_vae is not None:
+            return self._decode_vae
+
+        def load():
+            return loaders.load_vae(
+                self.config.decode_vae_name,
+                self.device,
+                self.dtype,
+                self.config.model_root,
+            )
+
+        if self._shared_models is not None:
+            return self._shared_models.get(
+                "decode_vae",
+                self.config.decode_vae_key,
+                load,
+            )
+        self._decode_vae = load()
+        return self._decode_vae
 
     @property
     def text_encoder(self):
@@ -201,6 +290,7 @@ class Krea2Pipeline:
         """Release the previous DiT before loading a different model/adapter set."""
         with self._dit_lock:
             self._dit = None
+            self._runtime_adapter_gates.clear()
             with self._sampler_cache_lock:
                 self._prepared_contexts.clear()
                 self._frequency_cache.clear()
@@ -222,6 +312,8 @@ class Krea2Pipeline:
             raise ValueError("cannot reuse a different DiT or adapter configuration")
         with previous._dit_lock:
             self._dit, previous._dit = previous._dit, None
+            self._runtime_adapter_gates = previous._runtime_adapter_gates
+            previous._runtime_adapter_gates = {}
         with previous._sampler_cache_lock:
             self._frequency_cache = previous._frequency_cache.copy()
             if self.config.text_encoder_key == previous.config.text_encoder_key:
@@ -365,6 +457,41 @@ class Krea2Pipeline:
                 max_bytes=256 * 1024**2,
             )
 
+    def encode_style_references(
+        self,
+        prompt: str,
+        references: list[Tensor],
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> Tensor:
+        """Encode the prompt and references for an Ostris style LoRA."""
+        cache_key = (
+            "style-reference",
+            prompt,
+            reference_keys,
+        )
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                cached = self._grounded_cache.get(cache_key)
+                if cached is not None:
+                    self._grounded_cache.move_to_end(cache_key)
+                    return cached
+        conditioning = self.text_encoder.encode_style_references(
+            prompt,
+            references,
+            reference_keys=reference_keys,
+        )
+        if reference_keys is None:
+            return conditioning
+        with self._sampler_cache_lock:
+            return self._remember(
+                self._grounded_cache,
+                cache_key,
+                conditioning,
+                max_entries=8,
+                max_bytes=256 * 1024**2,
+            )
+
     def expand_theme(
         self,
         theme: str,
@@ -409,7 +536,7 @@ class Krea2Pipeline:
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
-        pixels = self.vae.decode(z)
+        pixels = self.decode_vae.decode(z)
         pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
         return pixels.squeeze(2).movedim(1, -1).cpu()
 
@@ -628,6 +755,34 @@ class Krea2Pipeline:
 
         return denoise
 
+    def _make_style_reference_denoiser(
+        self,
+        cond: Tensor,
+        latent: Tensor,
+        source_latents: list[Tensor],
+        *,
+        prepared_sources: edit.PreparedSources | None = None,
+    ):
+        context = self._prepare_context(cond, latent.shape[0], 0.0, 1.0)
+        prepared = style_reference.prepare_style_reference(
+            self.dit,
+            source_latents,
+            latent,
+            context.shape[1],
+            prepared_sources=prepared_sources,
+        )
+
+        def denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            return style_reference.style_reference_forward(
+                self.dit,
+                x.to(self.dtype),
+                sigma.to(self.device).float(),
+                context,
+                prepared,
+            ).float()
+
+        return denoise
+
     @staticmethod
     def _guided_denoiser(positive, negative, cfg: float):
         def denoise(x: Tensor, sigma: Tensor) -> Tensor:
@@ -710,17 +865,64 @@ class Krea2Pipeline:
         add_noise: bool,
         disable_pbar: bool,
         latent_is_empty: bool | None,
+        runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
-        sigmas = self._prepare_sigmas(
+        full_sigmas = self._prepare_sigmas(
             scheduler,
             steps,
             denoise,
+            None,
+            None,
+            False,
+        )
+        sigmas = sampling.slice_sigmas(
+            full_sigmas,
             start_step,
             last_step,
             force_full_denoise,
         )
         if len(sigmas) <= 1:
             return latent
+
+        windows_by_adapter: dict[
+            str,
+            list[tuple[float | None, float | None]],
+        ] = {}
+        for window in runtime_adapter_windows:
+            if window.adapter_id not in self._runtime_adapter_gates:
+                raise ValueError(
+                    f"runtime adapter {window.adapter_id!r} is not loaded"
+                )
+            if not 0 <= window.start_step < window.end_step <= steps:
+                raise ValueError(
+                    f"runtime adapter {window.adapter_id!r} has invalid "
+                    f"step window {window.start_step}:{window.end_step}"
+                )
+            high = (
+                float(
+                    (
+                        full_sigmas[window.start_step - 1]
+                        + full_sigmas[window.start_step]
+                    )
+                    / 2
+                )
+                if window.start_step
+                else None
+            )
+            low = (
+                float(
+                    (
+                        full_sigmas[window.end_step - 1]
+                        + full_sigmas[window.end_step]
+                    )
+                    / 2
+                )
+                if window.end_step < steps
+                else None
+            )
+            windows_by_adapter.setdefault(window.adapter_id, []).append(
+                (high, low)
+            )
 
         if add_noise:
             noise = sampling.prepare_noise(latent, seed).to(self.device)
@@ -732,17 +934,43 @@ class Krea2Pipeline:
         if not latent_is_empty:
             latent_image = vae_module.process_latent_in(latent_image)
 
-        samples = sampling.sample(
-            make_denoiser(latent_image),
-            noise,
-            latent_image,
-            sigmas,
-            sampler_name,
-            self.model_sampling,
-            seed=seed,
-            disable_pbar=disable_pbar,
-        )
-        return vae_module.process_latent_out(samples.float())
+        denoise = make_denoiser(latent_image)
+
+        def gated_denoise(x: Tensor, sigma: Tensor) -> Tensor:
+            sigma_value = sigma.flatten()[0]
+            for adapter_id, gate in self._runtime_adapter_gates.items():
+                active = torch.zeros(
+                    (),
+                    dtype=torch.bool,
+                    device=sigma_value.device,
+                )
+                for high, low in windows_by_adapter.get(adapter_id, ()):
+                    in_window = torch.ones_like(active)
+                    if high is not None:
+                        in_window.logical_and_(sigma_value <= high)
+                    if low is not None:
+                        in_window.logical_and_(sigma_value > low)
+                    active.logical_or_(in_window)
+                gate.copy_(active.to(dtype=gate.dtype, device=gate.device))
+            return denoise(x, sigma)
+
+        for gate in self._runtime_adapter_gates.values():
+            gate.zero_()
+        try:
+            samples = sampling.sample(
+                gated_denoise,
+                noise,
+                latent_image,
+                sigmas,
+                sampler_name,
+                self.model_sampling,
+                seed=seed,
+                disable_pbar=disable_pbar,
+            )
+            return vae_module.process_latent_out(samples.float())
+        finally:
+            for gate in self._runtime_adapter_gates.values():
+                gate.zero_()
 
     @torch.no_grad()
     def sample(
@@ -766,6 +994,7 @@ class Krea2Pipeline:
         negative_cond: Tensor | None = None,
         negative_guidance_strength: float = 0.0,
         negative_guidance_steps: int = 5,
+        runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
         """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
         self._validate_guidance_settings(
@@ -813,6 +1042,7 @@ class Krea2Pipeline:
             add_noise,
             disable_pbar,
             latent_is_empty,
+            runtime_adapter_windows,
         )
 
     @torch.no_grad()
@@ -870,6 +1100,45 @@ class Krea2Pipeline:
             target.shape[-2],
             target.shape[-1],
         )
+
+    @torch.no_grad()
+    def prepare_style_reference_sources(
+        self,
+        references: list[Tensor],
+        *,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> list[Tensor]:
+        """Area-fit and VAE-encode references for an Ostris style LoRA."""
+        if not 1 <= len(references) <= 2:
+            raise ValueError("style reference requires one or two images")
+        cache_key = ("style-reference", reference_keys)
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                cached = self._edit_source_cache.get(cache_key)
+                if cached is not None:
+                    self._edit_source_cache.move_to_end(cache_key)
+                    return list(cached)
+        source_latents = []
+        for reference in references:
+            fitted = style_reference.fit_area_pixels(
+                reference,
+                style_reference.REFERENCE_MAX_PIXELS,
+                style_reference.REFERENCE_SNAP,
+            )
+            source = self.vae_encode(fitted)
+            source = vae_module.process_latent_in(
+                source.to(self.device)
+            ).to(self.dtype)
+            source_latents.append(source)
+        if reference_keys is not None:
+            with self._sampler_cache_lock:
+                self._remember(
+                    self._edit_source_cache,
+                    cache_key,
+                    tuple(source_latents),
+                    max_entries=4,
+                )
+        return source_latents
 
     @torch.no_grad()
     def sample_edit(
@@ -997,3 +1266,71 @@ class Krea2Pipeline:
             prompt_adherence_text_scale=prompt_adherence_text_scale,
         )
         return self.vae_decode(out)
+
+    @torch.no_grad()
+    def sample_style_reference(
+        self,
+        cond: Tensor,
+        source_latents: list[Tensor],
+        latent: Tensor,
+        seed: int,
+        steps: int = 8,
+        sampler_name: str = "euler",
+        scheduler: str = "simple",
+        *,
+        disable_pbar: bool = False,
+        source_cache_key: tuple | None = None,
+    ) -> Tensor:
+        """Sample with the protocol expected by the Ostris style-reference LoRA."""
+
+        def make_denoiser(latent_image: Tensor):
+            projected_key = (
+                "style-reference",
+                source_cache_key,
+                tuple(latent_image.shape),
+                str(latent_image.device),
+            )
+            prepared_sources = None
+            if source_cache_key is not None:
+                with self._sampler_cache_lock:
+                    prepared_sources = self._projected_source_cache.get(
+                        projected_key
+                    )
+                    if prepared_sources is not None:
+                        self._projected_source_cache.move_to_end(projected_key)
+            if prepared_sources is None:
+                prepared_sources = edit.project_edit_sources(
+                    self.dit,
+                    source_latents,
+                    latent_image,
+                )
+                if source_cache_key is not None:
+                    with self._sampler_cache_lock:
+                        self._remember(
+                            self._projected_source_cache,
+                            projected_key,
+                            prepared_sources,
+                            max_entries=4,
+                        )
+            return self._make_style_reference_denoiser(
+                cond,
+                latent_image,
+                source_latents,
+                prepared_sources=prepared_sources,
+            )
+
+        return self._run_sample(
+            make_denoiser,
+            latent,
+            seed,
+            steps,
+            sampler_name,
+            scheduler,
+            1.0,
+            None,
+            None,
+            True,
+            True,
+            disable_pbar,
+            True,
+        )
