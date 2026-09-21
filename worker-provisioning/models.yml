@@ -1031,6 +1031,22 @@ comfyui_lora_assets:
     size_bytes: 58769864
     sha256: 213dcea9411f9b4947f46ed409baedc3002272df1cb8a17ac2d49216281f5044
 
+  - name: "Azhua WAXA V1 Krea 2 character LoRA"
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/19dcafc066d961c61e86a6ff630a75d38209ecf8/azhua-waxa-v1/azhua-waxa-v1-lora.safetensors
+    destination: loras/characters/character-azhua-waxa-v1__v1.0.0.safetensors
+    size_bytes: 234759720
+    sha256: fe6ab15363cfe02bbf40d8aac309e8ece9791b8e0c2682c436b4077bb9b0820c
+    authentication: huggingface
+
+  - name: "Huangyangtiantian WAXA C1 Krea 2 character LoRA"
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/19dcafc066d961c61e86a6ff630a75d38209ecf8/huangyangtiantian-waxa-c1/huangyangtiantian-waxa-c1-lora.safetensors
+    destination: loras/characters/character-huangyangtiantian-waxa-c1__v1.0.0.safetensors
+    size_bytes: 234680560
+    sha256: b3ea7ba94d0a20cdf67cf5dd10c4fa72bbbadbf91cd8e2d19636e9b59cda2837
+    authentication: huggingface
+
   - name: "Age Krea 2 LoRA"
     source: civitai
     model_version_id: 3067659
