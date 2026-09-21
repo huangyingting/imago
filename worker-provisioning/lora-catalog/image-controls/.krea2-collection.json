@@ -71,8 +71,8 @@
       "recommended_max_strength": 3.0,
       "step": 0.1,
       "default_visible": false,
-      "low_label": "Closer",
-      "high_label": "Wider",
+      "low_label": "Wider",
+      "high_label": "Closer",
       "sensitive": false,
       "enabled": true,
       "compatibility": {

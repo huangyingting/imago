@@ -20,8 +20,8 @@
       "profile": "human.framing-composition@1",
       "target_axis": "composition.zoom",
       "polarity": {
-        "negative": "closer",
-        "positive": "wider"
+        "negative": "wider",
+        "positive": "closer"
       }
     },
     {
