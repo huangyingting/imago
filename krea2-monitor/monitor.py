@@ -1086,20 +1086,22 @@ def _process_monitored_service(
     service_state = check_service_state(vm_ctrl, service_name)
     log.info("[%s] %s systemd state=%s", vm_name, service_name, service_state)
 
-    if service_state == "failed":
+    if service_state in {"failed", "inactive"}:
+        state_label = "failed" if service_state == "failed" else "inactive"
         if observe_only:
             log.warning(
-                "[%s] %s is failed, but observation-only mode suppresses "
+                "[%s] %s is %s, but observation-only mode suppresses "
                 "service restart and VM power actions",
                 vm_name,
                 service_name,
+                state_label,
             )
             return False
         if recovery["cloud_recovery_issued"]:
             _lock_service_recovery_and_deallocate(
                 vm_name,
                 service_name,
-                f"{service_name} returned to failed after its one cloud recovery",
+                f"{service_name} returned to {state_label} after its one cloud recovery",
                 vm_ctrl,
                 state,
                 vm_state,
@@ -1108,10 +1110,11 @@ def _process_monitored_service(
             return True
 
         log.warning(
-            "[%s] %s is in failed state; immediately clearing systemd's "
+            "[%s] %s is in %s state; immediately clearing systemd's "
             "failure limiter and queuing its one cloud recovery",
             vm_name,
             service_name,
+            state_label,
         )
         if not _reserve_service_recovery(
             state,
